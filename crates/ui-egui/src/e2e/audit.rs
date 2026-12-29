@@ -101,6 +101,7 @@ fn control_kind(role: egui::accesskit::Role) -> Option<String> {
         | R::Group
         | R::Dialog
         | R::Tooltip => None,
+        R::TreeItem => Some("button".to_owned()),
         other => Some(format!("{other:?}").to_lowercase()),
     }
 }
@@ -279,7 +280,7 @@ fn shows_tooltip_on_tall_screen(ctx: &egui::Context, app: &mut App, control: &Co
 }
 
 /// The Analyze entry a walk page name stands for, so each of the ten pages is listed.
-fn analyze_entry(name: &str) -> Option<analyze::Entry> {
+pub(crate) fn analyze_entry(name: &str) -> Option<analyze::Entry> {
     use analyze::Entry;
     Some(match name {
         "analyze-scope" => Entry::Scope,
@@ -324,12 +325,13 @@ fn walk_page_specs() -> Vec<(&'static str, Option<&'static str>, Option<Tab>)> {
         ("library-editor", Some("symbol-editor"), None),
         ("preferences-appearance", None, Some(Tab::Pcb)),
         ("preferences-language", None, Some(Tab::Pcb)),
+        ("preferences-libraries", None, Some(Tab::Pcb)),
         ("preferences-keys", None, Some(Tab::Pcb)),
         ("preferences-assistant", None, Some(Tab::Pcb)),
     ]
 }
 
-fn walk_ctx() -> egui::Context {
+pub(crate) fn walk_ctx() -> egui::Context {
     let ctx = egui::Context::default();
     ctx.all_styles_mut(|style| {
         style.interaction.tooltip_delay = 0.0;
@@ -340,7 +342,7 @@ fn walk_ctx() -> egui::Context {
 }
 
 /// Lists the enabled interactive controls the audit walk paints on one page.
-fn listed_walk_controls(ctx: &egui::Context, app: &mut App, name: &str) -> Vec<Control> {
+pub(crate) fn listed_walk_controls(ctx: &egui::Context, app: &mut App, name: &str) -> Vec<Control> {
     if name == "checks" {
         app.open_sheet(crate::bottom_sheet::SheetTab::Findings);
     }
@@ -361,7 +363,7 @@ fn listed_walk_controls(ctx: &egui::Context, app: &mut App, name: &str) -> Vec<C
     }
     TALL_SCREEN.with(|tall| tall.set(true));
     settle(ctx, app);
-    if name == "library-sources" {
+    if name == "library-sources" || name == "preferences-libraries" {
         let _ = super::support::waits_until(ctx, app, |app| {
             app.library.sources.is_some() && app.library.pending.is_none()
         });

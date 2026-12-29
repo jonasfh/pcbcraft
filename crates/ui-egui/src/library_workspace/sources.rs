@@ -1,26 +1,32 @@
-//! The Sources page of the Library tab: where parts, symbols and footprints come from.
+//! The Sources page of the Library tab and the Libraries tab of Preferences: where parts,
+//! symbols and footprints come from.
 //!
-//! Context: issue #1799 and the approved mockup `library-sources`. This page replaces the old
-//! Libraries page, the Libraries tab of Preferences and the Library sources button of the Files
-//! page. The table lists This project, the built in parts, the installed libraries, every
-//! folder the person linked and the online library. Each row has an On switch, a kind, its
-//! contents and its state. A linked folder also has Update and Remove.
+//! Context: issue #1799 and the approved mockup `library-sources`. The same table and add
+//! folder card are drawn by `library_sources_ui` on Library > Sources and in Edit >
+//! Preferences > Libraries. The table lists This project, the built in parts, the installed libraries, every
+//! folder the person linked, the online library and each distributor with a stored key. Each
+//! row has an On switch, a kind, its contents and its state. A linked folder also has Update
+//! and Remove. The Sources page alone also holds the distributor key cards.
 //!
 //! Local rules: a switch writes the same names the library list already reads
-//! (`Preferences::library_sources_off`): `built_in`, `project`, `installed`, `online`, and
-//! `folder:<path>` for one linked folder. A name in that list is off. The list is saved with the
+//! (`Preferences::library_sources_off`): `built_in`, `project`, `installed`, `online`,
+//! `folder:<path>` for one linked folder and `distributor:<name>` for one distributor. A name in that list is off. The list is saved with the
 //! other preferences. Adding and removing a folder go through the existing `library.add_folder`
 //! and `library.remove_folder` reads, run on a worker, exactly as the Vendors page does.
 //!
-//! Not built, because no code supports it yet: git repositories, vendor keys, single files and
-//! a per source read time. The browser build has no folder paths; there the Add folder button
+//! Not built, because no code supports it yet: git repositories, single files and a per source
+//! read time. The browser build has no folder paths; there the Add folder button
 //! is off and says so.
 //!
 //! # Dependencies
 //! - crates/ui-egui/src/library.rs (`Browser::request`, `Browser::poll`)
+//! - crates/ui-egui/src/distributors.rs (`distributor_setup_cards`)
 //! - crates/ui-egui/src/preferences/libraries.rs (`store_library_source_prefs`)
 //! - crates/ui-egui/src/library_dock.rs (`Dock::hide_*`)
-//! - crates/ui-egui/src/ui_kit/table.rs, checkbox.rs, card.rs, button.rs
+//! - crates/ui-egui/src/ui_kit/table.rs
+//! - crates/ui-egui/src/ui_kit/checkbox.rs
+//! - crates/ui-egui/src/ui_kit/card.rs
+//! - crates/ui-egui/src/ui_kit/button.rs
 //!
 //! # Do not
 //! - Add a row that no part list reads; a switch must change what the list shows.
@@ -35,11 +41,23 @@ use pcbcraft_doc::TEMPLATES;
 
 /// The prefix of the name a switched off linked folder keeps in `library_sources_off`.
 pub(crate) const FOLDER_PREFIX: &str = "folder:";
+/// The prefix of the name a switched off distributor keeps in `library_sources_off`.
+pub(crate) const DISTRIBUTOR_PREFIX: &str = "distributor:";
+
+/// Where the shared sources table is drawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LibrarySourcesSurface {
+    /// Library > Sources, with Properties on the right.
+    Page,
+    /// Edit > Preferences > Libraries, with no aside.
+    Preferences,
+}
 
 /// One row of the sources table.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct SourceRow {
-    /// Stable key: `project`, `built_in`, `installed`, `online` or `folder:<path>`.
+    /// Stable key: `project`, `built_in`, `installed`, `online`, `folder:<path>` or
+    /// `distributor:<name>`.
     pub(crate) key: String,
     /// What the person calls it.
     pub(crate) name: String,
@@ -90,19 +108,19 @@ impl App {
     /// Switch a source on or off and save the choice with the other preferences.
     ///
     /// # Rules
-    /// - The four app wide sources move the library list's own chips; a folder adds or drops its
-    ///   `folder:<path>` name.
+    /// - The four app wide sources move the library list's own chips; a folder or distributor
+    ///   adds or drops its own name.
     pub(crate) fn library_source_set(&mut self, key: &str, on: bool) {
         match key {
             "built_in" => self.dock.hide_built_in = !on,
             "project" => self.dock.hide_project = !on,
             "installed" => self.dock.hide_installed = !on,
             "online" => self.dock.hide_online = !on,
-            folder => {
+            name => {
                 let list = &mut self.preferences.library_sources_off;
-                list.retain(|n| n != folder);
+                list.retain(|n| n != name);
                 if !on {
-                    list.push(folder.to_owned());
+                    list.push(name.to_owned());
                 }
             }
         }
@@ -143,7 +161,8 @@ impl App {
     ///
     /// # Rules
     /// - The row order is This project, Built in parts, Installed libraries, linked folders,
-    ///   Open library.
+    ///   Open library, distributors.
+    /// - A distributor row exists only while its key is stored.
     /// - A folder row exists only when the folder listing names it; the browser build lists none.
     pub(crate) fn library_source_rows(&self) -> Vec<SourceRow> {
         let state_for = |on: bool, ready: String| {
@@ -279,6 +298,23 @@ impl App {
             footprints: 0,
             tip: t!("libws.sources.row.online.tip"),
         });
+        for (name, host) in self.configured_distributors() {
+            let key = format!("{DISTRIBUTOR_PREFIX}{name}");
+            let on = !self.library_source_is_off(&key);
+            rows.push(SourceRow {
+                key,
+                name: name.to_owned(),
+                kind: t!("libws.sources.row.distributor.kind"),
+                location: host.to_owned(),
+                contents: t!("libws.sources.row.distributor.contents"),
+                state: state_for(on, t!("libws.sources.state.ready")),
+                on,
+                folder: None,
+                symbols: 0,
+                footprints: 0,
+                tip: t!("libws.sources.row.distributor.tip", name = name),
+            });
+        }
         rows
     }
 
@@ -293,7 +329,7 @@ impl App {
     }
 
     /// Ask for the folder listing once and take in a finished read.
-    fn library_sources_poll(&mut self, ctx: &egui::Context) {
+    pub(crate) fn library_sources_poll(&mut self, ctx: &egui::Context) {
         self.library.poll();
         if self.library.sources.is_none() && self.library.pending.is_none() {
             self.library.request(ctx, "library.sources", json!({}));
@@ -316,16 +352,26 @@ impl App {
     }
 
     /// The tool bar of the Sources page: Add source and Update all.
-    pub(crate) fn library_sources_toolbar(&mut self, ui: &mut egui::Ui) {
-        if primary_button(
-            ui,
-            Some(crate::ui_kit::icons::PLUS),
-            &t!("libws.sources.add_source"),
-            &t!("libws.sources.add_source.tip"),
-            Size::Normal,
-            self.library.pending.is_none(),
-        )
-        .clicked()
+    ///
+    /// # Rules
+    /// - On Edit > Preferences in the browser build and when the host loads bytes, Add source is hidden; that dialog does not write the project.
+    pub(crate) fn library_sources_toolbar(
+        &mut self,
+        ui: &mut egui::Ui,
+        surface: LibrarySourcesSurface,
+    ) {
+        let hide_add = surface == LibrarySourcesSurface::Preferences
+            && (self.browser || self.host.takes_bytes());
+        if !hide_add
+            && primary_button(
+                ui,
+                Some(crate::ui_kit::icons::PLUS),
+                &t!("libws.sources.add_source"),
+                &t!("libws.sources.add_source.tip"),
+                Size::Normal,
+                self.library.pending.is_none(),
+            )
+            .clicked()
         {
             self.open_chooser(crate::path_chooser::Purpose::AddSource);
         }
@@ -351,11 +397,29 @@ impl App {
     pub(crate) fn library_sources_page(&mut self, ui: &mut egui::Ui) {
         let t = theme::tokens(ui.ctx());
         self.library_sources_poll(ui.ctx());
-        let rows = self.library_source_rows();
-        let selected = self.library_source_selected(&rows).map(|r| r.key);
         ui.label(fonts::display(t!("libws.sources.page_title")).color(t.text));
         ui.label(fonts::text(fonts::Role::Body, t!("libws.sources.page_caption")).color(t.muted));
         ui.add_space(theme::SPACE[2]);
+        self.library_sources_ui(ui, LibrarySourcesSurface::Page);
+    }
+
+    /// The library sources table, add folder card and fetch option.
+    ///
+    /// # Rules
+    /// - A switch, Update and Remove act at once; nothing waits for a Done.
+    /// - Call `library_sources_poll` before this when the folder list may have changed.
+    ///
+    /// # Dependencies
+    /// - crates/ui-egui/src/preferences/libraries_tab.rs (`prefs_libraries`)
+    pub(crate) fn library_sources_ui(&mut self, ui: &mut egui::Ui, surface: LibrarySourcesSurface) {
+        let t = theme::tokens(ui.ctx());
+        let rows = self.library_source_rows();
+        let in_preferences = surface == LibrarySourcesSurface::Preferences;
+        let selected = if in_preferences {
+            None
+        } else {
+            self.library_source_selected(&rows).map(|r| r.key)
+        };
         let heads = [
             t!("libws.sources.col.on"),
             t!("libws.sources.col.source"),
@@ -363,7 +427,7 @@ impl App {
             t!("libws.sources.col.contents"),
             t!("libws.sources.col.state"),
         ];
-        // Narrow centres drop the Kind column; Properties on the right still names the kind.
+        // Narrow widths drop the Kind column; Preferences shows the kind before the location under each name.
         let total = ui.available_width();
         let wide = total >= 820.0;
         let state_w = if wide { 120.0 } else { 80.0 };
@@ -430,11 +494,19 @@ impl App {
                                     egui::Label::new(fonts::strong(&row.name).color(colour))
                                         .truncate(),
                                 );
+                                let detail = if in_preferences && !wide {
+                                    format!("{} · {}", row.kind, row.location)
+                                } else {
+                                    row.location.clone()
+                                };
                                 ui.add(
-                                    egui::Label::new(fonts::caption(&row.location).color(t.muted))
+                                    egui::Label::new(fonts::caption(&detail).color(t.muted))
                                         .truncate(),
                                 );
                             });
+                            if in_preferences {
+                                return;
+                            }
                             let click = ui
                                 .interact(
                                     shown.response.rect,
@@ -510,6 +582,20 @@ impl App {
             },
         );
         ui.add_space(theme::SPACE[3]);
+        if !in_preferences && self.has_reachable_distributor() {
+            card(
+                ui,
+                &t!("libws.sources.distributors.title"),
+                None,
+                |_| {},
+                |ui| {
+                    ui.label(
+                        fonts::caption(t!("libws.sources.distributors.caption")).color(t.muted),
+                    );
+                    self.distributor_setup_cards(ui);
+                },
+            );
+        }
         for source in self.unreachable_distributors() {
             ui.add_space(theme::SPACE[2]);
             card(
@@ -528,7 +614,13 @@ impl App {
                 },
             );
         }
-        self.library_sources_add_card(ui);
+        let prefs_readonly = in_preferences && (self.browser || self.host.takes_bytes());
+        if prefs_readonly {
+            ui.label(fonts::caption(t!("prefs.libraries.read_only_add")).color(t.muted));
+            self.library_sources_feedback_lines(ui, &t);
+        } else {
+            self.library_sources_add_card(ui);
+        }
         ui.add_space(theme::SPACE[3]);
         card(
             ui,
@@ -570,10 +662,21 @@ impl App {
         }
     }
 
+    /// Notice and error lines from the last library sources action.
+    fn library_sources_feedback_lines(&self, ui: &mut egui::Ui, t: &theme::Tokens) {
+        if !self.library.notice.is_empty() {
+            ui.label(fonts::caption(&self.library.notice).color(t.muted));
+        }
+        if !self.library.error.is_empty() {
+            ui.label(fonts::caption(&self.library.error).color(t.red));
+        }
+    }
+
     /// The Add a source card: a folder on this computer.
     ///
     /// # Rules
     /// - Add folder is off in the browser build, which has no folder paths, and says why.
+    /// - The Preferences tab draws a short web note instead of this card when the host cannot add folders safely.
     fn library_sources_add_card(&mut self, ui: &mut egui::Ui) {
         let t = theme::tokens(ui.ctx());
         let web = self.host.takes_bytes();
@@ -613,12 +716,7 @@ impl App {
                         self.open_chooser(crate::path_chooser::Purpose::AddSource);
                     }
                 });
-                if !self.library.notice.is_empty() {
-                    ui.label(fonts::caption(&self.library.notice).color(t.muted));
-                }
-                if !self.library.error.is_empty() {
-                    ui.label(fonts::caption(&self.library.error).color(t.red));
-                }
+                self.library_sources_feedback_lines(ui, &t);
             },
         );
     }
@@ -653,7 +751,7 @@ impl App {
                 value(ui, t!("libws.sources.props.name"), row.name.clone());
                 value(ui, t!("libws.sources.props.location"), row.location.clone());
                 value(ui, t!("libws.sources.props.state"), row.state.clone());
-                if row.key != "online" {
+                if row.key != "online" && !row.key.starts_with(DISTRIBUTOR_PREFIX) {
                     value(
                         ui,
                         t!("libws.sources.props.symbols"),

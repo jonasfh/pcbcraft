@@ -1,16 +1,20 @@
-//! Distributor part sources in the Library dock, built from the keys a person stored.
-//! The distributors are Digi-Key, Mouser, element14, LCSC and JLCPCB. The dock asks every
-//! configured source beside the open library, and one setup card per distributor takes the
-//! person's own key.
+//! Distributor part sources, built from the keys a person stored.
+//! The distributors are Digi-Key, Mouser, element14, LCSC and JLCPCB. The Library dock asks
+//! every configured source that is switched on. The Sources page of the Library tab holds one
+//! setup card per distributor, which takes the person's own key, and one row with an On switch
+//! for each distributor with a stored key.
 //!
 //! The requests take the route the host hands in ([`HttpClient`]): the desktop client, or the
-//! web page's own fetch. A distributor the route cannot reach gets no card and no search here;
+//! web page's own fetch. A distributor the route cannot reach gets no card and no search;
 //! the Sources page of the Library tab says so in one line.
 //!
 //! # Rules
-//! - A source exists only while every one of its stored values is non-empty. With no key the
-//!   dock builds no source and shows no error.
+//! - A source exists only while every one of its stored values is non-empty and its switch is
+//!   on. With no key the dock builds no source and shows no error, only one line that opens
+//!   the Sources page.
+//! - The dock never draws a key field or a setup card.
 //! - With no key at all the first card starts open; the others wait for a click.
+//! - Saving or removing a key switches that distributor on again.
 //! - The key is read and written through the `KeyStore` the host gave the window. A project
 //!   file never holds it.
 //! - One source object lives as long as its keys do, so its request pacing carries across
@@ -35,11 +39,13 @@
 //! - crates/library/src/sources.rs
 //! - crates/engine/src/source_cache.rs
 //! - crates/ui-egui/src/sources.rs
+//! - crates/ui-egui/src/library_workspace/sources.rs
 //!
 //! # Do not
 //! - Derive `Debug` on the card state; it holds a secret while it is typed.
 use super::*;
 use crate::library_workspace::facts::date_text;
+use crate::library_workspace::sources::DISTRIBUTOR_PREFIX;
 use pcbcraft_engine::source_cache::{CachedSearch, PartSourceCache, default_response_cache_dir};
 use pcbcraft_library::credentials::{KeyStore, MemoryKeyStore, keys};
 use pcbcraft_library::digikey::DigiKeySource;
@@ -57,6 +63,8 @@ use std::sync::{Arc, Mutex};
 const SHORT_WAIT_SECS: u64 = 2;
 /// How often the window looks again while a route that cannot wait has requests out.
 const POLL: std::time::Duration = std::time::Duration::from_millis(100);
+/// Seconds the typed part search must sit still before distributors are asked.
+const SEARCH_DEBOUNCE_SECS: f64 = 0.4;
 /// A key test's answer while the route has not replied.
 const NOT_YET: &str = "not yet";
 
@@ -112,7 +120,7 @@ impl FieldLabel {
 /// Makes a distributor's source from the transport and the key store.
 type Build = fn(Arc<dyn HttpClient>, Arc<dyn KeyStore>) -> Arc<dyn PartSource>;
 
-/// A distributor the dock has a card for.
+/// A distributor the Sources page has a card for.
 struct Vendor {
     /// The name its source reports on every part.
     name: &'static str,
@@ -125,7 +133,7 @@ struct Vendor {
     build: Build,
 }
 
-/// The distributors, in the order the dock lists their cards and asks them.
+/// The distributors, in the order their cards are listed and the dock asks them.
 const VENDORS: &[Vendor] = &[
     Vendor {
         name: "Digi-Key",
@@ -257,8 +265,16 @@ pub(super) struct Distributors {
     cache: Arc<Mutex<PartSourceCache>>,
     /// Keys were stored or removed since the sources were built.
     dirty: bool,
+    /// The switched off distributors the sources were built without.
+    off: Vec<String>,
     asked: Option<Asked>,
     answer: Option<Answer>,
+    /// Last trimmed `part_search` seen by the dock search.
+    search_wanted: String,
+    /// `egui` time when `search_wanted` last changed.
+    search_changed_at: f64,
+    /// Set when a partial answer for the current query must be asked again without waiting.
+    search_retry: bool,
     /// One per entry of `VENDORS`.
     cards: Vec<Card>,
 }
@@ -274,7 +290,7 @@ fn has_keys(vendor: &Vendor, keys_in: &dyn KeyStore) -> bool {
     })
 }
 
-/// The sources the stored keys switch on, in the order the dock lists them.
+/// The sources the stored keys allow, in the order the dock asks them.
 ///
 /// # Rules
 /// - A source is on when every one of its values is stored and not blank.
@@ -301,7 +317,7 @@ fn judge(result: Result<Vec<PartResult>, SourceError>) -> Result<Value, String> 
 
 impl App {
     /// Give the window the transport and key store for distributor sources. The
-    /// desktop app calls this; a build without them shows no distributor card.
+    /// desktop app calls this; a build without them shows no distributor card or row.
     pub fn with_distributors(
         mut self,
         http: Arc<dyn HttpClient>,
@@ -317,8 +333,8 @@ impl App {
             .collect();
         self.distributors.dirty = true;
         self.distributors_refresh();
-        // In the web app the list is the main thing, so no key card opens by itself there.
-        let opens = self.distributors.sources.is_empty() && !self.part_sources.in_browser();
+        // In the web app no key card opens by itself.
+        let opens = !self.has_distributor_key() && !self.part_sources.in_browser();
         let first = self.first_reachable_card();
         if let Some(first) = self.distributors.cards.get_mut(first) {
             first.force_open = Some(opens);
@@ -337,6 +353,32 @@ impl App {
             .unwrap_or(0)
     }
 
+    /// True when at least one distributor has every value of its key stored.
+    fn has_distributor_key(&self) -> bool {
+        self.distributors.cards.iter().any(|c| c.stored)
+    }
+
+    /// The name and API host of each reachable distributor with a stored key.
+    pub(super) fn configured_distributors(&self) -> Vec<(&'static str, &'static str)> {
+        let Some((http, _)) = &self.distributors.access else {
+            return Vec::new();
+        };
+        VENDORS
+            .iter()
+            .zip(&self.distributors.cards)
+            .filter(|(v, card)| card.stored && http.reaches(v.host))
+            .map(|(v, _)| (v.name, v.host))
+            .collect()
+    }
+
+    /// True when the window's route reaches at least one distributor.
+    pub(super) fn has_reachable_distributor(&self) -> bool {
+        self.distributors
+            .access
+            .as_ref()
+            .is_some_and(|(http, _)| VENDORS.iter().any(|v| http.reaches(v.host)))
+    }
+
     /// The distributors the window's route cannot reach, by name.
     pub(super) fn unreachable_distributors(&self) -> Vec<&'static str> {
         let Some((http, _)) = &self.distributors.access else {
@@ -349,22 +391,38 @@ impl App {
             .collect()
     }
 
-    /// Rebuild the source list when the stored keys changed.
+    /// Rebuild the source list when the stored keys or the switches changed.
     fn distributors_refresh(&mut self) {
+        let off: Vec<String> = self
+            .preferences
+            .library_sources_off
+            .iter()
+            .filter(|n| n.starts_with(DISTRIBUTOR_PREFIX))
+            .cloned()
+            .collect();
         let d = &mut self.distributors;
-        if !d.dirty {
+        if !d.dirty && d.off == off {
             return;
         }
         d.dirty = false;
+        d.off = off;
         let Some((http, store)) = d.access.clone() else {
             return;
         };
         d.sources = configured_sources(store.as_ref(), &http, &store);
+        let off = &d.off;
+        d.sources.retain(|s| {
+            !off.iter()
+                .any(|n| n.strip_prefix(DISTRIBUTOR_PREFIX) == Some(s.name()))
+        });
         for (vendor, card) in VENDORS.iter().zip(&mut d.cards) {
             card.stored = has_keys(vendor, store.as_ref());
         }
         d.asked = None;
         d.answer = None;
+        d.search_wanted.clear();
+        d.search_changed_at = 0.0;
+        d.search_retry = false;
         self.distributors_expire();
     }
 
@@ -407,20 +465,40 @@ impl App {
         }
     }
 
-    /// The setup cards and the results of the configured sources for the typed query.
-    ///
-    /// # Rules
-    /// - Nothing is drawn when the host gave no key store.
-    /// - No search runs with no key, offline, or for a query shorter than two letters.
-    pub(super) fn distributor_parts(&mut self, ui: &mut egui::Ui) -> Vec<(PartResult, String)> {
+    /// One setup card for each distributor the route can reach, for the Sources page.
+    pub(super) fn distributor_setup_cards(&mut self, ui: &mut egui::Ui) {
         let Some((http, _)) = self.distributors.access.clone() else {
-            return Vec::new();
+            return;
         };
         self.distributors_refresh();
         for (index, vendor) in VENDORS.iter().enumerate() {
             if http.reaches(vendor.host) {
                 self.source_card(ui, index);
             }
+        }
+    }
+
+    /// The results of the configured sources for the typed query, for the Library dock.
+    ///
+    /// # Rules
+    /// - Nothing is drawn when the host gave no key store.
+    /// - With no key stored the only thing drawn is one button that opens the Sources page.
+    /// - No search runs with no key, offline, or for a query shorter than two letters.
+    /// - A new search waits until the query has been still for [`SEARCH_DEBOUNCE_SECS`].
+    pub(super) fn distributor_parts(&mut self, ui: &mut egui::Ui) -> Vec<(PartResult, String)> {
+        let Some((http, _)) = self.distributors.access.clone() else {
+            return Vec::new();
+        };
+        let now = ui.input(|i| i.time);
+        self.distributors_refresh();
+        if !self.has_distributor_key()
+            && self.has_reachable_distributor()
+            && ui
+                .button(t!("library.dock.source.setup_link"))
+                .on_hover_text(t!("library.dock.source.setup_link.tip"))
+                .clicked()
+        {
+            self.open_library_sources();
         }
         if self.distributors.sources.is_empty() {
             return Vec::new();
@@ -447,10 +525,19 @@ impl App {
         if query.chars().count() < 2 {
             return Vec::new();
         }
+        if self.distributors.search_wanted != query {
+            self.distributors.search_wanted = query.clone();
+            self.distributors.search_changed_at = now;
+            self.distributors.search_retry = false;
+        }
         if let Some(asked) = self.distributors.asked.take() {
             match asked.rx.try_recv() {
                 // Part of the answer is still on its way; ask again when it is in.
-                Ok(Ok(done)) if done["partial"] == true => {}
+                Ok(Ok(done)) if done["partial"] == true => {
+                    if asked.query == query {
+                        self.distributors.search_retry = true;
+                    }
+                }
                 Ok(done) => {
                     self.distributors.answer = Some(answer_of(asked.query, asked.offline, done));
                 }
@@ -474,25 +561,34 @@ impl App {
             // The switch moved while a search ran; its answer is for the other mode.
             self.distributors.asked = None;
         }
+        let debounce_ready = self.distributors.search_retry
+            || now - self.distributors.search_changed_at >= SEARCH_DEBOUNCE_SECS;
         if !answered && self.distributors.asked.is_none() && http.waiting() == 0 {
-            let sources = self.distributors.sources.clone();
-            let cache = self.distributors.cache.clone();
-            let asked = query.clone();
-            let route = http.clone();
-            let rx = library_dock::spawn_read(ui.ctx(), move || {
-                Ok(search_all(
-                    route.as_ref(),
-                    &sources,
-                    &cache,
-                    &asked,
+            if debounce_ready {
+                self.distributors.search_retry = false;
+                let sources = self.distributors.sources.clone();
+                let cache = self.distributors.cache.clone();
+                let asked = query.clone();
+                let route = http.clone();
+                let rx = library_dock::spawn_read(ui.ctx(), move || {
+                    Ok(search_all(
+                        route.as_ref(),
+                        &sources,
+                        &cache,
+                        &asked,
+                        offline,
+                    ))
+                });
+                self.distributors.asked = Some(Asked {
+                    query: query.clone(),
                     offline,
-                ))
-            });
-            self.distributors.asked = Some(Asked {
-                query: query.clone(),
-                offline,
-                rx,
-            });
+                    rx,
+                });
+            } else {
+                let remain = SEARCH_DEBOUNCE_SECS - (now - self.distributors.search_changed_at);
+                ui.ctx()
+                    .request_repaint_after(std::time::Duration::from_secs_f64(remain));
+            }
         }
         let unfinished = !http.blocks() && !answered;
         if self.distributors.asked.is_some() || unfinished {
@@ -541,7 +637,7 @@ impl App {
         };
         let muted = self.muted();
         let opens_first = !self.part_sources.in_browser()
-            && self.distributors.sources.is_empty()
+            && !self.has_distributor_key()
             && index == self.first_reachable_card();
         let (Some(vendor), Some(card)) =
             (VENDORS.get(index), self.distributors.cards.get_mut(index))
@@ -682,6 +778,7 @@ impl App {
         }
         card.status = KeyStatus::Saved;
         card.typed.iter_mut().for_each(String::clear);
+        self.library_source_set(&format!("{DISTRIBUTOR_PREFIX}{}", vendor.name), true);
         self.distributors_forget();
         self.distributors.dirty = true;
         self.distributors_refresh();
@@ -765,6 +862,7 @@ impl App {
             Err(e) => KeyStatus::SaveFailed(e.to_string()),
         };
         card.force_open = Some(true);
+        self.library_source_set(&format!("{DISTRIBUTOR_PREFIX}{}", vendor.name), true);
         self.distributors_forget();
         self.distributors.dirty = true;
         self.distributors_refresh();

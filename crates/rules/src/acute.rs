@@ -1,22 +1,19 @@
-//! Acute copper corner check: sharp track joints and shallow rectangular pad joins.
+//! Sharp track joints and shallow rectangular pad joins for the acute angle check.
 //!
-//! Context: called once from `drc` in `lib.rs` after stub length. Flags joints
-//! where two track segments on the same net and layer meet with an internal
-//! angle below ninety degrees, which can trap etchant. Rectangular pad joins
-//! flag entries more than one degree off perpendicular to the struck edge.
+//! # Rules
+//! - Straight `Track` segments only; arc tracks are skipped here.
+//! - Endpoints within `NODE_MERGE_MM` merge; collinear joints never report.
+//! - One finding per track pair at a junction; one per track and footprint for
+//!   pad joins, naming every shallow pad. Width-only overlap and a full crossing
+//!   through a pad are not checked.
 //!
-//! Local rules:
-//! - Only straight `Track` segments; arc tracks are skipped until arc tangents
-//!   are defined here.
-//! - Endpoints closer than `NODE_MERGE_MM` are one junction.
-//! - Collinear continuation (zero turn) never reports.
-//! - One finding per unordered track pair at a junction, and per track and pad.
-//!
-//! Dependencies: `Track`, `Footprint` in `crates/doc/src/lib.rs`, `Point` in geom.
-use super::{Finding, inside};
+//! # Dependencies
+//! - crates/doc/src/lib.rs
+//! - crates/geom
+use super::{Finding, FindingMarkers, inside};
 use pcbcraft_doc::{Id, Pad, Project, Track};
 use pcbcraft_geom::{Point, point_segment};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Track ends closer than this are the same junction, in millimetres.
 const NODE_MERGE_MM: f64 = 1e-6;
@@ -110,7 +107,7 @@ fn is_sharp_rect_pad(pad: &Pad) -> bool {
 fn pad_outline_world(footprint: &pcbcraft_doc::Footprint, pad: &Pad) -> Vec<Point> {
     pad.outline_points()
         .into_iter()
-        .map(|p| footprint.position.offset(p.rotate(-footprint.rotation)))
+        .map(|local| footprint.place(local))
         .collect()
 }
 
@@ -127,14 +124,7 @@ fn in_or_on_pad(point: Point, outline: &[Point]) -> bool {
     inside(point, outline) || on_outline_boundary(point, outline, PAD_EDGE_TOUCH_MM)
 }
 
-fn segment_cross_t(
-    a: Point,
-    b: Point,
-    c: Point,
-    d: Point,
-    pad_end_on_edge: bool,
-    track_len: f64,
-) -> Option<f64> {
+fn segment_cross_t(a: Point, b: Point, c: Point, d: Point, pad_end_on_edge: bool) -> Option<f64> {
     let rx = b.x - a.x;
     let ry = b.y - a.y;
     let sx = d.x - c.x;
@@ -146,7 +136,8 @@ fn segment_cross_t(
     let t = ((c.x - a.x) * sy - (c.y - a.y) * sx) / denom;
     let u = ((c.x - a.x) * ry - (c.y - a.y) * rx) / denom;
     let t_max = if pad_end_on_edge {
-        1.0 + PAD_EDGE_TOUCH_MM / track_len.max(NODE_MERGE_MM)
+        let edge_len = sx.hypot(sy);
+        1.0 + PAD_EDGE_TOUCH_MM * edge_len / denom.abs()
     } else {
         1.0
     };
@@ -177,8 +168,7 @@ fn entry_on_rect_pad(
     for i in 0..outline.len().saturating_sub(1) {
         let c = outline[i];
         let d = outline[i + 1];
-        let Some(t) = segment_cross_t(from_outside, pad_end, c, d, pad_end_on_edge, track_len)
-        else {
+        let Some(t) = segment_cross_t(from_outside, pad_end, c, d, pad_end_on_edge) else {
             continue;
         };
         if t <= NODE_MERGE_MM {
@@ -219,11 +209,38 @@ fn footprint_pad_reference(
     }
 }
 
-fn acute_rect_pad_findings(
-    project: &Project,
-    seen: &mut BTreeSet<(Id, Id, usize)>,
-) -> Vec<Finding> {
-    let mut result = vec![];
+struct RectPadJoinAccum {
+    net_name: String,
+    track_id: Id,
+    footprint_id: Id,
+    limit: f64,
+    seen_pad: BTreeSet<usize>,
+    pads: Vec<(String, Point, f64)>,
+}
+
+fn format_rect_pad_join_message(acc: &RectPadJoinAccum) -> String {
+    let name_list = acc
+        .pads
+        .iter()
+        .map(|(r, _, _)| r.as_str())
+        .collect::<Vec<_>>()
+        .join(" and ");
+    if acc.pads.len() == 1 {
+        let (pad_ref, hit, angle) = &acc.pads[0];
+        format!(
+            "{}: track {} meets {} at ({:.3}, {:.3}) with a {:.1}° corner; at least {:.0}° is easier to etch; route into the pad perpendicular to its edge",
+            acc.net_name, acc.track_id, pad_ref, hit.x, hit.y, angle, acc.limit,
+        )
+    } else {
+        format!(
+            "{}: track {} meets {} at shallow corners; at least {:.0}° is easier to etch; route into each pad perpendicular to its edge",
+            acc.net_name, acc.track_id, name_list, acc.limit,
+        )
+    }
+}
+
+fn acute_rect_pad_findings(project: &Project) -> Vec<Finding> {
+    let mut grouped: BTreeMap<(Id, Id), RectPadJoinAccum> = BTreeMap::new();
     for layer in project.copper_layers() {
         for track in project
             .board
@@ -265,32 +282,35 @@ fn acute_rect_pad_findings(
                             continue;
                         }
                         let pad_ref = footprint_pad_reference(project, footprint, pad);
-                        let key = (track.id, footprint.id, pad_index);
-                        if !seen.insert(key) {
+                        let key = (track.id, footprint.id);
+                        let entry = grouped.entry(key).or_insert_with(|| RectPadJoinAccum {
+                            net_name: project.net_name(track.net).to_string(),
+                            track_id: track.id,
+                            footprint_id: footprint.id,
+                            limit,
+                            seen_pad: BTreeSet::new(),
+                            pads: vec![],
+                        });
+                        if !entry.seen_pad.insert(pad_index) {
                             continue;
                         }
-                        result.push(Finding {
-                            code: "acute_angle",
-                            severity: project.rule_severity("acute_angle", "warning"),
-                            message: format!(
-                                "{}: track {} meets {} at ({:.3}, {:.3}) with a {:.1}° corner; at least {:.0}° is easier to etch; route into the pad perpendicular to its edge",
-                                project.net_name(track.net),
-                                track.id,
-                                pad_ref,
-                                hit.x,
-                                hit.y,
-                                angle,
-                                limit,
-                            ),
-                            objects: vec![track.id, footprint.id],
-                            hint: None,
-                        });
+                        entry.pads.push((pad_ref, hit, angle));
                     }
                 }
             }
         }
     }
-    result
+    grouped
+        .into_values()
+        .map(|acc| Finding {
+            code: "acute_angle",
+            severity: project.rule_severity("acute_angle", "warning"),
+            message: format_rect_pad_join_message(&acc),
+            objects: vec![acc.track_id, acc.footprint_id],
+            hint: None,
+            markers: FindingMarkers::default(),
+        })
+        .collect()
 }
 
 /// `acute_angle` findings for track joints and shallow rectangular pad entries.
@@ -370,14 +390,14 @@ pub(crate) fn acute_angle_findings(project: &Project) -> Vec<Finding> {
                             ),
                             objects: vec![id_a, id_b],
                             hint: None,
+                            markers: FindingMarkers::default(),
                         });
                     }
                 }
             }
         }
     }
-    let mut seen_pads: BTreeSet<(Id, Id, usize)> = BTreeSet::new();
-    result.extend(acute_rect_pad_findings(project, &mut seen_pads));
+    result.extend(acute_rect_pad_findings(project));
     result
 }
 
@@ -385,6 +405,7 @@ pub(crate) fn acute_angle_findings(project: &Project) -> Vec<Finding> {
 mod tests {
     use super::super::Finding;
     use super::super::drc;
+    use super::pad_outline_world;
     use pcbcraft_doc::{Footprint, Id, Layer, Net, Pad, Project, Track, component_template};
     use pcbcraft_geom::Point;
     use pcbcraft_library::{Drill, FootprintPad};
@@ -796,6 +817,50 @@ mod tests {
     }
 
     #[test]
+    fn excluding_one_track_footprint_join_does_not_hide_a_second_pad() -> Result<(), String> {
+        let mut p = Project::default();
+        p.nets.push(Net {
+            id: 1,
+            name: "sig".into(),
+            ..Default::default()
+        });
+        let g1 = rect_pad_geom("1", "rect", None);
+        let g2 = rect_pad_geom("2", "rect", None);
+        rect_pad_with_options(
+            &mut p,
+            40,
+            Point::default(),
+            0.0,
+            None,
+            &[
+                ("1".into(), Point::new(-3.0, 0.0), g1),
+                ("2".into(), Point::new(3.0, 0.0), g2),
+            ],
+        )?;
+        track(&mut p, 80, Point::new(-4.0, 0.5), Point::new(4.0, -0.5));
+        p.validate()?;
+        let found = acute(&p);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].objects, vec![80, 40]);
+        assert!(
+            found[0].message.contains("U40.1"),
+            "both pads must be named in one finding: {}",
+            found[0].message
+        );
+        assert!(
+            found[0].message.contains("U40.2"),
+            "both pads must be named in one finding: {}",
+            found[0].message
+        );
+        p.rule_exclusions.insert("acute_angle".into(), vec![80, 40]);
+        assert!(
+            acute(&p).is_empty(),
+            "excluding the track and footprint must silence the combined join"
+        );
+        Ok(())
+    }
+
+    #[test]
     fn shallow_joins_on_two_pads_of_one_footprint_both_report() -> Result<(), String> {
         let mut p = Project::default();
         p.nets.push(Net {
@@ -819,12 +884,8 @@ mod tests {
         track(&mut p, 80, Point::new(-4.0, 0.5), Point::new(4.0, -0.5));
         p.validate()?;
         let found = acute(&p);
-        assert_eq!(
-            found.len(),
-            2,
-            "one track shallow at both pads still dedups per pad index: {:?}",
-            found.iter().map(|f| f.message.as_str()).collect::<Vec<_>>()
-        );
+        assert_eq!(found.len(), 1);
+        assert!(found[0].message.contains("U40.1") && found[0].message.contains("U40.2"));
         Ok(())
     }
 
@@ -871,7 +932,39 @@ mod tests {
     }
 
     fn footprint_local_to_world(footprint_at: Point, footprint_deg: f64, local: Point) -> Point {
-        footprint_at.offset(local.rotate(-footprint_deg))
+        pcbcraft_doc::place_local(footprint_at, footprint_deg, local)
+    }
+
+    #[test]
+    fn pad_outline_world_follows_footprint_place() -> Result<(), String> {
+        let mut p = Project::default();
+        p.nets.push(Net {
+            id: 1,
+            name: "sig".into(),
+            ..Default::default()
+        });
+        let g = rect_pad_geom_sized("1", "rect", None, Point::new(4.0, 2.0));
+        rect_pad_with_options(
+            &mut p,
+            40,
+            Point::new(5.0, -3.0),
+            45.0,
+            None,
+            &[("1".into(), Point::new(1.0, 2.0), g)],
+        )?;
+        let footprint = p.board.footprints.first().ok_or("no footprint")?;
+        let pad = footprint.pads.first().ok_or("no pad")?;
+        let outline = pad_outline_world(footprint, pad);
+        for local in pad.outline_points() {
+            let want = footprint.place(local);
+            assert!(
+                outline
+                    .iter()
+                    .any(|p| (p.x - want.x).abs() < 1e-9 && (p.y - want.y).abs() < 1e-9),
+                "outline missing {want:?} from local {local:?}"
+            );
+        }
+        Ok(())
     }
 
     #[test]
@@ -1011,6 +1104,30 @@ mod tests {
             found[0].message.contains("45.0°") || found[0].message.contains("45.0"),
             "ordinary 45° pad entries are flagged today: {}",
             found[0].message
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn five_degree_pad_entry_just_outside_edge_still_reports() -> Result<(), String> {
+        let mut p = Project::default();
+        p.nets.push(Net {
+            id: 1,
+            name: "sig".into(),
+            ..Default::default()
+        });
+        rect_pad_at(&mut p, 40, Point::default())?;
+        let five_deg = 5.0_f64.to_radians();
+        let short = 8e-4;
+        let run = 12.0;
+        let end = Point::new(0.9, 1.0 + short);
+        let start = Point::new(-11.1, 1.0 + short + run * five_deg.tan());
+        track(&mut p, 101, start, end);
+        p.validate()?;
+        assert_eq!(
+            acute(&p).len(),
+            1,
+            "5° entry ending just outside the pad top edge must still report"
         );
         Ok(())
     }

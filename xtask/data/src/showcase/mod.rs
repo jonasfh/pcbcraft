@@ -512,6 +512,10 @@ pub fn build(g: &mut Gen) -> Res<()> {
     }
     let made = schematic::draw(g, &sheet_ids)?;
     schematic::check_pages(g, &sheet_ids, &made)?;
+    let wiring = pcbcraft_doc::schematic_wiring_breaks(&g.s.project);
+    if !wiring.is_empty() {
+        return Err(format!("showcase schematic wiring breaks: {wiring:?}"));
+    }
     g.cmd("board.sync", json!({}))?;
     board::build(g)?;
     simulation::add(g)?;
@@ -551,7 +555,7 @@ pub fn findings_variant(base: &pcbcraft_doc::Project) -> Res<pcbcraft_doc::Proje
     }
     g.cmd(
         "text.place",
-        json!({"text": "HOT", "position": {"x": 3.0, "y": 44.4}, "size": 1.4, "layer": "F.Cu"}),
+        json!({"text": "HOT", "position": {"x": 3.0, "y": board::up(44.4)}, "size": 1.4, "layer": "F.Cu"}),
     )?;
     g.cmd(
         "project.rename",
@@ -756,7 +760,7 @@ mod tests {
         let text = board_text(shared()?)?;
         assert_eq!(
             (fnv(&text), text.len()),
-            (0xe2e6_705d_4e79_e29f, 108_984),
+            (0xe4a3_3869_dcd8_f688, 108_920),
             "the schematic drawing changed the board"
         );
         Ok(())

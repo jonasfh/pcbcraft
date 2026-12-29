@@ -23,12 +23,16 @@ mod companion;
 pub mod compliance;
 mod courtyard;
 mod decoupling;
+pub use decoupling::is_ground_name;
 mod diffpair_impedance;
 mod drill;
 mod extremes;
+mod eye_diagram;
+mod finding_markers;
 mod finding_set;
 mod hole_copper;
 mod impedance_fix;
+mod impedance_reading;
 mod impedance_target;
 mod mask_dam;
 mod pad_kinds;
@@ -49,7 +53,9 @@ mod width_advice;
 
 pub use si_codes::{SIGNAL_INTEGRITY_CODES, is_signal_integrity};
 
-pub use companion::{companion_findings, companion_findings_for_rules};
+pub use companion::{
+    CompanionRoleStatus, companion_findings, companion_findings_for_rules, companion_role_status,
+};
 pub use via_current::{ViaCurrentAdvice, via_capacity};
 pub use width_advice::{WidthAdvice, width_advice, width_advice_on_layer};
 
@@ -61,8 +67,15 @@ pub use compliance::{
 
 pub use courtyard::{CourtyardPair, courtyard_pairs};
 pub use extremes::{smallest_copper_gap, smallest_mask_web};
+pub use eye_diagram::{
+    EyeDensity, EyeEstimateInput, EyeEstimateOutput, EyeMask, eye_estimate,
+    eye_input_from_controls, usb_high_speed_teaching_mask,
+};
+/// Optional overlay points on signal-integrity [`Finding`] values.
+pub use finding_markers::FindingMarkers;
 pub use finding_set::{Counts, FindingSet, Loudness, Row, SeverityFilter};
 pub use impedance_fix::suggested_width;
+pub use impedance_reading::{ImpedanceReading, diffpair_impedance_reading, impedance_reading};
 
 #[derive(Clone, Debug, Serialize)]
 /// One check result: a rule code, severity, message and the objects involved.
@@ -72,8 +85,12 @@ pub struct Finding {
     pub severity: String,
     pub message: String,
     pub objects: Vec<Id>,
+    /// Plain fix suggestion when the check provides one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hint: Option<String>,
+    /// Optional board points for signal-integrity canvas overlays.
+    #[serde(default, skip_serializing_if = "FindingMarkers::is_empty")]
+    pub markers: FindingMarkers,
 }
 
 #[cfg(test)]
@@ -84,6 +101,7 @@ fn finding(code: &'static str, severity: String, message: String, objects: Vec<I
         message,
         objects,
         hint: None,
+        markers: FindingMarkers::default(),
     }
 }
 
@@ -92,6 +110,8 @@ pub const CHECK_CODES: &[(&str, &str)] = &[
     ("unassigned_pin", "warning"),
     ("single_pin_net", "warning"),
     ("net_not_drawn", "warning"),
+    ("wire_loose_end", "error"),
+    ("pin_not_joined", "error"),
     ("pin_conflict", "error"),
     ("undriven_input", "warning"),
     ("power_not_driven", "warning"),
@@ -167,6 +187,8 @@ pub const CHECK_CODES: &[(&str, &str)] = &[
     ("parallel_crosstalk", "warning"),
     ("net_electrically_long", "warning"),
     ("testpoint_coverage", "warning"),
+    ("peripheral_instance_conflict", "error"),
+    ("missing_companion", "warning"),
     ("acute_angle", "warning"),
     ("track_radius", "error"),
     ("probe_out_of_range", "warning"),
@@ -291,13 +313,8 @@ pub(crate) fn copper(project: &Project) -> Vec<Copper> {
                             (d.size.x / 2.0 - radius).max(0.0),
                             (d.size.y / 2.0 - radius).max(0.0),
                         );
-                        let transform = |local: Point| {
-                            f.position.offset(
-                                pad.offset
-                                    .offset(local.rotate(-g.rotation))
-                                    .rotate(-f.rotation),
-                            )
-                        };
+                        let transform =
+                            |local: Point| f.place(pad.offset.offset(local.rotate(-g.rotation)));
                         Hole {
                             start: transform(d.offset.offset(axis)),
                             end: transform(d.offset.offset(Point::new(-axis.x, -axis.y))),
@@ -320,7 +337,7 @@ pub(crate) fn copper(project: &Project) -> Vec<Copper> {
                         .map(|_| {
                             pad.outline_points()
                                 .into_iter()
-                                .map(|p| f.position.offset(p.rotate(-f.rotation)))
+                                .map(|p| f.place(p))
                                 .collect()
                         }),
                     outline_error: pad.outline_error(),
@@ -1023,6 +1040,7 @@ fn track_layer_findings(project: &Project, items: &[Copper]) -> Vec<Finding> {
                 ),
                 objects: vec![track.id, nearest.id],
                 hint: None,
+                markers: FindingMarkers::default(),
             });
         }
     }
@@ -1283,6 +1301,7 @@ fn esd_device_far_findings(project: &Project) -> Vec<Finding> {
                             ),
                             objects: vec![connector.id, tvs.id],
                             hint: None,
+                            markers: FindingMarkers::default(),
                         });
                     }
                 }
@@ -1389,6 +1408,7 @@ pub fn erc(project: &Project) -> Vec<Finding> {
                     message: format!("{} pin {} has no net", c.reference, p.number),
                     objects: vec![c.id],
                     hint: None,
+                    markers: FindingMarkers::default(),
                 });
             }
         }
@@ -1407,6 +1427,7 @@ pub fn erc(project: &Project) -> Vec<Finding> {
                 message: format!("{} has {pins} connected pins", net.name),
                 objects: vec![net.id],
                 hint: None,
+                markers: FindingMarkers::default(),
             });
             continue;
         }
@@ -1437,8 +1458,19 @@ pub fn erc(project: &Project) -> Vec<Finding> {
                 hint: Some(
                     "Draw a wire between the pins, or label each of them with the net name.".into(),
                 ),
+                markers: FindingMarkers::default(),
             });
         }
+    }
+    for break_ in pcbcraft_doc::schematic_wiring_breaks(project) {
+        result.push(Finding {
+            code: break_.code,
+            severity: project.rule_severity(break_.code, "error"),
+            message: break_.message,
+            objects: break_.objects,
+            hint: break_.hint,
+            markers: FindingMarkers::default(),
+        });
     }
     for net in &project.nets {
         let undriven_power = project.components.iter().any(|c| {
@@ -1459,6 +1491,7 @@ pub fn erc(project: &Project) -> Vec<Finding> {
                 ),
                 objects: vec![net.id],
                 hint: None,
+                markers: FindingMarkers::default(),
             });
         }
     }
@@ -1541,6 +1574,7 @@ pub fn erc(project: &Project) -> Vec<Finding> {
                     ),
                     objects: vec![*id_a, *id_b],
                     hint: None,
+                    markers: FindingMarkers::default(),
                 });
             }
         }
@@ -1564,6 +1598,7 @@ pub fn erc(project: &Project) -> Vec<Finding> {
                         ),
                         objects: vec![*id],
                         hint: None,
+                        markers: FindingMarkers::default(),
                     });
                 }
             }
@@ -1571,6 +1606,10 @@ pub fn erc(project: &Project) -> Vec<Finding> {
     }
     result.extend(decoupling::missing_decoupling(project));
     result.extend(esd_device_far_findings(project));
+    // Rules stored on the project. The built-in interface checks are not part of the live checks.
+    if !project.companion_rules.is_empty() {
+        result.extend(companion::project_rule_findings(project));
+    }
     for net in &project.nets {
         let open_count = project
             .components
@@ -1601,6 +1640,7 @@ pub fn erc(project: &Project) -> Vec<Finding> {
                 ),
                 objects: vec![net.id],
                 hint: None,
+                markers: FindingMarkers::default(),
             });
         }
     }
@@ -1618,6 +1658,7 @@ pub fn erc(project: &Project) -> Vec<Finding> {
                 ),
                 objects: vec![label.id],
                 hint: None,
+                markers: FindingMarkers::default(),
             });
         }
     }
@@ -1677,6 +1718,67 @@ fn board_edge_distance(board: &Board, a: Point, b: Point) -> f64 {
         distance - arc_slack
     } else {
         -distance
+    }
+}
+
+/// How far copper sticks past the board edge, from outside vertices or track
+/// ends: ring distance plus radius or outline chord error.
+fn copper_outside_edge_overshoot(board: &Board, a: &Copper) -> f64 {
+    let expand = if a.outline.is_some() {
+        a.outline_error
+    } else {
+        a.radius
+    };
+    let points: Vec<Point> = match &a.outline {
+        Some(outline) => outline.clone(),
+        None => vec![a.start, a.end],
+    };
+    let mut max_out: f64 = 0.0;
+    for p in points {
+        let signed = board_edge_distance(board, p, p);
+        if signed < -1e-6 {
+            max_out = max_out.max(-signed + expand);
+        }
+    }
+    max_out
+}
+
+/// Signed board-edge clearance used for pass/fail, unchanged from before.
+fn copper_board_edge_threshold(board: &Board, a: &Copper) -> f64 {
+    if let Some(points) = &a.outline {
+        points
+            .iter()
+            .enumerate()
+            .map(|(i, p)| {
+                let q = points[(i + 1) % points.len()];
+                board_edge_distance(board, *p, q)
+            })
+            .fold(f64::INFINITY, f64::min)
+            - a.outline_error
+    } else {
+        board_edge_distance(board, a.start, a.end) - a.radius
+    }
+}
+
+/// Clearance quoted in findings: real overshoot when copper is outside, else
+/// the threshold distance.
+fn copper_board_edge_report_clearance(board: &Board, a: &Copper, threshold: f64) -> f64 {
+    let past = copper_outside_edge_overshoot(board, a);
+    if past > 1e-6 { -past } else { threshold }
+}
+
+/// Human-readable board-edge copper finding: past the edge, touching, or too
+/// close inside with the required clearance.
+fn copper_edge_finding_message(edge_name: &str, clearance: f64, required: f64) -> String {
+    if clearance < -1e-6 {
+        format!("Copper reaches {:.3} mm past the {edge_name}", -clearance)
+    } else if clearance <= 1e-6 {
+        format!("Copper touches the {edge_name}")
+    } else {
+        format!(
+            "Copper is {:.3} mm from the {edge_name}; {:.3} mm is required",
+            clearance, required
+        )
     }
 }
 
@@ -1784,6 +1886,7 @@ fn placement_machine_findings(project: &Project) -> Vec<Finding> {
                 message: format!("{}: {}", machine.name, problem.message),
                 objects: problem.components,
                 hint: None,
+                markers: FindingMarkers::default(),
             });
         }
     }
@@ -1813,6 +1916,7 @@ fn panel_findings(project: &Project) -> Vec<Finding> {
             ),
             objects: vec![],
             hint: None,
+            markers: FindingMarkers::default(),
         });
     }
     if project.board.fiducials.len() < PANEL_FIDUCIAL_COUNT {
@@ -1826,6 +1930,7 @@ fn panel_findings(project: &Project) -> Vec<Finding> {
             ),
             objects: vec![],
             hint: None,
+            markers: FindingMarkers::default(),
         });
     }
     if settings.separation == PanelSeparation::Tab
@@ -1840,6 +1945,7 @@ fn panel_findings(project: &Project) -> Vec<Finding> {
             ),
             objects: vec![],
             hint: None,
+            markers: FindingMarkers::default(),
         });
     }
     if settings.separation != PanelSeparation::VScore {
@@ -1870,6 +1976,7 @@ fn panel_findings(project: &Project) -> Vec<Finding> {
                         ),
                         objects: vec![track.id],
             hint: None,
+            markers: FindingMarkers::default(),
         });
                     break;
                 }
@@ -1904,6 +2011,7 @@ fn panel_findings(project: &Project) -> Vec<Finding> {
                     ),
                     objects: vec![footprint.id],
                     hint: None,
+                    markers: FindingMarkers::default(),
                 });
             }
         }
@@ -1969,6 +2077,7 @@ fn copper_findings(
                         ),
                         objects: vec![a.id, b.id],
                         hint: None,
+                        markers: FindingMarkers::default(),
                     });
                 }
             }
@@ -1976,26 +2085,16 @@ fn copper_findings(
         if !wanted(a.id) {
             continue;
         }
-        let edge = if let Some(points) = &a.outline {
-            points
-                .iter()
-                .enumerate()
-                .map(|(i, p)| {
-                    let q = points[(i + 1) % points.len()];
-                    board_edge_distance(board, *p, q)
-                })
-                .fold(f64::INFINITY, f64::min)
-                - a.outline_error
-        } else {
-            board_edge_distance(board, a.start, a.end) - a.radius
-        };
+        let edge = copper_board_edge_threshold(board, a);
         if edge + 1e-6 < board.clearance {
+            let reported = copper_board_edge_report_clearance(board, a, edge);
             result.push(Finding {
                 code: "board_edge",
                 severity: project.rule_severity("board_edge", "error"),
-                message: format!("Copper is {:.3} mm from the board edge", edge),
+                message: copper_edge_finding_message("board edge", reported, board.clearance),
                 objects: vec![a.id],
                 hint: None,
+                markers: FindingMarkers::default(),
             });
         }
         for cut in &board.cutouts {
@@ -2015,6 +2114,7 @@ fn copper_findings(
                     message: format!("Copper violates cutout clearance ({clearance:.3} mm)"),
                     objects: vec![a.id, cut.id],
                     hint: None,
+                    markers: FindingMarkers::default(),
                 });
             }
         }
@@ -2051,6 +2151,7 @@ pub fn drc(project: &Project) -> Vec<Finding> {
                     ),
                     objects: vec![track.id],
                     hint: None,
+                    markers: FindingMarkers::default(),
                 });
             }
             if let Some(max) = class.max_width.filter(|max| track.width > *max) {
@@ -2066,6 +2167,7 @@ pub fn drc(project: &Project) -> Vec<Finding> {
                     ),
                     objects: vec![track.id],
                     hint: None,
+                    markers: FindingMarkers::default(),
                 });
             }
         }
@@ -2088,6 +2190,7 @@ pub fn drc(project: &Project) -> Vec<Finding> {
                 ),
                 objects: vec![track.id],
                 hint: None,
+                markers: FindingMarkers::default(),
             });
         }
     }
@@ -2102,6 +2205,7 @@ pub fn drc(project: &Project) -> Vec<Finding> {
                 ),
                 objects: vec![via.id],
                 hint: Some("Select the via and pick its net in Properties.".into()),
+                markers: FindingMarkers::default(),
             });
         }
         if via.net != 0
@@ -2132,6 +2236,7 @@ pub fn drc(project: &Project) -> Vec<Finding> {
                         }
                         Some(parts.join(" "))
                     },
+                    markers: FindingMarkers::default(),
                 });
         }
     }
@@ -2145,6 +2250,7 @@ pub fn drc(project: &Project) -> Vec<Finding> {
             ),
             objects: vec![wire.from_object, wire.to_object],
             hint: None,
+            markers: FindingMarkers::default(),
         });
     }
     result.extend(track_layer_findings(project, &items));
@@ -2159,6 +2265,7 @@ pub fn drc(project: &Project) -> Vec<Finding> {
                 message: format!("{} has no PCB footprint; sync the board", c.reference),
                 objects: vec![c.id],
                 hint: None,
+                markers: FindingMarkers::default(),
             });
         }
     }
@@ -2197,6 +2304,7 @@ pub fn drc(project: &Project) -> Vec<Finding> {
                 ),
                 objects: ids,
                 hint: None,
+                markers: FindingMarkers::default(),
             });
         }
     }
@@ -2232,6 +2340,7 @@ pub fn drc(project: &Project) -> Vec<Finding> {
                     ),
                     objects: vec![a.id, b.id],
                     hint: None,
+                    markers: FindingMarkers::default(),
                 });
             }
         }
@@ -2254,6 +2363,7 @@ pub fn drc(project: &Project) -> Vec<Finding> {
                     ),
                     objects: vec![pair.net_p, pair.net_n],
                     hint: None,
+                    markers: FindingMarkers::default(),
                 });
             }
         }
@@ -2295,6 +2405,7 @@ pub fn drc(project: &Project) -> Vec<Finding> {
             ),
             objects,
             hint: None,
+            markers: FindingMarkers::default(),
         });
     }
     for group in &board.length_groups {
@@ -2329,6 +2440,7 @@ pub fn drc(project: &Project) -> Vec<Finding> {
             ),
             objects: vec![longest.0, shortest.0],
             hint: None,
+            markers: FindingMarkers::default(),
         });
     }
     let classified: BTreeSet<Id> = project
@@ -2369,6 +2481,7 @@ pub fn drc(project: &Project) -> Vec<Finding> {
                 ),
                 objects: vec![*net],
                 hint: None,
+                markers: FindingMarkers::default(),
             });
         }
     }
@@ -2399,6 +2512,7 @@ pub fn drc(project: &Project) -> Vec<Finding> {
                     ),
                     objects: vec![*net],
                     hint: None,
+                    markers: FindingMarkers::default(),
                 });
             }
         }
@@ -2425,6 +2539,7 @@ pub fn drc(project: &Project) -> Vec<Finding> {
             ),
             objects: vec![net.id],
             hint: None,
+            markers: FindingMarkers::default(),
         });
     }
     for net in &project.nets {
@@ -2446,6 +2561,7 @@ pub fn drc(project: &Project) -> Vec<Finding> {
             ),
             objects: vec![net.id],
             hint: None,
+            markers: FindingMarkers::default(),
         });
     }
     result.extend(panel_findings(project));
@@ -2489,6 +2605,7 @@ pub fn drc(project: &Project) -> Vec<Finding> {
                     ),
                     objects: vec![layer.id],
             hint: None,
+            markers: FindingMarkers::default(),
         });
             }
             if cutting {
@@ -2512,6 +2629,7 @@ pub fn drc(project: &Project) -> Vec<Finding> {
                         ),
                         objects: vec![layer.id, v.id],
             hint: None,
+            markers: FindingMarkers::default(),
         });
                 }
                 // Pads are cut against their true copper outline, the same
@@ -2521,7 +2639,7 @@ pub fn drc(project: &Project) -> Vec<Finding> {
                         let outline: Vec<Point> = pad
                             .outline_points()
                             .into_iter()
-                            .map(|p| f.position.offset(p.rotate(-f.rotation)))
+                            .map(|p| f.place(p))
                             .collect();
                         let distance = path
                             .windows(2)
@@ -2543,6 +2661,7 @@ pub fn drc(project: &Project) -> Vec<Finding> {
                             ),
                             objects: vec![layer.id, f.id],
             hint: None,
+            markers: FindingMarkers::default(),
         });
                     }
                 }
@@ -2562,7 +2681,7 @@ pub fn drc(project: &Project) -> Vec<Finding> {
                         let outline: Vec<Point> = pad
                             .outline_points()
                             .into_iter()
-                            .map(|p| f.position.offset(p.rotate(-f.rotation)))
+                            .map(|p| f.place(p))
                             .collect();
                         if !rings_overlap(&path, &outline) {
                             continue;
@@ -2582,6 +2701,7 @@ pub fn drc(project: &Project) -> Vec<Finding> {
                             ),
                             objects: vec![layer.id, f.id],
             hint: None,
+            markers: FindingMarkers::default(),
         });
                     }
                 }
@@ -2601,6 +2721,7 @@ pub fn drc(project: &Project) -> Vec<Finding> {
                     message,
                     objects: vec![zone.id],
                     hint: None,
+                    markers: FindingMarkers::default(),
                 });
                 continue;
             }
@@ -2619,6 +2740,7 @@ pub fn drc(project: &Project) -> Vec<Finding> {
                 ),
                 objects,
             hint: None,
+            markers: FindingMarkers::default(),
         });
         }
         if fill.unconnected {
@@ -2632,6 +2754,7 @@ pub fn drc(project: &Project) -> Vec<Finding> {
                 ),
                 objects: vec![zone.id],
                 hint: None,
+                markers: FindingMarkers::default(),
             });
         } else {
             let remaining = fill.islands.saturating_sub(fill.removed);
@@ -2652,6 +2775,7 @@ pub fn drc(project: &Project) -> Vec<Finding> {
                     ),
                     objects: vec![zone.id],
                     hint: None,
+                    markers: FindingMarkers::default(),
                 });
             } else if fill.removed > 0 {
                 result.push(Finding {
@@ -2665,6 +2789,7 @@ pub fn drc(project: &Project) -> Vec<Finding> {
                     ),
                     objects: vec![zone.id],
                     hint: None,
+                    markers: FindingMarkers::default(),
                 });
             }
         }
@@ -2684,6 +2809,7 @@ pub fn drc(project: &Project) -> Vec<Finding> {
                     ),
                     objects: vec![hit.object, hit.area],
                     hint: None,
+                    markers: FindingMarkers::default(),
                 });
             }
         }
@@ -2693,6 +2819,7 @@ pub fn drc(project: &Project) -> Vec<Finding> {
             message,
             objects: vec![],
             hint: None,
+            markers: FindingMarkers::default(),
         }),
     }
     for (i, role) in board.copper_layer_roles.iter().enumerate() {
@@ -2717,6 +2844,7 @@ pub fn drc(project: &Project) -> Vec<Finding> {
                     ),
                     objects: vec![zone.id],
                     hint: None,
+                    markers: FindingMarkers::default(),
                 });
             }
         }
@@ -2737,6 +2865,7 @@ pub fn drc(project: &Project) -> Vec<Finding> {
             ),
             objects: vec![zone.id],
             hint: None,
+            markers: FindingMarkers::default(),
         });
     }
     result.extend(stub::stub_length_findings(project, &items));
@@ -2822,7 +2951,7 @@ pub fn via_in_pad_message(project: &Project, via: &pcbcraft_doc::Via) -> Option<
             let outline: Vec<Point> = pad
                 .outline_points()
                 .into_iter()
-                .map(|v| f.position.offset(v.rotate(-f.rotation)))
+                .map(|v| f.place(v))
                 .collect();
             if outline.len() >= 3 && pcbcraft_geom::point_in_polygon(via.position, &outline) {
                 return Some(format!(
@@ -2856,6 +2985,7 @@ fn via_findings(project: &Project) -> Vec<Finding> {
                 ),
                 objects: vec![via.id],
                 hint: None,
+                markers: FindingMarkers::default(),
             });
         }
         if let Some(message) = via_in_pad_message(project, via) {
@@ -2865,6 +2995,7 @@ fn via_findings(project: &Project) -> Vec<Finding> {
                 message,
                 objects: vec![via.id],
                 hint: None,
+                markers: FindingMarkers::default(),
             });
         }
         if let Some(message) = via_aspect_warning(project, via) {
@@ -2874,6 +3005,7 @@ fn via_findings(project: &Project) -> Vec<Finding> {
                 message,
                 objects: vec![via.id],
                 hint: None,
+                markers: FindingMarkers::default(),
             });
         }
     }
@@ -2899,6 +3031,7 @@ fn via_findings(project: &Project) -> Vec<Finding> {
                     ),
                     objects: vec![a.id, b.id],
             hint: None,
+            markers: FindingMarkers::default(),
         });
             }
         }
@@ -2925,6 +3058,7 @@ fn fab_findings(project: &Project, board: &Board) -> Vec<Finding> {
                     ),
                     objects: vec![track.id],
                     hint: None,
+                    markers: FindingMarkers::default(),
                 });
             }
         }
@@ -2941,6 +3075,7 @@ fn fab_findings(project: &Project, board: &Board) -> Vec<Finding> {
                     ),
                     objects: vec![via.id],
                     hint: None,
+                    markers: FindingMarkers::default(),
                 });
             }
         }
@@ -2958,6 +3093,7 @@ fn fab_findings(project: &Project, board: &Board) -> Vec<Finding> {
                         ),
                         objects: vec![fp.id],
                         hint: None,
+                        markers: FindingMarkers::default(),
                     });
                 }
             }
@@ -2979,6 +3115,7 @@ fn fab_findings(project: &Project, board: &Board) -> Vec<Finding> {
                     ),
                     objects: vec![via.id],
                     hint: None,
+                    markers: FindingMarkers::default(),
                 });
             }
         }
@@ -2999,6 +3136,7 @@ fn fab_findings(project: &Project, board: &Board) -> Vec<Finding> {
                         ),
                         objects: vec![fp.id],
                         hint: None,
+                        markers: FindingMarkers::default(),
                     });
                 }
             }
@@ -3007,26 +3145,16 @@ fn fab_findings(project: &Project, board: &Board) -> Vec<Finding> {
     if let Some(edge) = rules.edge_routed {
         let items = copper(project);
         for a in &items {
-            let edge_dist = if let Some(points) = &a.outline {
-                points
-                    .iter()
-                    .enumerate()
-                    .map(|(i, p)| {
-                        let q = points[(i + 1) % points.len()];
-                        board_edge_distance(board, *p, q)
-                    })
-                    .fold(f64::INFINITY, f64::min)
-                    - a.outline_error
-            } else {
-                board_edge_distance(board, a.start, a.end) - a.radius
-            };
+            let edge_dist = copper_board_edge_threshold(board, a);
             if edge_dist + 1e-6 < edge {
+                let reported = copper_board_edge_report_clearance(board, a, edge_dist);
                 result.push(Finding {
                     code: "copper_to_edge",
                     severity: project.rule_severity("copper_to_edge", "error"),
-                    message: format!("Copper is {:.3} mm from the routed edge", edge_dist),
+                    message: copper_edge_finding_message("routed edge", reported, edge),
                     objects: vec![a.id],
                     hint: None,
+                    markers: FindingMarkers::default(),
                 });
             }
         }
@@ -3059,6 +3187,7 @@ fn fab_findings(project: &Project, board: &Board) -> Vec<Finding> {
                 ),
                 objects: vec![],
                 hint: None,
+                markers: FindingMarkers::default(),
             });
         }
     }
@@ -3088,6 +3217,7 @@ fn fab_findings(project: &Project, board: &Board) -> Vec<Finding> {
                         ),
                         objects: vec![a.id, b.id],
                         hint: None,
+                        markers: FindingMarkers::default(),
                     });
                 }
             }
@@ -3114,6 +3244,7 @@ fn fab_findings(project: &Project, board: &Board) -> Vec<Finding> {
                     ),
                     objects: vec![zone.id],
                     hint: None,
+                    markers: FindingMarkers::default(),
                 });
             }
         }
@@ -3136,6 +3267,7 @@ fn fab_findings(project: &Project, board: &Board) -> Vec<Finding> {
                     ),
                     objects: vec![layer.id],
                     hint: None,
+                    markers: FindingMarkers::default(),
                 });
             }
         }
@@ -4054,6 +4186,44 @@ mod tests {
         });
         p.validate()?;
         assert!(!says_not_drawn(&p), "a label on each pin shows it");
+        Ok(())
+    }
+
+    #[test]
+    fn erc_reports_loose_schematic_wiring_from_a_saved_break() -> Result<(), String> {
+        let mut p = Project::default();
+        p.nets.push(Net {
+            id: 10,
+            name: "3V3".into(),
+            ..Default::default()
+        });
+        p.components.push(library_ic(
+            1,
+            "R1",
+            vec![Pin {
+                number: "1".into(),
+                net: Some(10),
+                offset: Point::new(-5.08, 0.0),
+                direction: Some(0.0),
+                unit: 1,
+                ..Default::default()
+            }],
+        )?);
+        p.drawn_wires.push(pcbcraft_doc::DrawnWire {
+            id: 5,
+            net: Some(10),
+            points: vec![Point::new(22.0, 0.5), Point::new(-4.5, 4.5)],
+        });
+        p.validate()?;
+        let codes: Vec<&str> = erc(&p).iter().map(|f| f.code).collect();
+        assert!(
+            codes.contains(&"wire_loose_end"),
+            "a wire end off the pin is reported: {codes:?}"
+        );
+        assert!(
+            codes.contains(&"pin_not_joined"),
+            "the pin with no visible join is reported: {codes:?}"
+        );
         Ok(())
     }
 
@@ -5126,8 +5296,8 @@ mod tests {
     #[test]
     fn clearance_to_a_chamfered_pad_is_measured_from_the_chamfer_edge() {
         // The pad is a 2 mm square at (10, 10) with its bottom-right corner cut
-        // 0.5 mm along each side. A track leaves diagonally from just outside
-        // that corner: 0.112 mm from the square's corner, 0.466 mm from the cut.
+        // 0.5 mm along each side. The footprint counts y down, so that corner is
+        // at smaller board y. A track leaves diagonally from just outside it: 0.112 mm from the square's corner, 0.466 mm from the cut.
         let mut chamfered = square_pad("chamfered");
         chamfered.chamfer = Some(pcbcraft_library::PadChamfer {
             ratio: 0.25,
@@ -5136,7 +5306,7 @@ mod tests {
                 ..Default::default()
             },
         });
-        let track = (Point::new(11.15, 11.15), Point::new(12.15, 12.15));
+        let track = (Point::new(11.15, 8.85), Point::new(12.15, 7.85));
         assert!(
             shaped_pad_beside_foreign_track(chamfered.clone(), track, 0.2).is_empty(),
             "the cut corner leaves room the bounding square would not"
@@ -5155,7 +5325,7 @@ mod tests {
     #[test]
     fn custom_polygon_pad_clearance_follows_its_notch() {
         // A 2 mm square pad at (10, 10) with a 0.7 mm notch cut from its
-        // upper-right corner.
+        // upper-right corner (smaller y in the footprint, larger on the board).
         let mut l = square_pad("custom");
         l.size = Point::new(0.4, 0.4);
         l.polygon = vec![
@@ -5167,7 +5337,7 @@ mod tests {
             Point::new(-1.0, 1.0),
         ];
         // Track in the notch, 0.4 mm from both inner edges, so 0.3 mm of copper gap.
-        let track = (Point::new(10.7, 9.3), Point::new(10.7, 9.0));
+        let track = (Point::new(10.7, 10.7), Point::new(10.7, 11.0));
         assert!(shaped_pad_beside_foreign_track(l.clone(), track, 0.2).is_empty());
         let tight = shaped_pad_beside_foreign_track(l.clone(), track, 0.35);
         assert!(
@@ -6130,6 +6300,156 @@ mod tests {
         );
         Ok(())
     }
+
+    fn rect_outline_board(clearance: f64) -> Project {
+        let mut p = Project::default();
+        p.board.clearance = clearance;
+        p.board.outline = Some(vec![
+            Point::new(0.0, 0.0),
+            Point::new(60.0, 0.0),
+            Point::new(60.0, 40.0),
+            Point::new(0.0, 40.0),
+        ]);
+        p.nets.push(Net {
+            id: 1,
+            name: "gnd".into(),
+            ..Default::default()
+        });
+        p
+    }
+
+    fn edge_track(p: &mut Project, start: Point, end: Point) {
+        p.board.tracks.push(Track {
+            id: 2,
+            net: 1,
+            start,
+            end,
+            width: 0.2,
+            layer: Layer::Front,
+            arc: None,
+            preserved: pcbcraft_doc::PreservedSource::default(),
+        });
+    }
+
+    #[test]
+    fn board_edge_finding_quotes_overshoot_when_copper_is_past_the_edge() -> Result<(), String> {
+        let mut p = rect_outline_board(0.2);
+        edge_track(&mut p, Point::new(58.0, 20.0), Point::new(62.0, 20.0));
+        p.validate()?;
+        let hit = drc(&p)
+            .into_iter()
+            .find(|f| f.code == "board_edge")
+            .ok_or("track past the edge should fail board_edge")?;
+        assert!(
+            hit.message
+                .contains("Copper reaches 2.100 mm past the board edge"),
+            "message quotes the centreline overshoot past the edge: {}",
+            hit.message
+        );
+        assert!(
+            !hit.message.contains("Copper is -"),
+            "no negative distance in the finding: {}",
+            hit.message
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn board_edge_finding_quotes_polygon_corner_past_the_edge() -> Result<(), String> {
+        let mut p = rect_outline_board(0.2);
+        p.board.footprints.push(Footprint {
+            id: 10,
+            component: 1,
+            position: Point::new(58.5, 20.0),
+            rotation: 0.0,
+            locked: None,
+            side: None,
+            pads: vec![Pad {
+                number: "1".into(),
+                offset: Point::default(),
+                diameter: 4.0,
+                net: Some(1),
+                castellated: None,
+                geometry: Some(pcbcraft_library::FootprintPad {
+                    number: "1".into(),
+                    pad_type: "smd".into(),
+                    shape: "custom".into(),
+                    position: Point::default(),
+                    rotation: 0.0,
+                    size: Point::new(4.0, 4.0),
+                    layers: vec!["F.Cu".into()],
+                    drill: None,
+                    roundrect_ratio: None,
+                    chamfer: None,
+                    polygon: vec![
+                        Point::new(0.0, -2.0),
+                        Point::new(2.0, 0.0),
+                        Point::new(0.0, 2.0),
+                        Point::new(-2.0, 0.0),
+                    ],
+                    raw_source: String::new(),
+                }),
+            }],
+            preserved: pcbcraft_doc::PreservedSource::default(),
+        });
+        let hit = drc(&p)
+            .into_iter()
+            .find(|f| f.code == "board_edge")
+            .ok_or("a diamond corner past the edge should fail board_edge")?;
+        assert!(
+            hit.message.contains("past the board edge"),
+            "polygon corner crossing the edge is past, not touching: {}",
+            hit.message
+        );
+        assert!(
+            !hit.message.contains("touches"),
+            "a corner outside the outline must not read as touching: {}",
+            hit.message
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn board_edge_finding_says_touching_instead_of_negative_zero() -> Result<(), String> {
+        let mut p = rect_outline_board(0.2);
+        edge_track(&mut p, Point::new(59.8, 20.0), Point::new(59.9, 20.0));
+        p.validate()?;
+        let hit = drc(&p)
+            .into_iter()
+            .find(|f| f.code == "board_edge")
+            .ok_or("copper flush to the edge should fail board_edge")?;
+        assert_eq!(hit.message, "Copper touches the board edge");
+        Ok(())
+    }
+
+    #[test]
+    fn board_edge_finding_states_required_clearance_when_copper_is_inside() -> Result<(), String> {
+        let clearance = 0.2;
+        let mut p = rect_outline_board(clearance);
+        edge_track(&mut p, Point::new(59.7, 20.0), Point::new(59.8, 20.0));
+        p.validate()?;
+        let hit = drc(&p)
+            .into_iter()
+            .find(|f| f.code == "board_edge")
+            .ok_or("copper inside but too close should fail board_edge")?;
+        assert!(
+            hit.message.contains("is required"),
+            "message quotes the clearance rule: {}",
+            hit.message
+        );
+        assert!(
+            !hit.message.starts_with("Copper is -"),
+            "inside clearance stays non-negative: {}",
+            hit.message
+        );
+        assert!(
+            hit.message.contains(&format!("{clearance:.3}")),
+            "required clearance appears in the message: {}",
+            hit.message
+        );
+        Ok(())
+    }
+
     #[test]
     fn cut_on_the_traced_board_edge_is_not_off_board() {
         let mut p = drawn_layer(
@@ -7347,11 +7667,12 @@ mod pour_tests {
             message: "gap".into(),
             objects: vec![1],
             hint: Some("Widen the copper gap or move one object.".into()),
+            markers: FindingMarkers::default(),
         };
         let without_hint = finding(
             "board_edge",
             "error".into(),
-            "Copper is 0.1 mm from the board edge".into(),
+            "Copper is 0.100 mm from the board edge; 0.200 mm is required".into(),
             vec![2],
         );
         let with_json = to_value(&with_hint).map_err(|e| e.to_string())?;

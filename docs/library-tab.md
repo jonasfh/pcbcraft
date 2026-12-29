@@ -22,10 +22,12 @@ of the Schematic and Layout tabs for finding and placing parts. Issues #695, #69
 | Page | Shows |
 | --- | --- |
 | Overview | Symbol, footprint and 3D previews, key parameters, lifecycle and compliance, description. A value no source gave reads "Not listed". |
-| Datasheet | The datasheet link (opens in your browser), the details known for the part, and the ratings and dimensions read from the datasheet when the project holds an extraction for it. Pressing one opens the datasheet window on its page and flashes the spot it came from; the window opens only a PDF saved on this computer. A value with no recorded place has its button off and says so in its tooltip. |
+| Datasheet | The datasheet link (opens in your browser on native builds), the details known for the part, and the ratings and dimensions read from the datasheet when the project holds an extraction for it. Pressing one opens the datasheet window on its page and flashes the spot it came from. On native builds the window opens only a local PDF file; in the browser build see the paragraph below for drops, link-out and cached copies. A value with no recorded place has its button off and says so in its tooltip. |
 | Vendors | Supplier, SKU, stock and price breaks from cached answers, each with the date it was taken, and the Sources card. |
 | 3D model | The part on a small board in the board renderer, the model file, offset, rotation and scale, and the pads drawn over the model's outline. |
 | Edit | The symbol and footprint editor of the Libraries page, a pin map that shows which footprint pad each symbol pin reaches, and a Pad assignments card with a pad picker for every pin and a role picker for every pad. |
+
+In the browser build, dropping a PDF opens the floating reader pane on page one. Dropping on a blocked http(s) link while the library datasheet reader shows link-out attaches the file to that link when page storage has room. Attached copies share page storage with design recovery (about 3 MiB of encoded blob budget, LRU eviction, and browser save may evict or clear them when recovery needs the space); **Clear saved copy** forgets the attachment and shows the link again. Saving a large design may clear saved copies so the design can still be recovered. If recovery still cannot be stored, saved copies are put back. PDFs over 25 MiB are refused before parsing on web open paths.
 
 ## Prices come from cached answers
 
@@ -77,7 +79,7 @@ Without one the part goes on Main.
 
 ## Your own distributor keys
 
-Below the part search the Library dock has one key card per distributor: Digi-Key, Mouser,
+Library > Sources has one key card per distributor: Digi-Key, Mouser,
 element14, LCSC and JLCPCB. A card
 lists the steps to make a developer key on that site and has the fields it needs: a client id and a
 client secret for Digi-Key, an API key for Mouser, an API key and a regional store id for element14,
@@ -85,7 +87,8 @@ an API key and secret for LCSC, and an app id, access key and secret key for JLC
 vendors review each application before they grant access, and these sources have been checked against
 recorded answers only. JLCPCB looks up its part codes (such as C1525), not keywords. Secret fields are masked. In the desktop app, with no key
 stored, the Digi-Key card starts open and the others wait for a click. In the web app every card starts
-closed, so the part list stays in view; click a card title to open it.
+closed; click a card title to open it. The Library dock has no key fields. With no key stored it has one
+button, Add distributor key, which opens that page.
 
 - Save key keeps the values on this computer through the key store in
   `crates/library/src/credentials.rs`: the system keychain, or a plain file in the settings folder
@@ -94,12 +97,15 @@ closed, so the part list stays in view; click a card title to open it.
 - Test key runs one search with the typed values and shows Connected, or the reason the key was
   rejected. It saves nothing.
 - Remove key deletes the values and returns the card to its first state.
+- A distributor with a stored key has a row in the sources table with an On switch and its state. A
+  distributor that is off is not asked. Saving or removing its key switches it on again.
+- Keys stored by an earlier version are read from the same place, so nothing is entered again.
 - The card is drawn by `crates/ui-egui/src/distributors.rs`. The desktop app gives the window its
   HTTPS client and key store in `apps/pcbcraft/src/distributor_http.rs`.
 
 ## Searching distributors
 
-With a key stored, the part search in the dock also asks that distributor. Its cards are listed first
+With a key stored and its switch on, the part search in the dock also asks that distributor. Its cards are listed first
 and name it as their source, with stock and the first price break. Every part in an answer has its
 own card.
 
@@ -126,7 +132,7 @@ request straight to the distributor; no other server sees the key. The key is ke
 browser's storage for this site, where any script of the page can read it, and the key card says so.
 
 element14, LCSC and JLCPCB do not answer a web page, so the web app offers no search and no key
-card for them in the dock. The Sources page of the Library tab says so under each name.
+card for them. The Sources page of the Library tab says so under each name.
 
 The dock asks through one route (`HttpClient` in `crates/library/src/http_client.rs`). The desktop
 client is one route and the page's own fetch (`crates/library/src/web_http.rs`) is another, so a
