@@ -351,8 +351,9 @@ impl App {
         if self.tab == Tab::Pcb
             && let Some(i) = self.outline_ui.corner()
         {
-            self.outline_ui.clear_pick();
-            self.shape_remove_corner(i);
+            if self.shape_remove_corner(i) {
+                self.outline_ui.clear_pick();
+            }
             return true;
         }
         false
@@ -387,7 +388,7 @@ impl App {
         matches!(part, Some(CutoutHandle::Corner(_)))
     }
 
-    /// Arrow keys move the picked side and Escape drops a drag.
+    /// Arrow keys move the picked side when the keyboard cursor is off; Escape drops a drag.
     pub(crate) fn shape_keys(&mut self, ctx: &egui::Context) {
         if self.command_open || self.prefs_ui.open {
             return;
@@ -416,6 +417,9 @@ impl App {
             self.outline_ui.cancel_drag();
         }
         if step == (0.0, 0.0) || self.tab != Tab::Pcb {
+            return;
+        }
+        if self.key_cursor.is_some() {
             return;
         }
         let delta = Point::new(step.0, step.1);
