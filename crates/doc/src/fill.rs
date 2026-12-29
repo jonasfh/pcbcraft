@@ -601,8 +601,8 @@ impl Keepout {
 ///   test of both.
 ///
 /// # Dependencies
-/// - `crates/doc/src/fill.rs` (`items`) builds the list; `crates/doc/src/lib.rs`
-///   (`Project::via_span_layers`) decides which vias reach the layer.
+/// - `crates/doc/src/fill.rs` (`items`) builds the list.
+/// - `crates/doc/src/lib.rs` (`Project::via_span_layers`) decides which vias reach the layer.
 ///
 /// # Do not
 /// - Use this to edit the board; it reports, it never changes the document.
@@ -844,7 +844,7 @@ pub fn pad_exports_on_layer(
 ///   constant is the second layer, not the bottom.
 ///
 /// # Dependencies
-/// - `crates/doc/src/lib.rs` for `Footprint::board_side` and `Project::copper_layer_count`.
+/// - crates/doc/src/lib.rs for `Footprint::board_side` and `Project::copper_layer_count`
 fn pad_reaches(project: &Project, footprint: &Footprint, pad: &Pad, layer: Layer) -> bool {
     let through = match pad.geometry.as_ref() {
         None => false,
@@ -866,9 +866,7 @@ fn pad_reaches(project: &Project, footprint: &Footprint, pad: &Pad, layer: Layer
 fn pad_items(footprint: &Footprint) -> Vec<(Id, Pad, f64, Point, Piece)> {
     let mut result = Vec::new();
     for pad in &footprint.pads {
-        let Some(piece) = piece_of(&pad.outline_points(), |point| {
-            footprint.position.offset(point.rotate(-footprint.rotation))
-        }) else {
+        let Some(piece) = piece_of(&pad.outline_points(), |point| footprint.place(point)) else {
             continue;
         };
         let at = footprint
@@ -954,11 +952,7 @@ fn rule_area_keepout_piece(project: &Project, area: &RuleArea) -> Option<Piece> 
             .find(|f| f.component == component.id)?;
         corners
             .iter()
-            .map(|corner| {
-                footprint
-                    .position
-                    .offset(corner.rotate(-footprint.rotation))
-            })
+            .map(|corner| footprint.place(*corner))
             .collect()
     } else {
         corners.to_vec()

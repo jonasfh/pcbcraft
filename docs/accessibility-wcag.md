@@ -19,9 +19,12 @@ Sources: W3C WCAG 2.2 Recommendation and the W3C WCAG2ICT 2.2 Note, retrieved
 2026-10-29. Code on `main` was read for this table. Status words:
 
 - **Met**: confirmed from code, tests or the platform default.
-- **Gap**: a confirmed miss, with an open issue, except 1.4.12.
+- **Gap**: a confirmed miss with an open issue on the fork tracker.
 - **Audit**: a test or a person still has to check it.
 - **Not applicable**: the app has no such content.
+- **Accepted limitation**: the criterion still applies but the toolkit cannot meet it; 1.4.12 only.
+
+`cargo xtask docs check` fails when a Gap row has no issue link, when 1.4.12 is not Accepted limitation, or when any other SC uses Accepted limitation.
 
 The canvas cannot meet 1.1.1 or 2.1.1 in full until objects are exposed (#131)
 and keyboard editing lands (#132).
@@ -48,7 +51,7 @@ and keyboard editing lands (#132).
 | 1.4.5 Images of Text | AA | Met | Yes | Canvas, docks | Labels are real text. The canvas draws vector text. | none | none |
 | 1.4.10 Reflow | AA | Gap | Yes | Docks, dialogs, browser build | The board canvas is a two-dimensional view, which the criterion exempts. | Docks and dialogs still need a 320 point width audit. | [#217](https://github.com/wdunn001/pcbcraft/issues/217) |
 | 1.4.11 Non-text Contrast | AA | Audit | Yes | Focus ring, icons, canvas | Theme parts are checked at 3:1. A 2 point focus ring is painted. | Focus ring, icons and canvas selection still need the contrast issue on every theme. | [#193](https://github.com/wdunn001/pcbcraft/issues/193) |
-| 1.4.12 Text Spacing | AA | Gap | Yes | Desktop window, browser build | The toolkit draws its own line and letter spacing. | Accepted limitation of the toolkit. Revisit at a text engine change. | none |
+| 1.4.12 Text Spacing | AA | Accepted limitation | Yes | Desktop window, browser build | The toolkit draws its own line and letter spacing. | No user override for line height or letter spacing. Revisit at a text engine change. | none |
 | 1.4.13 Content on Hover or Focus | AA | Audit | Yes | Tooltips | Every control has a tooltip. | Hoverable, dismissible and persistent tooltip behaviour still needs a test. | [#197](https://github.com/wdunn001/pcbcraft/issues/197), [#198](https://github.com/wdunn001/pcbcraft/issues/198) |
 | 2.1.1 Keyboard | A | Gap | Yes | Desktop window, canvas | Shortcuts exist for tools and file actions. Tab reaches named controls. On the Layout tab a keyboard cursor routes pad to pad and arrows move the selected part. | Adding track corners and editing the schematic canvas without a pointer are still missing. | [#132](https://github.com/wdunn001/pcbcraft/issues/132) |
 | 2.1.2 No Keyboard Trap | A | Audit | Yes | Dialogs, text boxes | The accessibility gate fails on a Tab trap. | Dialogs still need a person to leave them with Tab or Esc. | [#134](https://github.com/wdunn001/pcbcraft/issues/134) |
@@ -86,7 +89,7 @@ and keyboard editing lands (#132).
 | 4.1.2 Name, Role, Value | A | Gap | Yes | Desktop window, browser build, canvas buttons | AccessKit is compiled in. The e2e walk fails on an unnamed interactive node. Canvas icon buttons have names. | Canvas objects still have no name or role. | [#131](https://github.com/wdunn001/pcbcraft/issues/131), [#216](https://github.com/wdunn001/pcbcraft/issues/216) |
 | 4.1.3 Status Messages | AA | Met | Yes | Status line, tours, browser loading view | The status line is a polite live region. Tour counters use the same live role. The browser loading view uses `role="status"`. | none | none |
 
-Every Gap row names an open issue, except 1.4.12.
+Every Gap row names an open issue.
 
 ## 2.5.7 Dragging alternatives
 
@@ -107,7 +110,7 @@ this issue covers. Workbench docking of the main tabs is tracked in [#203](https
 WCAG talks about browsers. The desktop app uses these platform equivalents.
 
 - **Screen reader.** The desktop build compiles the AccessKit adapter. Narrator on Windows and VoiceOver on macOS can read named controls. Linux screen reader support is not claimed. Nothing is sent until a screen reader asks. Headless tests turn AccessKit on and read `FullOutput.platform_output.accesskit_update`.
-- **High contrast, reduced motion, text scale.** egui does not read those OS settings by itself. The app reads a Linux reduce-motion hint for a new profile, offers Reduce motion in Settings, and scales the interface from 75 to 200 percent. A high-contrast theme is still #133.
+- **High contrast, reduced motion, text scale.** egui does not read those OS settings by itself. For a new profile the app reads Linux `enable-animations` through gsettings, macOS `reduceMotion` through defaults, and on Windows the client-area animation bit of `UserPreferencesMask` through reg query. The browser build follows `prefers-reduced-motion`. Reduce motion can still be set in Settings, and the interface scales from 75 to 200 percent. A high-contrast theme is still #133.
 - **Keyboard focus.** egui keeps focus. The app paints a ring on the focused control. Dialogs that already call `request_focus` keep that call. The workbench tab walk in `crates/ui-egui/src/e2e/workbench.rs` checks that focus is not fully hidden under a higher layer.
 
 ## Browser build

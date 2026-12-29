@@ -1,20 +1,21 @@
 //! PCBCraft Open and Save against cloud storage through CollabCraft.
 //!
-//! The pages are `craft_ui::cloud`. This file holds what only PCBCraft can answer:
-//! document bytes, dirty state and shell hooks.
+//! The pages are `craft_ui::cloud` and the share dialog is `craft_ui::share`.
+//! This file holds what only PCBCraft can answer: document bytes, dirty state
+//! and shell hooks.
 
 pub use craft_cloud::{Capability, Entry, EntryKind};
 pub use craft_ui::cloud::{
     Account, Busy, CloudApp, CloudBackend, CloudFiles, Conflict, CopyFormat, Destination,
     DocumentKind, Event, Fault, Folder, GitView, Job, Link, Origin, Post, Source, UNAVAILABLE,
     available, browse, can_converse, conflict_modal, destination_name, has_target, link,
-    load_shared, open_entry, open_page, origin, parent_of, prefers_cloud, progress, pump,
-    reload_active, save, save_as, save_page, share_button, shares, sign_in, sign_out, start, who,
-    work_together,
+    open_entry, open_page, origin, parent_of, prefers_cloud, progress, pump, reload_active, save,
+    save_as, save_page, share_button, shares, sign_in, sign_out, start, who,
 };
 
 use std::collections::HashMap;
 
+use craft_ui::share::{ShareBackend, ShareDialog, ShareLabels};
 use egui::{Color32, Painter, Rect, Stroke, StrokeKind, pos2};
 use pcbcraft_io::{OpenKind, open_document, save_bytes};
 
@@ -58,6 +59,15 @@ pub fn copies() -> Vec<CopyFormat> {
     Vec::new()
 }
 
+/// The service base URL: the first non-blank cloud variable, in one order for every caller.
+pub fn service_url_from(read: impl Fn(&str) -> Option<String>) -> Option<String> {
+    ["COLLABCRAFT_URL", "PCBCRAFT_CLOUD_URL", "CRAFT_CLOUD_URL"]
+        .into_iter()
+        .filter_map(read)
+        .map(|value| value.trim().to_owned())
+        .find(|value| !value.is_empty())
+}
+
 fn service_host() -> String {
     #[cfg(target_arch = "wasm32")]
     {
@@ -67,13 +77,10 @@ fn service_host() -> String {
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
-        ["PCBCRAFT_CLOUD_URL", "CRAFT_CLOUD_URL", "COLLABCRAFT_URL"]
-            .into_iter()
-            .filter_map(|key| std::env::var(key).ok())
-            .map(|value| value.trim().trim_end_matches('/').to_owned())
-            .find(|value| !value.is_empty())
+        service_url_from(|key| std::env::var(key).ok())
             .map(|value| {
                 value
+                    .trim_end_matches('/')
                     .trim_start_matches("https://")
                     .trim_start_matches("http://")
                     .to_owned()
@@ -96,6 +103,84 @@ pub fn save_window(app: &mut App, ctx: &egui::Context) {
             }
         });
     app.cloud_save_window = open;
+}
+
+/// The share dialog's words from the catalog.
+pub(crate) fn share_labels() -> ShareLabels {
+    ShareLabels {
+        title: t!("cloud.share.title"),
+        share: t!("cloud.share.share"),
+        send: t!("cloud.share.share"),
+        shared_with: t!("cloud.share.shared_with"),
+        recipients: t!("cloud.share.recipients"),
+        recipient_hint: t!("cloud.share.recipient_hint"),
+        save_first: t!("cloud.share.save_first"),
+        ..Default::default()
+    }
+}
+
+impl App {
+    /// Attach the cloud and share services and look up the account. Until this
+    /// runs, no cloud control is shown.
+    pub fn with_cloud_service(
+        mut self,
+        cloud: impl CloudBackend + 'static,
+        share: impl ShareBackend + 'static,
+    ) -> Self {
+        self.cloud.connect(cloud);
+        self.share.connect(share);
+        start(&mut self);
+        self
+    }
+
+    /// Cloud entry id for the open design, when it is stored in the cloud.
+    pub(crate) fn cloud_share_document_id(&self) -> Option<&str> {
+        self.cloud
+            .origins
+            .get(&self.design_uid)
+            .filter(|origin| !origin.entry.id.is_empty())
+            .map(|origin| origin.entry.id.as_str())
+    }
+
+    /// The open design was replaced by one from elsewhere. A new uid leaves the
+    /// old cloud entry behind, so Save can never write this design over it.
+    pub(crate) fn cloud_document_replaced(&mut self) {
+        let old = self.design_uid;
+        self.cloud.origins.remove(&old);
+        self.cloud_sent.remove(&old);
+        self.design_uid = self.design_uid.saturating_add(1).max(1);
+    }
+
+    /// Open the share dialog on the open cloud document.
+    pub(crate) fn open_share_dialog(&mut self) {
+        let Some(id) = self.cloud_share_document_id().map(str::to_owned) else {
+            return;
+        };
+        let name = self.project.name.clone();
+        self.share.open(&id, &name);
+    }
+
+    /// Draw the share dialog, with its recipient field named for screen readers.
+    pub(crate) fn share_frame(&mut self, ctx: &egui::Context) {
+        self.share.show(ctx);
+        if self.share.is_open() {
+            ctx.accesskit_node_builder(ShareDialog::query_field_id(), |node| {
+                node.set_label(t!("cloud.share.recipients"));
+            });
+        }
+    }
+
+    /// Account badge when a service is wired, else whoever shares the room.
+    pub(crate) fn cloud_title_bar(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            if self.cloud.available() {
+                who(self, ui);
+            }
+            if self.presence_bar.shared() {
+                crate::presence_bar::show_presence(ui, &mut self.presence_bar);
+            }
+        });
+    }
 }
 
 impl CloudApp for App {
@@ -122,7 +207,7 @@ impl CloudApp for App {
     fn open_bytes(&mut self, name: &str, bytes: Vec<u8>) -> Result<Option<u64>, String> {
         let kind = open_document(&bytes, name)?;
         let OpenKind::Project(mut project) = kind else {
-            return Err(t!("webfs.not_a_design", name = name));
+            return Err(t!("cloud.open.not_a_design", name = name));
         };
         let stem = std::path::Path::new(name)
             .file_stem()
@@ -142,7 +227,7 @@ impl CloudApp for App {
         self.select(None);
         self.path = name.to_owned();
         self.saved_revision = Some(self.revision);
-        self.design_uid = self.design_uid.saturating_add(1).max(1);
+        self.cloud_document_replaced();
         self.assistant_design_opened("open");
         self.needs_fit = true;
         self.files_home.error.clear();
@@ -304,6 +389,96 @@ mod tests {
                 .is_some_and(|a| a.provider_linked)
         );
         Ok(())
+    }
+
+    #[test]
+    fn the_first_set_cloud_variable_wins() {
+        let set = [("PCBCRAFT_CLOUD_URL", "b"), ("COLLABCRAFT_URL", " a ")];
+        let read = |key: &str| {
+            set.iter()
+                .find(|(k, _)| *k == key)
+                .map(|(_, v)| (*v).to_owned())
+        };
+        assert_eq!(service_url_from(read), Some("a".to_owned()));
+        assert_eq!(service_url_from(|_| Some("  ".to_owned())), None);
+    }
+
+    #[test]
+    fn replacing_the_open_document_does_not_grow_cloud_origins() -> Result<(), String> {
+        use craft_cloud::{Entry, EntryKind};
+        use craft_ui::cloud::Origin;
+
+        let (mut app, _) = wired();
+        let file = Entry {
+            id: "mine/a.pcbcraft".into(),
+            room: "room:mine/a.pcbcraft".into(),
+            name: "a.pcbcraft".into(),
+            path: "/mine/a.pcbcraft".into(),
+            kind: EntryKind::File,
+            size: None,
+            modified: None,
+            mime: None,
+            etag: None,
+            writable: true,
+            shared_by: None,
+        };
+        app.cloud
+            .origins
+            .insert(app.design_uid, Origin { entry: file });
+        for _ in 0..10 {
+            app.cloud_document_replaced();
+        }
+        if app.cloud.origins.is_empty() {
+            return Ok(());
+        }
+        Err(format!(
+            "replacing the document should drop stale cloud origins, still have {}",
+            app.cloud.origins.len()
+        ))
+    }
+
+    #[test]
+    fn opening_cloud_bytes_repeatedly_does_not_grow_cloud_origins() -> Result<(), String> {
+        use craft_cloud::{Entry, EntryKind};
+        use craft_ui::cloud::Origin;
+
+        let mut app = crate::App::create(
+            pcbcraft_mcp::shared(pcbcraft_engine::Session::default()),
+            crate::Preferences::default(),
+            None,
+            None,
+        );
+        app.tool_call(
+            "component.add",
+            json!({"kind":"resistor","position":{"x":1.0,"y":2.0}}),
+        );
+        let uid = app.design_uid;
+        let bytes = CloudApp::encode(&mut app, uid, Destination::new("cloud.pcbcraft"))?;
+        for round in 0..10u64 {
+            let opened = CloudApp::open_bytes(&mut app, "cloud.pcbcraft", bytes.clone())?
+                .ok_or_else(|| "open_bytes should return a new design uid".to_string())?;
+            let file = Entry {
+                id: format!("mine/{round}.pcbcraft"),
+                room: format!("room:mine/{round}.pcbcraft"),
+                name: format!("{round}.pcbcraft"),
+                path: format!("/mine/{round}.pcbcraft"),
+                kind: EntryKind::File,
+                size: None,
+                modified: None,
+                mime: None,
+                etag: None,
+                writable: true,
+                shared_by: None,
+            };
+            app.cloud.origins.insert(opened, Origin { entry: file });
+        }
+        if app.cloud.origins.len() == 1 {
+            return Ok(());
+        }
+        Err(format!(
+            "each cloud open should drop the previous origin, still have {}",
+            app.cloud.origins.len()
+        ))
     }
 
     #[test]

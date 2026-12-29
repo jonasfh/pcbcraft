@@ -94,6 +94,12 @@ impl App {
     /// the fabrication minimums with a margin.
     pub(crate) fn via_default_size(&self, net: Id) -> (f64, f64) {
         let class = self.project.net_class(net);
+        if let Some((diameter, drill)) = self.project.rivet_via_size() {
+            return (
+                class.and_then(|c| c.via_diameter).unwrap_or(diameter),
+                class.and_then(|c| c.via_drill).unwrap_or(drill),
+            );
+        }
         let rules = self.project.board.rules.as_ref();
         let drill = class
             .and_then(|c| c.via_drill)
@@ -252,7 +258,7 @@ impl App {
                 let ring: Vec<Point> = pad
                     .outline_points()
                     .into_iter()
-                    .map(|q| f.position.offset(q.rotate(-f.rotation)))
+                    .map(|q| f.place(q))
                     .collect();
                 if ring.len() < 3 {
                     continue;
@@ -393,7 +399,7 @@ impl App {
                     }
                 })
                 .response
-                .named("Via net")
+                .named(&t!("a11y.via_net"))
                 .on_hover_text(t!("via_tool.net.tip"));
         });
         let allowed: Vec<(u8, u8)> = self
@@ -428,7 +434,7 @@ impl App {
                     }
                 })
                 .response
-                .named("Via type")
+                .named(&t!("via_tool.type"))
                 .on_hover_text(t!("via_tool.type.tip"));
         });
         let name = |i: u8| {
@@ -461,7 +467,7 @@ impl App {
                         }
                     })
                     .response
-                    .named("Via layers")
+                    .named(&t!("a11y.via_layers"))
                     .on_hover_text(t!("via_tool.span.tip"));
                 if let Some(s) = pick {
                     self.via_tool.span = (s != (0, last)).then_some(s);
@@ -486,7 +492,7 @@ impl App {
                     3,
                 ))
                 .on_hover_text(t!("via_tool.size.tip"))
-                .named("Via size");
+                .named(&t!("a11y.via_size"));
             if r.changed() {
                 self.via_tool.diameter = Some(diameter);
                 if drill >= diameter {
@@ -505,7 +511,7 @@ impl App {
                     3,
                 ))
                 .on_hover_text(t!("via_tool.drill.tip"))
-                .named("Via drill");
+                .named(&t!("analyze.classes.props_via_drill"));
             if r.changed() {
                 self.via_tool.drill = Some(drill);
             }

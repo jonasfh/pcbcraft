@@ -1,7 +1,7 @@
 //! What the browser build cannot do, and how it says so.
 //!
 //! The wasm build has no disk to open from or save to. The design lives in memory and a
-//! copy of it is written to page storage (`store_recovery` in `lib.rs`), which the web
+//! copy of it is written to page storage (`store_recovery` in `browser_recovery.rs`), which the web
 //! entry point reads back after a reload. Instead of failing inside the engine, the
 //! some export commands are stopped here and the status strip says they cannot be used yet.
 //! Open and Save are not refused: they go through the project host (`webfs.rs`).
@@ -35,3 +35,15 @@ pub(crate) fn refusal() -> String {
 pub(crate) fn start_message() -> String {
     pcbcraft_text::Catalog::english().get("web.limits")
 }
+
+mod datasheet_browser_store;
+pub(crate) use datasheet_browser_store::{
+    browser_cache_message, clear_datasheet_cache, load_by_url, remove_by_url,
+    restore_datasheet_cache, snapshot_datasheet_cache, store_pdf, url_cache_entry_present,
+    yield_storage_for_recovery,
+};
+#[cfg(test)]
+pub(crate) use datasheet_browser_store::{
+    clear_test_page_store, load_by_digest, test_datasheet_cache_blob_keys,
+    test_datasheet_cache_keys, use_test_page_store,
+};

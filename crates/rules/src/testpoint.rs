@@ -5,6 +5,7 @@ use pcbcraft_geom::Point;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::Finding;
+use crate::FindingMarkers;
 
 /// Default minimum probe contact diameter when the project names no parameter.
 pub const DEFAULT_PROBE_MIN_PAD_MM: f64 = 0.8;
@@ -135,7 +136,7 @@ pub fn probe_sites(project: &Project) -> Result<Vec<ProbeSite>, String> {
             if !tht && !test_part {
                 continue;
             }
-            let world = f.position.offset(pad.offset.rotate(-f.rotation));
+            let world = f.place(pad.offset);
             if !world.x.is_finite() || !world.y.is_finite() {
                 return Err("pad position is not a number".into());
             }
@@ -259,6 +260,7 @@ pub fn coverage_findings(project: &Project) -> Vec<Finding> {
             ),
             objects: vec![net],
             hint: None,
+            markers: FindingMarkers::default(),
         })
         .collect()
 }

@@ -47,6 +47,7 @@ mod distributors;
 mod draw_target;
 mod drill_table;
 mod editing;
+mod fiber_laser_ui;
 mod file_dialogs;
 mod files_home;
 mod finding_set;
@@ -68,7 +69,12 @@ mod library;
 mod library_builtin;
 mod library_collection_file;
 mod library_dock;
+mod library_dock_header;
+mod library_dock_led_tvs;
+mod library_dock_network;
+mod library_dock_part;
 mod library_dock_passive;
+mod library_dock_polar_cap;
 mod library_dock_series;
 mod library_drop;
 mod library_online;
@@ -76,6 +82,8 @@ mod library_online_update;
 mod library_quality;
 mod library_rank;
 mod library_workspace;
+mod manufacture_coverage;
+mod mcu_pin_table;
 mod minimap;
 mod mixed_line;
 mod model_transform;
@@ -103,6 +111,7 @@ mod probe_tool;
 mod project_settings;
 mod project_status;
 mod properties;
+mod protocol_template_dialog;
 mod reference_panel;
 mod route_drag;
 mod rule_profiles;
@@ -116,7 +125,10 @@ mod sheet_lit;
 mod sheet_rows;
 mod sheet_shape_tool;
 mod sheet_text_tool;
+#[cfg(feature = "shots")]
+mod shots;
 mod showcase;
+mod si_findings;
 mod sources;
 mod sourcing_panel;
 mod stack_view;
@@ -146,7 +158,7 @@ use pcbcraft_doc::{Id, PanelSeparation, PinRef, Project, TEMPLATES};
 use pcbcraft_geom::Point;
 use pcbcraft_mcp::SharedSession;
 use pcbcraft_text::t;
-#[cfg(test)]
+#[cfg(any(test, feature = "shots"))]
 use std::collections::BTreeMap;
 use std::collections::HashMap;
 use targets::TapButton;
@@ -205,9 +217,8 @@ fn start_tile(
         job.halign = egui::Align::Center;
         ui.painter().layout_job(job)
     };
-    let mut title_font = egui::TextStyle::Button.resolve(ui.style());
-    title_font.size = 16.0;
-    let small_font = egui::TextStyle::Small.resolve(ui.style());
+    let title_font = crate::fonts::Role::Title.font();
+    let small_font = crate::fonts::Role::Caption.font();
     let title_color = ui.visuals().widgets.inactive.fg_stroke.color;
     let title_galley = centred(title, title_font, title_color);
     let desc_galley = description.map(|d| centred(d, small_font, muted));
@@ -247,11 +258,7 @@ fn start_tile(
 
 /// Render the empty-state line for catalog key `key` in the small muted style.
 fn empty_state(ui: &mut egui::Ui, key: &str, muted: egui::Color32) {
-    ui.label(
-        egui::RichText::new(pcbcraft_text::lookup(key, &[]))
-            .small()
-            .color(muted),
-    );
+    ui.label(crate::fonts::caption(pcbcraft_text::lookup(key, &[])).color(muted));
 }
 
 /// Help copy shown under the inspector's editable fields. Each line names
@@ -267,8 +274,7 @@ const FIELD_HELP_CUTOUT: &str = "field_help.cutout";
 /// Show the help line for catalog key `key` under an inspector field.
 fn field_help(ui: &mut egui::Ui, key: &str, muted: egui::Color32) {
     ui.label(
-        egui::RichText::new(pcbcraft_text::lookup(key, &[]))
-            .small()
+        crate::fonts::caption(pcbcraft_text::lookup(key, &[]))
             .color(muted)
             .weak(),
     );
@@ -336,6 +342,11 @@ fn shortcut_rows() -> Vec<(String, String, String)> {
         (
             t!("shortcut.keys.shift_click"),
             t!("shortcut.add_an_object_to_the"),
+            t!("shortcut.context.canvas"),
+        ),
+        (
+            t!("shortcut.keys.ctrl_click"),
+            t!("shortcut.add_or_remove_an_object"),
             t!("shortcut.context.canvas"),
         ),
         (
@@ -823,11 +834,31 @@ enum Tab {
     Board3d,
     Analyze,
     Rules,
-    Checks,
     Settings,
     PlotFiles,
     Library,
 }
+
+/// A View menu entry that switches tabs or opens the Findings sheet.
+enum ViewMenuAct {
+    Tab(Tab),
+    Findings,
+}
+
+/// Rejects `--tab` values that no longer map to a page.
+///
+/// # Rules
+/// Findings live in the bottom sheet; use `--tab pcb` with `--sheet` instead of `--tab checks`.
+/// `App::create` still maps `checks` to Layout with the Findings sheet for non-CLI launchers.
+pub fn reject_retired_startup_tab(tab: Option<&str>) -> Result<(), String> {
+    if tab == Some("checks") {
+        return Err(
+            "the checks page is gone: open Layout and use --sheet for the Findings panel".into(),
+        );
+    }
+    Ok(())
+}
+
 /// What the board canvas draws at each pad centre.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Default)]
 enum PadLabels {
@@ -898,6 +929,13 @@ fn is_character_shortcut_key(key: egui::Key) -> bool {
             | egui::Key::Plus
             | egui::Key::Equals
             | egui::Key::Backslash
+            | egui::Key::IntlBackslash
+            | egui::Key::Questionmark
+            | egui::Key::Colon
+            | egui::Key::Pipe
+            | egui::Key::Exclamationmark
+            | egui::Key::OpenCurlyBracket
+            | egui::Key::CloseCurlyBracket
     )
 }
 
@@ -1392,6 +1430,10 @@ impl Camera {
     }
 }
 pub use assistant::Host;
+pub use motion::{
+    ReducedMotionReaderGuard, clear_reduced_motion_reader, reduced_motion_reader_scope,
+    set_reduced_motion_reader,
+};
 /// The application window: one shared project, tabs, tools and inspectors.
 ///
 /// # Rules
@@ -1465,6 +1507,12 @@ pub struct App {
     track_width: f64,
     chamfer_size: f64,
     impedance_ui: impedance_panel::ImpedanceUi,
+    /// Last signal-integrity finding opened from the sheet, for overlays and Properties.
+    si_focus: Option<si_findings::SiFocus>,
+    /// Project path when `si_focus` was set; overlays clear when the path changes.
+    si_focus_path: String,
+    /// Skips clearing `si_focus` while `focus_signal_integrity_finding` selects a track.
+    si_focus_guard: bool,
     stitch_spacing: f64,
     pair_a: Id,
     pair_b: Id,
@@ -1530,6 +1578,8 @@ pub struct App {
     net_editor: Option<pcbcraft_doc::Id>,
     pin_pick: Option<String>,
     net_draft: Option<(pcbcraft_doc::Id, String)>,
+    /// The power symbol the wire being drawn started on, when not on a pin.
+    wire_from_port: Option<pcbcraft_doc::Label>,
     net_split_prompt: Option<properties::NetSplitPrompt>,
     net_join_prompt: Option<properties::NetJoinPrompt>,
     wire_route: Vec<Point>,
@@ -1563,6 +1613,8 @@ pub struct App {
     renumber_open: bool,
     /// The Rules and checks window, opened from the Edit menu.
     rules_dialog: rules_dialog::State,
+    /// Apply protocol template for nets picked in the Layers tree.
+    protocol_template: protocol_template_dialog::State,
     setup_wizard: setup_wizard::State,
     /// Left edge of the central page, so tests can check text keeps its margin.
     page_left: f32,
@@ -1582,6 +1634,8 @@ pub struct App {
     /// The symbol corner handle being dragged, and the part it belongs to.
     symbol_resize: Option<symbol_resize::SymbolGrab>,
     drag_offset: Point,
+    /// The last drag preview, by revision, dragged object and position.
+    drag_cache: Option<(u64, Id, Point, Project)>,
     cursor: Option<Point>,
     /// Grid-step pointer on the board tab when the person routes without a mouse.
     key_cursor: Option<Point>,
@@ -1668,7 +1722,7 @@ pub struct App {
     tour: tour::Controller,
     datasheet: datasheet_reader::State,
     datasheet_pane: datasheet::Pane,
-    #[cfg(test)]
+    #[cfg(any(test, feature = "shots"))]
     icon_rects: BTreeMap<String, Rect>,
     /// This design's autosave slot, while the desktop has a recovery folder.
     autosave: Option<pcbcraft_engine::recovery::Autosaver>,
@@ -1698,6 +1752,10 @@ pub struct App {
     browser_recovery_banner: bool,
     /// Remove `recovery` from page storage on the next `save` call.
     browser_recovery_forget: bool,
+    /// After Discard, do not write recovery again until the session revision changes.
+    browser_recovery_skip_store_at_revision: Option<u64>,
+    /// Browser build could not refresh recovery; show the top warning until storage works.
+    browser_recovery_store_warning: Option<browser_recovery::RecoveryStoreOutcome>,
     /// Stored position for the sheet text tool while waiting for text input.
     sheet_text_position: Option<Point>,
     /// The text the user is typing for the sheet text tool.
@@ -1992,14 +2050,13 @@ impl App {
                     egui::Frame::group(ui.style())
                         .inner_margin(10.0)
                         .show(ui, |ui| {
-                            ui.label(egui::RichText::new(what).strong());
+                            ui.label(crate::fonts::strong(what));
                             ui.label(
-                                egui::RichText::new(format!(
+                                crate::fonts::caption(format!(
                                     "saved {} · revision {}",
                                     Self::ago(entry.saved_at),
                                     entry.revision
                                 ))
-                                .small()
                                 .color(muted),
                             );
                             ui.horizontal(|ui| {
@@ -2062,6 +2119,7 @@ impl App {
             Ok(_) => {
                 let _ = pcbcraft_engine::recovery::remove(dir, id);
                 self.saved_revision = None;
+                self.cloud_document_replaced();
                 self.needs_fit = true;
                 self.refresh();
                 self.message = format!(
@@ -2074,6 +2132,12 @@ impl App {
         }
         self.recovery_offer = pcbcraft_engine::recovery::orphans(dir);
         self.recovery_open = !self.recovery_offer.is_empty();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn recover_orphan_snapshot(&mut self, dir: &std::path::Path, id: &str) {
+        self.recovery_dir = Some(dir.to_path_buf());
+        self.recover_entry(dir, id);
     }
 
     /// Builder: set the open path, record the saved revision, reload assistant state.
@@ -2333,6 +2397,34 @@ impl App {
             editor: authoring::initial_editor(tab, &project),
             ..Default::default()
         };
+        // The old checks page is gone; embedded launchers still pass "checks" here.
+        let open_findings_sheet = tab == Some("checks");
+        let tab = if open_findings_sheet {
+            Some("pcb")
+        } else {
+            tab
+        };
+        let tour = {
+            let tours = tour::data::embedded_for_shell();
+            let mut catalog = Vec::new();
+            for t in tours.tour {
+                if let (Some(ws), Some(tr)) = (
+                    tour::state::WorkspaceId::parse(&t.workspace),
+                    tour::state::Trigger::parse(&t.trigger),
+                ) {
+                    catalog.push(tour::state::TourMeta {
+                        id: t.id,
+                        version: t.version,
+                        trigger: tr,
+                        workspace: ws,
+                        step_count: t.steps.len(),
+                    });
+                }
+            }
+            #[cfg(test)]
+            catalog.extend(tour::state::e2e_fixture_catalog());
+            tour::Controller::for_shell_at_app_create(catalog, capture.as_deref())
+        };
         let mut app = Self {
             session,
             assistant: assistant::State::default(),
@@ -2340,7 +2432,7 @@ impl App {
             revision: u64::MAX,
             checks: json!({}),
             tab: match tab {
-                Some("pcb" | "layout" | "checks") => Tab::Pcb,
+                Some("pcb" | "layout") => Tab::Pcb,
                 Some("files") => Tab::Files,
                 Some("library") => Tab::Library,
                 Some("analyze") => Tab::Analyze,
@@ -2402,6 +2494,9 @@ impl App {
             track_width: 0.25,
             chamfer_size: 0.25,
             impedance_ui: impedance_panel::ImpedanceUi::default(),
+            si_focus: None,
+            si_focus_path: String::new(),
+            si_focus_guard: false,
             stitch_spacing: 3.0,
             pair_a: 0,
             pair_b: 0,
@@ -2460,6 +2555,7 @@ impl App {
             net_editor: None,
             pin_pick: None,
             net_draft: None,
+            wire_from_port: None,
             net_split_prompt: None,
             net_join_prompt: None,
             wire_route: Vec::new(),
@@ -2489,6 +2585,7 @@ impl App {
             sync_behind: None,
             renumber_open: false,
             rules_dialog: rules_dialog::State::default(),
+            protocol_template: protocol_template_dialog::State::default(),
             setup_wizard: setup_wizard::State::default(),
             active_page: 0,
             main_view: std::sync::Mutex::new(page_scope::MainViewCache::default()),
@@ -2517,6 +2614,7 @@ impl App {
             cutout_ui: cutout_edit::CutoutUi::default(),
             symbol_resize: None,
             drag_offset: Point::default(),
+            drag_cache: None,
             cursor: None,
             key_cursor: None,
             layout_board_key_id: None,
@@ -2558,8 +2656,7 @@ impl App {
             capture_select: None,
             capture_menu: false,
             capture_menu_tag: None,
-            // `--tab checks` is Layout with the Findings sheet expanded.
-            capture_sheet: tab == Some("checks"),
+            capture_sheet: open_findings_sheet,
             capture_schematic_sheet: None,
             frames: 0,
             binding_capture: None,
@@ -2577,35 +2674,8 @@ impl App {
             compare_diff: None,
             compare_tint: std::collections::BTreeMap::new(),
             library,
-            tour: {
-                let tours = tour::data::embedded_for_shell();
-                let mut catalog = Vec::new();
-                for t in tours.tour {
-                    if let (Some(ws), Some(tr)) = (
-                        tour::state::WorkspaceId::parse(&t.workspace),
-                        tour::state::Trigger::parse(&t.trigger),
-                    ) {
-                        catalog.push(tour::state::TourMeta {
-                            id: t.id,
-                            version: t.version,
-                            trigger: tr,
-                            workspace: ws,
-                            step_count: t.steps.len(),
-                        });
-                    }
-                }
-                #[cfg(test)]
-                catalog.extend(tour::state::e2e_fixture_catalog());
-                let controller = tour::Controller::new(catalog);
-                #[cfg(test)]
-                let controller = {
-                    let mut quiet = controller;
-                    quiet.set_unprompted_offers(false);
-                    quiet
-                };
-                controller
-            },
-            #[cfg(test)]
+            tour,
+            #[cfg(any(test, feature = "shots"))]
             icon_rects: BTreeMap::new(),
             autosave,
             recovery_open: !recovery_offer.is_empty(),
@@ -2614,13 +2684,15 @@ impl App {
             presence_bar: presence_bar::new_presence_bar(),
             cloud: cloud::CloudFiles::new(),
             cloud_sent: HashMap::new(),
-            share: craft_ui::share::ShareDialog::new(),
+            share: craft_ui::share::ShareDialog::new().with_labels(cloud::share_labels()),
             cloud_save_window: false,
             cloud_browse: false,
             design_uid: 1,
             cloud_open_url: None,
             browser_recovery_banner: false,
             browser_recovery_forget: false,
+            browser_recovery_skip_store_at_revision: None,
+            browser_recovery_store_warning: None,
             sheet_text_position: None,
             sheet_text_input: String::new(),
         };
@@ -2662,6 +2734,7 @@ impl App {
             || self.compare_open
             || self.renumber_open
             || self.rules_dialog.open
+            || self.protocol_template.open
             || self.edit.dialog.open
             || self.edit.dialog.preview_open
     }
@@ -2752,7 +2825,11 @@ impl App {
             self.message = format!("autosave: {error}");
         }
         if let Some((p, r, checks, job)) = snapshot {
+            if self.si_focus.is_some() && self.path != self.si_focus_path {
+                self.si_focus = None;
+            }
             let was_bottom = self.route_on_bottom();
+            let prev_board_track_width = self.project.board.track_width;
             self.project = p;
             self.keep_route_layer_valid(was_bottom);
             self.revision = r;
@@ -2771,6 +2848,9 @@ impl App {
             }
             self.width = self.project.board.width;
             self.height = self.project.board.height;
+            if (self.project.board.track_width - prev_board_track_width).abs() > 1e-9 {
+                self.track_width = self.project.board.track_width;
+            }
             self.load_properties();
             self.load_panel_fields_from_project();
         }
@@ -2939,6 +3019,37 @@ impl App {
         // part new to the board follows the active layer after every command.
         self.adopt_active_layer(&known);
     }
+    /// Runs several commands as one undo step. False when the engine refused
+    /// them, with the reason in the status line.
+    ///
+    /// # Rules
+    /// - Uses the same stale revision guard as `run`.
+    ///
+    /// # Dependencies
+    /// - crates/engine/src/lib.rs (`Session::batch`)
+    fn run_together(&mut self, commands: &[pcbcraft_engine::Command]) -> bool {
+        if commands
+            .iter()
+            .any(|c| self.main_refuses(&c.command, &c.params))
+        {
+            return false;
+        }
+        let outcome = self
+            .session
+            .lock()
+            .map_err(|_| t!("dialogs.run.session_unavailable"))
+            .and_then(|mut s| {
+                s.batch(commands, Some(self.revision))
+                    .map_err(|e| e.to_string())
+            });
+        let done = outcome.is_ok();
+        if let Err(e) = outcome {
+            self.canvas_refusal = Some(e.clone());
+            self.message = e;
+        }
+        self.refresh();
+        done
+    }
     /// Runs one engine command, sets the status line, and returns `/result`, or null on error.
     ///
     /// # Rules
@@ -2967,6 +3078,11 @@ impl App {
             }
         }
     }
+    #[cfg(any(test, feature = "shots"))]
+    pub(crate) fn tool_call(&mut self, name: &str, args: Value) -> bool {
+        self.tool_call_impl(name, args)
+    }
+
     /// Runs an MCP tool by name and refreshes local project state on success.
     ///
     /// # Rules
@@ -2977,9 +3093,17 @@ impl App {
     ///
     /// # Do not
     /// - Call engine handlers directly; tools wrap the same session as the CLI.
+    #[cfg(not(any(test, feature = "shots")))]
     fn tool_call(&mut self, name: &str, args: Value) -> bool {
+        self.tool_call_impl(name, args)
+    }
+
+    fn tool_call_impl(&mut self, name: &str, args: Value) -> bool {
         if self.browser && browser::needs_desktop(name) {
             self.message = browser::refusal();
+            return false;
+        }
+        if name == "save" && self.read_only_share_needs_copy() {
             return false;
         }
         let result = pcbcraft_mcp::call_tool(&self.session, name, &args);
@@ -2996,6 +3120,9 @@ impl App {
             self.note_merged_nets(&result);
         }
         self.refresh();
+        if success && name == "open" {
+            self.note_reroute();
+        }
         if success && name == "save" {
             self.assistant_save();
         }
@@ -3007,7 +3134,11 @@ impl App {
             self.files_note_opened(&opened);
             self.saved_revision = Some(self.revision);
         }
+        if success && (name == "open" || name == "sample_design") {
+            self.browser_recovery_skip_store_at_revision = None;
+        }
         if success && (name == "open" || name == "new_design" || name == "sample_design") {
+            self.cloud_document_replaced();
             self.assistant_design_opened(name);
             self.needs_fit = true;
         }
@@ -3036,6 +3167,14 @@ impl App {
     fn ink(&self) -> Color32 {
         self.colours().ink
     }
+    /// The net of the drawn wire `id`, when it is one and carries a net.
+    fn wire_net(&self, id: Id) -> Option<Id> {
+        self.project
+            .drawn_wires
+            .iter()
+            .find(|w| w.id == id)
+            .and_then(|w| w.net)
+    }
     /// Sets the legacy selection id and reloads property fields for it.
     ///
     /// # Dependencies
@@ -3044,14 +3183,26 @@ impl App {
     /// # Do not
     /// - Prefer `select_subject` when the tree row must move too.
     fn select(&mut self, id: Option<Id>) {
+        self.edit.last_click = None;
+        // Leaving a wire puts out the light it lit; choosing one lights its net.
+        let lit = self.selected.and_then(|id| self.wire_net(id));
+        if lit.is_some() && self.highlight_net == lit {
+            self.highlight_net = None;
+        }
         self.selected = id;
         self.edit.extra.clear();
         self.selected_unit = 1;
         if id.is_some() {
             self.outline_ui.clear_pick();
         }
+        if let Some(net) = id.and_then(|id| self.wire_net(id)) {
+            self.highlight_net = Some(net);
+        }
         self.adopt_legacy_selection();
         self.load_properties();
+        if !self.si_focus_guard {
+            self.si_focus = None;
+        }
     }
     /// Make `sel` the one selection and project it onto the older fields.
     ///
@@ -3067,6 +3218,7 @@ impl App {
     /// # Do not
     /// - Write `selected` or `tree.selected_key` for a new selection; call this.
     pub(crate) fn select_subject(&mut self, sel: selection::Selection) {
+        self.edit.last_click = None;
         let was_net = match self.subject {
             selection::Selection::Net(n) => Some(n),
             _ => None,
@@ -3087,6 +3239,9 @@ impl App {
         self.subject_seen = (self.selected, self.tree.selected_key.clone());
         self.subject = sel;
         self.load_properties();
+        if !self.si_focus_guard {
+            self.si_focus = None;
+        }
     }
     /// Turn a write to `selected` or `tree.selected_key` into the new value.
     ///
@@ -3121,16 +3276,18 @@ impl App {
             }
         }
     }
+    #[cfg(any(test, feature = "shots"))]
+    pub(crate) fn change_tab(&mut self, tab: Tab) {
+        self.change_tab_impl(tab);
+    }
+
     /// Switches the main tab, normalizes selection across schematic and board, resets the tool.
-    ///
-    /// # Rules
-    /// - `Tab::Checks` opens the bottom sheet instead of changing `tab`.
+    #[cfg(not(any(test, feature = "shots")))]
     fn change_tab(&mut self, tab: Tab) {
-        if tab == Tab::Checks {
-            // Checks live in the bottom sheet, not on a page of their own.
-            self.open_sheet(bottom_sheet::SheetTab::Findings);
-            return;
-        }
+        self.change_tab_impl(tab);
+    }
+
+    fn change_tab_impl(&mut self, tab: Tab) {
         if tab != Tab::Pcb {
             self.key_cursor = None;
         }
@@ -3151,9 +3308,9 @@ impl App {
             self.selected = Some(f.component);
         }
         self.closed_tabs.retain(|t| *t != tab);
-        // Rules, Checks and Settings are pages, not canvases: going to one or
-        // coming back from one keeps the user's zoom and pan.
-        let page = |t: Tab| matches!(t, Tab::Rules | Tab::Checks | Tab::Settings);
+        // Rules and Settings are pages, not canvases: going to one or coming
+        // back from one keeps the user's zoom and pan.
+        let page = |t: Tab| matches!(t, Tab::Rules | Tab::Settings);
         if !page(tab) && !page(self.tab) {
             self.needs_fit = true;
         }
@@ -3208,20 +3365,20 @@ impl App {
     /// - Write stackup fields on `project` without an engine command.
     fn stackup_section(&mut self, ui: &mut egui::Ui) {
         ui.label(
-            egui::RichText::new(t!("board.stackup_section.board_stackup"))
-                .size(10.0)
+            crate::fonts::section_caption(t!("board.stackup_section.board_stackup"))
                 .color(self.muted()),
         );
+
         ui.label(
-            egui::RichText::new(t!("board.stackup_section.the_physical_board_copper_core"))
-                .small()
+            crate::fonts::caption(t!("board.stackup_section.the_physical_board_copper_core"))
                 .color(self.muted()),
         );
+
         ui.label(
-            egui::RichText::new(t!("board.stackup_section.start_from_a_shape"))
-                .size(10.0)
+            crate::fonts::section_caption(t!("board.stackup_section.start_from_a_shape"))
                 .color(self.muted()),
         );
+
         ui.horizontal_wrapped(|ui| {
             const PRESETS: [StackShape; 3] = [
                 (
@@ -3277,8 +3434,7 @@ impl App {
         });
         if self.project.board.layer_records.is_empty() {
             ui.label(
-                egui::RichText::new(t!("board.stackup_section.nothing_recorded_yet_this_board"))
-                    .small()
+                crate::fonts::caption(t!("board.stackup_section.nothing_recorded_yet_this_board"))
                     .color(self.muted()),
             );
         }
@@ -3289,7 +3445,7 @@ impl App {
                 .is_some_and(|(name, _, _)| *name == record.name);
             ui.group(|ui| {
                 ui.horizontal(|ui| {
-                    ui.label(egui::RichText::new(&record.name).strong());
+                    ui.label(crate::fonts::strong(&record.name));
                     ui.label(t!(
                         "board.stackup_section.v0_thickness_mm",
                         v0 = role_label(&record.kind),
@@ -3332,7 +3488,7 @@ impl App {
                             })
                             .response
                             .on_hover_text(t!("board.stackup_section.pick_what_this_layer_is.tip"))
-                            .named("Layer kind");
+                            .named(&t!("a11y.layer_kind"));
                         ui.add(crate::number_entry::localized_active(
                             egui::DragValue::new(thickness)
                                 .speed(0.01)
@@ -3341,7 +3497,7 @@ impl App {
                             2,
                         ))
                         .on_hover_text(t!("unit.mm.tip"))
-                        .named("Layer thickness");
+                        .named(&t!("a11y.layer_thickness"));
                     });
                     let apply = ui
                         .button(t!("board.stackup_section.apply"))
@@ -3376,11 +3532,10 @@ impl App {
                 .map(|r| r.thickness)
                 .sum();
             ui.label(
-                egui::RichText::new(t!(
+                crate::fonts::caption(t!(
                     "board.stackup_section.recorded_layers_add_up_to",
                     total = format!("{:.3}", total)
                 ))
-                .small()
                 .color(self.muted()),
             );
         }
@@ -3408,7 +3563,7 @@ impl App {
                 })
                 .response
                 .on_hover_text(t!("board.stackup_section.pick_what_this_layer_is.tip"))
-                .named("New layer kind");
+                .named(&t!("a11y.new_layer_kind"));
             ui.add(crate::number_entry::localized_active(
                 egui::DragValue::new(&mut self.stack_thickness)
                     .speed(0.01)
@@ -3417,7 +3572,7 @@ impl App {
                 2,
             ))
             .on_hover_text(t!("unit.mm.tip"))
-            .named("New layer thickness");
+            .named(&t!("a11y.new_layer_thickness"));
             if ui
                 .add_enabled(
                     !self.stack_name.trim().is_empty(),
@@ -3467,7 +3622,7 @@ impl App {
                 .on_hover_text(t!(
                     "board.stackup_section.the_coating_on_exposed_copper.tip"
                 ))
-                .named("Surface finish");
+                .named(&t!("settings.project.finish.surface"));
         });
         self.via_covering_default_controls(ui);
         ui.horizontal(|ui| {
@@ -3480,11 +3635,11 @@ impl App {
                 2,
             ))
             .on_hover_text(t!("unit.mm2.tip"))
-            .named("Thickness");
+            .named(&t!("board.stackup_section.thickness"));
             if ui
                 .button(t!("board.stackup_section.set_thickness"))
                 .on_hover_text(t!("board.stackup_section.set_thickness.tip"))
-                .named("Apply thickness")
+                .named(&t!("a11y.apply_thickness"))
                 .clicked()
             {
                 let thickness = self.notes_thick;
@@ -3502,11 +3657,11 @@ impl App {
             .on_hover_text(t!(
                 "board.stackup_section.how_the_material_between_layers.tip"
             ))
-            .named("Substrate dielectric constant");
+            .named(&t!("a11y.substrate_dielectric_constant"));
             if ui
                 .button(t!("board.stackup_section.set_substrate"))
                 .on_hover_text(t!("board.stackup_section.set_substrate.tip"))
-                .named("Apply substrate")
+                .named(&t!("a11y.apply_substrate"))
                 .clicked()
             {
                 let er = self.notes_er;
@@ -3534,16 +3689,16 @@ impl App {
     /// - crates/ui-egui/src/properties.rs
     fn holes_section(&mut self, ui: &mut egui::Ui) {
         ui.label(
-            egui::RichText::new(t!("board.holes_section.mounting_holes"))
-                .size(10.0)
+            crate::fonts::section_caption(t!("board.holes_section.mounting_holes"))
                 .color(self.muted()),
         );
+
         if self.project.board.holes.is_empty() {
             ui.label(
-                egui::RichText::new(t!("board.holes_section.no_drilled_holes_yet_press"))
-                    .small()
+                crate::fonts::caption(t!("board.holes_section.no_drilled_holes_yet_press"))
                     .color(self.muted()),
             );
+
             return;
         }
         for hole in self.project.board.holes.clone() {
@@ -3558,7 +3713,7 @@ impl App {
                             .suffix(format!(" {}", t!("unit.mm"))),
                         3,
                     ))
-                    .named("Hole size")
+                    .named(&t!("a11y.hole_size"))
                     .on_hover_text(t!("unit.mm3.tip"));
                     if ui
                         .button(t!("board.holes_section.apply"))
@@ -3627,16 +3782,16 @@ impl App {
     /// - crates/ui-egui/src/properties.rs
     fn fiducials_section(&mut self, ui: &mut egui::Ui) {
         ui.label(
-            egui::RichText::new(t!("board.fiducials_section.assembly_marks"))
-                .size(10.0)
+            crate::fonts::section_caption(t!("board.fiducials_section.assembly_marks"))
                 .color(self.muted()),
         );
+
         if self.project.board.fiducials.is_empty() {
             ui.label(
-                egui::RichText::new(t!("board.fiducials_section.no_assembly_marks_yet_press"))
-                    .small()
+                crate::fonts::caption(t!("board.fiducials_section.no_assembly_marks_yet_press"))
                     .color(self.muted()),
             );
+
             return;
         }
         for fid in self.project.board.fiducials.clone() {
@@ -3652,7 +3807,7 @@ impl App {
                         3,
                     ))
                     .on_hover_text(t!("unit.mm4.tip"))
-                    .named("Assembly mark size");
+                    .named(&t!("board.draw_tool_options.assembly_mark_size"));
                     if ui
                         .selectable_label(front, t!("board.fiducials_section.top"))
                         .on_hover_text(t!("board.fiducials_section.top.tip"))
@@ -3773,9 +3928,7 @@ impl App {
                 self.tool_call("redo", json!({}));
             }
             KeyAction::Save => {
-                if !self.webfs_save() {
-                    self.tool_call("save", json!({"path": self.path}));
-                }
+                self.save_or_ask();
             }
             KeyAction::CommandPalette => {
                 self.command_open = !self.command_open;
@@ -3812,7 +3965,11 @@ impl App {
             KeyAction::ZoomToSelection => {
                 self.needs_zoom_selection = true;
             }
-            KeyAction::DeleteSelection => self.delete_selection(),
+            KeyAction::DeleteSelection => {
+                if !self.remove_picked_corner() {
+                    self.delete_selection();
+                }
+            }
             KeyAction::ReturnToSelect => {
                 self.cancel_schematic_gestures();
                 self.tool = Tool::Select;
@@ -3920,6 +4077,10 @@ impl App {
             KeyAction::MinimapPeek => {
                 self.minimap.key_held = matches!(self.tab, Tab::Pcb | Tab::Schematic);
             }
+            KeyAction::NudgeLeft => self.nudge_selection_left(),
+            KeyAction::NudgeRight => self.nudge_selection_right(),
+            KeyAction::NudgeUp => self.nudge_selection_up(),
+            KeyAction::NudgeDown => self.nudge_selection_down(),
         }
     }
 
@@ -4074,9 +4235,6 @@ impl App {
     const APP_BAR_HEIGHT: f32 = 34.0;
     /// Left edge shared by the tab row, the tool strip and the page content.
     const PAGE_GUTTER: f32 = 28.0;
-    /// The type scale: page title, section title, body, caption.
-    const BODY: f32 = 14.0;
-    const CAPTION: f32 = 12.0;
     /// Top app bar: brand control, File, Edit, View and Help menus, optional presence.
     fn header(&mut self, ui: &mut egui::Ui) {
         egui::Panel::top("app-bar")
@@ -4084,10 +4242,8 @@ impl App {
             .frame(Self::dock_frame(ui.style()))
             .show(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
-                    let label = egui::RichText::new(t!("app.name"))
-                        .size(15.0)
-                        .strong()
-                        .color(self.ink());
+                    let label = crate::fonts::strong(t!("app.name")).color(self.ink());
+
                     let button = match brand::image(ui.ctx(), 20.0) {
                         Some(mark) => egui::Button::image_and_text(mark, label),
                         None => egui::Button::new(label),
@@ -4105,17 +4261,15 @@ impl App {
                         self.help_menu(ui);
                     }
                     // Inside the menu row: the bar is one row high, so anything below it is clipped.
-                    if self.presence_bar.shared() {
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            presence_bar::show_presence(ui, &mut self.presence_bar);
-                        });
-                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        self.cloud_title_bar(ui);
+                    });
                 });
             });
     }
     /// The tab row: Files, Schematic, Layout, Analyze, Manufacture and Library, left-aligned
-    /// with the active tab underlined. Rules, Checks and Settings are reached
-    /// from the File, Edit and View menus and the status bar.
+    /// with the active tab underlined. Rules and Settings are reached from the
+    /// File, Edit and View menus; Findings from View and the status bar counts.
     fn workbench_tabs(&mut self, ui: &mut egui::Ui) {
         const TAB_ANCHORS: [&str; 6] = [
             "shell.tab.files",
@@ -4214,16 +4368,14 @@ impl App {
                             brand::mark(ui, 96.0);
                             ui.add_space(12.0);
                             ui.label(
-                                egui::RichText::new(t!("dialogs.start_home.welcome_to_pcbcraft"))
-                                    .size(30.0)
-                                    .strong()
+                                crate::fonts::display(t!("dialogs.start_home.welcome_to_pcbcraft"))
                                     .color(self.accent()),
                             );
                             ui.label(
-                                egui::RichText::new(t!(
-                                    "dialogs.start_home.draw_a_circuit_place_the"
-                                ))
-                                .size(14.0)
+                                crate::fonts::text(
+                                    crate::fonts::Role::Body,
+                                    t!("dialogs.start_home.draw_a_circuit_place_the"),
+                                )
                                 .color(self.muted()),
                             );
                             ui.add_space(24.0);
@@ -4303,25 +4455,20 @@ impl App {
                                     ui.set_width(inner_w);
                                     ui.vertical_centered(|ui| {
                                         ui.add(
-                                            egui::Label::new(
-                                                egui::RichText::new(t!(
-                                                    "dialogs.start_home.open_a_design_file"
-                                                ))
-                                                .size(16.0)
-                                                .strong(),
-                                            )
+                                            egui::Label::new(crate::fonts::title(t!(
+                                                "dialogs.start_home.open_a_design_file"
+                                            )))
                                             .wrap(),
                                         );
                                         ui.add(
                                             egui::Label::new(
-                                                egui::RichText::new(if self.browser
+                                                crate::fonts::caption(if self.browser
                                                     && self.host.takes_bytes()
                                                 {
                                                     t!("dialogs.start_home.pick_a_file_in_browser")
                                                 } else {
                                                     t!("dialogs.start_home.type_a_path_or_pick")
                                                 })
-                                                .small()
                                                 .color(muted),
                                             )
                                             .wrap(),
@@ -4352,7 +4499,7 @@ impl App {
                                                             inner_w - 80.0
                                                         }),
                                                 )
-                                                .named("design file path")
+                                                .named(&t!("dialogs.start_home.design_file_path"))
                                                 .on_hover_text(t!(
                                                     "dialogs.start_home.design_file_path.tip"
                                                 ));
@@ -4382,11 +4529,7 @@ impl App {
                             );
                             if cloud::available(self) {
                                 ui.add_space(18.0);
-                                ui.label(
-                                    egui::RichText::new(t!("cloud.section_title"))
-                                        .size(14.0)
-                                        .strong(),
-                                );
+                                ui.label(crate::fonts::strong(t!("cloud.section_title")));
                                 if self.cloud_browse {
                                     cloud::open_page(self, ui);
                                 } else if ui
@@ -4400,17 +4543,13 @@ impl App {
                             }
                             if !self.browser && !self.recent_designs.is_empty() {
                                 ui.add_space(18.0);
-                                ui.label(
-                                    egui::RichText::new(t!(
-                                        "dialogs.start_home.open_one_you_worked_on"
-                                    ))
-                                    .size(14.0)
-                                    .strong(),
-                                );
+                                ui.label(crate::fonts::strong(t!(
+                                    "dialogs.start_home.open_one_you_worked_on"
+                                )));
                                 for design in self.recent_designs.clone() {
                                     if ui
                                         .add(
-                                            egui::Button::new(egui::RichText::new(&design).small())
+                                            egui::Button::new(crate::fonts::caption(&design))
                                                 .min_size(egui::vec2(300.0, 28.0)),
                                         )
                                         .on_hover_text(t!(
@@ -4427,12 +4566,12 @@ impl App {
                             }
                             ui.add_space(14.0);
                             ui.label(
-                                egui::RichText::new(t!(
+                                crate::fonts::caption(t!(
                                     "dialogs.start_home.press_escape_or_click_pcbcraft"
                                 ))
-                                .small()
                                 .color(self.muted()),
                             );
+
                             ui.add_space(24.0);
                         });
                     });
@@ -4533,6 +4672,22 @@ impl App {
                 self.save_or_ask();
                 ui.close();
             }
+            if self.share.available()
+                && self.cloud_share_document_id().is_some()
+                && Self::menubar_row(
+                    ui,
+                    muted,
+                    &t!("menu.file.share"),
+                    "",
+                    &t!("menu.file.share.tip"),
+                    true,
+                    "",
+                )
+                .clicked()
+            {
+                self.open_share_dialog();
+                ui.close();
+            }
             if Self::menubar_row(
                 ui,
                 muted,
@@ -4544,9 +4699,7 @@ impl App {
             )
             .clicked()
             {
-                if !self.webfs_save() {
-                    self.open_dialog(file_dialogs::Mode::SaveAs, None, None, vec![]);
-                }
+                self.save_as_or_ask();
                 ui.close();
             }
             if Self::menubar_row(
@@ -4847,29 +5000,39 @@ impl App {
     pub fn report_missing_font(&mut self, file: &str) {
         self.message = pcbcraft_text::lookup("font.the_font_file_for_this", &[("file", file)]);
     }
+
     /// The View menu: pages that are not tabs.
     fn view_menu(&mut self, ui: &mut egui::Ui) {
         ui.menu_button(t!("menu.view"), |ui| {
-            for (tab, label, tip) in [
+            for (label, tip, act) in [
                 (
-                    Tab::Analyze,
                     t!("menu.view.analyze"),
                     t!("menu.view.analyze.tip"),
+                    ViewMenuAct::Tab(Tab::Analyze),
                 ),
                 (
-                    Tab::Checks,
                     t!("menu.view.checks"),
                     t!("menu.view.checks.tip"),
+                    ViewMenuAct::Findings,
                 ),
-                (Tab::Rules, t!("menu.view.rules"), t!("menu.view.rules.tip")),
                 (
-                    Tab::Settings,
+                    t!("menu.view.rules"),
+                    t!("menu.view.rules.tip"),
+                    ViewMenuAct::Tab(Tab::Rules),
+                ),
+                (
                     t!("menu.view.board_settings"),
                     t!("menu.view.board_settings.tip"),
+                    ViewMenuAct::Tab(Tab::Settings),
                 ),
             ] {
                 if ui.button(label).on_hover_text(tip).clicked() {
-                    self.change_tab(tab);
+                    match act {
+                        ViewMenuAct::Tab(tab) => self.change_tab(tab),
+                        ViewMenuAct::Findings => {
+                            self.open_sheet(bottom_sheet::SheetTab::Findings);
+                        }
+                    }
                     ui.close();
                 }
             }
@@ -4914,11 +5077,8 @@ impl App {
             }
             let tours = ui.menu_button(t!("menu.help.tours"), |ui| {
                 if self.browser {
-                    ui.label(
-                        egui::RichText::new(t!("menu.help.tours.browser_note"))
-                            .small()
-                            .color(self.muted()),
-                    );
+                    ui.label(crate::fonts::caption(t!("menu.help.tours.browser_note")).color(self.muted()));
+
                     ui.separator();
                 }
                 for row in self.tour.menu_rows(&self.preferences.tour_progress) {
@@ -4973,8 +5133,7 @@ impl App {
                 ui.ctx().open_url(egui::OpenUrl::new_tab(url));
             }
             ui.label(
-                egui::RichText::new(t!("app.version", version = env!("CARGO_PKG_VERSION")))
-                    .small()
+                crate::fonts::caption(t!("app.version", version = env!("CARGO_PKG_VERSION")))
                     .color(self.muted()),
             )
             .on_hover_text(t!("app.version.tip"));
@@ -5235,7 +5394,7 @@ impl App {
                             }
                         })
                         .response
-                        .named("Renumber prefix")
+                        .named(&t!("a11y.renumber_prefix"))
                         .on_hover_text(t!("library.browser.renumber_one_kind_of_part.tip"));
                     if ui
                         .button(t!("library.browser.preview"))
@@ -5267,12 +5426,11 @@ impl App {
                 if let Some((_, plan)) = self.renumber_plan.clone() {
                     for (from, to) in plan.iter().take(12) {
                         ui.label(
-                            egui::RichText::new(t!(
+                            crate::fonts::caption(t!(
                                 "library.browser.from_to",
                                 from = from,
                                 to = to
                             ))
-                            .small()
                             .color(self.muted()),
                         );
                     }
@@ -5358,13 +5516,12 @@ impl App {
             let total: f64 = lengths.values().map(|(length, _)| *length).sum();
             let routed = lengths.len();
             ui.label(
-                egui::RichText::new(t!(
+                crate::fonts::caption(t!(
                     "schematic.nets_tab.total_mm_of_copper_routed",
                     total = format!("{:.1}", total),
                     routed = routed,
                     len = self.project.nets.len()
                 ))
-                .small()
                 .color(self.muted()),
             )
             .on_hover_text(t!("schematic.nets_tab.total_mm_of_copper_routed.tip"));
@@ -5423,8 +5580,7 @@ impl App {
                     }
                     if net.private {
                         ui.label(
-                            egui::RichText::new(t!("schematic.nets_tab.private_badge"))
-                                .small()
+                            crate::fonts::caption(t!("schematic.nets_tab.private_badge"))
                                 .color(self.muted()),
                         )
                         .on_hover_text(t!("schematic.nets_tab.private_badge.tip"));
@@ -5451,19 +5607,17 @@ impl App {
                     }
                     if let Some((length, vias)) = lengths.get(&net.id) {
                         ui.label(
-                            egui::RichText::new(t!(
+                            crate::fonts::caption(t!(
                                 "schematic.nets_tab.length_mm_vias_vias",
                                 length = format!("{:.1}", length),
                                 vias = vias
                             ))
-                            .small()
                             .color(self.muted()),
                         )
                         .on_hover_text(t!("schematic.nets_tab.length_mm_vias_vias.tip"));
                     } else {
                         ui.label(
-                            egui::RichText::new(t!("schematic.nets_tab.not_routed_yet"))
-                                .small()
+                            crate::fonts::caption(t!("schematic.nets_tab.not_routed_yet"))
                                 .color(self.muted()),
                         )
                         .on_hover_text(t!("schematic.nets_tab.not_routed_yet.tip"));
@@ -5505,10 +5659,9 @@ impl App {
                 ui.indent(("net-pins", net.id), |ui| {
                     if members.is_empty() {
                         ui.label(
-                            egui::RichText::new(t!(
+                            crate::fonts::caption(t!(
                                 "schematic.nets_tab.no_pins_on_this_connection"
                             ))
-                            .size(10.0)
                             .color(self.muted()),
                         );
                     } else {
@@ -5551,7 +5704,7 @@ impl App {
                                 }
                             })
                             .response
-                            .named("Pin to connect")
+                            .named(&t!("a11y.pin_to_connect"))
                             .on_hover_text(t!("schematic.nets_tab.pick_a_pin_to_add.tip"));
                         if ui
                             .add_enabled(
@@ -5568,9 +5721,10 @@ impl App {
                     });
                     if spares.is_empty() {
                         ui.label(
-                            egui::RichText::new(t!("schematic.nets_tab.every_pin_in_this_design"))
-                                .size(10.0)
-                                .color(self.muted()),
+                            crate::fonts::caption(t!(
+                                "schematic.nets_tab.every_pin_in_this_design"
+                            ))
+                            .color(self.muted()),
                         );
                     }
                 });
@@ -5589,7 +5743,7 @@ impl App {
                 &self.catalog,
                 "schematic.nets_tab.spotlighting_name_on_the_board",
                 &[("name", net.name.as_str())],
-                move |text| egui::RichText::new(text).size(10.0).color(accent),
+                move |text| crate::fonts::caption(text).color(accent),
             );
         }
     }
@@ -5684,8 +5838,12 @@ impl App {
             .open(&mut open)
             .collapsible(false)
             .show(ctx, |ui| {
-                ui.label(
-                    "Compare the open design against an older saved file. Changed parts highlight on the schematic and board.",
+                ui.set_width(ui.available_width());
+                ui.add(
+                    egui::Label::new(
+                        "Compare the open design against an older saved file. Changed parts highlight on the schematic and board.",
+                    )
+                    .wrap(),
                 );
                 let picks = self.host.takes_bytes();
                 if picks
@@ -5697,41 +5855,35 @@ impl App {
                     self.webfs_pick_baseline();
                 }
                 if !picks {
-                    ui.horizontal(|ui| {
                     ui.label("Baseline file");
                     ui.add(
                         egui::TextEdit::singleline(&mut self.compare_baseline_path)
                             .hint_text("path to the older design file")
-                            .desired_width(260.0),
+                            .desired_width(ui.available_width()),
                     )
                     .on_hover_text(
                         "The saved design you want to diff against; your open design is the newer side.",
                     );
-                    });
                 }
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     if !picks && ui
-                        .button("Run compare")
-                        .on_hover_text(
-                            "Load the baseline file and highlight what changed in the open design.",
-                        )
+                        .button(t!("menu.file.compare.run"))
+                        .on_hover_text(t!("menu.file.compare.run.tip"))
                         .clicked()
                         && let Err(err) = self.run_design_compare()
                     {
                         self.message = err;
                     }
                     if ui
-                        .button("Show text report")
-                        .on_hover_text(
-                            "Open a scrollable list of every change, for copying into a review note.",
-                        )
+                        .button(t!("menu.file.compare.show_report"))
+                        .on_hover_text(t!("menu.file.compare.show_report.tip"))
                         .clicked()
                     {
                         self.compare_report_open = true;
                     }
                     if ui
-                        .button("Stop comparing")
-                        .on_hover_text("Clear highlights and return to normal editing.")
+                        .button(t!("menu.file.compare.stop"))
+                        .on_hover_text(t!("menu.file.compare.stop.tip"))
                         .clicked()
                     {
                         self.compare_diff = None;
@@ -5743,13 +5895,19 @@ impl App {
                     }
                 });
                 ui.separator();
-                ui.label(
-                    "Legend: green tint means added, amber tint means changed. Removed items appear in the text report only.",
+                ui.add(
+                    egui::Label::new(
+                        "Legend: green tint means added, amber tint means changed. Removed items appear in the text report only.",
+                    )
+                    .wrap(),
                 );
                 if let Some(diff) = &self.compare_diff {
-                    ui.label(
-                        self.catalog
-                            .plural("menu.file.compare.report_records", diff.changes.len() as u64),
+                    ui.add(
+                        egui::Label::new(
+                            self.catalog
+                                .plural("menu.file.compare.report_records", diff.changes.len() as u64),
+                        )
+                        .wrap(),
                     );
                 }
             });
@@ -5777,7 +5935,7 @@ impl App {
 
     /// Everything that used to crowd the right-hand aside: how the app looks
     fn settings_tab(&mut self, ui: &mut egui::Ui) {
-        ui.heading(t!("settings.settings_tab.settings"));
+        ui.label(crate::fonts::title(t!("settings.settings_tab.settings")));
         self.stackup_section(ui);
         if ui
             .button(t!("setup.wizard.open"))
@@ -5788,10 +5946,10 @@ impl App {
         }
         ui.add_space(16.0);
         ui.label(
-            egui::RichText::new(t!("settings.settings_tab.schematic_and_board"))
-                .size(10.0)
+            crate::fonts::section_caption(t!("settings.settings_tab.schematic_and_board"))
                 .color(self.muted()),
         );
+
         let mut sync_on = self.project.auto_sync;
         if ui
             .checkbox(&mut sync_on, t!("settings.settings_tab.auto_sync"))
@@ -5803,17 +5961,16 @@ impl App {
         }
         ui.add_space(16.0);
         ui.label(
-            egui::RichText::new(t!("settings.settings_tab.routing"))
-                .size(10.0)
-                .color(self.muted()),
+            crate::fonts::section_caption(t!("settings.settings_tab.routing")).color(self.muted()),
         );
+
         route_drag::shove_checkbox(self, ui);
         ui.add_space(16.0);
         ui.label(
-            egui::RichText::new(t!("settings.settings_tab.board_geometry"))
-                .size(10.0)
+            crate::fonts::section_caption(t!("settings.settings_tab.board_geometry"))
                 .color(self.muted()),
         );
+
         field_help(ui, FIELD_HELP_BOARD, self.muted());
         ui.horizontal(|ui| {
             ui.label(t!("settings.settings_tab.w"));
@@ -5823,7 +5980,7 @@ impl App {
                     .suffix(format!(" {}", t!("unit.mm"))),
                 3,
             ))
-            .named("Board width")
+            .named(&t!("a11y.board_width"))
             .on_hover_text(t!("settings.settings_tab.how_wide_the_board_is.tip"));
         });
         ui.horizontal(|ui| {
@@ -5834,7 +5991,7 @@ impl App {
                     .suffix(format!(" {}", t!("unit.mm"))),
                 3,
             ))
-            .named("Board height")
+            .named(&t!("a11y.board_height"))
             .on_hover_text(t!("settings.settings_tab.how_tall_the_board_is.tip"));
         });
         if ui
@@ -5849,15 +6006,15 @@ impl App {
         }
         ui.add_space(8.0);
         ui.label(
-            egui::RichText::new(t!("settings.settings_tab.cut_out_hole"))
-                .size(10.0)
+            crate::fonts::section_caption(t!("settings.settings_tab.cut_out_hole"))
                 .color(self.muted()),
         );
+
         ui.label(
-            egui::RichText::new(t!("settings.settings_tab.a_round_hole_anywhere_inside"))
-                .small()
+            crate::fonts::caption(t!("settings.settings_tab.a_round_hole_anywhere_inside"))
                 .color(self.muted()),
         );
+
         ui.horizontal(|ui| {
             ui.label(t!("settings.settings_tab.x"));
             ui.add(crate::number_entry::localized_active(
@@ -5866,7 +6023,7 @@ impl App {
                     .suffix(format!(" {}", t!("unit.mm"))),
                 3,
             ))
-            .named("Cutout X")
+            .named(&t!("a11y.cutout_x"))
             .on_hover_text(t!("settings.settings_tab.cutout_x.tip"));
             ui.label(t!("settings.settings_tab.y"));
             ui.add(crate::number_entry::localized_active(
@@ -5875,7 +6032,7 @@ impl App {
                     .suffix(format!(" {}", t!("unit.mm"))),
                 3,
             ))
-            .named("Cutout Y")
+            .named(&t!("a11y.cutout_y"))
             .on_hover_text(t!("settings.settings_tab.where_the_centre_of_the.tip"));
         });
         ui.horizontal(|ui| {
@@ -5887,7 +6044,7 @@ impl App {
                     .suffix(format!(" {}", t!("unit.mm"))),
                 3,
             ))
-            .named("Cutout radius")
+            .named(&t!("settings.settings_tab.cutout_radius"))
             .on_hover_text(t!("settings.settings_tab.how_big_the_round_hole.tip"));
         });
         if ui
@@ -5902,15 +6059,15 @@ impl App {
         }
         ui.add_space(8.0);
         ui.label(
-            egui::RichText::new(t!("settings.settings_tab.copper_pour"))
-                .size(10.0)
+            crate::fonts::section_caption(t!("settings.settings_tab.copper_pour"))
                 .color(self.muted()),
         );
+
         ui.label(
-            egui::RichText::new(t!("settings.settings_tab.a_solid_rectangle_of_copper"))
-                .small()
+            crate::fonts::caption(t!("settings.settings_tab.a_solid_rectangle_of_copper"))
                 .color(self.muted()),
         );
+
         if !self.project.nets.is_empty() && !self.project.nets.iter().any(|n| n.id == self.pour_net)
         {
             self.pour_net = self.project.nets[0].id;
@@ -5923,7 +6080,7 @@ impl App {
                     .suffix(format!(" {}", t!("unit.mm"))),
                 3,
             ))
-            .named("Pour X")
+            .named(&t!("a11y.pour_x"))
             .on_hover_text(t!("settings.settings_tab.pour_x.tip"));
             ui.label(t!("settings.settings_tab.y"));
             ui.add(crate::number_entry::localized_active(
@@ -5932,7 +6089,7 @@ impl App {
                     .suffix(format!(" {}", t!("unit.mm"))),
                 3,
             ))
-            .named("Pour Y")
+            .named(&t!("a11y.pour_y"))
             .on_hover_text(t!("settings.settings_tab.where_the_bottom_side_of.tip"));
         });
         ui.horizontal(|ui| {
@@ -5944,7 +6101,7 @@ impl App {
                     .suffix(format!(" {}", t!("unit.mm"))),
                 3,
             ))
-            .named("Pour width")
+            .named(&t!("a11y.pour_width"))
             .on_hover_text(t!("settings.settings_tab.pour_width.tip"));
             ui.label(t!("settings.settings_tab.h"));
             ui.add(crate::number_entry::localized_active(
@@ -5954,7 +6111,7 @@ impl App {
                     .suffix(format!(" {}", t!("unit.mm"))),
                 3,
             ))
-            .named("Pour height")
+            .named(&t!("a11y.pour_height"))
             .on_hover_text(t!(
                 "settings.settings_tab.how_tall_the_copper_rectangle.tip"
             ));
@@ -5978,7 +6135,7 @@ impl App {
                 }
             })
             .response
-            .named("Pour connection")
+            .named(&t!("a11y.pour_connection"))
             .on_hover_text(t!(
                 "settings.settings_tab.choose_which_connection_the_poured.tip"
             ));
@@ -6000,15 +6157,15 @@ impl App {
         }
         ui.add_space(8.0);
         ui.label(
-            egui::RichText::new(t!("settings.settings_tab.board_labels"))
-                .size(10.0)
+            crate::fonts::section_caption(t!("settings.settings_tab.board_labels"))
                 .color(self.muted()),
         );
+
         ui.label(
-            egui::RichText::new(t!("settings.settings_tab.words_printed_on_the_board"))
-                .small()
+            crate::fonts::caption(t!("settings.settings_tab.words_printed_on_the_board"))
                 .color(self.muted()),
         );
+
         ui.horizontal(|ui| {
             ui.add(
                 crate::targets::text_field(&mut self.label_text)
@@ -6026,7 +6183,7 @@ impl App {
                     .suffix(format!(" {}", t!("unit.mm"))),
                 3,
             ))
-            .named("Text X")
+            .named(&t!("a11y.text_x"))
             .on_hover_text(t!("settings.settings_tab.where_the_words_start_across.tip"));
             ui.add(crate::number_entry::localized_active(
                 egui::DragValue::new(&mut self.label_y)
@@ -6034,7 +6191,7 @@ impl App {
                     .suffix(format!(" {}", t!("unit.mm"))),
                 3,
             ))
-            .named("Text Y")
+            .named(&t!("a11y.text_y"))
             .on_hover_text(t!("settings.settings_tab.where_the_words_sit_up.tip"));
             ui.add(crate::number_entry::localized_active(
                 egui::DragValue::new(&mut self.label_size)
@@ -6044,7 +6201,7 @@ impl App {
                 3,
             ))
             .on_hover_text(t!("unit.mm15.tip"))
-            .named("Text size");
+            .named(&t!("library.graphic.text_size"));
         });
         ui.horizontal(|ui| {
             ui.label(t!("settings.settings_tab.side"));
@@ -6084,10 +6241,10 @@ impl App {
             .collect();
         if !labels.is_empty() {
             ui.label(
-                egui::RichText::new(t!("settings.settings_tab.words_on_the_board"))
-                    .small()
+                crate::fonts::caption(t!("settings.settings_tab.words_on_the_board"))
                     .color(self.muted()),
             );
+
             for (id, text, front) in labels {
                 ui.horizontal(|ui| {
                     ui.label(t!(
@@ -6107,18 +6264,17 @@ impl App {
         }
         ui.add_space(8.0);
         ui.label(
-            egui::RichText::new(t!("settings.settings_tab.board_edge"))
-                .size(10.0)
+            crate::fonts::section_caption(t!("settings.settings_tab.board_edge"))
                 .color(self.muted()),
         );
+
         let corners = self.project.board.outline.as_ref().map_or(0, |o| o.len());
         if corners >= 3 {
             ui.label(
-                egui::RichText::new(t!(
+                crate::fonts::caption(t!(
                     "settings.settings_tab.a_free_shape_with_corners",
                     corners = corners
                 ))
-                .small()
                 .color(self.muted()),
             );
             if ui
@@ -6150,7 +6306,7 @@ impl App {
                         .hint_text(t!("settings.settings_tab.drawing_file_path_svg"))
                         .desired_width(150.0),
                 )
-                .named("drawing file path (.svg)")
+                .named(&t!("settings.settings_tab.drawing_file_path_svg"))
                 .on_hover_text(t!("settings.settings_tab.drawing_file_path_svg.tip"));
             });
             if ui
@@ -6182,7 +6338,7 @@ impl App {
                     .suffix(format!(" {}", t!("unit.mm"))),
                 3,
             ))
-            .named("Cutout tool radius")
+            .named(&t!("a11y.cutout_tool_radius"))
             .on_hover_text(t!("settings.settings_tab.the_radius_of_the_circle.tip"));
         });
         field_help(ui, FIELD_HELP_CUTOUT, self.muted());
@@ -6190,10 +6346,9 @@ impl App {
         self.reference_image_section(ui);
         ui.add_space(12.0);
         ui.label(
-            egui::RichText::new(t!("settings.settings_tab.checks"))
-                .size(10.0)
-                .color(self.muted()),
+            crate::fonts::section_caption(t!("settings.settings_tab.checks")).color(self.muted()),
         );
+
         let erc = self
             .checks
             .get("erc")
@@ -6215,24 +6370,24 @@ impl App {
             .on_hover_text(t!("settings.settings_tab.erc_electrical_drc_board.tip"))
             .clicked()
         {
-            self.change_tab(Tab::Checks);
+            self.open_sheet(bottom_sheet::SheetTab::Findings);
         }
         ui.label(
-            egui::RichText::new(t!("settings.settings_tab.initial_checks_full_erc_drc"))
-                .small()
+            crate::fonts::caption(t!("settings.settings_tab.initial_checks_full_erc_drc"))
                 .color(self.muted()),
         );
+
         ui.add_space(12.0);
         ui.label(
-            egui::RichText::new(t!("settings.settings_tab.make_files"))
-                .size(10.0)
+            crate::fonts::section_caption(t!("settings.settings_tab.make_files"))
                 .color(self.muted()),
         );
+
         ui.label(
-            egui::RichText::new(t!("settings.settings_tab.plain_files_for_the_board"))
-                .small()
+            crate::fonts::caption(t!("settings.settings_tab.plain_files_for_the_board"))
                 .color(self.muted()),
         );
+
         ui.add(
             crate::targets::text_field(&mut self.make_dir)
                 .hint_text(t!("settings.settings_tab.folder_for_the_files_blank"))
@@ -6295,15 +6450,15 @@ impl App {
         }
         ui.add_space(6.0);
         ui.label(
-            egui::RichText::new(t!("settings.settings_tab.board_drawings"))
-                .size(10.0)
+            crate::fonts::section_caption(t!("settings.settings_tab.board_drawings"))
                 .color(self.muted()),
         );
+
         ui.label(
-            egui::RichText::new(t!("settings.settings_tab.flat_drawings_and_3d_models"))
-                .small()
+            crate::fonts::caption(t!("settings.settings_tab.flat_drawings_and_3d_models"))
                 .color(self.muted()),
         );
+
         if ui
             .button(t!("settings.settings_tab.3d_model_step"))
             .on_hover_text(t!("settings.settings_tab.3d_model_step.tip"))
@@ -6354,21 +6509,21 @@ impl App {
         }
         ui.add_space(6.0);
         ui.label(
-            egui::RichText::new(t!("settings.settings_tab.panel_plan"))
-                .size(10.0)
+            crate::fonts::section_caption(t!("settings.settings_tab.panel_plan"))
                 .color(self.muted()),
         );
+
         ui.label(
-            egui::RichText::new(t!("settings.settings_tab.see_how_your_board_would"))
-                .small()
+            crate::fonts::caption(t!("settings.settings_tab.see_how_your_board_would"))
                 .color(self.muted()),
         );
+
         ui.checkbox(
             &mut self.panel_enabled,
             t!("settings.settings_tab.panel_enabled"),
         )
         .on_hover_text(t!("settings.settings_tab.panel_enabled.tip"))
-        .named("Panel enabled for manufacturing");
+        .named(&t!("a11y.panel_enabled_for_manufacturing"));
         ui.horizontal(|ui| {
             ui.label(t!("settings.settings_tab.panel_separation"));
             let separation_label = if self.panel_separation == "v_score" {
@@ -6404,7 +6559,7 @@ impl App {
                 })
                 .response
                 .on_hover_text(t!("settings.settings_tab.panel_separation.tip"))
-                .named("Panel separation method");
+                .named(&t!("a11y.panel_separation_method"));
         });
         ui.horizontal(|ui| {
             ui.add(
@@ -6414,7 +6569,7 @@ impl App {
                     .speed(1.0),
             )
             .on_hover_text(t!("settings.settings_tab.across.tip"))
-            .named("Copies across");
+            .named(&t!("a11y.copies_across"));
             ui.add(
                 egui::DragValue::new(&mut self.panel_rows)
                     .range(1..=32)
@@ -6422,7 +6577,7 @@ impl App {
                     .speed(1.0),
             )
             .on_hover_text(t!("settings.settings_tab.down.tip"))
-            .named("Copies down");
+            .named(&t!("a11y.copies_down"));
         });
         ui.horizontal(|ui| {
             ui.add(crate::number_entry::localized_active(
@@ -6433,7 +6588,7 @@ impl App {
                 3,
             ))
             .on_hover_text(t!("settings.settings_tab.mm_gap.tip"))
-            .named("Gap between copies");
+            .named(&t!("a11y.gap_between_copies"));
             ui.add(crate::number_entry::localized_active(
                 egui::DragValue::new(&mut self.panel_rail)
                     .range(0.0..=25.0)
@@ -6442,7 +6597,7 @@ impl App {
                 3,
             ))
             .on_hover_text(t!("settings.settings_tab.mm_rail.tip"))
-            .named("Rail width");
+            .named(&t!("a11y.rail_width"));
         });
         if self.panel_separation == "tab" {
             ui.horizontal(|ui| {
@@ -6457,7 +6612,7 @@ impl App {
                     3,
                 ))
                 .on_hover_text(t!("settings.settings_tab.panel_tab_channel.tip"))
-                .named("Tab channel width");
+                .named(&t!("a11y.tab_channel_width"));
             });
         }
         if ui
@@ -6501,13 +6656,12 @@ impl App {
             let width = plan.get("width").and_then(Value::as_f64).unwrap_or(0.0);
             let height = plan.get("height").and_then(Value::as_f64).unwrap_or(0.0);
             ui.label(
-                egui::RichText::new(t!(
+                crate::fonts::caption(t!(
                     "settings.settings_tab.copies_copies_panel_width_height",
                     copies = copies,
                     width = format!("{:.1}", width),
                     height = format!("{:.1}", height)
                 ))
-                .small()
                 .color(self.muted()),
             )
             .on_hover_text(t!(
@@ -6515,10 +6669,9 @@ impl App {
             ));
         }
         ui.label(
-            egui::RichText::new(t!(
+            crate::fonts::caption(t!(
                 "settings.settings_tab.writing_these_files_changes_nothing"
             ))
-            .small()
             .color(self.muted()),
         );
     }
@@ -6537,16 +6690,15 @@ impl App {
             self.rule_draft = None;
         }
         ui.label(
-            egui::RichText::new(t!("rules.rules_tab.design_rules_travel_with_the"))
-                .small()
+            crate::fonts::caption(t!("rules.rules_tab.design_rules_travel_with_the"))
                 .color(self.muted()),
         );
+
         if let Some(rules) = self.project.board.rules.as_ref() {
             ui.label(
-                egui::RichText::new(t!("rules.fab.minimums.heading"))
-                    .size(10.0)
-                    .color(self.muted()),
+                crate::fonts::section_caption(t!("rules.fab.minimums.heading")).color(self.muted()),
             );
+
             if let Some(name) = rules.preset.as_deref() {
                 ui.label(format!("Preset: {name}"))
                     .on_hover_text(t!("rules.fab.minimums.preset.tip"));
@@ -6590,7 +6742,7 @@ impl App {
             let editing = self.rule_draft.is_some_and(|(id, _, _)| id == class.id);
             ui.group(|ui| {
                 ui.horizontal(|ui| {
-                    ui.label(egui::RichText::new(&class.name).strong());
+                    ui.label(crate::fonts::strong(&class.name));
                     ui.label(t!("rules.rules_tab.len_nets", len = class.nets.len()))
                         .on_hover_text(t!("rules.rules_tab.len_nets.tip"));
                     self.profile_mark(ui, class.profile.as_deref());
@@ -6624,7 +6776,7 @@ impl App {
                                 .suffix(format!(" {}", t!("unit.mm"))),
                             2,
                         ))
-                        .named("Gap")
+                        .named(&t!("rules.rules_tab.gap"))
                         .on_hover_text(t!("unit.mm10.tip"));
                     });
                     ui.horizontal(|ui| {
@@ -6636,7 +6788,7 @@ impl App {
                                 .suffix(format!(" {}", t!("unit.mm"))),
                             2,
                         ))
-                        .named("Wire width")
+                        .named(&t!("rules.rules_tab.wire_width"))
                         .on_hover_text(t!("unit.mm11.tip"));
                     });
                     ui.horizontal(|ui| {
@@ -6661,14 +6813,14 @@ impl App {
                         }
                     });
                 } else {
+                    self.class_decoupling_limit(ui, &class);
                     self.class_fab_fields(ui, &class);
                     ui.label(
-                        egui::RichText::new(t!(
+                        crate::fonts::caption(t!(
                             "rules.rules_tab.gap_clearance_mm_wire_width",
                             clearance = format!("{:.3}", class.clearance),
                             width = format!("{:.3}", class.width)
                         ))
-                        .small()
                         .color(self.muted()),
                     );
                     let taken: Vec<pcbcraft_doc::Id> = self
@@ -6707,7 +6859,7 @@ impl App {
                                 }
                             })
                             .response
-                            .named("Rule set for connection")
+                            .named(&t!("a11y.rule_set_for_connection"))
                             .on_hover_text(t!("rules.rules_tab.pick_a_connection_then_assign.tip"));
                         if ui
                             .add_enabled(
@@ -6725,10 +6877,9 @@ impl App {
                     self.class_pick = if pick.is_empty() { None } else { Some(pick) };
                     if free.is_empty() && class.nets.is_empty() {
                         ui.label(
-                            egui::RichText::new(t!(
+                            crate::fonts::caption(t!(
                                 "rules.rules_tab.every_connection_already_follows_a"
                             ))
-                            .small()
                             .color(self.muted()),
                         );
                     }
@@ -6759,22 +6910,20 @@ impl App {
         }
         if self.project.net_classes.is_empty() {
             ui.label(
-                egui::RichText::new(t!("rules.rules_tab.no_rule_sets_yet_the"))
-                    .small()
+                crate::fonts::caption(t!("rules.rules_tab.no_rule_sets_yet_the"))
                     .color(self.muted()),
             );
         }
         ui.add_space(8.0);
         ui.label(
-            egui::RichText::new(t!("rules.rules_tab.teardrops"))
-                .size(10.0)
-                .color(self.muted()),
+            crate::fonts::section_caption(t!("rules.rules_tab.teardrops")).color(self.muted()),
         );
+
         ui.label(
-            egui::RichText::new(t!("rules.rules_tab.stem_shaped_copper_where_wires"))
-                .small()
+            crate::fonts::caption(t!("rules.rules_tab.stem_shaped_copper_where_wires"))
                 .color(self.muted()),
         );
+
         ui.horizontal_wrapped(|ui| {
             ui.add(crate::number_entry::localized_active(
                 egui::DragValue::new(&mut self.teardrop_depth)
@@ -6783,7 +6932,7 @@ impl App {
                     .suffix(format!(" {}", t!("rules.rules_tab.mm_deep"))),
                 3,
             ))
-            .named("Teardrop depth")
+            .named(&t!("a11y.teardrop_depth"))
             .on_hover_text(t!("rules.rules_tab.mm_deep.tip"));
             if ui
                 .button(t!("rules.rules_tab.harden_junctions"))
@@ -6802,30 +6951,27 @@ impl App {
         });
         ui.add_space(12.0);
         ui.label(
-            egui::RichText::new(t!("rules.rules_tab.checks_you_write"))
-                .size(10.0)
+            crate::fonts::section_caption(t!("rules.rules_tab.checks_you_write"))
                 .color(self.muted()),
         );
+
         ui.label(
-            egui::RichText::new(t!("rules.rules_tab.rules_only_you_know_about"))
-                .small()
+            crate::fonts::caption(t!("rules.rules_tab.rules_only_you_know_about"))
                 .color(self.muted()),
         );
+
         for c in self.project.custom_checks.clone() {
             ui.horizontal(|ui| {
-                ui.label(
-                    egui::RichText::new(t!(
-                        "rules.rules_tab.name_v1_v2",
-                        name = c.name,
-                        v1 = custom_measure_line(&c.measure, c.limit),
-                        v2 = if c.severity == "error" {
-                            "must fix"
-                        } else {
-                            "a nudge"
-                        }
-                    ))
-                    .small(),
-                )
+                ui.label(crate::fonts::caption(t!(
+                    "rules.rules_tab.name_v1_v2",
+                    name = c.name,
+                    v1 = custom_measure_line(&c.measure, c.limit),
+                    v2 = if c.severity == "error" {
+                        "must fix"
+                    } else {
+                        "a nudge"
+                    }
+                )))
                 .on_hover_text(t!("rules.rules_tab.name_v1_v2.tip"));
                 if ui
                     .tap_button(t!("rules.rules_tab.remove_this_check"))
@@ -6861,7 +7007,7 @@ impl App {
                         }
                     })
                     .response
-                    .named("Custom check measure")
+                    .named(&t!("a11y.custom_check_measure"))
                     .on_hover_text(t!("rules.rules_tab.the_one_thing_this_check.tip"));
                 let unit = if CUSTOM_MEASURES[self.custom_measure.min(4)]
                     .1
@@ -6878,7 +7024,7 @@ impl App {
                         .suffix(unit),
                     3,
                 ))
-                .named("Custom check limit")
+                .named(&t!("a11y.custom_check_limit"))
                 .on_hover_text(t!("rules.rules_tab.the_limit_millimetres_for_wire.tip"));
                 if ui
                     .selectable_label(self.custom_loud, t!("rules.rules_tab.must_fix"))
@@ -6916,15 +7062,15 @@ impl App {
         }
         ui.add_space(12.0);
         ui.label(
-            egui::RichText::new(t!("rules.rules_tab.how_strict_to_be"))
-                .size(10.0)
+            crate::fonts::section_caption(t!("rules.rules_tab.how_strict_to_be"))
                 .color(self.muted()),
         );
+
         ui.label(
-            egui::RichText::new(t!("rules.rules_tab.choose_what_each_automatic_check"))
-                .small()
+            crate::fonts::caption(t!("rules.rules_tab.choose_what_each_automatic_check"))
                 .color(self.muted()),
         );
+
         for code in [
             "unassigned_pin",
             "single_pin_net",
@@ -6939,7 +7085,7 @@ impl App {
             let current = self.project.rule_severity(code, "warning");
             let nice = code.replace('_', " ");
             ui.horizontal(|ui| {
-                ui.label(egui::RichText::new(&nice).small().strong());
+                ui.label(crate::fonts::strong(&nice));
                 for level in ["error", "warning", "off"] {
                     let tip = match level {
                         "error" => {
@@ -6967,15 +7113,15 @@ impl App {
         }
         ui.add_space(10.0);
         ui.label(
-            egui::RichText::new(t!("rules.rules_tab.pair_clearances"))
-                .size(10.0)
+            crate::fonts::section_caption(t!("rules.rules_tab.pair_clearances"))
                 .color(self.muted()),
         );
+
         ui.label(
-            egui::RichText::new(t!("rules.rules_tab.extra_room_between_two_connections"))
-                .small()
+            crate::fonts::caption(t!("rules.rules_tab.extra_room_between_two_connections"))
                 .color(self.muted()),
         );
+
         let nets: Vec<(Id, String)> = self
             .project
             .nets
@@ -7010,7 +7156,7 @@ impl App {
                         }
                     })
                     .response
-                    .named("First net of the pair")
+                    .named(&t!("a11y.first_net_of_the_pair"))
                     .on_hover_text(t!("rules.rules_tab.pair_first_net.tip"));
                 ui.label(t!("rules.rules_tab.away_from"));
                 egui::ComboBox::from_id_salt("pair_b")
@@ -7022,7 +7168,7 @@ impl App {
                         }
                     })
                     .response
-                    .named("Second net of the pair")
+                    .named(&t!("a11y.second_net_of_the_pair"))
                     .on_hover_text(t!("rules.rules_tab.choose_the_second_connection_of.tip"));
             });
             ui.horizontal(|ui| {
@@ -7035,7 +7181,7 @@ impl App {
                     3,
                 ))
                 .on_hover_text(t!("unit.mm12.tip"))
-                .named("Keep apart by");
+                .named(&t!("rules.rules_tab.keep_apart_by"));
             });
             if ui
                 .button(t!("rules.rules_tab.set_spacing"))
@@ -7057,10 +7203,10 @@ impl App {
             .collect();
         if !pairs.is_empty() {
             ui.label(
-                egui::RichText::new(t!("rules.rules_tab.spacing_rules_you_have_set"))
-                    .small()
+                crate::fonts::caption(t!("rules.rules_tab.spacing_rules_you_have_set"))
                     .color(self.muted()),
             );
+
             for (a, b, clearance) in pairs {
                 ui.horizontal(|ui| {
                     ui.label(t!(
@@ -7069,6 +7215,9 @@ impl App {
                         v1 = name_of(b),
                         clearance = clearance
                     ));
+                    ui.label(
+                        crate::fonts::caption(t!("rules.fab.origin.pair")).color(self.muted()),
+                    );
                     if ui
                         .tap_button(t!("rules.rules_tab.clear"))
                         .on_hover_text(t!("rules.rules_tab.clear.tip"))
@@ -7081,15 +7230,15 @@ impl App {
         }
         ui.add_space(10.0);
         ui.label(
-            egui::RichText::new(t!("rules.rules_tab.differential_pairs"))
-                .size(10.0)
+            crate::fonts::section_caption(t!("rules.rules_tab.differential_pairs"))
                 .color(self.muted()),
         );
+
         ui.label(
-            egui::RichText::new(t!("rules.rules_tab.two_connections_that_should_run"))
-                .small()
+            crate::fonts::caption(t!("rules.rules_tab.two_connections_that_should_run"))
                 .color(self.muted()),
         );
+
         if nets.len() >= 2 {
             if !nets.iter().any(|(id, _)| *id == self.dp_p) {
                 self.dp_p = nets[0].0;
@@ -7108,7 +7257,7 @@ impl App {
                         .hint_text(t!("rules.rules_tab.usb"))
                         .desired_width(90.0),
                 )
-                .named("USB")
+                .named(&t!("rules.rules_tab.usb"))
                 .on_hover_text(t!("rules.rules_tab.usb.tip"));
             });
             ui.horizontal(|ui| {
@@ -7121,7 +7270,7 @@ impl App {
                         }
                     })
                     .response
-                    .named("Positive net")
+                    .named(&t!("a11y.positive_net"))
                     .on_hover_text(t!("rules.rules_tab.pair_positive_net.tip"));
                 ui.label(t!("rules.rules_tab.text3"));
                 egui::ComboBox::from_id_salt("dp_n")
@@ -7135,7 +7284,7 @@ impl App {
                         }
                     })
                     .response
-                    .named("Negative net")
+                    .named(&t!("a11y.negative_net"))
                     .on_hover_text(t!("rules.rules_tab.choose_the_connection_that_carries.tip"));
             });
             ui.horizontal(|ui| {
@@ -7147,7 +7296,7 @@ impl App {
                         .suffix(format!(" {}", t!("unit.mm"))),
                     3,
                 ))
-                .named("Run together gap")
+                .named(&t!("a11y.run_together_gap"))
                 .on_hover_text(t!("unit.mm13.tip"));
             });
             if ui
@@ -7164,10 +7313,10 @@ impl App {
         let pairs = self.project.board.diff_pairs.clone();
         if !pairs.is_empty() {
             ui.label(
-                egui::RichText::new(t!("rules.rules_tab.pairs_you_have_declared"))
-                    .small()
+                crate::fonts::caption(t!("rules.rules_tab.pairs_you_have_declared"))
                     .color(self.muted()),
             );
+
             for pair in pairs {
                 let (id, name, p, n, gap) = (pair.id, pair.name, pair.net_p, pair.net_n, pair.gap);
                 ui.horizontal_wrapped(|ui| {
@@ -7191,15 +7340,13 @@ impl App {
         }
         ui.add_space(10.0);
         ui.label(
-            egui::RichText::new(t!("rules.rules_tab.board_areas"))
-                .size(10.0)
-                .color(self.muted()),
+            crate::fonts::section_caption(t!("rules.rules_tab.board_areas")).color(self.muted()),
         );
+
         ui.label(
-            egui::RichText::new(t!("rules.rules_tab.a_corner_of_the_board"))
-                .small()
-                .color(self.muted()),
+            crate::fonts::caption(t!("rules.rules_tab.a_corner_of_the_board")).color(self.muted()),
         );
+
         ui.horizontal(|ui| {
             ui.label(t!("rules.rules_tab.corner"));
             ui.add(crate::number_entry::localized_active(
@@ -7208,7 +7355,7 @@ impl App {
                     .suffix(format!(" {}", t!("unit.mm"))),
                 3,
             ))
-            .named("Area corner X")
+            .named(&t!("a11y.area_corner_x"))
             .on_hover_text(t!("rules.rules_tab.where_the_left_edge_of.tip"));
             ui.add(crate::number_entry::localized_active(
                 egui::DragValue::new(&mut self.area_y)
@@ -7216,7 +7363,7 @@ impl App {
                     .suffix(format!(" {}", t!("unit.mm"))),
                 3,
             ))
-            .named("Area corner Y")
+            .named(&t!("a11y.area_corner_y"))
             .on_hover_text(t!("rules.rules_tab.area_corner_y.tip"));
             ui.label(t!("rules.rules_tab.size"));
             ui.add(crate::number_entry::localized_active(
@@ -7226,7 +7373,7 @@ impl App {
                     .suffix(format!(" {}", t!("unit.mm"))),
                 3,
             ))
-            .named("Area width")
+            .named(&t!("a11y.area_width"))
             .on_hover_text(t!("rules.rules_tab.how_wide_the_stricter_area.tip"));
             ui.add(crate::number_entry::localized_active(
                 egui::DragValue::new(&mut self.area_h)
@@ -7235,7 +7382,7 @@ impl App {
                     .suffix(format!(" {}", t!("unit.mm"))),
                 3,
             ))
-            .named("Area height")
+            .named(&t!("a11y.area_height"))
             .on_hover_text(t!("rules.rules_tab.how_tall_the_stricter_area.tip"));
         });
         let keepout = self.keepout_checkbox(ui);
@@ -7250,7 +7397,7 @@ impl App {
                     3,
                 ))
                 .on_hover_text(t!("unit.mm14.tip"))
-                .named("Copper stays apart by");
+                .named(&t!("a11y.copper_stays_apart_by"));
             });
             ui.horizontal(|ui| {
                 ui.checkbox(
@@ -7266,7 +7413,7 @@ impl App {
                             .suffix(format!(" {}", t!("unit.mm"))),
                         3,
                     ))
-                    .named("Tallest part allowed");
+                    .named(&t!("a11y.tallest_part_allowed"));
                 }
             });
         }
@@ -7315,10 +7462,10 @@ impl App {
             .collect();
         if !areas.is_empty() {
             ui.label(
-                egui::RichText::new(t!("rules.rules_tab.stricter_areas_on_the_board"))
-                    .small()
+                crate::fonts::caption(t!("rules.rules_tab.stricter_areas_on_the_board"))
                     .color(self.muted()),
             );
+
             for (id, name, clearance, max_height, is_keepout) in areas {
                 ui.horizontal(|ui| {
                     if is_keepout {
@@ -7330,6 +7477,9 @@ impl App {
                         clearance = clearance,
                         v0 = max_height.map_or(String::new(), |h| format!(" · up to {h} mm tall"))
                     ));
+                    ui.label(
+                        crate::fonts::caption(t!("rules.fab.origin.area")).color(self.muted()),
+                    );
                     if ui
                         .tap_button(t!("rules.rules_tab.erase_area"))
                         .on_hover_text(t!("rules.rules_tab.erase_area.tip"))
@@ -7364,10 +7514,10 @@ impl App {
             self.swap_pick = None;
         }
         ui.label(
-            egui::RichText::new(t!("docks.builds_tab.one_design_several_builds_each"))
-                .small()
+            crate::fonts::caption(t!("docks.builds_tab.one_design_several_builds_each"))
                 .color(self.muted()),
         );
+
         if ui
             .button(t!("docks.builds_tab.new_build"))
             .on_hover_text(t!("docks.builds_tab.new_build.tip"))
@@ -7387,7 +7537,7 @@ impl App {
                 .is_some_and(|(name, _)| *name == variant.name);
             ui.group(|ui| {
                 ui.horizontal(|ui| {
-                    ui.label(egui::RichText::new(&variant.name).strong());
+                    ui.label(crate::fonts::strong(&variant.name));
                     ui.label(t!("docks.builds_tab.len_left_off", len = variant.dnp.len())).on_hover_text(
                         t!("docks.builds_tab.len_left_off.tip"),
                     );
@@ -7422,7 +7572,7 @@ impl App {
                     && !editing
                 {
                     ui.label(
-                        egui::RichText::new(note).small().color(self.muted()),
+                        crate::fonts::caption(note).color(self.muted()),
                     );
                 }
                 if editing {
@@ -7514,7 +7664,7 @@ impl App {
                                     }
                                 }
                             })
-                            .response.named("Part to populate")
+                            .response.named(&t!("a11y.part_to_populate"))
                             .on_hover_text(
                                 t!("docks.builds_tab.pick_a_part_then_leave.tip"),
                             );
@@ -7545,11 +7695,8 @@ impl App {
                         Some(pick)
                     };
                     if free.is_empty() {
-                        ui.label(
-                            egui::RichText::new(t!("docks.builds_tab.every_part_in_this_design"))
-                                .small()
-                                .color(self.muted()),
-                        );
+                        ui.label(crate::fonts::caption(t!("docks.builds_tab.every_part_in_this_design")).color(self.muted()));
+
                     }
                     for swap in &variant.footprints {
                         let Some(reference) = self
@@ -7596,7 +7743,7 @@ impl App {
                                     }
                                 }
                             })
-                            .response.named("Part to swap")
+                            .response.named(&t!("a11y.part_to_swap"))
                             .on_hover_text(
                                 t!("docks.builds_tab.pick_a_part_name_its.tip"),
                             );
@@ -7644,8 +7791,7 @@ impl App {
         }
         if self.project.variants.is_empty() {
             ui.label(
-                egui::RichText::new(t!("docks.builds_tab.no_extra_builds_this_board"))
-                    .small()
+                crate::fonts::caption(t!("docks.builds_tab.no_extra_builds_this_board"))
                     .color(self.muted()),
             );
         }
@@ -7840,6 +7986,7 @@ impl App {
                 .show(ui, |ui| self.analyze_properties(ui));
             return;
         }
+        let manufacture_tab = self.tab == Tab::PlotFiles;
         if self.tab == Tab::Files {
             egui::ScrollArea::vertical()
                 .auto_shrink([false, false])
@@ -7863,6 +8010,9 @@ impl App {
                 {
                     let ui = &mut padded.content_ui;
                     ui.spacing_mut().item_spacing.y = theme::ASIDE_ROW_GAP;
+                    if manufacture_tab {
+                        self.manufacture_probe_coverage_section(ui);
+                    }
                     if matches!(
                         self.tool,
                         Tool::DrawLayer | Tool::Hole | Tool::Fiducial | Tool::Cutout
@@ -7933,6 +8083,7 @@ impl App {
                         if let Some(c) = c {
                             self.part_properties(ui, id, &c);
                         } else {
+                            self.si_focus_properties(ui, id);
                             self.object_general(ui, id);
                             self.cutout_properties(ui, id);
                             self.make_cutout_button(ui, id);
@@ -7984,7 +8135,7 @@ impl App {
                                                 .suffix(format!(" {}", t!("unit.mm"))),
                                             3,
                                         ))
-                                        .named("Wire width")
+                                        .named(&t!("rules.rules_tab.wire_width"))
                                         .on_hover_text(t!("unit.mm7.tip"));
                                         if ui
                                             .button(t!("board.inspector.set_width"))
@@ -8034,7 +8185,7 @@ impl App {
                                                     3,
                                                 ),
                                             )
-                                            .named("Corner size")
+                                            .named(&t!("pad.corner"))
                                             .on_hover_text(t!("unit.mm8.tip"));
                                             if ui
                                             .add_enabled(
@@ -8067,7 +8218,11 @@ impl App {
                                                 json!({"id": id, "at": {"x": mid.0, "y": mid.1}}),
                                             );
                                         }
-                                        self.impedance_section(ui, id, net);
+                                        if self.si_focus.as_ref().is_some_and(|f| f.net == net) {
+                                            self.tune_section(ui, id, net);
+                                        } else {
+                                            self.impedance_section(ui, id, net);
+                                        }
                                     },
                                 );
                             }
@@ -8104,7 +8259,7 @@ impl App {
                                                 .suffix(format!(" {}", t!("unit.mm"))),
                                             3,
                                         ))
-                                        .named("Stitch spacing")
+                                        .named(&t!("a11y.stitch_spacing"))
                                         .on_hover_text(t!("unit.mm9.tip"));
                                         if ui
                                             .button(t!("board.inspector.fill_with_vias"))
@@ -8155,7 +8310,9 @@ impl App {
                         egui::Frame::NONE
                             .inner_margin(egui::Margin::ZERO)
                             .show(ui, |ui| {
-                                ui.heading(t!("board.inspector.nothing_selected"));
+                                ui.label(crate::fonts::title(t!(
+                                    "board.inspector.nothing_selected"
+                                )));
                                 ui.label(t!("board.inspector.select_an_item_on_the"));
                             });
                     }
@@ -8185,7 +8342,10 @@ impl App {
                     .inner_margin(egui::Margin::symmetric(8, 0)),
             )
             .show(ui, |ui| {
-                use ui_kit::{icons as kit_icons, status_item::status_item};
+                use ui_kit::{
+                    icons as kit_icons,
+                    status_item::{status_item, status_item_named},
+                };
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing.x = 0.0;
                     self.footer_project(ui);
@@ -8228,7 +8388,15 @@ impl App {
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let zoom_text = t!("board.footer.zoom_pct", zoom_pct = zoom_pct);
-                        status_item(ui, None, &zoom_text, &t!("board.footer.zoom_pct.tip"), true);
+                        let zoom_level = t!("board.footer.zoom_level");
+                        status_item_named(
+                            ui,
+                            None,
+                            &zoom_text,
+                            &t!("board.footer.zoom_pct.tip"),
+                            true,
+                            &zoom_level,
+                        );
                         if let Some(p) = self.cursor {
                             let text = t!(
                                 "board.footer.x_y_mm",
@@ -8277,7 +8445,7 @@ impl App {
                             false,
                         );
                         if fix_btn.clicked() || warn_btn.clicked() {
-                            self.change_tab(Tab::Checks);
+                            self.open_sheet(bottom_sheet::SheetTab::Findings);
                         }
                     });
                 });
@@ -8300,26 +8468,20 @@ impl App {
                         .collect();
                     ui.set_width(ui.available_width());
                     let row_w = ui.available_width();
-                    ui.label(
-                        egui::RichText::new(t!("board.footer.search"))
-                            .small()
-                            .color(self.accent()),
-                    );
+                    ui.label(crate::fonts::caption(t!("board.footer.search")).color(self.accent()));
                     let search = ui
                         .add(
                             crate::targets::text_field(&mut self.command_query)
                                 .hint_text(t!("board.footer.filter_command_names_and_descriptions"))
                                 .desired_width(row_w),
                         )
-                        .named("filter command names and descriptions");
+                        .named(&t!("board.footer.filter_command_names_and_descriptions"));
                     if self.command_focus {
                         search.request_focus();
                         self.command_focus = false;
                     }
                     ui.label(
-                        egui::RichText::new(t!("board.footer.parameters"))
-                            .small()
-                            .color(self.accent()),
+                        crate::fonts::caption(t!("board.footer.parameters")).color(self.accent()),
                     );
                     let fields = ui
                         .add(
@@ -8369,12 +8531,11 @@ impl App {
                     }
                     ui.add(
                         egui::Label::new(
-                            egui::RichText::new(t!(
+                            crate::fonts::caption(t!(
                                 "board.footer.len_of_len2_commands_match",
                                 len = matches.len(),
                                 len2 = pcbcraft_engine::commands().len()
                             ))
-                            .small()
                             .color(self.muted()),
                         )
                         .wrap(),
@@ -8390,7 +8551,7 @@ impl App {
                                 for line in param_help(&spec) {
                                     ui.add(
                                         egui::Label::new(
-                                            egui::RichText::new(line).small().color(self.muted()),
+                                            crate::fonts::caption(line).color(self.muted()),
                                         )
                                         .wrap(),
                                     );
@@ -8398,17 +8559,15 @@ impl App {
                             }
                             if self.tab == Tab::Pcb {
                                 ui.add_space(8.0);
-                                ui.label(
-                                    egui::RichText::new(t!(
-                                        "board.footer.keyboard_on_board_heading"
-                                    ))
-                                    .strong(),
-                                )
+                                ui.label(crate::fonts::strong(t!(
+                                    "board.footer.keyboard_on_board_heading"
+                                )))
                                 .on_hover_text(t!("board.footer.keyboard_on_board_heading.tip"));
                                 ui.label(
-                                    egui::RichText::new(t!("board.footer.keyboard_on_board_line"))
-                                        .small()
-                                        .color(self.muted()),
+                                    crate::fonts::caption(t!(
+                                        "board.footer.keyboard_on_board_line"
+                                    ))
+                                    .color(self.muted()),
                                 );
                             }
                             for (cmd, list_key) in self.tour.command_entries() {
@@ -8462,31 +8621,45 @@ impl App {
         self.array_window(ui.ctx());
         self.file_dialog_window(ui.ctx());
         self.net_privacy_prompts(ui.ctx());
+        self.project_settings_window(ui.ctx());
+        self.preferences_window(ui.ctx());
         let chooser_was_open = self.chooser_open();
         if let Some(pick) = self.chooser_window(ui.ctx()) {
             self.chooser_done(ui.ctx(), pick);
         } else if chooser_was_open && !self.chooser_open() {
             self.library_export_cancel();
         }
-        self.project_settings_window(ui.ctx());
-        self.preferences_window(ui.ctx());
         self.store_library_source_prefs();
         if self.shortcuts_open {
             let muted = self.muted();
+            // The list is longer than a laptop screen, so it scrolls inside the window.
+            let tallest = ui.ctx().content_rect().height() * 0.7;
             egui::Window::new(t!("board.footer.keyboard_shortcuts"))
                 .open(&mut self.shortcuts_open)
+                .resizable(false)
                 .show(ui, |ui| {
-                    egui::Grid::new("shortcut-list")
-                        .num_columns(3)
-                        .spacing([16.0, 4.0])
+                    let width = ui.available_width();
+                    egui::ScrollArea::vertical()
+                        .max_height(tallest)
                         .show(ui, |ui| {
+                            ui.set_width(width);
                             for (keys, action, context) in
                                 self.preferences.active_keymap().rows_for_help()
                             {
-                                ui.label(egui::RichText::new(keys).monospace().strong());
-                                ui.label(action);
-                                ui.label(egui::RichText::new(context).small().color(muted));
-                                ui.end_row();
+                                ui.horizontal_top(|ui| {
+                                    ui.label(crate::fonts::mono(keys).strong());
+                                    ui.vertical(|ui| {
+                                        ui.set_width(ui.available_width());
+                                        ui.add(egui::Label::new(action).wrap());
+                                        ui.add(
+                                            egui::Label::new(
+                                                crate::fonts::caption(context).color(muted),
+                                            )
+                                            .wrap(),
+                                        );
+                                    });
+                                });
+                                ui.add_space(4.0);
                             }
                         });
                 });
@@ -8501,7 +8674,7 @@ impl App {
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
                             ui.vertical(|ui| {
-                                ui.label(egui::RichText::new(t.label).size(18.0).strong());
+                                ui.label(crate::fonts::title(t.label));
                                 ui.label(t!(
                                     "library.library.prefix_value_2_pins",
                                     prefix = t.prefix,
@@ -8544,8 +8717,7 @@ impl App {
             .collect();
         if !silenced.is_empty() {
             ui.label(
-                egui::RichText::new(t!("checks.checks_view.things_you_asked_not_to"))
-                    .size(Self::CAPTION)
+                crate::fonts::caption(t!("checks.checks_view.things_you_asked_not_to"))
                     .color(self.muted()),
             );
             for (code, count) in silenced {
@@ -8574,8 +8746,7 @@ impl App {
             .collect();
         if !zones.is_empty() {
             ui.label(
-                egui::RichText::new(t!("checks.checks_view.quiet_zones_checks_that_leave"))
-                    .size(Self::CAPTION)
+                crate::fonts::caption(t!("checks.checks_view.quiet_zones_checks_that_leave"))
                     .color(self.muted()),
             );
             for (code, count) in zones {
@@ -8724,8 +8895,10 @@ impl App {
             || (self.library.catalog.is_some()
                 && (self.library.results.is_some() || self.library.path.is_empty())
                 && self.library.pending.is_none());
-        let sources_ready = !(self.tab == Tab::Library
+        let needs_library_sources = (self.tab == Tab::Library
             && self.libws.page == library_workspace::Page::Sources)
+            || self.edit.dialog.script.show.as_deref() == Some("preferences-libraries");
+        let sources_ready = !needs_library_sources
             || (self.library.sources.is_some() && self.library.pending.is_none());
         if self.capture.is_some()
             && self.frames >= 5
@@ -8805,10 +8978,16 @@ impl App {
         }
     }
 
-    /// Record a control rectangle for scripted screenshots (e2e tests only).
+    /// Record a control rectangle for scripted screenshots (e2e tests and shots).
     fn record_icon(&mut self, _id: &str, _rect: Rect) {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "shots"))]
         self.icon_rects.insert(_id.to_owned(), _rect);
+    }
+
+    /// Toolbar and canvas icon hit areas from the last frame (stories and shots).
+    #[cfg(any(test, feature = "shots"))]
+    pub(crate) fn icon_rects(&self) -> &BTreeMap<String, Rect> {
+        &self.icon_rects
     }
 
     /// A toolbar tooltip with the tool's hotkey and modifier lines added.
@@ -8878,7 +9057,7 @@ impl App {
                         .hint_text(t!("board.draw_tool_options.words_to_print"))
                         .desired_width(f32::INFINITY),
                 )
-                .named("words to print")
+                .named(&t!("board.draw_tool_options.words_to_print"))
                 .on_hover_text(t!("board.draw_tool_options.words_to_print.tip"));
             }
             ui.separator();
@@ -8896,7 +9075,7 @@ impl App {
                 3,
             ))
             .on_hover_text(t!("unit.mm5.tip"))
-            .named("Mounting hole size");
+            .named(&t!("board.draw_tool_options.mounting_hole_size"));
             ui.separator();
         }
         if matches!(self.tool, Tool::Fiducial) {
@@ -8909,7 +9088,7 @@ impl App {
                 3,
             ))
             .on_hover_text(t!("unit.mm6.tip"))
-            .named("Assembly mark size");
+            .named(&t!("board.draw_tool_options.assembly_mark_size"));
             ui.separator();
         }
     }
@@ -8948,9 +9127,12 @@ impl App {
         let ctx = ui.ctx().clone();
         self.repaint = Some(ctx.clone());
         pcbcraft_text::activate(&self.catalog);
-        #[cfg(test)]
+        #[cfg(any(test, feature = "shots"))]
         self.icon_rects.clear();
         self.refresh();
+        // Folder linking finishes on a worker thread; poll every frame so the table
+        // updates when Preferences closes before `library_sources_poll` runs again.
+        self.library.poll();
         self.adopt_legacy_selection();
         self.tour_tick();
         icons::install(&ctx);
@@ -8972,6 +9154,7 @@ impl App {
         cloud::pump(self, &ctx);
         cloud::conflict_modal(self, &ctx);
         cloud::save_window(self, &ctx);
+        self.share_frame(&ctx);
         self.file_shortcuts(&ctx);
         self.shortcuts(&ctx);
         if self.compare_open {
@@ -8982,9 +9165,11 @@ impl App {
         self.edit_events(&ctx);
         self.header(ui);
         self.browser_recovery_banner(ui);
+        self.browser_recovery_store_warning_banner(ui);
         self.footer(ui);
         self.renumber_window(&ctx);
         self.rules_dialog_window(&ctx);
+        self.protocol_template_dialog_window(&ctx);
         self.online_update_dialog_window(&ctx);
         self.recovery_window(ui);
         self.setup_wizard_window(&ctx);
@@ -9008,7 +9193,6 @@ impl App {
                                 egui::ScrollArea::vertical()
                                     .show(ui, |ui| Self::margined(ui, |ui| self.rules_tab(ui)));
                             }
-                            Tab::Checks => {}
                             Tab::Settings => {
                                 egui::ScrollArea::vertical()
                                     .show(ui, |ui| Self::margined(ui, |ui| self.settings_tab(ui)));
@@ -9050,31 +9234,37 @@ impl eframe::App for App {
             storage.remove_string("recovery");
             self.browser_recovery_forget = false;
         }
-        if self.browser
-            && let Ok(session) = self.session.lock()
-        {
-            store_recovery(storage, &session.project);
+        if self.browser {
+            let skip_rev = self.browser_recovery_skip_store_at_revision;
+            let (outcome, clear_skip) = {
+                let Ok(session) = self.session.lock() else {
+                    return;
+                };
+                let mut store = true;
+                let clear_skip = if let Some(skip_rev) = skip_rev {
+                    if session.revision == skip_rev {
+                        store = false;
+                        false
+                    } else {
+                        true
+                    }
+                } else {
+                    false
+                };
+                let outcome = if store {
+                    Some(browser_recovery::store_recovery(storage, &session.project))
+                } else {
+                    None
+                };
+                (outcome, clear_skip)
+            };
+            if clear_skip {
+                self.browser_recovery_skip_store_at_revision = None;
+            }
+            if let Some(outcome) = outcome {
+                browser_recovery::note_recovery_store_outcome(self, outcome);
+            }
         }
-    }
-}
-
-/// Write the open project into the browser's page storage under the key `recovery`.
-///
-/// The browser keeps no files, so this copy is how a reload brings the work back: the
-/// web entry point reads the same key before it builds the first session. A project over
-/// the size limit is not stored and the earlier copy stays.
-///
-/// # Rules
-/// - Called from `App::save` for the browser build only; the desktop build uses the
-///   recovery folder instead.
-///
-/// # Dependencies
-/// - apps/pcbcraft-web/src/main.rs (`opening_session` reads the key back)
-pub(crate) fn store_recovery(storage: &mut dyn eframe::Storage, project: &pcbcraft_doc::Project) {
-    if let Ok(text) = serde_json::to_string(project)
-        && text.len() <= pcbcraft_io_limit()
-    {
-        storage.set_string("recovery", text);
     }
 }
 
@@ -9493,7 +9683,7 @@ mod tests {
             "sync moved into the Edit menu"
         );
         let fit = app
-            .icon_rects
+            .icon_rects()
             .get("canvas-fit")
             .copied()
             .ok_or("a floating Fit icon sits in the work area")?;
@@ -9507,7 +9697,7 @@ mod tests {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
         let handle = app
-            .icon_rects
+            .icon_rects()
             .get("handle-rotate")
             .copied()
             .ok_or("a selected part grows a Rotate handle beside it")?;
@@ -10110,7 +10300,7 @@ mod tests {
             ["ImportCache::", "default("].concat(),
             ["ModelCache::", "default("].concat(),
         ];
-        let allowed = ["sources.rs", "library_workspace/mod.rs"];
+        let allowed = ["sources.rs", "library_workspace/mod.rs", "shots/mod.rs"];
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         let mut offenders = Vec::new();
         let mut stack = vec![root.clone()];
@@ -10697,7 +10887,7 @@ mod tests {
         );
 
         // Step 3: every tab paints, and each one shows something useful.
-        for tab in [Tab::Pcb, Tab::Library, Tab::Checks, Tab::Schematic] {
+        for tab in [Tab::Pcb, Tab::Library, Tab::Schematic] {
             app.change_tab(tab);
             let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
             assert_eq!(
@@ -10706,9 +10896,11 @@ mod tests {
                 "the tab a beginner just clicked must paint, not throw"
             );
         }
+        app.open_sheet(bottom_sheet::SheetTab::Findings);
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
         assert!(
             app.checks.get("erc").is_some() && app.checks.get("drc").is_some(),
-            "the checks tab has real results to show"
+            "the Findings sheet has real results to show"
         );
         Ok(())
     }
@@ -11251,6 +11443,82 @@ mod tests {
     }
 
     #[test]
+    fn every_printable_key_is_covered_by_the_single_key_switch() {
+        const NON_CHARACTER: &[egui::Key] = &[
+            egui::Key::ArrowDown,
+            egui::Key::ArrowLeft,
+            egui::Key::ArrowRight,
+            egui::Key::ArrowUp,
+            egui::Key::Escape,
+            egui::Key::Tab,
+            egui::Key::Backspace,
+            egui::Key::Enter,
+            egui::Key::Insert,
+            egui::Key::Delete,
+            egui::Key::Home,
+            egui::Key::End,
+            egui::Key::PageUp,
+            egui::Key::PageDown,
+            egui::Key::Copy,
+            egui::Key::Cut,
+            egui::Key::Paste,
+            egui::Key::Space,
+            egui::Key::F1,
+            egui::Key::F2,
+            egui::Key::F3,
+            egui::Key::F4,
+            egui::Key::F5,
+            egui::Key::F6,
+            egui::Key::F7,
+            egui::Key::F8,
+            egui::Key::F9,
+            egui::Key::F10,
+            egui::Key::F11,
+            egui::Key::F12,
+            egui::Key::F13,
+            egui::Key::F14,
+            egui::Key::F15,
+            egui::Key::F16,
+            egui::Key::F17,
+            egui::Key::F18,
+            egui::Key::F19,
+            egui::Key::F20,
+            egui::Key::F21,
+            egui::Key::F22,
+            egui::Key::F23,
+            egui::Key::F24,
+            egui::Key::F25,
+            egui::Key::F26,
+            egui::Key::F27,
+            egui::Key::F28,
+            egui::Key::F29,
+            egui::Key::F30,
+            egui::Key::F31,
+            egui::Key::F32,
+            egui::Key::F33,
+            egui::Key::F34,
+            egui::Key::F35,
+            egui::Key::BrowserBack,
+            egui::Key::ShiftLeft,
+            egui::Key::ShiftRight,
+            egui::Key::ControlLeft,
+            egui::Key::ControlRight,
+            egui::Key::AltLeft,
+            egui::Key::AltRight,
+            egui::Key::SuperLeft,
+            egui::Key::SuperRight,
+        ];
+        for key in egui::Key::ALL {
+            let covered = is_character_shortcut_key(*key) || NON_CHARACTER.contains(key);
+            assert!(
+                covered,
+                "key {} must be in is_character_shortcut_key or NON_CHARACTER",
+                key.name()
+            );
+        }
+    }
+
+    #[test]
     fn k_and_l_follow_the_single_key_shortcuts_preference() -> Result<(), String> {
         let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
         let mut app = App::create(shared, Preferences::default(), None, None);
@@ -11331,10 +11599,33 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn create_with_capture_suppresses_unprompted_first_launch_tour_offer() -> Result<(), String> {
+        let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+        let mut app = App::create(
+            shared,
+            Preferences::default(),
+            Some("showcase-analyze".into()),
+            None,
+        );
+        if app.preferences.tour_first_launch_done {
+            return Err("expected default preferences to leave first launch open".into());
+        }
+        let ctx = egui::Context::default();
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+        let title = pcbcraft_text::lookup("tour.card.first_launch.title", &[]);
+        if e2e::support::paints_text(&ctx, &mut app, &title)? {
+            return Err("capture mode must not offer the first-launch tour card".into());
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]
 mod e2e;
+#[cfg(any(test, feature = "shots"))]
+pub(crate) mod e2e_session;
 
 #[cfg(test)]
 mod vendor_integrations_tests {

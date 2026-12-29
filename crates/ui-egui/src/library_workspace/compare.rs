@@ -114,6 +114,7 @@ impl Compare3dSlots {
         bg: egui::Color32,
         muted: egui::Color32,
         size: egui::Vec2,
+        design_dir: Option<&std::path::Path>,
     ) {
         let part_key = part_key.to_owned();
         let rev = self.prepare(&part_key, footprint_key, span_ratio, config);
@@ -124,7 +125,7 @@ impl Compare3dSlots {
             selected: None,
             bg,
             muted,
-            design_dir: None,
+            design_dir,
             message: None,
         };
         board3d::viewport(view, ui, &mut env, size);
@@ -134,6 +135,16 @@ impl Compare3dSlots {
     #[cfg(test)]
     pub(crate) fn span_ratio_for(&self, part_key: &str) -> Option<f64> {
         self.span_ratio.get(part_key).copied()
+    }
+
+    /// How the companion or model file loaded in the Compare 3D slot, when a test
+    /// drove the preview long enough for the worker to answer.
+    #[cfg(test)]
+    pub(crate) fn model_status_for(&self, part_key: &str) -> Option<pcbcraft_io::ModelStatus> {
+        const PART: u64 = 1;
+        self.views
+            .get(part_key)
+            .and_then(|view| view.model_status(PART))
     }
 }
 
@@ -222,7 +233,10 @@ impl App {
         }
         let spans: Vec<f32> = cards
             .iter()
-            .filter_map(|c| self.dock_card_footprint(c).map(|d| footprint_span_mm(&d)))
+            .filter_map(|c| {
+                self.library_effective_footprint(c)
+                    .map(|d| footprint_span_mm(&d))
+            })
             .collect();
         let scale = spans.iter().copied().fold(0.0_f32, f32::max).max(1.0);
         crate::ui_kit::card::card(
@@ -234,7 +248,7 @@ impl App {
                 ui.columns(cards.len(), |cols| {
                     for (col, card) in cols.iter_mut().zip(cards) {
                         let span = self
-                            .dock_card_footprint(card)
+                            .library_effective_footprint(card)
                             .map(|d| footprint_span_mm(&d))
                             .unwrap_or(scale);
                         let side = 140.0 * (span / scale);
@@ -261,7 +275,7 @@ impl App {
                         }
                         col.add_space(theme::SPACE[2]);
                         let model_h = side;
-                        if let Some(def) = self.dock_card_footprint(card) {
+                        if let Some(def) = self.library_effective_footprint(card) {
                             let (project, _centre) = part_project(&def);
                             let model_path =
                                 def.model.as_ref().map(|m| m.path.as_str()).unwrap_or("");
@@ -270,6 +284,9 @@ impl App {
                             let config = self.user_config();
                             let bg = self.surface();
                             let part_key = card.key();
+                            let design_dir = std::path::Path::new(&self.path)
+                                .parent()
+                                .map(std::path::Path::to_path_buf);
                             self.libws.compare_3d.paint_matched_viewport(
                                 &part_key,
                                 &fp_key,
@@ -280,6 +297,7 @@ impl App {
                                 bg,
                                 t.muted,
                                 egui::vec2(col.available_width(), model_h),
+                                design_dir.as_deref(),
                             );
                         } else {
                             col.label(

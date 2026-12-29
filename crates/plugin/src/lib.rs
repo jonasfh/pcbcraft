@@ -6,8 +6,9 @@
 //! - Rule sets bundled in a plugin still import through the rules library path.
 //!
 //! # Dependencies
-//! - crates/plugin/SCHEMA.md manifest and template fields.
-//! - crates/engine/profiles and crates/library/src/sources.rs for prior art on data packs.
+//! - crates/plugin/SCHEMA.md manifest and template fields
+//! - crates/engine/profiles
+//! - crates/library/src/sources.rs for prior art on data packs.
 //!
 //! # Do not
 //! - Open network connections or run WebAssembly in this crate.
@@ -19,6 +20,7 @@ pub mod pin_map;
 pub mod pin_map_check;
 pub mod pin_map_detail;
 pub mod pin_map_export;
+pub mod pin_map_relocate;
 pub mod registry;
 
 pub use approval::{
@@ -34,4 +36,5 @@ pub use pin_map::{PinMapRow, pin_map_rows};
 pub use pin_map_check::{PinMapMismatch, check_pin_map_text};
 pub use pin_map_detail::{PinDetail, PinDetailRow, pin_map_detail};
 pub use pin_map_export::{render_pin_map_csv, render_pin_map_json};
+pub use pin_map_relocate::{PinRowState, Relocation, pin_row_state, relocate_assignment};
 pub use registry::{export_output_name, export_template_path, load_registry};

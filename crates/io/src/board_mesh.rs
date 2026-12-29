@@ -605,7 +605,8 @@ type Surface = (Vec<Point>, Vec<Vec<Point>>);
 ///
 /// A cut-out that crosses the outline or overlaps another ring is merged with
 /// every ring it touches and subtracted from the outline, which may leave a
-/// notch or split the surface. Other rings stay as holes, in their given order.
+/// notch or split the surface. Two drill holes that overlap each other merge
+/// the same way. Other rings stay as holes, in their given order.
 ///
 /// # Dependencies
 /// - crates/geom/src/poly.rs (`difference`)
@@ -615,15 +616,17 @@ fn carve(outline: &[Point], rings: Vec<(Vec<Point>, bool)>) -> Vec<Surface> {
         i != j && bounds_overlap(&bounds[i], &bounds[j]) && rings_conflict(&rings[i].0, &rings[j].0)
     };
     let mut merged = vec![false; rings.len()];
-    let mut queue: Vec<usize> = (0..rings.len())
-        .filter(|&i| {
-            let (ring, cutout) = &rings[i];
-            *cutout
-                && (!ring.iter().all(|p| point_in_polygon(outline, *p))
-                    || edges_conflict(outline, ring)
-                    || (0..rings.len()).any(|j| touch(i, j)))
-        })
-        .collect();
+    let merge_seed = |i: usize| {
+        let (ring, cutout) = &rings[i];
+        if *cutout {
+            !ring.iter().all(|p| point_in_polygon(outline, *p))
+                || edges_conflict(outline, ring)
+                || (0..rings.len()).any(|j| touch(i, j))
+        } else {
+            (0..rings.len()).any(|j| i != j && !rings[j].1 && touch(i, j))
+        }
+    };
+    let mut queue: Vec<usize> = (0..rings.len()).filter(|&i| merge_seed(i)).collect();
     for &i in &queue {
         merged[i] = true;
     }
@@ -965,7 +968,7 @@ fn new_builder<'a>(
 // --------------------------------------------------------------- transforms
 
 pub(crate) fn to_board(fp: &Footprint, local: Point) -> Point {
-    fp.position.offset(local.rotate(-fp.rotation))
+    fp.place(local)
 }
 pub(crate) fn map_ring(fp: &Footprint, local: &[Point]) -> Vec<Point> {
     local.iter().map(|p| to_board(fp, *p)).collect()
@@ -1069,13 +1072,13 @@ pub fn model_matrix(
         &mul(&turn, &scale),
     );
     let flip = if bottom {
-        rot_x(180.0)
+        rot_y(180.0)
     } else {
         diag(1.0, 1.0, 1.0)
     };
     let footprint = mul(
         &translate(position.x, position.y, if bottom { 0.0 } else { thickness }),
-        &mul(&rot_z(-rotation), &flip),
+        &mul(&rot_z(rotation), &flip),
     );
     mul(&footprint, &local)
 }
@@ -1124,14 +1127,16 @@ fn marking_text(body: &ParametricBody, marking: bool) -> Option<&str> {
     body.decal.as_deref().filter(|t| !t.is_empty())
 }
 
-/// A ring in the footprint frame, flipped for a part on the bottom side.
+/// A footprint-space ring mirrored into the y up frame of the part, and flipped
+/// across its vertical axis for a part on the bottom side.
 fn local_ring(ring: &[Point], bottom: bool) -> Vec<Point> {
-    let mut out = ring.to_vec();
-    if bottom {
+    let mut out: Vec<Point> = ring
+        .iter()
+        .map(|p| Point::new(if bottom { -p.x } else { p.x }, -p.y))
+        .collect();
+    // One mirror reverses the winding; two keep it.
+    if !bottom {
         out.reverse();
-        for p in &mut out {
-            p.x = -p.x;
-        }
     }
     out
 }
@@ -1141,7 +1146,7 @@ pub fn footprint_body_matrix(fp: &Footprint, bottom: bool, thickness: f64) -> [f
     let z = if bottom { 0.0 } else { thickness };
     mul(
         &translate(fp.position.x, fp.position.y, z),
-        &rot_z(-fp.rotation),
+        &rot_z(fp.rotation),
     )
 }
 
@@ -2212,6 +2217,88 @@ mod tests {
         Ok(())
     }
 
+    fn ray_hits_slab(part: &MeshPart, at: Point, z_above: f64) -> bool {
+        const NEAR: f64 = 1e-6;
+        let o = [at.x, at.y, z_above];
+        let d = [0.0, 0.0, -1.0];
+        for t in part.indices.chunks(3) {
+            let at_idx = |i: usize| {
+                part.positions
+                    .get(t[i] as usize)
+                    .copied()
+                    .unwrap_or([0.0; 3])
+            };
+            let (a, b, c) = (at_idx(0), at_idx(1), at_idx(2));
+            let e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+            let e2 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+            let p = [
+                d[1] * e2[2] - d[2] * e2[1],
+                d[2] * e2[0] - d[0] * e2[2],
+                d[0] * e2[1] - d[1] * e2[0],
+            ];
+            let det = e1[0] * p[0] + e1[1] * p[1] + e1[2] * p[2];
+            if det.abs() < 1e-12 {
+                continue;
+            }
+            let inv = 1.0 / det;
+            let t0 = [o[0] - a[0], o[1] - a[1], o[2] - a[2]];
+            let u = (t0[0] * p[0] + t0[1] * p[1] + t0[2] * p[2]) * inv;
+            if !(0.0..=1.0).contains(&u) {
+                continue;
+            }
+            let q = [
+                t0[1] * e1[2] - t0[2] * e1[1],
+                t0[2] * e1[0] - t0[0] * e1[2],
+                t0[0] * e1[1] - t0[1] * e1[0],
+            ];
+            let v = (d[0] * q[0] + d[1] * q[1] + d[2] * q[2]) * inv;
+            if v < 0.0 || u + v > 1.0 {
+                continue;
+            }
+            let hit = (e2[0] * q[0] + e2[1] * q[1] + e2[2] * q[2]) * inv;
+            if hit > NEAR {
+                return true;
+            }
+        }
+        false
+    }
+
+    #[test]
+    fn overlapping_drills_make_one_opening_without_a_warning() -> Check {
+        let mut p = base();
+        p.board.holes.push(Hole {
+            id: 201,
+            position: Point::new(10.0, 10.0),
+            diameter: 4.0,
+            end: None,
+        });
+        p.board.holes.push(Hole {
+            id: 202,
+            position: Point::new(12.0, 10.0),
+            diameter: 4.0,
+            end: None,
+        });
+        let mesh = board_mesh(&p, slab_only())?;
+        let slab = part(&mesh, PartKind::Board)?;
+        let open = Point::new(11.0, 10.0);
+        assert!(!covered(slab, open), "the merged opening has no top cap");
+        assert!(
+            !covered(slab, Point::new(9.0, 10.0)),
+            "the first drill is open"
+        );
+        assert!(
+            !covered(slab, Point::new(13.0, 10.0)),
+            "the second drill is open"
+        );
+        assert!(covered(slab, Point::new(25.0, 10.0)), "solid board remains");
+        assert!(
+            !ray_hits_slab(slab, open, 5.0),
+            "a vertical ray through the opening hits no slab triangle"
+        );
+        assert!(mesh.warnings.is_empty(), "{:?}", mesh.warnings);
+        Ok(())
+    }
+
     #[test]
     fn a_cutout_that_overlaps_a_mounting_hole_cuts_both() -> Check {
         let mut p = base();
@@ -2615,12 +2702,11 @@ mod tests {
     }
 
     #[test]
-    fn footprint_rotation_turns_the_model_with_the_canvas_sign() -> Check {
+    fn footprint_rotation_turns_the_model_counter_clockwise() -> Check {
         let model = unit_model([0.0; 3], [0.0; 3], 1.0);
         let m = model_matrix(&model, Point::new(0.0, 0.0), 90.0, false, 0.0);
         let v = apply_matrix(&m, [1.0, 0.0, 0.0]);
-        let canvas = Point::new(1.0, 0.0).rotate(-90.0);
-        assert!(close(v[0], canvas.x) && close(v[1], canvas.y), "{v:?}");
+        assert!(close(v[0], 0.0) && close(v[1], 1.0), "{v:?}");
         Ok(())
     }
 

@@ -78,7 +78,7 @@ How the server measures against the specification, and the test list, are in
 1. `design.summary`: a short, bounded view of the design (counts, board, parts, nets, findings). Read it first.
 2. `inspect_design`: read current revision, stable IDs and capability limits when you need a full record.
 3. `list_commands`: inspect schemas and millimetre/degree units.
-4. `execute` or `batch`: supply `expected_revision` when coordinating concurrent edits. Preview and export commands that only read the design (for example `gerber.files` with no directory, `netlist.export`, `components.table.export`, `laser_job.export`, and `bom.export`) do not change the revision or undo history.
+4. `execute` or `batch`: supply `expected_revision` when coordinating concurrent edits. Preview and export commands that only read the design (for example `gerber.files` with no directory, `netlist.export`, `components.table.export`, `laser_job.package`, and `bom.export`) do not change the revision or undo history.
 5. `checks`: inspect scope, findings and object IDs; initial checks are not full ERC/DRC.
 6. `screenshot`: obtain a PNG design preview of `schematic` or `pcb`.
 7. `save` / `export`: use server-host paths. WSL paths differ from Windows paths.
@@ -220,7 +220,9 @@ outline, drill map, split plated and unplated Excellon, readme) into a directory
 without editing the project. `output_job.add` records a named recipe
 (listing export kinds such as `gerbers`, `netlist`, `bom`, `placement`, `dxf`,
 `panel`, `layer_plots`, `conformal_coat` and `raster`). `output_job.run` writes every file in that
-recipe into one folder after layout changes. Drawn silk, mask and machine layers
+recipe into one folder after layout changes. It exports every artifact record that names the job,
+then renders the job kinds that no record covers. A kind or record that fails is listed in `failed`
+and the others are still written; the command fails only when nothing was written, with JSON that lists every `failed` entry. Drawn silk, mask and machine layers
 in `layer_plots` become their own Gerber, DXF, SVG and HP-GL files as positive
 ink, not negative soldermask from pads. The `conformal_coat` kind writes one
 Gerber keep-out plot from the drawn layer named in `board.set_conformal_coat_keepout`.
@@ -243,8 +245,8 @@ or neither point, a repeated point, a probe measured against its own net) change
 `solved` is false and `reason` is a plain sentence, and a probe on a net the solve does not reach
 has `volts` null and a `note`; no number is made up. Both read commands leave the revision alone.
 Probes are stored with the design, and a probe whose net or pin is deleted is dropped with it.
-The readings are DC only and follow the limits of `sim.dc`: R, V and I parts with a
-`sim.model` field, and a net named GND or 0 for ground. A modelled part has pins 1 and 2, or
+The readings are DC only and follow the limits of `sim.dc`: R, V, I, C and L parts with a
+`sim.model` field (L is a short at DC in the netlist; C is open at DC and is omitted from it), and a net named GND or 0 for ground. A modelled part has pins 1 and 2, or
 names two of its pins in a `sim.pins` field, plus first: `2,1` on a connector makes it a source
 with pin 2 positive. The showcase sample uses this for its connector, regulator and load switch;
 its rail voltages are the values set on those sources, not a model of the regulator.
@@ -263,7 +265,7 @@ when the reading is inside the range (a reading on a bound passes), `fail` when 
 `unchecked` when the probe has no range or the solve could not run or did not reach its net, in
 which case the reason says why and no number is made up. A probe that fails raises the finding
 `probe_out_of_range`, a warning by default, naming the probe, the reading and the range; it is
-listed with the other findings in the findings panel, on the Checks page and in `checks`, a
+listed with the other findings in the Findings sheet and in `checks`, a
 severity set with `rules.severity` applies to it, `off` hides it, and no finding is raised while
 the solve cannot run. An assistant can set expectations from a datasheet or from the intent of a
 rail (for example 3.3 V within 5 percent on the supply of a part), place the probes, and read back

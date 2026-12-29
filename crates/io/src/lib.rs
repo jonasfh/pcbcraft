@@ -9,7 +9,7 @@ use crate::board_edge::write_dxf_edge;
 use pcbcraft_doc::{Project, ProjectLibrary};
 use pcbcraft_geom::Point;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::Read;
 #[cfg(not(target_arch = "wasm32"))]
 use std::io::Write;
@@ -40,6 +40,7 @@ mod mesh_material;
 mod migrate;
 mod model_preview;
 mod model_vendor_zip;
+mod orientation;
 mod parametric_body;
 mod placement_flavour;
 #[cfg(feature = "plugin-firmware-target")]
@@ -63,6 +64,7 @@ mod drawn;
 mod export_validate;
 mod fab_drawing;
 mod fab_export;
+mod fiber_laser;
 mod generate;
 mod gerber;
 mod gerber_arc;
@@ -72,7 +74,6 @@ mod idf;
 mod import_cache;
 mod interface_profile;
 mod ipc2581_export;
-mod laser;
 mod layers;
 mod library_render;
 mod machine_library;
@@ -98,6 +99,7 @@ mod spice_netlist;
 mod step_merge;
 mod step_read;
 pub use part_bodies::part_boxes;
+mod spice_raw;
 mod uv_print;
 mod vrml_read;
 mod wave_csv;
@@ -155,9 +157,11 @@ pub use cam_drill::{
 };
 pub use cam_shapes::{LayerShape, layer_shapes as cam_layer_shapes};
 pub use companion_cad::{
-    COMPANION_METADATA_KEY, COMPANION_SCHEMA, companion_cache_token, content_sha256_hex,
-    is_companion_project_path, model_reference, resolve_step_bytes, write_board_sink,
-    write_footprint_body,
+    COMPANION_FORMAT_STAMP, COMPANION_METADATA_KEY, COMPANION_SCHEMA, companion_cache_token,
+    companion_integrity_hash, companion_step_sidecar_recheck_paths, content_sha256_hex,
+    is_companion_interop_stub, is_companion_project_path, load_companion_stub_model,
+    model_reference, parse_stub, read_companion_project_file, resolve_step_bytes,
+    restamp_companion_integrity, write_board_sink, write_footprint_body,
 };
 pub use compliance_list::{
     EntityMatch, EntityMatchConfidence, ListUpdateSummary, builtin_compliance_list,
@@ -169,7 +173,6 @@ pub use compliance_report::{
     ComplianceReportFormat, ComplianceReportOptions, RuleSetLine, SnapshotLine, WaiverLine,
     compliance_report_bytes, compliance_report_markdown,
 };
-#[cfg(not(target_arch = "wasm32"))]
 #[cfg(not(target_arch = "wasm32"))]
 pub use datasheet::HttpDatasheetTransport;
 pub use datasheet_cache::{DatasheetCacheResult, fetch_datasheet_cache};
@@ -200,6 +203,12 @@ pub use export_validate::{
 };
 pub use fab_drawing::{fab_drawing_pdf, fab_drawing_svg};
 pub use fab_export::{DrillFunction, via_mask_opening, via_mask_opening_on_face};
+/// The fiber laser package.
+/// # Dependencies
+/// - crates/io/src/fiber_laser.rs
+pub use fiber_laser::{
+    FIBER_CUT_NOTE, FIBER_LASER_STEPS, FiberLaserOptions, FiberLaserPackage, fiber_laser_package,
+};
 pub use firmware_target::{firmware_config_compare, firmware_target_files};
 pub use gcode_stats::{GcodeStats, ToolpathSegment, gcode_stats, gcode_toolpath};
 pub use generate::{
@@ -223,14 +232,6 @@ pub use image::RgbaImage;
 pub use import_cache::{ImportCache, default_import_cache_dir};
 pub use interface_profile::{
     interface_profile_content_hash, interface_profile_from_toml, interface_profile_to_toml,
-};
-/// Laser marking job types, profiles, and export functions.
-/// # Dependencies
-/// - crates/io/src/laser.rs
-pub use laser::{
-    LaserGalvoProfile, LaserJobExportOptions, MirrorAxis, commarker_b6_mopa_profile,
-    laser_galvo_builtin_profile, laser_galvo_profile_for_export, laser_job_lcproj, laser_job_svg,
-    laser_job_validate_work_area, laser_job_work_area_mm,
 };
 /// Layer shape types and functions for extracting shapes from project layers.
 /// # Dependencies
@@ -269,7 +270,8 @@ pub use model_compact::{
 pub use model_load::{
     LOADER_VERSION, LoadedModel, MAX_MODEL_BYTES, MAX_MODEL_FACES, MAX_MODEL_VERTICES,
     ModelCacheKey, ModelError, SharedModel, companion_model_cache_key, load_model,
-    load_model_with_part, model_cache_key, model_extension_supported,
+    load_model_with_part, model_cache_key, model_cache_key_solidcraft_path,
+    model_extension_supported,
 };
 pub use model_preview::{MODEL_PREVIEW_SIZE, ModelPreviewOptions, preview_loaded_model};
 pub use model_resolve::{resolve_library_path, resolve_model_path};
@@ -343,17 +345,24 @@ pub use solidcraft_format::{
     read_solidcraft, read_solidcraft_container, read_solidcraft_json, write_solidcraft_container,
     write_solidcraft_json,
 };
+/// SPICE netlist writer, transient card, and plain exponent number formatting.
+/// # Dependencies
+/// - crates/io/src/spice_netlist.rs
 pub use spice_netlist::{TranCard, spice_number, write_spice_netlist};
+/// SPICE raw plot limits, parsed plot types, and `read_spice_raw`.
+/// # Dependencies
+/// - crates/io/src/spice_raw.rs
+pub use spice_raw::{
+    MAX_HEADER_LINES, MAX_POINTS, MAX_RAW_BYTES, MAX_VARIABLES, SpiceRawPlot, SpiceRawSample,
+    SpiceRawVariable, read_spice_raw,
+};
 pub use starter_models::{cache_subdir, materialize, resolve_path};
 pub use stencil::{
     AreaRatioWarning, StencilManifest, StencilOptions, area_ratio_warnings, paste_gerber_files,
-    stencil_cut_svg, stencil_files, stencil_manifest_text, stencil_options_from_settings,
-    validate_stencil_options,
+    stencil_cut_files, stencil_cut_svg, stencil_files, stencil_manifest_text,
+    stencil_options_from_settings, validate_stencil_options,
 };
-pub use stencil_laser::{
-    LaserBoardCutOptions, StencilPlotOptions, laser_board_cut_dxf, laser_board_cut_svg,
-    stencil_aperture_rings, stencil_plot_dxf, stencil_plot_svg,
-};
+pub use stencil_laser::{LaserBoardCutOptions, laser_board_cut_dxf, laser_board_cut_svg};
 pub use step_read::STEP_TOLERANCE_MM;
 /// UV printing types, profiles, and job file generation functions.
 /// # Dependencies
@@ -403,10 +412,9 @@ pub fn load_for_open(path: &Path) -> Result<Project, String> {
 /// # Do not
 /// - Touch the file system here; this runs in the browser build.
 pub fn load_text_for_open(text: &str) -> Result<Project, String> {
-    let root: serde_json::Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
     // The document model reads copper layer names against the stackup itself
     // (legacy files without the naming marker keep their index-derived names).
-    let mut project: Project = serde_json::from_value(root).map_err(|e| e.to_string())?;
+    let mut project = migrate::parse_project(text)?;
     migrate_loaded_project(&mut project)?;
     Ok(project)
 }
@@ -555,7 +563,7 @@ pub fn open_document(bytes: &[u8], filename_hint: &str) -> Result<OpenKind, Stri
             file.library.validate()?;
             return Ok(OpenKind::Library(Box::new(file.library)));
         }
-        if let Ok(mut project) = serde_json::from_str::<Project>(text)
+        if let Ok(mut project) = migrate::parse_project(text)
             && migrate_loaded_project(&mut project).is_ok()
             && project.validate().is_ok()
         {
@@ -811,8 +819,8 @@ pub fn archive_project(bytes: &[u8]) -> Result<Project, String> {
     }
     let design = design.ok_or_else(|| "archive holds no design.json".to_string())?;
     let text = std::str::from_utf8(design).map_err(|_| "design.json is not UTF-8".to_string())?;
-    let project: Project =
-        serde_json::from_str(text).map_err(|e| format!("design.json is invalid: {e}"))?;
+    let project =
+        migrate::parse_project(text).map_err(|e| format!("design.json is invalid: {e}"))?;
     project
         .validate()
         .map_err(|e| format!("archived design is invalid: {e}"))?;
@@ -1208,10 +1216,8 @@ impl PdfPage {
 fn pdf_graphic(
     page: &mut impl DrawPage,
     g: &pcbcraft_library::Graphic,
-    at: Point,
-    rotation: f64,
+    spin: impl Fn(Point) -> Point,
 ) -> Result<(), String> {
-    let spin = |p: Point| at.offset(p.rotate(-rotation));
     if let pcbcraft_library::Graphic::Text {
         position,
         size,
@@ -1374,20 +1380,20 @@ pub(crate) fn pdf_draw(page: &mut impl DrawPage, p: &Project, view: &str) -> Res
                             .replace("%R", &c.reference)
                             .replace("%V", &c.value);
                     }
-                    pdf_graphic(page, &g, f.position, f.rotation)?;
+                    pdf_graphic(page, &g, |local| f.place(local))?;
                 }
             }
             for pad in &f.pads {
                 let points: Vec<Point> = pad
                     .outline_points()
                     .into_iter()
-                    .map(|pos| f.position.offset(pos.rotate(-f.rotation)))
+                    .map(|pos| f.place(pos))
                     .collect();
                 page.path(&points, pad_gold, 0.0, true)?;
                 let drill: Vec<Point> = pad
                     .drill_outline_points()
                     .into_iter()
-                    .map(|pos| f.position.offset(pos.rotate(-f.rotation)))
+                    .map(|pos| f.place(pos))
                     .collect();
                 if !drill.is_empty() {
                     page.path(&drill, [1.0, 1.0, 1.0], 0.0, true)?;
@@ -1397,9 +1403,7 @@ pub(crate) fn pdf_draw(page: &mut impl DrawPage, p: &Project, view: &str) -> Res
                 let (min, max) = footprint_bounds(p, f);
                 let label_x = (min.x + max.x) / 2.0;
                 for (label, y) in [(&c.reference, min.y - 1.2), (&c.value, max.y + 1.2)] {
-                    let point = f
-                        .position
-                        .offset(Point::new(label_x, y).rotate(-f.rotation));
+                    let point = f.place(Point::new(label_x, y));
                     page.text(point, 1.0, ink, label)?;
                 }
             }
@@ -1453,7 +1457,9 @@ pub(crate) fn pdf_draw(page: &mut impl DrawPage, p: &Project, view: &str) -> Res
                     .iter()
                     .filter(|g| (g.unit == 0 || g.unit == library.unit) && g.body_style <= 1)
                 {
-                    pdf_graphic(page, &g.primitive, c.position, c.rotation)?;
+                    pdf_graphic(page, &g.primitive, |local| {
+                        c.position.offset(local.rotate(-c.rotation))
+                    })?;
                 }
                 for pin in library.definition.pins.iter().filter(|pin| {
                     (pin.unit == 0 && library.unit == 1 || pin.unit == library.unit)
@@ -2069,12 +2075,12 @@ pub fn odb_package(p: &Project) -> Result<Vec<u8>, String> {
                 pad.number,
                 i + 1,
                 if back { -pad.offset.x } else { pad.offset.x },
-                pad.offset.y
+                -pad.offset.y
             ));
         }
         side.push_str("\tEndComponent\n");
         for pad in &f.pads {
-            let world = f.position.offset(pad.offset.rotate(-f.rotation));
+            let world = f.place(pad.offset);
             let through = pad
                 .geometry
                 .as_ref()
@@ -2195,15 +2201,36 @@ pub fn odb_package(p: &Project) -> Result<Vec<u8>, String> {
 }
 
 /// A minimal AP214 (STEP) writer. The board outline and every placed pad
-/// outline become closed prisms (two caps and one planar side face per edge)
-/// in one shape representation. Coordinates are millimetres on the board
-/// plane; Z spans the board thickness. Written by hand, no dependency.
+/// outline become closed prism solids (each in its own closed shell) in one
+/// shape representation. Coordinates are millimetres on the board plane; Z
+/// spans the board thickness. Written by hand, no dependency.
 const STEP_MAX_ENTITIES: u32 = 60_000;
 /// Polygon rings are thinned to at most this many corners so rounded pads
-/// stay affordable in one file.
+/// stay affordable in one file. Dense board outlines use
+/// [`thin_board_outline_for_step`].
 const STEP_MAX_RING: usize = 32;
+/// Board prism entities per outline vertex with shared edges between faces.
+const STEP_BOARD_PRISM_ENTITIES_PER_VERTEX: u32 = 29;
+/// Room in one file for headers, pads, parts, and merged vendor bodies.
+const STEP_BOARD_NON_OUTLINE_ENTITY_BUDGET: u32 = 25_000;
+/// Vertex cap for a board outline in [`Project::validate`].
+const STEP_BOARD_MAX_OUTLINE_VERTICES: usize = 64;
 
 type Coords = (f64, f64, f64);
+
+struct PrismEdgeShare<'a> {
+    cache: &'a mut HashMap<(u32, u32), u32>,
+    use_count: &'a mut HashMap<u32, i32>,
+}
+
+struct PrismEdgeSegment {
+    v_from: u32,
+    v_to: u32,
+    p_from: u32,
+    p_to: u32,
+    c_from: Coords,
+    c_to: Coords,
+}
 
 struct StepDoc {
     lines: Vec<String>,
@@ -2232,6 +2259,18 @@ impl step_merge::StepWriter for StepDoc {
         }
         self.lines.push(line);
         self.next = id + 1;
+        Ok(())
+    }
+    fn entity_body(&self, id: u32) -> Option<String> {
+        let line = self.lines.get(id as usize - 1)?;
+        let body = line.split_once('=')?.1.trim();
+        Some(body.trim_end_matches(';').to_string())
+    }
+    fn set_entity(&mut self, id: u32, body: &str) -> Result<(), String> {
+        if id == 0 || id as usize > self.lines.len() {
+            return Err("entity id is out of range".into());
+        }
+        self.set(id, body);
         Ok(())
     }
     fn point(&mut self, c: (f64, f64, f64)) -> Result<u32, String> {
@@ -2296,63 +2335,127 @@ impl StepDoc {
             Self::n(length.max(0.0001))
         ))
     }
-    /// One planar face bounded by a closed loop over the given corners, with
-    /// the plane normal and an in-plane reference direction.
-    fn face(
+    fn oriented_edge(&mut self, edge: u32, forward: bool) -> Result<u32, String> {
+        let sense = if forward { ".T." } else { ".F." };
+        self.add(&format!("ORIENTED_EDGE('',*,*,#{edge},{sense})"))
+    }
+    fn edge_curve_between(
         &mut self,
-        corners: &[Coords],
+        v_start: u32,
+        v_end: u32,
+        point_start: u32,
+        from: Coords,
+        to: Coords,
+    ) -> Result<u32, String> {
+        let delta = (to.0 - from.0, to.1 - from.1, to.2 - from.2);
+        let length = (delta.0 * delta.0 + delta.1 * delta.1 + delta.2 * delta.2).sqrt();
+        if length < 1e-12 {
+            return Err("degenerate edge in a STEP solid".into());
+        }
+        let dir = self.direction(delta)?;
+        let vec = self.vector(dir, length)?;
+        let line = self.add(&format!("LINE('',#{point_start},#{vec})"))?;
+        self.add(&format!("EDGE_CURVE('',#{v_start},#{v_end},#{line},.T.)"))
+    }
+    /// Add one oriented edge, sharing geometry with the opposite face when possible.
+    fn shared_oriented_edge(
+        &mut self,
+        share: &mut PrismEdgeShare<'_>,
+        segment: PrismEdgeSegment,
+    ) -> Result<u32, String> {
+        let PrismEdgeSegment {
+            v_from,
+            v_to,
+            p_from,
+            p_to,
+            c_from,
+            c_to,
+        } = segment;
+        let key = if v_from < v_to {
+            (v_from, v_to)
+        } else {
+            (v_to, v_from)
+        };
+        let edge = if let Some(&id) = share.cache.get(&key) {
+            id
+        } else {
+            let (v_lo, v_hi, p_lo, c_lo, c_hi) = if v_from < v_to {
+                (v_from, v_to, p_from, c_from, c_to)
+            } else {
+                (v_to, v_from, p_to, c_to, c_from)
+            };
+            let id = self.edge_curve_between(v_lo, v_hi, p_lo, c_lo, c_hi)?;
+            share.cache.insert(key, id);
+            id
+        };
+        let forward = v_from == key.0 && v_to == key.1;
+        let oriented = self.oriented_edge(edge, forward)?;
+        *share.use_count.entry(edge).or_insert(0) += if forward { 1 } else { -1 };
+        Ok(oriented)
+    }
+    fn advanced_face_from_loop(
+        &mut self,
+        oriented: &[u32],
+        plane_origin: u32,
         normal: Coords,
         reference: Coords,
     ) -> Result<u32, String> {
-        let count = corners.len();
-        let mut points = Vec::new();
-        for c in corners {
-            points.push(self.point(*c)?);
-        }
-        let mut vertices = Vec::new();
-        for p in &points {
-            vertices.push(self.add(&format!("VERTEX_POINT('',#{p})"))?);
-        }
-        let mut oriented = Vec::new();
-        for index in 0..count {
-            let next = (index + 1) % count;
-            let a = corners[index];
-            let b = corners[next];
-            let delta = (b.0 - a.0, b.1 - a.1, b.2 - a.2);
-            let length = (delta.0 * delta.0 + delta.1 * delta.1 + delta.2 * delta.2).sqrt();
-            let dir = self.direction(delta)?;
-            let vec = self.vector(dir, length)?;
-            let line = self.add(&format!("LINE('',#{},#{vec})", points[index]))?;
-            let edge = self.add(&format!(
-                "EDGE_LINE('',#{line},#{},#{})",
-                vertices[index], vertices[next]
-            ))?;
-            oriented.push(self.add(&format!("ORIENTED_EDGE('',*,*,#{edge},.T.)"))?);
-        }
         let listed: Vec<String> = oriented.iter().map(|e| format!("#{e}")).collect();
         let loop_id = self.add(&format!("EDGE_LOOP('',({}))", listed.join(",")))?;
         let bound = self.add(&format!("FACE_OUTER_BOUND('',#{loop_id},.T.)"))?;
         let axis = self.direction(normal)?;
         let ref_dir = self.direction(reference)?;
         let placement = self.add(&format!(
-            "AXIS2_PLACEMENT_3D('',#{},#{axis},#{ref_dir})",
-            points[0]
+            "AXIS2_PLACEMENT_3D('',#{plane_origin},#{axis},#{ref_dir})"
         ))?;
         let plane = self.add(&format!("PLANE('',#{placement})"))?;
-        self.add(&format!("ADVANCED_FACE((),(#{bound}),#{plane},.T.)"))
+        self.add(&format!("ADVANCED_FACE('',(#{bound}),#{plane},.T.)"))
     }
     /// Extrude a closed polygon from z=0 to z=depth, returning the advanced
     /// face ids that close the prism.
-    fn prism(&mut self, ring: &[Point], depth: f64) -> Result<Vec<u32>, String> {
-        self.prism_between(ring, 0.0, depth)
+    fn prism(&mut self, ring: &[Point], depth: f64, thin: bool) -> Result<Vec<u32>, String> {
+        self.prism_between(ring, 0.0, depth, thin)
     }
-    /// Extrude a closed polygon from z0 to z1.
-    fn prism_between(&mut self, ring: &[Point], z0: f64, z1: f64) -> Result<Vec<u32>, String> {
-        let ring = thin_ring(ring);
+    /// Extrude a closed polygon from z0 to z1 with shared edges between faces.
+    fn prism_between(
+        &mut self,
+        ring: &[Point],
+        z0: f64,
+        z1: f64,
+        thin: bool,
+    ) -> Result<Vec<u32>, String> {
+        let mut ring = if thin {
+            thin_ring(ring)
+        } else {
+            prepare_ring(ring)
+        };
+        if ring_signed_area(&ring) < 0.0 {
+            ring.reverse();
+        }
         let count = ring.len();
         if count < 3 {
             return Ok(Vec::new());
         }
+        let mut bottom_pt = Vec::with_capacity(count);
+        let mut top_pt = Vec::with_capacity(count);
+        let mut bottom_v = Vec::with_capacity(count);
+        let mut top_v = Vec::with_capacity(count);
+        for p in &ring {
+            let b = (p.x, p.y, z0);
+            let t = (p.x, p.y, z1);
+            let bp = self.point(b)?;
+            let tp = self.point(t)?;
+            bottom_pt.push(bp);
+            top_pt.push(tp);
+            bottom_v.push(self.add(&format!("VERTEX_POINT('',#{bp})"))?);
+            top_v.push(self.add(&format!("VERTEX_POINT('',#{tp})"))?);
+        }
+        let mut edge_cache: HashMap<(u32, u32), u32> = HashMap::new();
+        let mut edge_use: HashMap<u32, i32> = HashMap::new();
+        let mut share = PrismEdgeShare {
+            cache: &mut edge_cache,
+            use_count: &mut edge_use,
+        };
         let mut faces = Vec::new();
         for index in 0..count {
             let next = (index + 1) % count;
@@ -2364,30 +2467,137 @@ impl StepDoc {
             if length < 1e-9 {
                 continue;
             }
-            let corners = [
-                (a.x, a.y, z0),
-                (b.x, b.y, z0),
-                (b.x, b.y, z1),
-                (a.x, a.y, z1),
+            let ux = dx / length;
+            let uy = dy / length;
+            let (nx, ny) = (uy, -ux);
+            let bi = bottom_v[index];
+            let bj = bottom_v[next];
+            let ti = top_v[index];
+            let tj = top_v[next];
+            let c_bi = (a.x, a.y, z0);
+            let c_bj = (b.x, b.y, z0);
+            let c_ti = (a.x, a.y, z1);
+            let c_tj = (b.x, b.y, z1);
+            let oriented = [
+                self.shared_oriented_edge(
+                    &mut share,
+                    PrismEdgeSegment {
+                        v_from: bi,
+                        v_to: bj,
+                        p_from: bottom_pt[index],
+                        p_to: bottom_pt[next],
+                        c_from: c_bi,
+                        c_to: c_bj,
+                    },
+                )?,
+                self.shared_oriented_edge(
+                    &mut share,
+                    PrismEdgeSegment {
+                        v_from: bj,
+                        v_to: tj,
+                        p_from: bottom_pt[next],
+                        p_to: top_pt[next],
+                        c_from: c_bj,
+                        c_to: c_tj,
+                    },
+                )?,
+                self.shared_oriented_edge(
+                    &mut share,
+                    PrismEdgeSegment {
+                        v_from: tj,
+                        v_to: ti,
+                        p_from: top_pt[next],
+                        p_to: top_pt[index],
+                        c_from: c_tj,
+                        c_to: c_ti,
+                    },
+                )?,
+                self.shared_oriented_edge(
+                    &mut share,
+                    PrismEdgeSegment {
+                        v_from: ti,
+                        v_to: bi,
+                        p_from: top_pt[index],
+                        p_to: bottom_pt[index],
+                        c_from: c_ti,
+                        c_to: c_bi,
+                    },
+                )?,
             ];
-            faces.push(self.face(
-                &corners,
-                (dy / length, -dx / length, 0.0),
-                (dx / length, dy / length, 0.0),
+            faces.push(self.advanced_face_from_loop(
+                &oriented,
+                bottom_pt[index],
+                (nx, ny, 0.0),
+                (ux, uy, 0.0),
             )?);
         }
-        let bottom: Vec<Coords> = ring.iter().map(|p| (p.x, p.y, z0)).collect();
-        let mut top: Vec<Coords> = ring.iter().map(|p| (p.x, p.y, z1)).collect();
-        top.reverse();
-        faces.push(self.face(&bottom, (0.0, 0.0, -1.0), (1.0, 0.0, 0.0))?);
-        faces.push(self.face(&top, (0.0, 0.0, 1.0), (1.0, 0.0, 0.0))?);
+        let bottom_first = count - 1;
+        let mut bottom_oriented = Vec::with_capacity(count);
+        for i in (0..count).rev() {
+            let j = if i == 0 { count - 1 } else { i - 1 };
+            let c_i = (ring[i].x, ring[i].y, z0);
+            let c_j = (ring[j].x, ring[j].y, z0);
+            bottom_oriented.push(self.shared_oriented_edge(
+                &mut share,
+                PrismEdgeSegment {
+                    v_from: bottom_v[i],
+                    v_to: bottom_v[j],
+                    p_from: bottom_pt[i],
+                    p_to: bottom_pt[j],
+                    c_from: c_i,
+                    c_to: c_j,
+                },
+            )?);
+        }
+        faces.push(self.advanced_face_from_loop(
+            &bottom_oriented,
+            bottom_pt[bottom_first],
+            (0.0, 0.0, -1.0),
+            (1.0, 0.0, 0.0),
+        )?);
+        let mut top_oriented = Vec::with_capacity(count);
+        for i in 0..count {
+            let j = (i + 1) % count;
+            let c_i = (ring[i].x, ring[i].y, z1);
+            let c_j = (ring[j].x, ring[j].y, z1);
+            top_oriented.push(self.shared_oriented_edge(
+                &mut share,
+                PrismEdgeSegment {
+                    v_from: top_v[i],
+                    v_to: top_v[j],
+                    p_from: top_pt[i],
+                    p_to: top_pt[j],
+                    c_from: c_i,
+                    c_to: c_j,
+                },
+            )?);
+        }
+        faces.push(self.advanced_face_from_loop(
+            &top_oriented,
+            top_pt[0],
+            (0.0, 0.0, 1.0),
+            (1.0, 0.0, 0.0),
+        )?);
+        for use_count in edge_use.values() {
+            if *use_count != 0 {
+                return Err("a STEP solid edge is not shared by two faces".into());
+            }
+        }
         Ok(faces)
     }
 }
 
-/// Drop the duplicated closing vertex and thin long rings so rounded pads
-/// stay affordable.
-fn thin_ring(points: &[Point]) -> Vec<Point> {
+fn ring_signed_area(ring: &[Point]) -> f64 {
+    let mut sum = 0.0;
+    for index in 0..ring.len() {
+        let next = (index + 1) % ring.len();
+        sum += ring[index].x * ring[next].y - ring[next].x * ring[index].y;
+    }
+    sum * 0.5
+}
+
+/// Drop the duplicated closing vertex and consecutive duplicates from a ring.
+fn prepare_ring(points: &[Point]) -> Vec<Point> {
     let mut ring: Vec<Point> = points.to_vec();
     if let (Some(first), Some(last)) = (ring.first().copied(), ring.last().copied())
         && ring.len() > 1
@@ -2396,7 +2606,44 @@ fn thin_ring(points: &[Point]) -> Vec<Point> {
     {
         ring.pop();
     }
+    let mut deduped: Vec<Point> = Vec::with_capacity(ring.len());
+    for point in ring {
+        if let Some(last) = deduped.last()
+            && (point.x - last.x).abs() < 1e-9
+            && (point.y - last.y).abs() < 1e-9
+        {
+            continue;
+        }
+        deduped.push(point);
+    }
+    if deduped.len() > 1
+        && let (Some(first), Some(last)) = (deduped.first().copied(), deduped.last().copied())
+        && (first.x - last.x).abs() < 1e-9
+        && (first.y - last.y).abs() < 1e-9
+    {
+        deduped.pop();
+    }
+    deduped
+}
+
+/// Thin long pad rings so rounded pads stay affordable.
+fn thin_ring(points: &[Point]) -> Vec<Point> {
+    let mut ring = prepare_ring(points);
     while ring.len() > STEP_MAX_RING {
+        ring = ring.into_iter().step_by(2).collect();
+    }
+    ring
+}
+
+/// Halve a dense board outline until its prism fits the STEP entity budget.
+fn thin_board_outline_for_step(points: &[Point]) -> Vec<Point> {
+    let mut ring = prepare_ring(points);
+    let budget = STEP_MAX_ENTITIES.saturating_sub(STEP_BOARD_NON_OUTLINE_ENTITY_BUDGET);
+    while ring.len() > 3 {
+        let prism_entities = 16 + STEP_BOARD_PRISM_ENTITIES_PER_VERTEX * ring.len() as u32;
+        if prism_entities <= budget && ring.len() <= STEP_BOARD_MAX_OUTLINE_VERTICES {
+            break;
+        }
         ring = ring.into_iter().step_by(2).collect();
     }
     ring
@@ -2458,8 +2705,9 @@ fn step_path_is_exchange(path: &str) -> bool {
     )
 }
 
-/// Export the board as an AP214 STEP file: the outline and every placed pad
-/// as a solid prism, plus one box solid per placed part, in millimetres.
+/// Export the board as an AP214 STEP file: one solid for the board outline,
+/// one solid per placed pad prism, plus one box solid per placed part, in
+/// millimetres.
 pub fn step_board(p: &Project) -> Result<String, String> {
     Ok(step_board_with_models(p, &|_| None)?.text)
 }
@@ -2470,10 +2718,14 @@ pub fn step_board_with_models(
     p: &Project,
     loader: &dyn Fn(&str) -> Option<Vec<u8>>,
 ) -> Result<StepExport, String> {
-    p.validate()?;
+    let mut for_validate = p.clone();
+    if let Some(outline) = for_validate.board.outline.as_mut() {
+        *outline = thin_board_outline_for_step(outline);
+    }
+    for_validate.validate()?;
     let depth = p.board.thickness;
     let outline: Vec<Point> = match &p.board.outline {
-        Some(o) if o.len() >= 3 => o.clone(),
+        Some(o) if o.len() >= 3 => thin_board_outline_for_step(o),
         _ => vec![
             Point::new(0.0, 0.0),
             Point::new(p.board.width, 0.0),
@@ -2488,7 +2740,7 @@ pub fn step_board_with_models(
     let board_product_definition = doc.add("PRODUCT_DEFINITION('design','',#2,#3)")?;
     doc.add("PRODUCT_DEFINITION_SHAPE('','',#4)")?;
     let shape = doc.add("SHAPE_REPRESENTATION('board',(#14,#15),#7)")?;
-    doc.add("(GEOMETRIC_REPRESENTATION_CONTEXT(3)GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#16))GLOBAL_UNIT_ASSIGNED_CONTEXT((#8,#9,#10))REPRESENTATION_CONTEXT('','',''))")?;
+    doc.add("(GEOMETRIC_REPRESENTATION_CONTEXT(3)GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#11))GLOBAL_UNIT_ASSIGNED_CONTEXT((#8,#9,#10))REPRESENTATION_CONTEXT('','',''))")?;
     doc.add("(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.)LENGTH_MEASURE())")?;
     doc.add("(NAMED_UNIT(*)PLANE_ANGLE_UNIT()SI_UNIT($,.RADIAN.))")?;
     doc.add("(NAMED_UNIT(*)SI_UNIT($,.STERADIAN.)SOLID_ANGLE_MEASURE())")?;
@@ -2500,21 +2752,41 @@ pub fn step_board_with_models(
         "AXIS2_PLACEMENT_3D('',#{origin},#{axis},#{reference})"
     ))?;
     doc.add("SHAPE_DEFINITION_REPRESENTATION(#5,#6)")?;
+    let refs: BTreeMap<u64, &pcbcraft_doc::Component> =
+        p.components.iter().map(|c| (c.id, c)).collect();
     let mut items = vec![base];
-    items.extend(doc.prism(&outline, depth)?);
+    let outline_faces = doc.prism(&outline, depth, false)?;
+    if !outline_faces.is_empty() {
+        let listed: Vec<String> = outline_faces.iter().map(|f| format!("#{f}")).collect();
+        let shell = doc.add(&format!("CLOSED_SHELL('',({}))", listed.join(",")))?;
+        items.push(doc.add(&format!("MANIFOLD_SOLID_BREP('BOARD',#{shell})"))?);
+    }
     for footprint in &p.board.footprints {
+        let part_name = refs
+            .get(&footprint.component)
+            .map(|c| c.reference.as_str())
+            .unwrap_or("?");
         for pad in &footprint.pads {
             let ring: Vec<Point> = pad
                 .outline_points()
                 .into_iter()
-                .map(|pos| footprint.position.offset(pos.rotate(-footprint.rotation)))
+                .map(|pos| footprint.place(pos))
                 .collect();
-            items.extend(doc.prism(&ring, depth)?);
+            let faces = doc.prism(&ring, depth, true)?;
+            if faces.is_empty() {
+                continue;
+            }
+            let listed: Vec<String> = faces.iter().map(|f| format!("#{f}")).collect();
+            let shell = doc.add(&format!("CLOSED_SHELL('',({}))", listed.join(",")))?;
+            let label = format!(
+                "PAD_{}_{}",
+                part_name.replace('\'', "''"),
+                pad.number.replace('\'', "''")
+            );
+            items.push(doc.add(&format!("MANIFOLD_SOLID_BREP('{label}',#{shell})"))?);
         }
     }
     let mut notes = Vec::new();
-    let refs: BTreeMap<u64, &pcbcraft_doc::Component> =
-        p.components.iter().map(|c| (c.id, c)).collect();
     for body in part_bodies::part_boxes(p) {
         let mut placed_vendor = false;
         if let Some(fp) = p.board.footprints.iter().find(|f| {
@@ -2536,10 +2808,8 @@ pub fn step_board_with_models(
                     let text = String::from_utf8_lossy(&bytes).into_owned();
                     match step_merge::parse_exchange(&text) {
                         Ok(exchange) => {
-                            let mut model = model.clone();
-                            model.offset = [0.0; 3];
                             let matrix = model_matrix(
-                                &model,
+                                model,
                                 fp.position,
                                 fp.rotation,
                                 part_bodies::is_bottom_side(fp),
@@ -2547,23 +2817,29 @@ pub fn step_board_with_models(
                             );
                             match step_merge::append_body(&mut doc, exchange, &body.name) {
                                 Ok(links) => {
-                                    if step_merge::write_occurrence(
+                                    let board_assembly = step_merge::BoardAssemblyContext {
+                                        product_definition: board_product_definition,
+                                        shape_representation: shape,
+                                        axis,
+                                        reference,
+                                    };
+                                    match step_merge::write_occurrence(
                                         &mut doc,
-                                        board_product_definition,
+                                        &board_assembly,
                                         &links,
                                         &matrix,
                                         &body.name,
-                                        axis,
-                                        reference,
-                                    )
-                                    .is_ok()
-                                    {
-                                        placed_vendor = true;
-                                    } else {
-                                        notes.push(format!(
-                                            "{}: the model could not be placed on the board",
-                                            body.name
-                                        ));
+                                    ) {
+                                        Ok(board_placement) => {
+                                            items.push(board_placement);
+                                            placed_vendor = true;
+                                        }
+                                        Err(_) => {
+                                            notes.push(format!(
+                                                "{}: the model could not be placed on the board",
+                                                body.name
+                                            ));
+                                        }
                                     }
                                 }
                                 Err(reason) => {
@@ -2584,7 +2860,7 @@ pub fn step_board_with_models(
         if placed_vendor {
             continue;
         }
-        let faces = doc.prism_between(&body.ring, body.z0, body.z1)?;
+        let faces = doc.prism_between(&body.ring, body.z0, body.z1, true)?;
         if faces.is_empty() {
             continue;
         }
@@ -2646,7 +2922,7 @@ pub fn vrml_board(p: &Project) -> Result<String, String> {
             rings.push((
                 pad.outline_points()
                     .into_iter()
-                    .map(|pos| footprint.position.offset(pos.rotate(-footprint.rotation)))
+                    .map(|pos| footprint.place(pos))
                     .collect(),
                 0.0,
                 depth,
@@ -2739,6 +3015,8 @@ fn f64s(v: f64) -> String {
 pub fn kicad_board(p: &Project) -> Result<String, String> {
     p.validate()?;
     let b = &p.board;
+    // Board files are y down; footprint-local geometry is already in that space.
+    let down = |point: Point| Point::new(point.x, b.height - point.y);
     let mut s = format!(
         "(kicad_pcb (version 20240108) (generator \"pcbcraft\")\n (general (thickness {})){}\n (layers{} (34 \"B.Paste\" user) (35 \"F.Paste\" user) (36 \"B.SilkS\" user \"b.silkscreen\") (37 \"F.SilkS\" user \"f.silkscreen\") (38 \"B.Mask\" user) (39 \"F.Mask\" user) (44 \"Edge.Cuts\" user) (46 \"B.CrtYd\" user) (47 \"F.CrtYd\" user) (48 \"B.Fab\" user) (49 \"F.Fab\" user))\n (setup{} (pad_to_mask_clearance 0))\n (net 0 \"\")\n",
         f64s(b.thickness),
@@ -2791,7 +3069,7 @@ pub fn kicad_board(p: &Project) -> Result<String, String> {
         let label_x = (min.x + max.x) / 2.0;
         let reference_y = min.y - 1.2;
         let value_y = max.y + 1.2;
-        s.push_str(&format!(" (footprint {} (layer \"{}\") {} (at {} {} {})\n (property \"Reference\" {} (at {label_x} {reference_y} {}) (layer \"F.SilkS\") (effects (font (size 1 1) (thickness 0.15))))\n (property \"Value\" {} (at {label_x} {value_y} {}) (layer \"F.SilkS\") (effects (font (size 1 1) (thickness 0.15))))\n (attr {attr})\n",quote(&name),if f.board_side() == pcbcraft_doc::Layer::Back { "B.Cu" } else { "F.Cu" },uuid_node(&f.preserved, f.id, 1),f64s(f.position.x),f64s(f.position.y),f64s(f.rotation),quote(&c.reference),f64s(f.rotation),quote(&c.value),f64s(f.rotation)));
+        s.push_str(&format!(" (footprint {} (layer \"{}\") {} (at {} {} {})\n (property \"Reference\" {} (at {label_x} {reference_y} {}) (layer \"F.SilkS\") (effects (font (size 1 1) (thickness 0.15))))\n (property \"Value\" {} (at {label_x} {value_y} {}) (layer \"F.SilkS\") (effects (font (size 1 1) (thickness 0.15))))\n (attr {attr})\n",quote(&name),if f.board_side() == pcbcraft_doc::Layer::Back { "B.Cu" } else { "F.Cu" },uuid_node(&f.preserved, f.id, 1),f64s(f.position.x),f64s(down(f.position).y),f64s(f.rotation),quote(&c.reference),f64s(f.rotation),quote(&c.value),f64s(f.rotation)));
         if let Some(library) = &c.library_footprint {
             if let Some(m) = &library.definition.model {
                 s.push_str(&format!(
@@ -2903,11 +3181,11 @@ pub fn kicad_board(p: &Project) -> Result<String, String> {
                 s.push_str(&format!(
                     " (arc (start {} {}) (mid {} {}) (end {} {}) (width {}) (layer {}) (net {}) {}",
                     t.start.x,
-                    t.start.y,
+                    down(t.start).y,
                     mid.x,
-                    mid.y,
+                    down(mid).y,
                     t.end.x,
-                    t.end.y,
+                    down(t.end).y,
                     t.width,
                     quote(&p.layer_name(t.layer)),
                     ordinal(Some(t.net)),
@@ -2920,9 +3198,9 @@ pub fn kicad_board(p: &Project) -> Result<String, String> {
                 s.push_str(&format!(
                     " (segment (start {} {}) (end {} {}) (width {}) (layer {}) (net {}) {}",
                     t.start.x,
-                    t.start.y,
+                    down(t.start).y,
                     t.end.x,
-                    t.end.y,
+                    down(t.end).y,
                     t.width,
                     quote(&p.layer_name(t.layer)),
                     ordinal(Some(t.net)),
@@ -2938,7 +3216,7 @@ pub fn kicad_board(p: &Project) -> Result<String, String> {
         s.push_str(&format!(
             " (via (at {} {}) (size {}) (drill {}) (layers {} {}) (net {}) {}",
             v.position.x,
-            v.position.y,
+            down(v.position).y,
             v.diameter,
             v.drill,
             quote(&p.layer_name(top)),
@@ -2970,7 +3248,7 @@ pub fn kicad_board(p: &Project) -> Result<String, String> {
             if z.filled { "yes" } else { "no" }
         ));
         for pt in z.outline.iter().take(z.outline.len().saturating_sub(1)) {
-            s.push_str(&format!(" (xy {} {})", pt.x, pt.y));
+            s.push_str(&format!(" (xy {} {})", pt.x, down(*pt).y));
         }
         s.push_str("))\n");
         write_preserved_inline(&mut s, &z.preserved);
@@ -2991,14 +3269,14 @@ pub fn kicad_board(p: &Project) -> Result<String, String> {
             allowed(k.vias),
             allowed(k.pads),
             allowed(k.zones),
-            r.x, r.y, r.x + r.width, r.y, r.x + r.width, r.y + r.height, r.x, r.y + r.height
+            r.x, b.height - r.y - r.height, r.x + r.width, b.height - r.y - r.height, r.x + r.width, b.height - r.y, r.x, b.height - r.y
         ));
     }
     match &b.outline {
         Some(o) => {
             s.push_str(" (gr_poly (pts");
             for pt in o {
-                s.push_str(&format!(" (start {} {})", f64s(pt.x), f64s(pt.y)));
+                s.push_str(&format!(" (start {} {})", f64s(pt.x), f64s(down(*pt).y)));
             }
             s.push_str(
                 ") (stroke (width 0.05) (type solid)) (fill none) (layer \"Edge.Cuts\"))\n",
@@ -3012,6 +3290,7 @@ pub fn kicad_board(p: &Project) -> Result<String, String> {
     }
     for c in &b.cutouts {
         if let Some((center, radius)) = c.as_circle() {
+            let center = down(center);
             s.push_str(&format!(
                 " (gr_circle (center {} {}) (end {} {}) (stroke (width 0.05) (type solid)) (fill none) (layer \"Edge.Cuts\") (uuid {}))\n",
                 f64s(center.x),
@@ -3022,7 +3301,10 @@ pub fn kicad_board(p: &Project) -> Result<String, String> {
             ));
             continue;
         }
-        let at = |name: &str, p: Point| format!("({name} {} {})", f64s(p.x), f64s(p.y));
+        let at = |name: &str, p: Point| {
+            let p = down(p);
+            format!("({name} {} {})", f64s(p.x), f64s(p.y))
+        };
         for (i, segment) in board_edge::cutout_segments(c).iter().enumerate() {
             let (shape, ends) = match segment {
                 board_edge::EdgeSegment::Line { from, to } => (
@@ -3348,7 +3630,7 @@ fn project_drill_hits(p: &Project) -> Result<Vec<ProjectDrillHit>, String> {
             }
             let span = ((wide - narrow) * 1_000.0).round() as u64;
             let local = pad.offset.offset(drill.offset.rotate(-g.rotation));
-            let world = f.position.offset(local.rotate(-f.rotation));
+            let world = f.place(local);
             let (ux, uy) = if span == 0 {
                 (0.0, 0.0)
             } else {
@@ -3357,7 +3639,7 @@ fn project_drill_hits(p: &Project) -> Result<Vec<ProjectDrillHit>, String> {
                 } else {
                     Point::new(0.0, (wide - narrow) / 2.0)
                 };
-                let dir = axis.rotate(-(g.rotation + f.rotation));
+                let dir = f.turn(axis.rotate(-g.rotation));
                 (dir.x, dir.y)
             };
             push(
@@ -4224,16 +4506,34 @@ pub fn fab_readme_text(
 /// With no request, the columns the project defines print under their labels.
 /// # Rules
 /// - Same columns as the Export dialog default flavour.
-/// - Parts the variant marks DNP are skipped.
+/// - Parts the variant marks DNP are skipped; use [`bom_artifact_csv`] to list them.
 /// - Property keys must be 1 to 64 bytes. At most 16 keys.
 /// # Dependencies
 /// - crates/io/src/bom_sheet.rs (rows, columns, reference ranges)
 /// # Do not
 /// - Add summary or DNP section lines here. `bom_artifact_csv` owns that flavour.
 pub fn bom_csv(p: &Project, fields: &[String], variant: Option<&str>) -> Result<String, String> {
-    // The same row collection and columns as the Export dialog's default
-    // flavour and the engine's bill export; with no requested keys, the
-    // columns the project itself defines are printed under their labels.
+    bom_csv_with_dnp(p, fields, variant, BomDnp::Exclude)
+}
+
+/// Generic CSV bill of materials with explicit DNP handling.
+///
+/// # Rules
+/// - Same columns and grouping as [`bom_csv`].
+/// - Only [`BomDnp::Exclude`] is supported; [`BomDnp::List`] is refused.
+/// - To list DNP parts in their own section, use [`bom_artifact_csv`].
+pub fn bom_csv_with_dnp(
+    p: &Project,
+    fields: &[String],
+    variant: Option<&str>,
+    dnp: BomDnp,
+) -> Result<String, String> {
+    if dnp == BomDnp::List {
+        return Err(
+            "dnp: list is not supported for the plain bill CSV; use bom_artifact_csv or a grouped package"
+                .into(),
+        );
+    }
     let keys: Vec<String> = if fields.is_empty() {
         p.bom_fields.iter().map(|f| f.key.clone()).collect()
     } else {
@@ -4246,6 +4546,7 @@ pub fn bom_csv(p: &Project, fields: &[String], variant: Option<&str>) -> Result<
             variant: variant.map(str::to_owned),
             ids: vec![],
             group: true,
+            skip_variant_dnp: matches!(dnp, BomDnp::Exclude),
         },
     )
 }
@@ -4267,7 +4568,7 @@ pub fn bom_csv(p: &Project, fields: &[String], variant: Option<&str>) -> Result<
 /// - No panic paths: all arithmetic is checked or saturating.
 ///
 /// # Dependencies
-/// - `crates/doc/src/lib.rs` for `Component` and `Project`.
+/// - crates/doc/src/lib.rs for `Component` and `Project`
 ///
 /// # Do not
 /// - Do not reformat references here; `bom_reference_ranges` does that.
@@ -4334,7 +4635,7 @@ pub enum BomDnp {
 /// - `part_count` is the sum of quantities over `lines`.
 ///
 /// # Dependencies
-/// - `crates/doc/src/lib.rs` for `Component` and `Project`.
+/// - crates/doc/src/lib.rs for `Component` and `Project`
 ///
 /// # Do not
 /// - Do not mutate this after construction; it is immutable by convention.
@@ -4445,8 +4746,8 @@ fn split_reference(r: &str) -> (String, u64) {
 /// - No panic paths: all arithmetic is checked or saturating.
 ///
 /// # Dependencies
-/// - `crates/io/src/bom_sheet.rs` for validation and variant resolution.
-/// - `crates/doc/src/lib.rs` for `Component` and `Project`.
+/// - crates/io/src/bom_sheet.rs for validation and variant resolution
+/// - crates/doc/src/lib.rs for `Component` and `Project`
 ///
 /// # Do not
 /// - Do not change the grouping rule; it is part of the API.
@@ -4473,8 +4774,8 @@ pub fn bom_rows(
 /// - When `group` is false, each component becomes its own line with quantity 1.
 ///
 /// # Dependencies
-/// - `crates/io/src/bom_sheet.rs` for validation and variant resolution.
-/// - `crates/doc/src/lib.rs` for `Component` and `Project`.
+/// - crates/io/src/bom_sheet.rs for validation and variant resolution
+/// - crates/doc/src/lib.rs for `Component` and `Project`
 ///
 /// # Do not
 /// - Do not change the grouped key rule when `group` is true.
@@ -4628,8 +4929,9 @@ fn split_reference_key(r: &str) -> (String, u64, String) {
 ///
 /// # Dependencies
 ///
-/// - crates/io/src/bom_sheet.rs for bom_rows and bom_reference_ranges.
-/// - crates/doc/src/lib.rs for Project and BomDnp.
+/// - crates/io/src/bom_sheet.rs for bom_rows
+/// - crates/io/src/lib.rs for `bom_reference_ranges` and `BomDnp`
+/// - crates/doc/src/lib.rs for `Project`
 ///
 /// # Do not
 ///
@@ -4651,8 +4953,9 @@ pub fn bom_artifact_table(
 /// - Passes `group` through to `bom_rows_grouped`.
 ///
 /// # Dependencies
-/// - crates/io/src/bom_sheet.rs for bom_rows_grouped and bom_reference_ranges.
-/// - crates/doc/src/lib.rs for Project and BomDnp.
+/// - crates/io/src/bom_sheet.rs for bom_rows_grouped
+/// - crates/io/src/lib.rs for `bom_reference_ranges` and `BomDnp`
+/// - crates/doc/src/lib.rs for `Project`
 ///
 /// # Do not
 /// - Add formatting or escaping; callers do that per their format.
@@ -4728,8 +5031,9 @@ pub fn bom_artifact_table_grouped(
 ///
 /// # Dependencies
 ///
-/// - crates/io/src/bom_sheet.rs for bom_rows and bom_reference_ranges.
-/// - crates/doc/src/lib.rs for Project and BomDnp.
+/// - crates/io/src/bom_sheet.rs for bom_rows
+/// - crates/io/src/lib.rs for `bom_reference_ranges` and `BomDnp`
+/// - crates/doc/src/lib.rs for `Project`
 ///
 /// # Do not
 ///
@@ -4750,8 +5054,9 @@ pub fn bom_artifact_csv(
 /// - Same quoting, DNP section and summary line as `bom_artifact_csv`.
 ///
 /// # Dependencies
-/// - crates/io/src/bom_sheet.rs for bom_rows_grouped and bom_reference_ranges.
-/// - crates/doc/src/lib.rs for Project and BomDnp.
+/// - crates/io/src/bom_sheet.rs for bom_rows_grouped
+/// - crates/io/src/lib.rs for `bom_reference_ranges` and `BomDnp`
+/// - crates/doc/src/lib.rs for `Project`
 ///
 /// # Do not
 /// - Add a BOM or change the line ending.
@@ -4797,8 +5102,9 @@ pub fn bom_artifact_csv_grouped(
 ///
 /// # Dependencies
 ///
-/// - crates/io/src/bom_sheet.rs for bom_rows and bom_reference_ranges.
-/// - crates/doc/src/lib.rs for Project and BomDnp.
+/// - crates/io/src/bom_sheet.rs for bom_rows
+/// - crates/io/src/lib.rs for `bom_reference_ranges` and `BomDnp`
+/// - crates/doc/src/lib.rs for `Project`
 ///
 /// # Do not
 ///
@@ -4819,8 +5125,9 @@ pub fn bom_xlsx(
 /// - Same sheet limits, inline strings and zip entries as `bom_xlsx`.
 ///
 /// # Dependencies
-/// - crates/io/src/bom_sheet.rs for bom_rows_grouped and bom_reference_ranges.
-/// - crates/doc/src/lib.rs for Project and BomDnp.
+/// - crates/io/src/bom_sheet.rs for bom_rows_grouped
+/// - crates/io/src/lib.rs for `bom_reference_ranges` and `BomDnp`
+/// - crates/doc/src/lib.rs for `Project`
 ///
 /// # Do not
 /// - Add compression or change the zip entry order.
@@ -5701,7 +6008,7 @@ pub fn ipc356_netlist(p: &Project) -> Result<String, String> {
                 Some(n) => *numbers.get(&n).ok_or("pad references an unknown net")?,
                 None => 0,
             };
-            let world = f.position.offset(pad.offset.rotate(-f.rotation));
+            let world = f.place(pad.offset);
             if !world.x.is_finite() || !world.y.is_finite() {
                 return Err("pad position is not a number".into());
             }
@@ -5789,7 +6096,7 @@ pub fn testpoints_csv(p: &Project) -> Result<String, String> {
         let back = f.board_side() == pcbcraft_doc::Layer::Back;
         let side = if back { "bottom" } else { "top" };
         for pad in &f.pads {
-            let world = f.position.offset(pad.offset.rotate(-f.rotation));
+            let world = f.place(pad.offset);
             if !world.x.is_finite() || !world.y.is_finite() {
                 return Err("pad position is not a number".into());
             }
@@ -5886,7 +6193,7 @@ pub fn plot_csv(p: &Project) -> Result<String, String> {
             let Some(geometry) = &pad.geometry else {
                 continue;
             };
-            let centre = f.position.offset(geometry.position.rotate(-f.rotation));
+            let centre = f.place(geometry.position);
             let points = [(centre.x, centre.y)];
             for layer in f.pad_geometry_layers(pad) {
                 let name = match layer.as_str() {
@@ -6010,7 +6317,7 @@ pub fn cmp_text(p: &Project) -> Result<String, String> {
             .ok_or("footprint references an unknown component")?;
         for pad in &f.pads {
             let back = f.board_side() == pcbcraft_doc::Layer::Back;
-            let at = f.position.offset(pad.offset.rotate(-f.rotation));
+            let at = f.place(pad.offset);
             components.push(format!(
                 "$CD {}\t{}\t{}\t{}\t{}\t{}\t0",
                 c.reference,
@@ -6104,7 +6411,7 @@ pub fn gencad_text(p: &Project) -> Result<String, String> {
             if records > MAX_RECORDS {
                 return Err("interchange file exceeds the record limit".into());
             }
-            let at = f.position.offset(pad.offset.rotate(-f.rotation));
+            let at = f.place(pad.offset);
             let back = f.board_side() == pcbcraft_doc::Layer::Back;
             let shape = match pad
                 .geometry
@@ -6303,7 +6610,7 @@ pub fn specctra_dsn(p: &Project) -> Result<String, String> {
         ));
         for pad in &f.pads {
             bump(&mut count)?;
-            let world = f.position.offset(pad.offset.rotate(-f.rotation));
+            let world = f.place(pad.offset);
             out.push_str(&format!(
                 "    (pin (name {}.{}) (length 0) (at {}) (shape (circle (path (0 0)) (width {}))) (number {}))\n",
                 quote(&c.reference),
@@ -6435,7 +6742,7 @@ pub(crate) struct DxfWriter {
 }
 impl DxfWriter {
     /// An empty drawing whose extents grow with the first entity.
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             entities: String::new(),
             count: 0,
@@ -6606,7 +6913,7 @@ pub fn dxf_board(p: &Project) -> Result<String, String> {
     }
     for f in &p.board.footprints {
         for pad in &f.pads {
-            let world = f.position.offset(pad.offset.rotate(-f.rotation));
+            let world = f.place(pad.offset);
             let back = f.board_side() == pcbcraft_doc::Layer::Back;
             let layer = if back { "B_Pads" } else { "F_Pads" };
             let geometry = match &pad.geometry {
@@ -7167,8 +7474,8 @@ pub fn svg(p: &Project, view: &str) -> Result<String, String> {
                 .and_then(|c| c.library_footprint.as_ref())
             {
                 s.push_str(&format!(
-                    "<g transform=\"translate({} {}) rotate({})\">",
-                    f.position.x, f.position.y, -f.rotation
+                    "<g transform=\"translate({} {}) rotate({}) scale(1 -1)\">",
+                    f.position.x, f.position.y, f.rotation
                 ));
                 for g in &library.definition.graphics {
                     let mut g = g.clone();
@@ -7189,13 +7496,13 @@ pub fn svg(p: &Project, view: &str) -> Result<String, String> {
                 let points = pad
                     .outline_points()
                     .into_iter()
-                    .map(|pos| f.position.offset(pos.rotate(-f.rotation)))
+                    .map(|pos| f.place(pos))
                     .collect::<Vec<_>>();
                 s.push_str(&svg_path(&points, "#e6c27d", 0.0, "#e6c27d"));
                 let drill = pad
                     .drill_outline_points()
                     .into_iter()
-                    .map(|pos| f.position.offset(pos.rotate(-f.rotation)))
+                    .map(|pos| f.place(pos))
                     .collect::<Vec<_>>();
                 if !drill.is_empty() {
                     s.push_str(&format!(
@@ -7209,9 +7516,7 @@ pub fn svg(p: &Project, view: &str) -> Result<String, String> {
                 let (min, max) = footprint_bounds(p, f);
                 let label_x = (min.x + max.x) / 2.0;
                 for (label, y) in [(&c.reference, min.y - 1.2), (&c.value, max.y + 1.2)] {
-                    let point = f
-                        .position
-                        .offset(Point::new(label_x, y).rotate(-f.rotation));
+                    let point = f.place(Point::new(label_x, y));
                     s.push_str(&format!("<text x=\"{}\" y=\"{}\" text-anchor=\"middle\" dominant-baseline=\"middle\" font-size=\"1\" transform=\"rotate({} {} {})\">{}</text>",point.x,point.y,-f.rotation,point.x,point.y,escape(label)));
                 }
             }
@@ -8158,25 +8463,20 @@ pub fn preview_png(p: &Project, view: &str) -> Result<Vec<u8>, String> {
                 .and_then(|c| c.library_footprint.as_ref())
             {
                 for g in &library.definition.graphics {
-                    png_graphic(
-                        &mut image,
-                        g,
-                        |point| to_pixel(f.position.offset(point.rotate(-f.rotation))),
-                        scale,
-                    );
+                    png_graphic(&mut image, g, |point| to_pixel(f.place(point)), scale);
                 }
             }
             for pad in &f.pads {
                 let points = pad
                     .outline_points()
                     .into_iter()
-                    .map(|pos| to_pixel(f.position.offset(pos.rotate(-f.rotation))))
+                    .map(|pos| to_pixel(f.place(pos)))
                     .collect::<Vec<_>>();
                 polygon(&mut image, &points, [230, 194, 125]);
                 let drill = pad
                     .drill_outline_points()
                     .into_iter()
-                    .map(|pos| to_pixel(f.position.offset(pos.rotate(-f.rotation))))
+                    .map(|pos| to_pixel(f.place(pos)))
                     .collect::<Vec<_>>();
                 polygon(&mut image, &drill, [19, 28, 41]);
             }
@@ -9399,7 +9699,7 @@ pub fn step_footprint_package(
     doc.add("PRODUCT_DEFINITION('design','',#2,#3)")?;
     doc.add("PRODUCT_DEFINITION_SHAPE('','',#4)")?;
     let shape = doc.add("SHAPE_REPRESENTATION('package',(#14,#15),#7)")?;
-    doc.add("(GEOMETRIC_REPRESENTATION_CONTEXT(3)GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#16))GLOBAL_UNIT_ASSIGNED_CONTEXT((#8,#9,#10))REPRESENTATION_CONTEXT('','',''))")?;
+    doc.add("(GEOMETRIC_REPRESENTATION_CONTEXT(3)GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#11))GLOBAL_UNIT_ASSIGNED_CONTEXT((#8,#9,#10))REPRESENTATION_CONTEXT('','',''))")?;
     doc.add("(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.)LENGTH_MEASURE())")?;
     doc.add("(NAMED_UNIT(*)PLANE_ANGLE_UNIT()SI_UNIT($,.RADIAN.))")?;
     doc.add("(NAMED_UNIT(*)SI_UNIT($,.STERADIAN.)SOLID_ANGLE_MEASURE())")?;
@@ -9412,11 +9712,14 @@ pub fn step_footprint_package(
     ))?;
     doc.add("SHAPE_DEFINITION_REPRESENTATION(#5,#6)")?;
     let mut items = vec![base];
-    let faces = doc.prism_between(&ring, 0.0, height)?;
+    let faces = doc.prism_between(&ring, 0.0, height, false)?;
     if faces.is_empty() {
         return Err("The footprint outline could not be turned into a solid.".into());
     }
-    items.extend(faces);
+    // Loose faces are not a solid: readers look for a shell inside a manifold brep.
+    let listed: Vec<String> = faces.iter().map(|i| format!("#{i}")).collect();
+    let shell = doc.add(&format!("CLOSED_SHELL('',({}))", listed.join(",")))?;
+    items.push(doc.add(&format!("MANIFOLD_SOLID_BREP('package',#{shell})"))?);
     let listed: Vec<String> = items.iter().map(|i| format!("#{i}")).collect();
     doc.set(
         shape,
@@ -9508,6 +9811,24 @@ fn zip_bytes(entries: &[(String, Vec<u8>)]) -> Result<Vec<u8>, String> {
 mod tests {
 
     use super::*;
+    #[test]
+    fn examples_have_sound_schematic_wiring() -> Result<(), String> {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+        for entry in std::fs::read_dir(&dir).map_err(|e| e.to_string())? {
+            let path = entry.map_err(|e| e.to_string())?.path();
+            if path.extension().is_some_and(|e| e == "pcbcraft") {
+                let project = load(&path)?;
+                let breaks = pcbcraft_doc::schematic_wiring_breaks(&project);
+                assert!(
+                    breaks.is_empty(),
+                    "{} should have no schematic wiring breaks: {breaks:?}",
+                    path.file_name().and_then(|n| n.to_str()).unwrap_or("?")
+                );
+            }
+        }
+        Ok(())
+    }
+
     #[test]
     fn design_block_round_trip_preserves_template_sheet() -> Result<(), String> {
         let mut project = Project::default();
@@ -10680,6 +11001,21 @@ mod tests {
             faces >= 18,
             "the outline and both pads close at least six faces each"
         );
+        assert_eq!(
+            data.matches("MANIFOLD_SOLID_BREP(").count(),
+            4,
+            "board solid, part box, and one solid per pad"
+        );
+        assert_eq!(
+            data.matches("CLOSED_SHELL(").count(),
+            4,
+            "every manifold solid has its own closed shell"
+        );
+        assert!(data.contains("MANIFOLD_SOLID_BREP('PAD_R1_1',"));
+        assert!(data.contains("MANIFOLD_SOLID_BREP('PAD_R1_2',"));
+        assert!(!data.contains("EDGE_LINE("), "curves use EDGE_CURVE");
+        assert_step_shell_edges_balanced(&step)?;
+        assert_step_uncertainty_reference(&step)?;
         assert!(data.contains("CARTESIAN_POINT('',(0.0000,0.0000,0.0000))"));
         let ring = vec![Point::new(0.0, 0.0); 100];
         assert!(
@@ -10754,6 +11090,451 @@ mod tests {
         .unwrap_or_default()
     }
 
+    fn assert_step_uncertainty_reference(step: &str) -> Result<(), String> {
+        let data = step_data_section(step)?;
+        let marker = "GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#";
+        let start = data.find(marker).ok_or("uncertainty context is missing")? + marker.len();
+        let end = data[start..]
+            .find(')')
+            .ok_or("uncertainty reference is malformed")?
+            + start;
+        let id: u32 = data[start..end]
+            .parse()
+            .map_err(|_| "uncertainty reference is malformed")?;
+        let map = step_entity_map(data);
+        let body = map.get(&id).ok_or("uncertainty entity is missing")?;
+        assert!(
+            body.starts_with("UNCERTAINTY_MEASURE_WITH_UNIT("),
+            "the uncertainty context must point at a measure entity, not {body}"
+        );
+        Ok(())
+    }
+
+    fn assert_step_shell_edges_balanced(step: &str) -> Result<(), String> {
+        let data = step_data_section(step)?;
+        let map = step_entity_map(data);
+        let mut balance = BTreeMap::<u32, i32>::new();
+        for body in map.values() {
+            if !body.starts_with("ORIENTED_EDGE(") {
+                continue;
+            }
+            let refs = step_entity_refs(body);
+            let Some(&edge) = refs.last() else {
+                return Err("oriented edge record is missing its curve".into());
+            };
+            let forward = body.contains(".T.)");
+            let backward = body.contains(".F.)");
+            if forward == backward {
+                return Err("oriented edge record has an ambiguous sense".into());
+            }
+            *balance.entry(edge).or_insert(0) += if forward { 1 } else { -1 };
+        }
+        for (edge, net) in &balance {
+            if *net != 0 {
+                return Err(format!(
+                    "edge #{edge} is not shared by two faces with opposite orientation"
+                ));
+            }
+        }
+        let curves = map
+            .values()
+            .filter(|body| body.starts_with("EDGE_CURVE("))
+            .count();
+        if balance.len() != curves {
+            return Err("some edge curves are not referenced twice in the shell".into());
+        }
+        Ok(())
+    }
+
+    fn step_data_section(step: &str) -> Result<&str, String> {
+        let after_data = step
+            .split_once("DATA;\n")
+            .ok_or_else(|| "data section missing".to_string())?
+            .1;
+        after_data
+            .split_once("ENDSEC;")
+            .ok_or_else(|| "data section unterminated".to_string())
+            .map(|(body, _)| body)
+    }
+
+    fn step_entity_map(data: &str) -> BTreeMap<u32, String> {
+        let mut map = BTreeMap::new();
+        for line in data.lines() {
+            let Some(rest) = line.strip_prefix('#') else {
+                continue;
+            };
+            let (id_text, body) = match rest.split_once(' ') {
+                Some(pair) => pair,
+                None => continue,
+            };
+            let Ok(id) = id_text.parse::<u32>() else {
+                continue;
+            };
+            let body = body.strip_prefix('=').unwrap_or(body).trim();
+            let body = body.strip_suffix(';').unwrap_or(body);
+            map.insert(id, body.to_string());
+        }
+        map
+    }
+
+    /// Every `#id` in `body` where `id` ends at a comma or closing parenthesis.
+    fn step_entity_refs(body: &str) -> Vec<u32> {
+        let mut refs = Vec::new();
+        let bytes = body.as_bytes();
+        let mut index = 0usize;
+        while index < bytes.len() {
+            if bytes[index] == b'#' {
+                let start = index + 1;
+                let mut end = start;
+                while end < bytes.len() && bytes[end].is_ascii_digit() {
+                    end += 1;
+                }
+                if end > start
+                    && let Ok(id) = body[start..end].parse::<u32>()
+                {
+                    let next = bytes.get(end).copied();
+                    if matches!(next, Some(b',') | Some(b')')) {
+                        refs.push(id);
+                    }
+                }
+                index = end;
+            } else {
+                index += 1;
+            }
+        }
+        refs
+    }
+
+    fn step_coords_triple(body: &str) -> Result<[f64; 3], String> {
+        for segment in body.rsplit('(') {
+            let Some(close) = segment.find(')') else {
+                continue;
+            };
+            let triple = segment[..close].trim();
+            let parts: Vec<&str> = triple.split(',').map(str::trim).collect();
+            if parts.len() != 3 {
+                continue;
+            }
+            let mut values = [0.0; 3];
+            let mut ok = true;
+            for (slot, text) in values.iter_mut().zip(parts) {
+                match text.parse::<f64>() {
+                    Ok(v) => *slot = v,
+                    Err(_) => {
+                        ok = false;
+                        break;
+                    }
+                }
+            }
+            if ok {
+                return Ok(values);
+            }
+        }
+        Err("coordinates missing".into())
+    }
+
+    type StepAxis2Placement = ([f64; 3], [f64; 3], [f64; 3]);
+
+    fn step_axis_triple(map: &BTreeMap<u32, String>, id: u32) -> Result<[f64; 3], String> {
+        let body = map.get(&id).ok_or("axis entity missing")?;
+        if body.starts_with("VERTEX_POINT(") {
+            let point = step_entity_refs(body)
+                .into_iter()
+                .next()
+                .ok_or("vertex point reference missing")?;
+            return step_axis_triple(map, point);
+        }
+        step_coords_triple(body)
+    }
+
+    fn step_ref_after(body: &str) -> Result<u32, String> {
+        let start = body.find('#').ok_or("reference missing")? + 1;
+        let digits: String = body[start..]
+            .chars()
+            .take_while(|c| c.is_ascii_digit())
+            .collect();
+        digits
+            .parse()
+            .map_err(|_| "bad reference after hash".to_string())
+    }
+
+    fn step_axis2_placement(
+        map: &BTreeMap<u32, String>,
+        id: u32,
+    ) -> Result<StepAxis2Placement, String> {
+        let body = map.get(&id).ok_or("placement entity missing")?;
+        let point = step_ref_after(body)?;
+        let after_point = body
+            .split_once(&format!("#{point}"))
+            .ok_or("placement point missing")?
+            .1;
+        let z_axis = step_ref_after(after_point)?;
+        let after_z = after_point
+            .split_once(&format!("#{z_axis}"))
+            .ok_or("placement axis missing")?
+            .1;
+        let x_axis = step_ref_after(after_z)?;
+        Ok((
+            step_axis_triple(map, point)?,
+            step_axis_triple(map, z_axis)?,
+            step_axis_triple(map, x_axis)?,
+        ))
+    }
+
+    fn step_occurrence_local_placement(
+        step: &str,
+        part: &str,
+    ) -> Result<StepAxis2Placement, String> {
+        let data = step_data_section(step)?;
+        let map = step_entity_map(data);
+        let marker = format!("NEXT_ASSEMBLY_USAGE_OCCURRENCE('{part}'");
+        let (occurrence_id, occurrence_body) = map
+            .iter()
+            .find(|(_, body)| body.starts_with(&marker))
+            .map(|(id, body)| (*id, body.as_str()))
+            .ok_or("occurrence missing")?;
+        let pd_refs: Vec<u32> = step_entity_refs(occurrence_body);
+        if pd_refs.len() != 2 {
+            return Err("occurrence must relate two product definitions".into());
+        }
+        let occurrence_shape_id = map
+            .iter()
+            .find(|(_, body)| {
+                body.starts_with("PRODUCT_DEFINITION_SHAPE(")
+                    && step_entity_refs(body) == vec![occurrence_id]
+            })
+            .map(|(id, _)| *id)
+            .ok_or("occurrence product definition shape missing")?;
+        let context_body = map
+            .values()
+            .find(|body| {
+                body.starts_with("CONTEXT_DEPENDENT_SHAPE_REPRESENTATION(")
+                    && step_entity_refs(body)
+                        .last()
+                        .is_some_and(|pds| *pds == occurrence_shape_id)
+            })
+            .ok_or("context dependent shape representation missing")?;
+        let relation = step_entity_refs(context_body)
+            .first()
+            .copied()
+            .ok_or("representation relation missing")?;
+        let relation_body = map.get(&relation).ok_or("relation entity missing")?;
+        let marker = "REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION(#";
+        let transform_pos = relation_body
+            .find(marker)
+            .ok_or("transform in relation missing")?
+            + marker.len();
+        let transform_digits: String = relation_body[transform_pos..]
+            .chars()
+            .take_while(|c| c.is_ascii_digit())
+            .collect();
+        let transform: u32 = transform_digits
+            .parse()
+            .map_err(|_| "bad transform reference")?;
+        let transform_body = map.get(&transform).ok_or("transform entity missing")?;
+        if !transform_body.starts_with("ITEM_DEFINED_TRANSFORMATION(") {
+            return Err("transform entity is not an item defined transformation".into());
+        }
+        let refs = step_entity_refs(transform_body);
+        if refs.len() != 2 {
+            return Err("item defined transformation must name two placements".into());
+        }
+        step_axis2_placement(&map, refs[0])
+    }
+
+    fn step_occurrence_representation_placements(
+        step: &str,
+        part: &str,
+    ) -> Result<(Vec<u32>, Vec<u32>, u32, u32), String> {
+        let data = step_data_section(step)?;
+        let map = step_entity_map(data);
+        let marker = format!("NEXT_ASSEMBLY_USAGE_OCCURRENCE('{part}'");
+        let (occurrence_id, _) = map
+            .iter()
+            .find(|(_, body)| body.starts_with(&marker))
+            .map(|(id, body)| (*id, body.as_str()))
+            .ok_or("occurrence missing")?;
+        let occurrence_shape_id = map
+            .iter()
+            .find(|(_, body)| {
+                body.starts_with("PRODUCT_DEFINITION_SHAPE(")
+                    && step_entity_refs(body) == vec![occurrence_id]
+            })
+            .map(|(id, _)| *id)
+            .ok_or("occurrence product definition shape missing")?;
+        let context_body = map
+            .values()
+            .find(|body| {
+                body.starts_with("CONTEXT_DEPENDENT_SHAPE_REPRESENTATION(")
+                    && step_entity_refs(body)
+                        .last()
+                        .is_some_and(|pds| *pds == occurrence_shape_id)
+            })
+            .ok_or("context dependent shape representation missing")?;
+        let context_refs = step_entity_refs(context_body);
+        let relation = *context_refs
+            .first()
+            .ok_or("representation relation missing")?;
+        let relation_body = map.get(&relation).ok_or("relation entity missing")?;
+        let (board_rep, vendor_rep) =
+            crate::step_merge::representation_relationship_shape_ids(relation_body)?;
+        let marker = "REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION(#";
+        let transform_pos = relation_body
+            .find(marker)
+            .ok_or("transform in relation missing")?
+            + marker.len();
+        let transform_digits: String = relation_body[transform_pos..]
+            .chars()
+            .take_while(|c| c.is_ascii_digit())
+            .collect();
+        let transform: u32 = transform_digits
+            .parse()
+            .map_err(|_| "bad transform reference")?;
+        let transform_body = map.get(&transform).ok_or("transform entity missing")?;
+        let placement_refs = step_entity_refs(transform_body);
+        if placement_refs.len() != 2 {
+            return Err("item defined transformation must name two placements".into());
+        }
+        let vendor_items = step_shape_representation_items_for_id(&map, vendor_rep)?;
+        let board_items = step_shape_representation_items_for_id(&map, board_rep)?;
+        Ok((
+            vendor_items,
+            board_items,
+            placement_refs[1],
+            placement_refs[0],
+        ))
+    }
+
+    fn step_shape_representation_items_for_id(
+        map: &BTreeMap<u32, String>,
+        id: u32,
+    ) -> Result<Vec<u32>, String> {
+        let body = map.get(&id).ok_or("shape representation missing")?;
+        crate::step_merge::shape_representation_item_ids(body)
+    }
+
+    fn step_advanced_face_normal(
+        map: &BTreeMap<u32, String>,
+        face_id: u32,
+    ) -> Result<[f64; 3], String> {
+        let face = map.get(&face_id).ok_or("face missing")?;
+        let plane = step_entity_refs(face)
+            .get(1)
+            .copied()
+            .ok_or("face plane missing")?;
+        let plane_body = map.get(&plane).ok_or("plane missing")?;
+        let placement = step_entity_refs(plane_body)
+            .first()
+            .copied()
+            .ok_or("plane placement missing")?;
+        let (_, z_axis, _) = step_axis2_placement(map, placement)?;
+        Ok(z_axis)
+    }
+
+    fn assert_step_board_side_normals_point_outward(step: &str) -> Result<(), String> {
+        let data = step_data_section(step)?;
+        let map = step_entity_map(data);
+        let board_body = map
+            .values()
+            .find(|body| body.starts_with("MANIFOLD_SOLID_BREP('BOARD',"))
+            .ok_or("board solid missing")?;
+        let shell = step_entity_refs(board_body)
+            .first()
+            .copied()
+            .ok_or("board shell missing")?;
+        let shell_body = map.get(&shell).ok_or("board shell missing")?;
+        let face_ids = step_entity_refs(shell_body);
+        let mut centroid = [0.0f64; 2];
+        let mut count = 0usize;
+        for body in map.values() {
+            if !body.starts_with("CARTESIAN_POINT('',(") {
+                continue;
+            }
+            let coords = step_coords_triple(body)?;
+            if coords[2].abs() < 1e-6 {
+                centroid[0] += coords[0];
+                centroid[1] += coords[1];
+                count += 1;
+            }
+        }
+        if count == 0 {
+            return Err("board footprint has no bottom points".into());
+        }
+        centroid[0] /= count as f64;
+        centroid[1] /= count as f64;
+        for face_id in face_ids {
+            let normal = step_advanced_face_normal(&map, face_id)?;
+            if normal[2].abs() > 0.5 {
+                continue;
+            }
+            let plane = step_entity_refs(map.get(&face_id).ok_or("face missing")?)
+                .get(1)
+                .copied()
+                .ok_or("face plane missing")?;
+            let plane_body = map.get(&plane).ok_or("plane missing")?;
+            let placement = step_entity_refs(plane_body)
+                .first()
+                .copied()
+                .ok_or("plane placement missing")?;
+            let (origin, _, _) = step_axis2_placement(&map, placement)?;
+            let outward = [origin[0] - centroid[0], origin[1] - centroid[1]];
+            let dot = normal[0] * outward[0] + normal[1] * outward[1];
+            if dot <= 0.0 {
+                return Err("a board side face normal points inward".into());
+            }
+        }
+        Ok(())
+    }
+
+    fn assert_step_board_cap_normals_point_outward(step: &str) -> Result<(), String> {
+        let data = step_data_section(step)?;
+        let map = step_entity_map(data);
+        let board_body = map
+            .values()
+            .find(|body| body.starts_with("MANIFOLD_SOLID_BREP('BOARD',"))
+            .ok_or("board solid missing")?;
+        let shell = step_entity_refs(board_body)
+            .first()
+            .copied()
+            .ok_or("board shell missing")?;
+        let shell_body = map.get(&shell).ok_or("board shell missing")?;
+        let mut saw_bottom = false;
+        let mut saw_top = false;
+        for face_id in step_entity_refs(shell_body) {
+            let normal = step_advanced_face_normal(&map, face_id)?;
+            if normal[2] < -0.9 {
+                saw_bottom = true;
+            } else if normal[2] > 0.9 {
+                saw_top = true;
+            }
+        }
+        if !saw_bottom {
+            return Err("the board bottom cap normal does not point down".into());
+        }
+        if !saw_top {
+            return Err("the board top cap normal does not point up".into());
+        }
+        Ok(())
+    }
+
+    fn normalize3(v: [f64; 3]) -> [f64; 3] {
+        let len = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+        if len < 1e-12 {
+            [1.0, 0.0, 0.0]
+        } else {
+            [v[0] / len, v[1] / len, v[2] / len]
+        }
+    }
+
+    fn assert_close3(label: &str, got: [f64; 3], want: [f64; 3]) -> Result<(), String> {
+        for (value, target) in got.iter().zip(want.iter()) {
+            if (value - target).abs() > 1e-3 {
+                return Err(format!("{label}: got {:?} want {:?}", got, want));
+            }
+        }
+        Ok(())
+    }
+
     #[test]
     fn step_board_without_models_is_byte_identical_to_before() -> Result<(), String> {
         let project = real_library_project()?;
@@ -10769,8 +11550,8 @@ mod tests {
         let export = step_board_with_models(&project, &|_| None)?;
         assert_eq!(
             export.text.matches("MANIFOLD_SOLID_BREP(").count(),
-            2,
-            "both parts stay boxes when no file loads"
+            7,
+            "board solid, one solid per pad, and both parts stay boxes when no file loads"
         );
         assert!(
             export.notes.iter().any(|n| n.starts_with("R2:")),
@@ -10783,11 +11564,36 @@ mod tests {
     #[test]
     fn step_board_places_a_model_with_the_footprint_matrix() -> Result<(), String> {
         let mut project = two_part_project(false, 90.0)?;
-        if let Some(lib) = project.components[1].library_footprint.as_mut()
+        if let Some(lib) = project
+            .components
+            .iter_mut()
+            .find(|c| c.reference == "R2")
+            .and_then(|c| c.library_footprint.as_mut())
             && let Some(model) = lib.definition.model.as_mut()
         {
             model.path = "offset_box.step".into();
+            model.offset = [1.0, 2.0, 0.5];
         }
+        let footprint = project
+            .board
+            .footprints
+            .iter()
+            .find(|fp| {
+                project
+                    .components
+                    .iter()
+                    .any(|c| c.id == fp.component && c.reference == "R2")
+            })
+            .ok_or("R2 footprint missing")?
+            .clone();
+        let model = project
+            .components
+            .iter()
+            .find(|c| c.reference == "R2")
+            .and_then(|c| c.library_footprint.as_ref())
+            .and_then(|l| l.definition.model.as_ref())
+            .ok_or("R2 model missing")?
+            .clone();
         let bytes = fixture_bytes("offset_box.step");
         let export = step_board_with_models(&project, &|path| {
             if path.ends_with("offset_box.step") {
@@ -10804,9 +11610,210 @@ mod tests {
             export.text.contains("PRODUCT('R2'"),
             "the vendor body keeps a product entry for R2"
         );
+        assert_eq!(
+            export.text.matches("MANIFOLD_SOLID_BREP(").count(),
+            7,
+            "board solid, four pad solids, the R1 box, and the vendor solid embedded for R2"
+        );
+        let matrix = model_matrix(
+            &model,
+            footprint.position,
+            footprint.rotation,
+            false,
+            project.board.thickness,
+        );
+        let (origin, z_axis, x_axis) = step_occurrence_local_placement(&export.text, "R2")?;
+        let want_origin = apply_matrix(&matrix, [0.0, 0.0, 0.0]);
+        assert_close3("occurrence origin", origin, want_origin)?;
+        let want_z = normalize3([
+            apply_matrix(&matrix, [0.0, 0.0, 1.0])[0] - want_origin[0],
+            apply_matrix(&matrix, [0.0, 0.0, 1.0])[1] - want_origin[1],
+            apply_matrix(&matrix, [0.0, 0.0, 1.0])[2] - want_origin[2],
+        ]);
+        let want_x = normalize3([
+            apply_matrix(&matrix, [1.0, 0.0, 0.0])[0] - want_origin[0],
+            apply_matrix(&matrix, [1.0, 0.0, 0.0])[1] - want_origin[1],
+            apply_matrix(&matrix, [1.0, 0.0, 0.0])[2] - want_origin[2],
+        ]);
+        assert_close3("occurrence z axis", z_axis, want_z)?;
+        assert_close3("occurrence x axis", x_axis, want_x)?;
+        let (vendor_items, board_items, vendor_origin, board_placement) =
+            step_occurrence_representation_placements(&export.text, "R2")?;
+        if !vendor_items.contains(&vendor_origin) {
+            return Err("vendor shape representation must list the identity placement".into());
+        }
+        if !board_items.contains(&board_placement) {
+            return Err("board shape representation must list the footprint placement".into());
+        }
+        let export_map = step_entity_map(step_data_section(&export.text)?);
+        let (origin, z_axis, x_axis) = step_axis2_placement(&export_map, board_placement)?;
+        let want_origin = apply_matrix(&matrix, [0.0, 0.0, 0.0]);
+        assert_close3("board placement origin", origin, want_origin)?;
+        let want_z = normalize3([
+            apply_matrix(&matrix, [0.0, 0.0, 1.0])[0] - want_origin[0],
+            apply_matrix(&matrix, [0.0, 0.0, 1.0])[1] - want_origin[1],
+            apply_matrix(&matrix, [0.0, 0.0, 1.0])[2] - want_origin[2],
+        ]);
+        let want_x = normalize3([
+            apply_matrix(&matrix, [1.0, 0.0, 0.0])[0] - want_origin[0],
+            apply_matrix(&matrix, [1.0, 0.0, 0.0])[1] - want_origin[1],
+            apply_matrix(&matrix, [1.0, 0.0, 0.0])[2] - want_origin[2],
+        ]);
+        assert_close3("board placement z axis", z_axis, want_z)?;
+        assert_close3("board placement x axis", x_axis, want_x)?;
+        let (vendor_origin_pt, vendor_z, vendor_x) =
+            step_axis2_placement(&export_map, vendor_origin)?;
+        assert_close3("vendor identity origin", vendor_origin_pt, [0.0, 0.0, 0.0])?;
+        assert_close3("vendor identity z axis", vendor_z, [0.0, 0.0, 1.0])?;
+        assert_close3("vendor identity x axis", vendor_x, [1.0, 0.0, 0.0])?;
+        Ok(())
+    }
+
+    #[test]
+    fn step_board_places_an_advanced_brep_vendor_model() -> Result<(), String> {
+        let mut project = two_part_project(false, 0.0)?;
+        if let Some(lib) = project
+            .components
+            .iter_mut()
+            .find(|c| c.reference == "R2")
+            .and_then(|c| c.library_footprint.as_mut())
+            && let Some(model) = lib.definition.model.as_mut()
+        {
+            model.path = "absr_vendor.step".into();
+        }
+        let bytes = fixture_bytes("absr_vendor.step");
+        let export = step_board_with_models(&project, &|path| {
+            if path.ends_with("absr_vendor.step") {
+                Some(bytes.clone())
+            } else {
+                None
+            }
+        })?;
         assert!(
-            export.text.matches("MANIFOLD_SOLID_BREP(").count() >= 2,
-            "R1 stays a box while R2 uses the vendor solid"
+            export.text.contains("NEXT_ASSEMBLY_USAGE_OCCURRENCE('R2'"),
+            "R2 is placed as an assembly occurrence"
+        );
+        assert!(
+            export.text.contains("ADVANCED_BREP_SHAPE_REPRESENTATION("),
+            "the vendor advanced brep representation stays in the export"
+        );
+        assert_eq!(
+            export.text.matches("MANIFOLD_SOLID_BREP('box',").count(),
+            1,
+            "the vendor brep solid must be embedded from the fixture"
+        );
+        assert!(
+            !export.notes.iter().any(|n| n.starts_with("R2:")),
+            "a loaded advanced brep vendor model must not fall back to a box: {:?}",
+            export.notes
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn step_board_exports_a_dense_outline_within_the_entity_limit() -> Result<(), String> {
+        let mut project = real_library_project()?;
+        let n = 4096usize;
+        let mut outline = Vec::with_capacity(n);
+        for i in 0..n {
+            let t = 2.0 * std::f64::consts::PI * (i as f64) / (n as f64);
+            outline.push(Point::new(50.0 + 40.0 * t.cos(), 50.0 + 40.0 * t.sin()));
+        }
+        project.board.width = 100.0;
+        project.board.height = 100.0;
+        project.board.outline = Some(outline);
+        let step = step_board(&project)?;
+        let entities = step_data_section(&step)?
+            .lines()
+            .filter(|line| line.starts_with('#'))
+            .count();
+        assert!(
+            entities as u32 <= STEP_MAX_ENTITIES,
+            "dense outline export used {entities} entities"
+        );
+        assert!(
+            step.contains("MANIFOLD_SOLID_BREP('BOARD',"),
+            "the thinned outline still closes a board solid"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn step_board_places_a_faceted_brep_vendor_model() -> Result<(), String> {
+        let mut project = two_part_project(false, 0.0)?;
+        if let Some(lib) = project
+            .components
+            .iter_mut()
+            .find(|c| c.reference == "R2")
+            .and_then(|c| c.library_footprint.as_mut())
+            && let Some(model) = lib.definition.model.as_mut()
+        {
+            model.path = "faceted_vendor.step".into();
+        }
+        let bytes = fixture_bytes("faceted_vendor.step");
+        let export = step_board_with_models(&project, &|path| {
+            if path.ends_with("faceted_vendor.step") {
+                Some(bytes.clone())
+            } else {
+                None
+            }
+        })?;
+        assert!(
+            export.text.contains("NEXT_ASSEMBLY_USAGE_OCCURRENCE('R2'"),
+            "R2 is placed as an assembly occurrence"
+        );
+        assert!(
+            export.text.contains("FACETED_BREP_SHAPE_REPRESENTATION("),
+            "the vendor faceted brep representation stays in the export"
+        );
+        assert_eq!(
+            export.text.matches("MANIFOLD_SOLID_BREP(").count(),
+            7,
+            "board solid, four pad solids, the R1 box, and the vendor solid for R2"
+        );
+        assert!(
+            !export.notes.iter().any(|n| n.starts_with("R2:")),
+            "a loaded faceted vendor model must not fall back to a box: {:?}",
+            export.notes
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn step_board_keeps_a_vendor_record_wrapped_over_several_lines() -> Result<(), String> {
+        let mut project = two_part_project(false, 0.0)?;
+        if let Some(lib) = project
+            .components
+            .iter_mut()
+            .find(|c| c.reference == "R2")
+            .and_then(|c| c.library_footprint.as_mut())
+            && let Some(model) = lib.definition.model.as_mut()
+        {
+            model.path = "wrapped_vendor.step".into();
+        }
+        let bytes = fixture_bytes("wrapped_vendor.step");
+        let export = step_board_with_models(&project, &|path| {
+            if path.ends_with("wrapped_vendor.step") {
+                Some(bytes.clone())
+            } else {
+                None
+            }
+        })?;
+        assert!(
+            export
+                .text
+                .contains("MANIFOLD_SOLID_BREP('wrapped_vendor_marker',#"),
+            "the board export must include the full wrapped vendor solid record"
+        );
+        assert_eq!(
+            export.text.matches("MANIFOLD_SOLID_BREP(").count(),
+            7,
+            "board solid, four pad solids, the R1 box, and the vendor solid for R2"
+        );
+        assert!(
+            !export.notes.iter().any(|n| n.starts_with("R2:")),
+            "a wrapped vendor model must not fall back to a box: {:?}",
+            export.notes
         );
         Ok(())
     }
@@ -10817,9 +11824,14 @@ mod tests {
         let step = step_board(&project)?;
         assert_eq!(
             step.matches("MANIFOLD_SOLID_BREP(").count(),
-            2,
-            "one solid for each placed part"
+            7,
+            "board solid, one solid per pad, and one solid for each placed part"
         );
+        assert!(step.contains("MANIFOLD_SOLID_BREP('BOARD',"));
+        assert!(step.contains("MANIFOLD_SOLID_BREP('PAD_R1_1',"));
+        assert!(step.contains("MANIFOLD_SOLID_BREP('PAD_R1_2',"));
+        assert!(step.contains("MANIFOLD_SOLID_BREP('PAD_R2_1',"));
+        assert!(step.contains("MANIFOLD_SOLID_BREP('PAD_R2_2',"));
         assert!(step.contains("MANIFOLD_SOLID_BREP('R1',"));
         assert!(step.contains("MANIFOLD_SOLID_BREP('R2',"));
         let boxes = part_bodies::part_boxes(&project);
@@ -10861,14 +11873,14 @@ mod tests {
             "top of the box is the bottom face"
         );
         assert!(bottom.z0 < -1.0, "the box hangs below the board");
-        // Mirrored in x the courtyard spans x -3..1; the part turns by
-        // minus its rotation, so local x maps to board y as -x: 14..18
-        // around the origin (30, 15). Without the mirror it would be 12..16.
+        // Mirrored in x the courtyard spans x -3..1; the part turns counter
+        // clockwise, so local x maps to board y as x: 12..16 around the origin
+        // (30, 15). Without the mirror it would be 14..18.
         let (lo, hi) = bounds(&bottom.ring);
         assert!(((hi.x - lo.x) - 2.0).abs() < 0.01, "{lo:?} {hi:?}");
         assert!(((hi.y - lo.y) - 4.0).abs() < 0.01, "{lo:?} {hi:?}");
         assert!(((lo.x + hi.x) / 2.0 - 30.0).abs() < 0.01);
-        assert!(((lo.y + hi.y) / 2.0 - 16.0).abs() < 0.01, "{lo:?} {hi:?}");
+        assert!(((lo.y + hi.y) / 2.0 - 14.0).abs() < 0.01, "{lo:?} {hi:?}");
         let mut area = 0.0;
         for i in 0..bottom.ring.len() {
             let a = bottom.ring[i];
@@ -10896,25 +11908,99 @@ mod tests {
         );
         let top = project.board.thickness + part_bodies::DEFAULT_BODY_HEIGHT_MM;
         assert!(with.contains(&f64s(top)), "body tops are written");
-        // The parts' pads are the only other solids besides the bodies.
         let step = step_board(&project)?;
-        assert_eq!(step.matches("MANIFOLD_SOLID_BREP(").count(), 2);
+        assert_eq!(
+            step.matches("MANIFOLD_SOLID_BREP(").count(),
+            7,
+            "board solid, pad solids, and one part box per reference"
+        );
         Ok(())
     }
 
     #[test]
-    fn step_board_with_no_parts_writes_no_bodies() -> Result<(), String> {
+    fn step_board_with_no_parts_writes_only_the_board_solid() -> Result<(), String> {
         let mut project = Project::default();
         project.board.width = 40.0;
         project.board.height = 30.0;
         let step = step_board(&project)?;
-        assert_eq!(step.matches("MANIFOLD_SOLID_BREP(").count(), 0);
-        assert_eq!(step.matches("CLOSED_SHELL(").count(), 0);
+        assert_eq!(step.matches("MANIFOLD_SOLID_BREP(").count(), 1);
+        assert_eq!(step.matches("CLOSED_SHELL(").count(), 1);
+        assert!(step.contains("MANIFOLD_SOLID_BREP('BOARD',"));
         assert_eq!(
             step.matches("ADVANCED_FACE(").count(),
             6,
             "only the board slab"
         );
+        assert!(!step.contains("EDGE_LINE("), "curves use EDGE_CURVE");
+        assert_step_shell_edges_balanced(&step)?;
+        Ok(())
+    }
+
+    #[test]
+    fn step_board_keeps_every_outline_vertex_past_thirty_two() -> Result<(), String> {
+        let mut project = Project::default();
+        project.board.width = 100.0;
+        project.board.height = 100.0;
+        let count = 40usize;
+        let outline: Vec<Point> = (0..count)
+            .map(|index| {
+                let t = index as f64 / count as f64 * std::f64::consts::TAU;
+                Point::new(50.0 + 40.0 * t.cos(), 50.0 + 40.0 * t.sin())
+            })
+            .collect();
+        project.board.outline = Some(outline);
+        let step = step_board(&project)?;
+        assert_eq!(
+            step.matches("EDGE_CURVE(").count(),
+            3 * count,
+            "the board prism shares three edges per outline vertex"
+        );
+        assert_step_shell_edges_balanced(&step)?;
+        Ok(())
+    }
+
+    #[test]
+    fn step_board_clockwise_outline_closes_a_manifold_solid() -> Result<(), String> {
+        let mut project = Project::default();
+        project.board.width = 40.0;
+        project.board.height = 30.0;
+        project.board.outline = Some(vec![
+            Point::new(0.0, 0.0),
+            Point::new(0.0, 30.0),
+            Point::new(40.0, 30.0),
+            Point::new(40.0, 0.0),
+        ]);
+        let step = step_board(&project)?;
+        assert_eq!(
+            step.matches("MANIFOLD_SOLID_BREP(").count(),
+            1,
+            "only the board solid is written"
+        );
+        assert_step_shell_edges_balanced(&step)?;
+        assert_step_board_side_normals_point_outward(&step)?;
+        assert_step_board_cap_normals_point_outward(&step)?;
+        Ok(())
+    }
+
+    #[test]
+    fn step_board_drops_repeated_outline_vertices() -> Result<(), String> {
+        let mut project = Project::default();
+        project.board.width = 40.0;
+        project.board.height = 30.0;
+        project.board.outline = Some(vec![
+            Point::new(0.0, 0.0),
+            Point::new(0.0, 0.0),
+            Point::new(40.0, 0.0),
+            Point::new(40.0, 30.0),
+            Point::new(0.0, 30.0),
+        ]);
+        let step = step_board(&project)?;
+        assert_eq!(
+            step.matches("MANIFOLD_SOLID_BREP(").count(),
+            1,
+            "repeated vertices still make one board solid"
+        );
+        assert_step_shell_edges_balanced(&step)?;
         Ok(())
     }
 
@@ -11901,7 +12987,7 @@ mod tests {
             "an unrotated oval spans along x"
         );
         assert!(
-            drill.contains("G00X30.000Y10.150\nM15\nG01X30.000Y9.850\nM16\n"),
+            drill.contains("G00X30.000Y9.850\nM15\nG01X30.000Y10.150\nM16\n"),
             "a rotated footprint rotates its slot"
         );
         assert!(drill.ends_with("M30\n"));
@@ -13565,7 +14651,7 @@ mod tests {
             assert_eq!(line.chars().count(), 49, "fixed 49-column records");
         }
         assert!(
-            lines[0].ends_with("0002000000011000"),
+            lines[0].ends_with("0002000000009000"),
             "pad coordinates follow the rotated footprint"
         );
         assert!(lines[1].ends_with("0001000000010000"));
@@ -14027,7 +15113,7 @@ mod tests {
         project.validate()?;
         let board = kicad_board(&project)?;
         assert!(
-            board.contains("(arc (start 10 10) (mid 15 12) (end 20 10)"),
+            board.contains("(arc (start 10 30) (mid 15 28) (end 20 30)"),
             "the board export keeps the curve as an arc, not a segment"
         );
         let files = gerber_files(&project)?;
@@ -14608,6 +15694,10 @@ mod tests {
         assert!(
             bom_csv(&project, &[], Some("")).is_ok(),
             "a blank variant name prints the plain bill"
+        );
+        assert!(
+            bom_csv_with_dnp(&project, &[], None, BomDnp::List).is_err(),
+            "the plain bill CSV refuses dnp: list"
         );
         Ok(())
     }
@@ -16553,7 +17643,7 @@ mod tests {
             let expected: Vec<Point> = pad
                 .outline_points()
                 .into_iter()
-                .map(|v| f.position.offset(v.rotate(-f.rotation)))
+                .map(|v| f.place(v))
                 .collect();
             assert_eq!(expected.len(), outline.len());
             for (a, b) in expected.iter().zip(outline) {
@@ -16711,7 +17801,7 @@ mod tests {
             "numbered through-hole pads stay on the plated drill file"
         );
         assert!(
-            !plated.contains("X5.000Y15.000\n") && !plated.contains("X15.000Y15.000\n"),
+            !plated.contains("X5.000Y5.000\n") && !plated.contains("X15.000Y5.000\n"),
             "peg coordinates must not appear in the plated drill file: {plated}"
         );
         assert!(
@@ -16719,12 +17809,12 @@ mod tests {
             "both pegs share one unplated tool"
         );
         assert!(
-            npth.contains("X5.000Y15.000\n") && npth.contains("X15.000Y15.000\n"),
+            npth.contains("X5.000Y5.000\n") && npth.contains("X15.000Y5.000\n"),
             "peg hits land in the NPTH drill file: {npth}"
         );
         let front = &files["pcb-F.Cu.gbr"];
         assert!(
-            !front.contains("X5000000Y15000000D03"),
+            !front.contains("X5000000Y5000000D03"),
             "unplated pegs must not flash copper"
         );
         Ok(())

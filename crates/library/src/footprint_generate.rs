@@ -116,6 +116,9 @@ pub struct LandPatternParams {
     /// Terminal or pad width in millimetres; optional with family-specific defaults when zero.
     #[serde(default)]
     pub lead_width: f64,
+    /// Pad extent along the lead in millimetres for SOIC gull-wing rows; optional when zero.
+    #[serde(default)]
+    pub pad_length: f64,
     /// Lead or ball diameter in millimetres for through-hole drills and BGA balls; optional when zero.
     #[serde(default)]
     pub lead_diameter: f64,
@@ -168,6 +171,7 @@ pub fn generate_footprint(
         "dfn" => leaded::dfn(density, params)?,
         "lga" => lga(density, params)?,
         "sod" => sod(density, params)?,
+        "sod_tvs" => sod_tvs(density, params)?,
         "to_single" => to_single(density, params)?,
         _ => return Err(format!("unknown land pattern family {family}")),
     };
@@ -595,6 +599,41 @@ fn sod(
     ))
 }
 
+/// Two-terminal SOD land with explicit pad pitch from the package drawing.
+fn sod_tvs(
+    density: LandPatternDensity,
+    params: &LandPatternParams,
+) -> Result<FootprintDefinition, String> {
+    let body_l = require_finite_positive(params.body_length, "body length")?;
+    let body_w = require_finite_positive(params.body_width, "body width")?;
+    let pitch = require_finite_positive(params.pitch, "terminal pitch")?;
+    let pad_l = optional_lead_width(params, body_l * 0.45)?;
+    let pad_w = if params.row_spacing > 0.0 {
+        require_finite_positive(params.row_spacing, "terminal breadth")?
+    } else {
+        body_w * 0.85
+    };
+    let half_sep = pitch / 2.0;
+    let pads = vec![
+        smd_roundrect("1", -half_sep, 0.0, pad_l, pad_w, 0.25),
+        smd_roundrect("2", half_sep, 0.0, pad_l, pad_w, 0.25),
+    ];
+    let (half_x, half_y) = bounds_from_pads(&pads, density.courtyard_excess());
+    Ok(base_footprint(
+        density,
+        pads,
+        body_l,
+        body_w,
+        half_x,
+        half_y,
+        format!(
+            "SOD{metric}{density}",
+            metric = metric_code(body_l, body_w),
+            density = density.suffix()
+        ),
+    ))
+}
+
 fn to_single(
     density: LandPatternDensity,
     params: &LandPatternParams,
@@ -644,7 +683,15 @@ fn optional_lead_width(params: &LandPatternParams, default: f64) -> Result<f64, 
     }
 }
 
-fn base_footprint(
+fn optional_pad_length(params: &LandPatternParams, default: f64) -> Result<f64, String> {
+    if params.pad_length > 0.0 {
+        require_finite_positive(params.pad_length, "pad length")
+    } else {
+        Ok(default)
+    }
+}
+
+pub(crate) fn base_footprint(
     density: LandPatternDensity,
     pads: Vec<FootprintPad>,
     body_l: f64,
@@ -749,7 +796,7 @@ fn max_pad_reach(pads: &[FootprintPad]) -> f64 {
     reach
 }
 
-fn bounds_from_pads(pads: &[FootprintPad], excess: f64) -> (f64, f64) {
+pub(crate) fn bounds_from_pads(pads: &[FootprintPad], excess: f64) -> (f64, f64) {
     let mut min_x = f64::MAX;
     let mut min_y = f64::MAX;
     let mut max_x = f64::MIN;
@@ -777,7 +824,14 @@ fn bounds_from_pads(pads: &[FootprintPad], excess: f64) -> (f64, f64) {
     )
 }
 
-fn smd_roundrect(number: &str, x: f64, y: f64, w: f64, h: f64, ratio: f64) -> FootprintPad {
+pub(crate) fn smd_roundrect(
+    number: &str,
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+    ratio: f64,
+) -> FootprintPad {
     FootprintPad {
         number: number.to_owned(),
         pad_type: "smd".into(),
@@ -828,7 +882,121 @@ fn smd_circle(number: &str, x: f64, y: f64, diameter: f64) -> FootprintPad {
     }
 }
 
-fn th_pad(number: &str, x: f64, y: f64, size: f64, drill: f64) -> FootprintPad {
+/// Move the generated silk pin 1 circle beside the pad numbered `1`.
+///
+/// # Rules
+/// - No-op when no pad `1` or no silk marker circle exists.
+/// - End-column pad `1`: mark outside the pad field at the row end, aligned with pad `1` on the cross axis.
+/// - Middle-column pad `1`: mark across the row from pad `1`, outside the pad field on the cross axis.
+///
+/// # Dependencies
+/// - crates/library/src/lib.rs `FootprintDefinition`, `Graphic`
+///
+/// # Do not
+/// - Call before pad numbers are final.
+pub fn align_pin1_silk_mark(fp: &mut FootprintDefinition) {
+    let Some(pad1_pos) = fp
+        .pads
+        .iter()
+        .find(|p| p.number.trim() == "1")
+        .map(|p| p.position)
+    else {
+        return;
+    };
+    let mut min_x = f64::INFINITY;
+    let mut max_x = f64::NEG_INFINITY;
+    let mut min_y = f64::INFINITY;
+    let mut max_y = f64::NEG_INFINITY;
+    let mut cx = 0.0;
+    let mut cy = 0.0;
+    for pad in &fp.pads {
+        let hx = pad.size.x * 0.5;
+        let hy = pad.size.y * 0.5;
+        min_x = min_x.min(pad.position.x - hx);
+        max_x = max_x.max(pad.position.x + hx);
+        min_y = min_y.min(pad.position.y - hy);
+        max_y = max_y.max(pad.position.y + hy);
+        cx += pad.position.x;
+        cy += pad.position.y;
+    }
+    let count = fp.pads.len() as f64;
+    cx /= count;
+    cy /= count;
+    let span_x = max_x - min_x;
+    let span_y = max_y - min_y;
+    const CLEARANCE: f64 = 0.35;
+    const COL_EPS: f64 = 1e-6;
+    let outward_x = if pad1_pos.x < cx { -1.0 } else { 1.0 };
+    let row_along_x = span_x >= span_y;
+    let mut columns: Vec<f64> = fp
+        .pads
+        .iter()
+        .map(|p| {
+            if row_along_x {
+                p.position.x
+            } else {
+                p.position.y
+            }
+        })
+        .collect();
+    columns.sort_by(|a, b| a.total_cmp(b));
+    columns.dedup_by(|a, b| (*a - *b).abs() < COL_EPS);
+    let pad1_row = if row_along_x { pad1_pos.x } else { pad1_pos.y };
+    let at_row_end = columns.len() <= 1
+        || (pad1_row - columns[0]).abs() < COL_EPS
+        || (pad1_row - columns[columns.len() - 1]).abs() < COL_EPS;
+    for graphic in &mut fp.graphics {
+        if let Graphic::Circle {
+            center,
+            radius,
+            layer,
+            ..
+        } = graphic
+            && layer == SILK_LAYER
+            && *radius > 0.05
+            && *radius < 2.0
+        {
+            let mark_r = *radius;
+            let target = if row_along_x {
+                if at_row_end {
+                    let x = if outward_x < 0.0 {
+                        min_x - CLEARANCE - mark_r
+                    } else {
+                        max_x + CLEARANCE + mark_r
+                    };
+                    Point::new(x, pad1_pos.y)
+                } else {
+                    let outward_y = if pad1_pos.y < cy { -1.0 } else { 1.0 };
+                    let y = if outward_y < 0.0 {
+                        min_y - CLEARANCE - mark_r
+                    } else {
+                        max_y + CLEARANCE + mark_r
+                    };
+                    Point::new(pad1_pos.x, y)
+                }
+            } else if at_row_end {
+                let outward_y = if pad1_pos.y < cy { -1.0 } else { 1.0 };
+                let y = if outward_y < 0.0 {
+                    min_y - CLEARANCE - mark_r
+                } else {
+                    max_y + CLEARANCE + mark_r
+                };
+                Point::new(pad1_pos.x, y)
+            } else {
+                let x = if outward_x < 0.0 {
+                    min_x - CLEARANCE - mark_r
+                } else {
+                    max_x + CLEARANCE + mark_r
+                };
+                Point::new(x, pad1_pos.y)
+            };
+            *center = target;
+            return;
+        }
+    }
+}
+
+pub(crate) fn th_pad(number: &str, x: f64, y: f64, size: f64, drill: f64) -> FootprintPad {
     FootprintPad {
         number: number.to_owned(),
         pad_type: "thru_hole".into(),

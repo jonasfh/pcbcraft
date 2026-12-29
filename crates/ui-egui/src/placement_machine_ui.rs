@@ -387,7 +387,8 @@ impl App {
     /// - Write job file is enabled only when the machine's declared dialect has a writer.
     ///
     /// # Dependencies
-    /// - crates/engine/src/machines.rs (`machine.library_list`, `machine.install`)
+    /// - crates/engine/src/machines.rs for `machine.library_list`
+    /// - crates/engine/src/machines.rs for `machine.install`
     /// - crates/io/src/machine_library.rs (`has_placement_writer`)
     pub(crate) fn placement_outputs_ui(&mut self, ui: &mut egui::Ui) {
         self.machine_lib_refresh();
@@ -514,6 +515,9 @@ impl App {
         ui.add_space(8.0);
         if machine.kind != "pick_place" {
             ui.label(&machine.notes);
+            if machine.kind == "laser_galvo" {
+                self.fiber_laser_settings_ui(ui, &machine);
+            }
             return true;
         }
         self.pick_place_view(ui, &machine);
