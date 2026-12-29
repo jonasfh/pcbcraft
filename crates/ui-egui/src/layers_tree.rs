@@ -4696,7 +4696,9 @@ impl crate::App {
             .named(&t!("tree.stack.material"));
         let cancelled = crate::number_entry::edit_cancelled(ui, &t_resp)
             || crate::number_entry::edit_cancelled(ui, &m_resp);
-        let commit = t_resp.drag_stopped() || t_resp.lost_focus() || m_resp.lost_focus();
+        let thickness_commit = t_resp.drag_stopped() || t_resp.lost_focus();
+        let material_commit = m_resp.lost_focus();
+        let commit = thickness_commit || material_commit;
         if cancelled || commit {
             ui.data_mut(|d| {
                 d.remove::<f64>(key.with("t"));
@@ -4709,15 +4711,15 @@ impl crate::App {
                 "kind": rec.kind,
                 "thickness": thickness,
             });
-            if !material.trim().is_empty() {
+            if material_commit && !material.trim().is_empty() {
                 params["material"] = serde_json::json!(material.trim());
             }
             if let Some(role) = &rec.copper_role {
                 params["copper_role"] = serde_json::json!(role);
             }
-            if thickness != rec.thickness
-                || material.trim() != rec.material.clone().unwrap_or_default()
-            {
+            let material_changed =
+                material_commit && material.trim() != rec.material.clone().unwrap_or_default();
+            if thickness != rec.thickness || material_changed {
                 self.run("board.set_layer_record", params);
             }
         } else if !cancelled {

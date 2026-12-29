@@ -1365,10 +1365,14 @@ impl App {
         {
             self.sheet_shape_start = Some(camera.world(p, rect));
         }
-        if response.drag_started_by(egui::PointerButton::Primary)
-            && let Some(pos) = cursor
-        {
-            self.begin_route_drag(pos, camera.zoom);
+        if response.drag_started_by(egui::PointerButton::Primary) {
+            let pos = ui
+                .input(|i| i.pointer.press_origin())
+                .map(|p| camera.world(p, rect))
+                .or(cursor);
+            if let Some(pos) = pos {
+                self.begin_route_drag(pos, camera.zoom);
+            }
         }
         if response.drag_stopped_by(egui::PointerButton::Primary)
             && self.route_drag.active()

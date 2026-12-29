@@ -109,8 +109,14 @@ fn escape_during_a_drag_leaves_the_design_and_the_history_unchanged() -> Result<
     let from = screen_of(&app, end_before);
     hover(&ctx, &mut app, from, Modifiers::NONE);
     press(&ctx, &mut app, from, true, Modifiers::NONE);
-    let nudge = from + vec2(6.0, 0.0);
-    hover(&ctx, &mut app, nudge, Modifiers::NONE);
+    let mut nudge = from;
+    for dx in [3.0_f32, 6.0, 10.0, 14.0] {
+        nudge = from + vec2(dx, 0.0);
+        hover(&ctx, &mut app, nudge, Modifiers::NONE);
+        if app.route_drag.active() {
+            break;
+        }
+    }
     assert!(
         app.route_drag.active(),
         "the track end handle drag must start before Escape"
