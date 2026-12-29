@@ -3993,6 +3993,11 @@ impl App {
                 }
             }
             KeyAction::ReturnToSelect => {
+                if self.edit.press.is_some() {
+                    self.press_cancel();
+                } else if self.route_drag.active() {
+                    self.cancel_keyboard_route();
+                }
                 self.cancel_schematic_gestures();
                 self.tool = Tool::Select;
                 self.drag = None;
