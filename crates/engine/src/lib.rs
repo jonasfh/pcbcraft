@@ -3477,9 +3477,9 @@ impl Session {
             candidate.validate()?;
         }
         // Every command is one undo step, even when it leaves the design equal to
-        // what it was (a link set to its current value, a glossary lookup). Only
-        // commands that write files or the clipboard and never edit the design
-        // leave history alone.
+        // what it was (a link set to its current value). Only commands that never
+        // edit the design (exports, clipboard copies, help lookups) leave history
+        // alone, so reading help keeps the redo stack.
         if candidate != self.project || commands.iter().any(|c| !command_never_edits(&c.command)) {
             self.commit(candidate);
         }
@@ -10308,8 +10308,8 @@ fn bus_members(
     Ok((members, created))
 }
 
-/// Commands that export or copy and never edit the design: running one adds no
-/// undo step and leaves the revision alone.
+/// Commands that export, copy or look something up and never edit the design:
+/// running one adds no undo step and leaves the revision alone.
 fn command_never_edits(command: &str) -> bool {
     matches!(
         command,
@@ -10327,6 +10327,8 @@ fn command_never_edits(command: &str) -> bool {
             | "netlist.export"
             | "components.table.export"
             | "laser_job.package"
+            | "help.glossary"
+            | "help.term"
     ) || machines::writes_folder_only(command)
         || collab::reads_the_design(command)
 }
@@ -50590,7 +50592,7 @@ mod tests {
             None,
         )?["result"]
             .clone();
-        assert_eq!(s.revision, rev + 1);
+        assert_eq!(s.revision, rev, "a glossary lookup is not an edit");
         assert_eq!(s.project.nets.len(), nets_before);
         let hits = out["hits"]
             .as_array()

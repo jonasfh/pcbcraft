@@ -42,52 +42,64 @@ fn a_newcomer_looks_up_a_term() -> Result<(), String> {
         paints_text(&ctx, &mut app, "annular_ring")?,
         "the via entry lists the related annular ring id"
     );
-    if let Some(pos) = painted_text_at(&ctx, &mut app, "annular_ring")? {
-        tap_at(&ctx, &mut app, pos)?;
-    }
-    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let related = painted_text_at(&ctx, &mut app, "annular_ring")?
+        .ok_or("the related annular ring button is on screen")?;
+    tap_at(&ctx, &mut app, related)?;
     assert!(
         paints_text(&ctx, &mut app, "Drill to copper registration")?,
         "the annular ring entry opens with its long definition"
     );
-    if let Some(pos) = painted_text_at(&ctx, &mut app, "Back")? {
-        tap_at(&ctx, &mut app, pos)?;
-    }
-    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    authoring::tests::tap(&ctx, &mut app, "Type to search glossary terms")?;
-    let none = egui::Modifiers::NONE;
-    for letter in "via".chars() {
-        frame(&ctx, &mut app, vec![egui::Event::Text(letter.into())], none);
-    }
-    frame(&ctx, &mut app, vec![], none);
+    tap_id(&ctx, &mut app, "button:Back")?;
+    retype_search(&ctx, &mut app, "via")?;
     key(&ctx, &mut app, egui::Key::ArrowDown);
     key(&ctx, &mut app, egui::Key::Enter);
-    frame(&ctx, &mut app, vec![], none);
     assert!(
-        matches!(app.help_reference.view, help_reference::View::Term { .. }),
-        "arrow keys and Enter open a glossary row"
+        matches!(
+            app.help_reference.view,
+            help_reference::View::Term { ref id } if id != "via"
+        ),
+        "the down arrow and Enter open the row below via"
     );
-    if let Some(pos) = painted_text_at(&ctx, &mut app, "Back")? {
-        tap_at(&ctx, &mut app, pos)?;
-    }
-    frame(&ctx, &mut app, vec![], none);
-    type_into(
-        &ctx,
-        &mut app,
-        "textinput:Type to search glossary terms",
-        "via",
-    )?;
-    if let Some(pos) = painted_text_at(&ctx, &mut app, "Calculate")? {
-        tap_at(&ctx, &mut app, pos)?;
-    }
-    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    tap_id(&ctx, &mut app, "button:Back")?;
+    retype_search(&ctx, &mut app, "via")?;
+    key(&ctx, &mut app, egui::Key::ArrowUp);
+    key(&ctx, &mut app, egui::Key::Enter);
     assert!(
-        paints_text(&ctx, &mut app, "Accuracy: estimate")?,
+        matches!(
+            app.help_reference.view,
+            help_reference::View::Term { ref id } if id == "via"
+        ),
+        "the up arrow and Enter go back to the via row"
+    );
+    tap_id(&ctx, &mut app, "button:Calculate")?;
+    assert!(
+        paints_text_tall(&ctx, &mut app, "Accuracy: estimate")?,
         "the via calculator shows the estimate accuracy label in words"
     );
     assert!(
-        paints_text(&ctx, &mut app, "current:")? || paints_text(&ctx, &mut app, "current")?,
+        paints_text_tall(&ctx, &mut app, "current: ")?,
         "the calculator prints a numeric current result"
+    );
+    Ok(())
+}
+
+/// Click the search field and replace what it holds, without pressing Enter.
+fn retype_search(ctx: &egui::Context, app: &mut App, text: &str) -> Result<(), String> {
+    tap_id(ctx, app, "textinput:Type to search glossary terms")?;
+    let select_all = egui::Event::Key {
+        key: egui::Key::A,
+        physical_key: Some(egui::Key::A),
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::COMMAND,
+    };
+    frame(ctx, app, vec![select_all], egui::Modifiers::COMMAND);
+    let typed = egui::Event::Text(text.to_owned());
+    frame(ctx, app, vec![typed], egui::Modifiers::NONE);
+    frame(ctx, app, vec![], egui::Modifiers::NONE);
+    assert_eq!(
+        app.help_reference.query, text,
+        "typing replaces the words already in the search field"
     );
     Ok(())
 }

@@ -85,3 +85,37 @@ fn a_newcomer_gets_an_error_for_an_unknown_term_id() -> Result<(), String> {
     );
     Ok(())
 }
+
+#[test]
+fn a_newcomer_reads_help_after_undo_and_can_still_redo() -> Result<(), String> {
+    let mut session = Session::default();
+    session
+        .execute("board.resize", json!({"width": 73.0, "height": 41.0}), None)
+        .map_err(|e| e.to_string())?;
+    session.undo().map_err(|e| e.to_string())?;
+    let revision = session.revision;
+    for (command, params) in [
+        ("help.glossary", json!({"query": "", "limit": 256})),
+        ("help.glossary", json!({"query": "via", "limit": 50})),
+        ("help.term", json!({"id": "via"})),
+    ] {
+        session
+            .execute(command, params, Some(revision))
+            .map_err(|e| e.to_string())?;
+        assert_eq!(
+            session.revision, revision,
+            "{command} is a lookup, so the design keeps its revision"
+        );
+        assert!(
+            session.can_redo(),
+            "{command} must not throw away the undone edit"
+        );
+        assert!(!session.can_undo(), "{command} must not add an undo step");
+    }
+    session.redo().map_err(|e| e.to_string())?;
+    assert_eq!(
+        session.project.board.width, 73.0,
+        "redo brings the undone board size back"
+    );
+    Ok(())
+}
