@@ -1284,8 +1284,15 @@ fn shorten_routes_session() -> Result<(pcbcraft_engine::Session, u64), String> {
         .map_err(|e| e.to_string())?;
     for f in s.project.board.footprints.iter_mut() {
         f.position = pcbcraft_geom::Point::new(0.0, 0.0);
+        let reference = s
+            .project
+            .components
+            .iter()
+            .find(|c| c.id == f.component)
+            .map(|c| c.reference.clone())
+            .unwrap_or_default();
         for pad in &mut f.pads {
-            match f.reference.as_str() {
+            match reference.as_str() {
                 "R1" if pad.number == "1" => pad.offset = pcbcraft_geom::Point::new(8.0, -20.0),
                 "R1" if pad.number == "2" => pad.offset = pcbcraft_geom::Point::new(52.0, -20.0),
                 "R2" if pad.number == "1" => {

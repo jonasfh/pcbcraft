@@ -802,7 +802,7 @@ impl App {
             .filter(|id| self.project.board.tracks.iter().any(|t| t.id == *id))
             .collect();
         if tracks.is_empty() {
-            self.message = t!("status.shorten_routes.need_selection").into();
+            self.message = t!("status.shorten_routes.need_selection");
             return;
         }
         let before: f64 = self.project.board.tracks.iter().map(|t| t.length()).sum();
