@@ -1415,6 +1415,128 @@ fn make_folder_entries(dir: &std::path::Path) -> Result<Vec<String>, String> {
         .collect())
 }
 
+fn export_confirm_is_open(ctx: &egui::Context) -> bool {
+    ctx.memory(|m| {
+        m.area_rect(egui::Id::new("fabrication-export-confirm"))
+            .is_some()
+    })
+}
+
+#[test]
+fn a_newcomer_sees_fabrication_confirm_over_the_export_dialog() -> Result<(), String> {
+    let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let (ctx, mut app) = board(dir.path());
+    file_export(&ctx, &mut app, "Copper and drill files")?;
+    authoring::tests::tap(&ctx, &mut app, "Export")?;
+    settle_short(&ctx, &mut app);
+    assert!(
+        app.edit.dialog.open,
+        "the export dialog stays open while the confirm step shows"
+    );
+    assert!(
+        export_confirm_is_open(&ctx)
+            && paints_text(&ctx, &mut app, "Check findings before export")?,
+        "the confirm step paints above the export dialog"
+    );
+    tap_left(&ctx, &mut app, "Go back")?;
+    settle_short(&ctx, &mut app);
+    assert!(
+        app.edit.dialog.open && !export_confirm_is_open(&ctx),
+        "go back closes the confirm step but keeps the export dialog"
+    );
+    assert!(
+        make_folder_entries(dir.path())?.is_empty(),
+        "go back writes nothing to the make folder"
+    );
+    authoring::tests::tap(&ctx, &mut app, "Export")?;
+    settle_short(&ctx, &mut app);
+    assert!(
+        export_confirm_is_open(&ctx),
+        "export can be offered again after go back"
+    );
+    tap_left(&ctx, &mut app, "Export anyway")?;
+    settle_short(&ctx, &mut app);
+    let names = make_folder_entries(dir.path())?;
+    assert!(
+        names
+            .iter()
+            .any(|n| n.ends_with(".gbr") || n.ends_with(".GTL") || n.ends_with(".drl")),
+        "export anyway from the dialog writes fabrication files: {names:?} / {}",
+        app.message
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_can_back_out_of_package_export_confirm_in_the_dialog() -> Result<(), String> {
+    let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let (ctx, mut app) = board(dir.path());
+    file_export(&ctx, &mut app, "More…")?;
+    assert!(
+        in_format_list(&ctx, &mut app, "Prototype fab (Gerber + drill)")?,
+        "the fab package is listed"
+    );
+    authoring::tests::tap(&ctx, &mut app, "Prototype fab (Gerber + drill)")?;
+    settle_short(&ctx, &mut app);
+    authoring::tests::tap(&ctx, &mut app, "Export package")?;
+    settle_short(&ctx, &mut app);
+    assert!(
+        export_confirm_is_open(&ctx)
+            && paints_text(&ctx, &mut app, "Check findings before export")?,
+        "package export waits on the confirm step"
+    );
+    tap_left(&ctx, &mut app, "Go back")?;
+    settle_short(&ctx, &mut app);
+    assert!(
+        !export_confirm_is_open(&ctx)
+            && app.edit.dialog.open
+            && make_folder_entries(dir.path())?
+                .iter()
+                .all(|n| !n.ends_with("-fab-A.zip")),
+        "go back leaves the dialog open and writes no package"
+    );
+    authoring::tests::tap(&ctx, &mut app, "Export package")?;
+    settle_short(&ctx, &mut app);
+    tap_left(&ctx, &mut app, "Export anyway")?;
+    settle_short(&ctx, &mut app);
+    let zips: Vec<String> = make_folder_entries(dir.path())?
+        .into_iter()
+        .filter(|n| n.ends_with("-fab-A.zip"))
+        .collect();
+    assert_eq!(
+        zips.len(),
+        1,
+        "export anyway writes the package once: {zips:?} / {}",
+        app.message
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_exports_copper_after_confirm_when_the_make_folder_is_missing() -> Result<(), String> {
+    let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let make = dir.path().join("not_created_yet");
+    let (ctx, mut app) = board(dir.path());
+    app.make_dir = make.to_string_lossy().into_owned();
+    assert!(!make.exists(), "the make folder does not exist yet");
+    app.change_tab(Tab::Settings);
+    settle_short(&ctx, &mut app);
+    tap_left(&ctx, &mut app, "Copper & drill files")?;
+    settle_short(&ctx, &mut app);
+    tap_left(&ctx, &mut app, "Export anyway")?;
+    settle_short(&ctx, &mut app);
+    assert!(make.is_dir(), "export anyway creates the make folder");
+    let names = make_folder_entries(&make)?;
+    assert!(
+        names
+            .iter()
+            .any(|n| n.ends_with(".gbr") || n.ends_with(".drl")),
+        "copper and drill files land in the new folder: {names:?} / {}",
+        app.message
+    );
+    Ok(())
+}
+
 #[test]
 fn a_newcomer_is_told_about_an_unrouted_net_before_export() -> Result<(), String> {
     let dir = tempfile::tempdir().map_err(|e| e.to_string())?;

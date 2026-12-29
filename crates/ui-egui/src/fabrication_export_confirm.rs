@@ -96,6 +96,13 @@ impl App {
     ) {
         match pending {
             PendingFabricationExport::ToolCall { name, args } => {
+                if name == "gerber.export"
+                    && let Some(path) = args.get("path").and_then(|v| v.as_str())
+                    && std::fs::create_dir_all(path).is_err()
+                {
+                    self.message = t!("status.write_make_files.that_folder_could_not_be");
+                    return;
+                }
                 let _ = self.tool_call(&name, args);
             }
             PendingFabricationExport::GenerateStaleArtifacts => {
@@ -141,6 +148,8 @@ impl App {
             .id(egui::Id::new("fabrication-export-confirm"))
             .open(&mut open)
             .collapsible(false)
+            .resizable(false)
+            .order(egui::Order::Foreground)
             .default_width(320.0)
             .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
             .show(ctx, |ui| {

@@ -731,7 +731,6 @@ impl App {
                     params: params.clone(),
                 },
             ) {
-                d.package = id;
             } else if self.tool_call("package.export", params) {
                 close = true;
             }
