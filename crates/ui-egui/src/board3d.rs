@@ -4,10 +4,8 @@
 //! tests and in the browser build. Camera state lives here, never in the
 //! project document.
 //!
-//! Local rules: board coordinates run y down, like the 2D view, and z is up, so
-//! the world is mirrored once on the way in ([`flip`]); that makes the top view
-//! read the same as the Layout canvas. Picking and `fit` stay in board
-//! coordinates.
+//! Local rules: board coordinates run y up and z is up, right-handed. The 3D
+//! world uses them unchanged. Picking and `fit` stay in board coordinates.
 
 use super::*;
 use egui::{Pos2, Sense};
@@ -39,10 +37,6 @@ fn cross(a: V, b: V) -> V {
         a[2] * b[0] - a[0] * b[2],
         a[0] * b[1] - a[1] * b[0],
     ]
-}
-/// Board coordinates to the right-handed view world: y runs the other way.
-fn flip(p: V) -> V {
-    [p[0], -p[1], p[2]]
 }
 fn unit(a: V) -> V {
     let n = dot(a, a).sqrt();
@@ -201,7 +195,7 @@ impl View3d {
     fn basis(&self) -> Basis {
         let (cp, sp) = (self.pitch.cos(), self.pitch.sin());
         let dir = [cp * self.yaw.cos(), cp * self.yaw.sin(), sp];
-        let at = flip(self.target);
+        let at = self.target;
         let eye = [
             at[0] + dir[0] * self.dist,
             at[1] + dir[1] * self.dist,
@@ -227,7 +221,7 @@ impl View3d {
     }
     #[cfg(test)]
     fn project_with(&self, b: &Basis, rect: Rect, p: V) -> Option<(Pos2, f64)> {
-        let rel = sub(flip(p), b.eye);
+        let rel = sub(p, b.eye);
         let z = dot(rel, b.fwd);
         if z <= NEAR {
             return None;
@@ -254,7 +248,7 @@ impl View3d {
             b.fwd[1] + b.right[1] * x + b.up[1] * y,
             b.fwd[2] + b.right[2] * x + b.up[2] * y,
         ];
-        (flip(b.eye), flip(unit(d)))
+        (b.eye, unit(d))
     }
     /// The nearest part with an owner under `pos`: its component and distance.
     pub(crate) fn pick(&self, rect: Rect, pos: Pos2) -> Option<(Id, f64)> {
@@ -473,7 +467,6 @@ impl View3d {
             (-b.right[1] * dx + b.up[1] * dy) * k,
             (-b.right[2] * dx + b.up[2] * dy) * k,
         ];
-        let moved = flip(moved);
         for (t, m) in self.target.iter_mut().zip(moved) {
             *t += m;
         }
@@ -876,7 +869,59 @@ pub(crate) fn viewport(view: &mut View3d, ui: &mut egui::Ui, env: &mut Env<'_>, 
 }
 
 #[cfg(test)]
-pub(crate) fn copper_halo_pixels(view: &View3d, mesh: &BoardMesh, rect: Rect, at: Pos2) -> usize {
+pub(crate) fn pad_halo_half_extents(
+    view: &View3d,
+    rect: Rect,
+    image_w: usize,
+    image_h: usize,
+    center: V,
+    pad_half_w: f64,
+    pad_half_h: f64,
+) -> Result<(usize, usize), String> {
+    let rw = rect.width().max(1.0);
+    let rh = rect.height().max(1.0);
+    let to_image = |p: Pos2| -> (f64, f64) {
+        (
+            f64::from((p.x - rect.min.x) / rw * image_w as f32),
+            f64::from((p.y - rect.min.y) / rh * image_h as f32),
+        )
+    };
+    let (center_screen, _) = view
+        .project_point(rect, center)
+        .ok_or("pad center should project")?;
+    let (icx, icy) = to_image(center_screen);
+    let [cx, cy, cz] = center;
+    let corners = [
+        [cx - pad_half_w, cy - pad_half_h, cz],
+        [cx + pad_half_w, cy - pad_half_h, cz],
+        [cx - pad_half_w, cy + pad_half_h, cz],
+        [cx + pad_half_w, cy + pad_half_h, cz],
+    ];
+    let mut max_dx = 0.0f64;
+    let mut max_dy = 0.0f64;
+    for corner in corners {
+        let (screen, _) = view
+            .project_point(rect, corner)
+            .ok_or("pad corner should project")?;
+        let (ix, iy) = to_image(screen);
+        max_dx = max_dx.max((ix - icx).abs());
+        max_dy = max_dy.max((iy - icy).abs());
+    }
+    Ok((
+        max_dx.ceil().max(1.0) as usize,
+        max_dy.ceil().max(1.0) as usize,
+    ))
+}
+
+#[cfg(test)]
+pub(crate) fn copper_halo_pixels(
+    view: &View3d,
+    mesh: &BoardMesh,
+    rect: Rect,
+    at: Pos2,
+    half_dx: usize,
+    half_dy: usize,
+) -> usize {
     let max_side = 400usize;
     let rw = rect.width().max(1.0);
     let rh = rect.height().max(1.0);
@@ -903,8 +948,10 @@ pub(crate) fn copper_halo_pixels(view: &View3d, mesh: &BoardMesh, rect: Rect, at
         .round()
         .clamp(0.0, h as f32 - 1.0) as usize;
     let mut count = 0usize;
-    for dy in -14..=14 {
-        for dx in -14..=14 {
+    let half_dx = half_dx.min(w);
+    let half_dy = half_dy.min(h);
+    for dy in -(half_dy as i32)..=(half_dy as i32) {
+        for dx in -(half_dx as i32)..=(half_dx as i32) {
             let x = x0 as i32 + dx;
             let y = y0 as i32 + dy;
             if x < 0 || y < 0 || x as usize >= w || y as usize >= h {
@@ -955,12 +1002,18 @@ mod tests {
         let mesh = pcbcraft_io::board_mesh(&project, pcbcraft_io::MeshLayers::default())?;
         let mut view = View3d {
             mesh: Some((1, mesh)),
-            yaw: -FRAC_PI_2,
-            pitch: 1.5,
             ..View3d::default()
         };
         view.fit();
+        view.yaw = -FRAC_PI_2;
+        view.pitch = 1.5;
         let rect = Rect::from_min_size(Pos2::ZERO, egui::vec2(800.0, 600.0));
+        let max_side = 400usize;
+        let rw = rect.width().max(1.0);
+        let rh = rect.height().max(1.0);
+        let scale = max_side as f32 / rw.max(rh);
+        let image_w = ((rw * scale).round() as usize).clamp(1, max_side);
+        let image_h = ((rh * scale).round() as usize).clamp(1, max_side);
         let mesh = view.mesh.as_ref().map(|(_, m)| m).ok_or("mesh missing")?;
         let copper = mesh
             .parts
@@ -996,8 +1049,16 @@ mod tests {
         let (s2, _) = view
             .project_point(rect, [two.x, two.y, 0.0])
             .ok_or("pad 2 should project in the top view")?;
-        let halo_one = copper_halo_pixels(&view, mesh, rect, s1);
-        let halo_two = copper_halo_pixels(&view, mesh, rect, s2);
+        assert!(
+            s1.x < s2.x && s1.y < s2.y,
+            "pad 1 should be drawn north west of pad 2: {s1:?} vs {s2:?}"
+        );
+        let (half_one_x, half_one_y) =
+            pad_halo_half_extents(&view, rect, image_w, image_h, [one.x, one.y, 0.0], 0.5, 0.5)?;
+        let (half_two_x, half_two_y) =
+            pad_halo_half_extents(&view, rect, image_w, image_h, [two.x, two.y, 0.0], 1.0, 1.0)?;
+        let halo_one = copper_halo_pixels(&view, mesh, rect, s1, half_one_x, half_one_y);
+        let halo_two = copper_halo_pixels(&view, mesh, rect, s2, half_two_x, half_two_y);
         assert!(
             halo_one > 0 && halo_two > halo_one * 2,
             "the drawn copper under pad 2 should cover more pixels than pad 1: {halo_one} vs {halo_two}"

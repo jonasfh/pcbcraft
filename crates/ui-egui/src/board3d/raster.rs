@@ -9,12 +9,12 @@
 //!
 //! # Dependencies
 //! - crates/io/src/board_mesh.rs (`BoardMesh`, `PartKind`)
-//! - crates/ui-egui/src/board3d.rs (`Basis`, `flip`)
+//! - crates/ui-egui/src/board3d.rs (`Basis`)
 //!
 //! # Do not
 //! - Use the GPU or any thread; it runs in headless tests and the browser build.
 use super::scene::{Drawable, box_corners, box_indices, prepare};
-use super::{Basis, FOV_TAN, NEAR, V, cross, dot, flip, sub, unit};
+use super::{Basis, FOV_TAN, NEAR, V, cross, dot, sub, unit};
 use pcbcraft_io::{BoardMesh, MeshPart, PartKind, apply_matrix};
 
 /// What to draw and how, besides the camera.
@@ -421,7 +421,7 @@ pub(super) fn render(
         let cam: Vec<Option<(f64, f64, f64, V)>> = positions
             .iter()
             .map(|p| {
-                let world = flip(*p);
+                let world = *p;
                 let rel = sub(world, basis.eye);
                 let z = dot(rel, basis.fwd);
                 (z > NEAR).then(|| {
@@ -457,11 +457,10 @@ pub(super) fn render(
             let mut n = unit(cross(sub(b.3, a.3), sub(c.3, a.3)));
             let facing = dot(n, sub(basis.eye, a.3));
             if solid_outward {
-                // Closed solids wound outward before the mirror: the far side is never seen.
-                if facing >= 0.0 {
+                // Closed solids are wound outward: the far side is never seen.
+                if facing <= 0.0 {
                     continue;
                 }
-                n = [-n[0], -n[1], -n[2]];
             } else if facing < 0.0 {
                 n = [-n[0], -n[1], -n[2]];
             }
@@ -670,7 +669,7 @@ fn contact_shadow(mesh: &BoardMesh, basis: &Basis, w: usize, h: usize) -> Vec<u8
     let focal = h as f64 / 2.0 / FOV_TAN;
     let (cx, cy) = (w as f64 / 2.0, h as f64 / 2.0);
     let project = |p: V| -> Option<(f64, f64)> {
-        let world = flip(p);
+        let world = p;
         let rel = sub(world, basis.eye);
         let z = dot(rel, basis.fwd);
         (z > NEAR).then(|| {
@@ -790,6 +789,62 @@ fn blur(map: &mut [u8], w: usize, h: usize) {
 #[cfg(test)]
 mod mark_tests {
     use super::*;
+    use crate::board3d::View3d;
+    use pcbcraft_io::{BoardMesh, MeshPart, PartKind};
+    use std::f64::consts::FRAC_PI_2;
+
+    fn tin_pixels(image: &egui::ColorImage) -> usize {
+        image
+            .pixels
+            .iter()
+            .filter(|p| {
+                let [r, g, b, a] = p.to_srgba_unmultiplied();
+                a > 0
+                    && r.abs_diff(TIN_SRGB[0]) <= 24
+                    && g.abs_diff(TIN_SRGB[1]) <= 24
+                    && b.abs_diff(TIN_SRGB[2]) <= 24
+            })
+            .count()
+    }
+
+    #[test]
+    fn upward_top_copper_faces_the_camera_from_above() -> Result<(), String> {
+        let mut part = MeshPart::new(PartKind::CopperTop, "copper".into());
+        part.positions = vec![[0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [0.0, 10.0, 0.0]];
+        part.indices = vec![0, 1, 2];
+        let mesh = BoardMesh {
+            parts: vec![part],
+            warnings: vec![],
+        };
+        let look = Look {
+            gold: false,
+            selected: None,
+            ss: 1,
+            mask: MASK_SRGB,
+            silk: SILK_SRGB,
+        };
+        let count_from = |pitch: f64| -> usize {
+            let view = View3d {
+                yaw: -FRAC_PI_2,
+                pitch,
+                dist: 30.0,
+                target: [5.0, 5.0, 0.0],
+                ..View3d::default()
+            };
+            tin_pixels(&render(&mesh, &view.basis(), 120, 120, &look))
+        };
+        let above = count_from(1.5);
+        let below = count_from(-1.5);
+        assert!(
+            above > 100,
+            "the upward copper face should paint tin from above: {above} pixels"
+        );
+        assert!(
+            below < above / 4,
+            "the back face should not dominate from below: {below} vs {above}"
+        );
+        Ok(())
+    }
 
     #[test]
     fn an_assembly_mark_stands_out_from_gold_and_tin_copper() {

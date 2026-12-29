@@ -8,8 +8,6 @@ use pcbcraft_doc::LibraryFootprint;
 use pcbcraft_io::{MeshLayers, PartKind, board_mesh};
 use pcbcraft_library::read_footprint;
 use serde_json::json;
-use std::f64::consts::FRAC_PI_2;
-
 const SKEWED: &str = "(footprint \"Skewed\" (layer \"F.Cu\") \
     (pad \"1\" smd rect (at -2 -1) (size 1 1) (layers \"F.Cu\" \"F.Mask\")) \
     (pad \"2\" smd rect (at 2 1) (size 2 2) (layers \"F.Cu\" \"F.Mask\")))";
@@ -135,9 +133,11 @@ fn a_newcomer_sees_pin_one_in_the_same_corner_in_the_preview_and_on_the_board() 
     for _ in 0..4 {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
-    app.view3d.yaw = -FRAC_PI_2;
-    app.view3d.pitch = 1.5;
-    app.view3d.fit();
+    tap_id(
+        &ctx,
+        &mut app,
+        "button:Top view. Look straight down at the board.",
+    )?;
     for _ in 0..3 {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
@@ -182,8 +182,50 @@ fn a_newcomer_sees_pin_one_in_the_same_corner_in_the_preview_and_on_the_board() 
         .view3d
         .project_point(rect, [two.x, two.y, 0.0])
         .ok_or("pad 2 should show in the 3D top view")?;
-    let halo_one = crate::board3d::copper_halo_pixels(&app.view3d, &mesh, rect, top_one);
-    let halo_two = crate::board3d::copper_halo_pixels(&app.view3d, &mesh, rect, top_two);
+    assert!(
+        top_one.x < top_two.x && top_one.y < top_two.y,
+        "pad 1 should be drawn north west of pad 2: {top_one:?} vs {top_two:?}"
+    );
+    let max_side = 400usize;
+    let rw = rect.width().max(1.0);
+    let rh = rect.height().max(1.0);
+    let scale = max_side as f32 / rw.max(rh);
+    let image_w = ((rw * scale).round() as usize).clamp(1, max_side);
+    let image_h = ((rh * scale).round() as usize).clamp(1, max_side);
+    let (half_one_x, half_one_y) = crate::board3d::pad_halo_half_extents(
+        &app.view3d,
+        rect,
+        image_w,
+        image_h,
+        [one.x, one.y, 0.0],
+        0.5,
+        0.5,
+    )?;
+    let (half_two_x, half_two_y) = crate::board3d::pad_halo_half_extents(
+        &app.view3d,
+        rect,
+        image_w,
+        image_h,
+        [two.x, two.y, 0.0],
+        1.0,
+        1.0,
+    )?;
+    let halo_one = crate::board3d::copper_halo_pixels(
+        &app.view3d,
+        &mesh,
+        rect,
+        top_one,
+        half_one_x,
+        half_one_y,
+    );
+    let halo_two = crate::board3d::copper_halo_pixels(
+        &app.view3d,
+        &mesh,
+        rect,
+        top_two,
+        half_two_x,
+        half_two_y,
+    );
     assert!(
         halo_one > 0 && halo_two > halo_one * 2,
         "drawn 3D copper under pad 2 should cover more pixels than pad 1: {halo_one} vs {halo_two}"
