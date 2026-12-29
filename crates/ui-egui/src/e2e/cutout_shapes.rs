@@ -40,6 +40,39 @@ fn only_extent(app: &App) -> Result<(Point, Point), String> {
     }
 }
 
+fn primary_modifiers() -> egui::Modifiers {
+    if crate::tool_modifiers::Platform::host() == crate::tool_modifiers::Platform::Mac {
+        egui::Modifiers::COMMAND
+    } else {
+        egui::Modifiers {
+            ctrl: true,
+            ..Default::default()
+        }
+    }
+}
+
+fn key_with_modifiers(
+    ctx: &egui::Context,
+    app: &mut App,
+    key: egui::Key,
+    modifiers: egui::Modifiers,
+) {
+    for pressed in [true, false] {
+        frame(
+            ctx,
+            app,
+            vec![egui::Event::Key {
+                key,
+                physical_key: Some(key),
+                pressed,
+                repeat: false,
+                modifiers,
+            }],
+            modifiers,
+        );
+    }
+}
+
 fn spans(app: &App, lo: (f64, f64), hi: (f64, f64)) -> Result<(), String> {
     let (a, b) = only_extent(app)?;
     let gap = (a.x - lo.0).abs() + (a.y - lo.1).abs() + (b.x - hi.0).abs() + (b.y - hi.1).abs();
@@ -477,7 +510,11 @@ fn a_newcomer_moves_the_keyboard_cursor_instead_of_nudging_a_picked_side() -> Re
         before,
         after
     );
-    spans(&app, (lo.x, lo.y), (hi.x, hi.y))
+    spans(&app, (lo.x, lo.y), (hi.x, hi.y))?;
+    let (hold_lo, hold_hi) = only_extent(&app)?;
+    key_with_modifiers(&ctx, &mut app, egui::Key::ArrowRight, primary_modifiers());
+    spans(&app, (hold_lo.x, hold_lo.y), (hold_hi.x, hold_hi.y))?;
+    Ok(())
 }
 
 fn board_outline_hi_x(app: &App) -> f64 {
