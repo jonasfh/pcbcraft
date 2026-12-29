@@ -1,8 +1,8 @@
 //! The 3D picture is the same as before bands, at any thread count (issue 367).
 //!
-//! The reference pictures in `fixtures/` were rendered by the single-threaded
-//! rasteriser that preceded the bands. Replace them only for an intended change
-//! of the picture: set `PCBCRAFT_3D_WRITE_REFERENCE` and run this test.
+//! The reference pictures in `fixtures/` are a one-thread render with the
+//! current bench mesh. Re-bless after an intended picture change: set
+//! `PCBCRAFT_3D_WRITE_REFERENCE` and run this test.
 
 #![cfg(not(target_arch = "wasm32"))]
 
