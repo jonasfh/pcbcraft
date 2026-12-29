@@ -3793,6 +3793,9 @@ fn board_finish() -> String {
 fn board_er() -> f64 {
     4.4
 }
+fn board_default_track_width() -> f64 {
+    0.35
+}
 fn board_origin() -> Point {
     Point::default()
 }
@@ -3875,6 +3878,7 @@ impl Default for Board {
             height: 40.0,
             thickness: 1.6,
             clearance: 0.2,
+            track_width: board_default_track_width(),
             rules: None,
             finish: board_finish(),
             er: board_er(),
@@ -4034,6 +4038,9 @@ pub struct Board {
     pub thickness: f64,
     /// Default copper clearance in millimetres.
     pub clearance: f64,
+    /// Default routed track width for nets in no class, in millimetres.
+    #[serde(default = "board_default_track_width")]
+    pub track_width: f64,
     /// Recorded fabrication minimums and preset metadata.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rules: Option<FabRules>,

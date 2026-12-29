@@ -7106,6 +7106,7 @@
       }
     ],
     "thickness": 1.6,
+    "track_width": 0.35,
     "tracks": [
       {
         "end": {
