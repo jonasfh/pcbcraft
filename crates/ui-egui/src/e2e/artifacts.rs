@@ -11,6 +11,19 @@
 use super::super::*;
 use super::support::*;
 use crate::plot_viewer::drill_tool_message;
+use pcbcraft_io::{PlotAperture, load_plot_folder};
+
+/// One aperture table row as the viewer paints it.
+fn aperture_table_row(ap: &PlotAperture) -> String {
+    let func = ap.function.as_deref().unwrap_or("—");
+    format!(
+        "D{} · {} · {:.3}×{:.3} mm · {func}",
+        ap.code, ap.template, ap.width_mm, ap.height_mm
+    )
+}
+
+/// Front copper flash colour from the plot reader.
+const FRONT_COPPER_RGB: [u8; 3] = [184, 115, 51];
 
 #[test]
 fn a_newcomer_prints_a_drawing_of_the_board() -> Result<(), String> {
@@ -463,6 +476,12 @@ fn a_newcomer_opens_their_factory_zip_and_hides_a_layer() -> Result<(), String> 
     tap_id(&ctx, &mut app, "tab:Manufacture")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     let zip_path = fabrication_zip_from(&directory)?;
+    let expected = load_plot_folder(&directory)?;
+    let front_expected = expected
+        .layers
+        .iter()
+        .find(|l| l.id == "pcb-F.Cu.gbr")
+        .ok_or_else(|| "the factory folder should include front copper".to_string())?;
     app.plot_viewer.folder_path = zip_path.to_string_lossy().into_owned();
     authoring::tests::tap(&ctx, &mut app, "Load")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
@@ -476,34 +495,34 @@ fn a_newcomer_opens_their_factory_zip_and_hides_a_layer() -> Result<(), String> 
         "back copper should appear in the layer list: {}",
         app.message
     );
-    let front_flashes = app.plot_viewer.layer_flash_count("pcb-F.Cu.gbr");
     assert!(
-        front_flashes > 0,
+        front_expected.flash_count > 0,
         "front copper should include flashes to draw"
     );
-    let flashes_before = app.plot_viewer.visible_flash_count();
-    let aperture = app
-        .plot_viewer
-        .first_aperture_on_layer("pcb-F.Cu.gbr")
-        .ok_or_else(|| "front copper should list apertures".to_string())?;
-    let aperture_row = format!("D{} · {}", aperture.code, aperture.template);
+    let catalog = pcbcraft_text::Catalog::english();
+    for ap in &front_expected.apertures {
+        let row = aperture_table_row(ap);
+        assert!(
+            paints_text(&ctx, &mut app, &row)?,
+            "the aperture table should list {row}"
+        );
+    }
+    for tool in &expected.drill_tools {
+        let row = drill_tool_message(
+            &catalog,
+            tool.number,
+            tool.diameter_mm,
+            tool.hit_count as u64,
+        );
+        assert!(
+            paints_text(&ctx, &mut app, &row)?,
+            "the drill table should list {row}"
+        );
+    }
+    let front_circles_before = plot_canvas_filled_circles(&ctx, &mut app, FRONT_COPPER_RGB)?;
     assert!(
-        paints_text(&ctx, &mut app, &aperture_row)?,
-        "the aperture table should list tooling from the gerber file"
-    );
-    let drill = app
-        .plot_viewer
-        .first_drill_tool()
-        .ok_or_else(|| "drill tools should be listed".to_string())?;
-    let drill_row = drill_tool_message(
-        &pcbcraft_text::Catalog::english(),
-        drill.number,
-        drill.diameter_mm,
-        drill.hit_count as u64,
-    );
-    assert!(
-        paints_text(&ctx, &mut app, &drill_row)?,
-        "the drill table should list tool diameter and hits"
+        front_circles_before > 0,
+        "front copper should paint filled circles on the canvas"
     );
     let visible_before = app.plot_viewer.visible_layer_count();
     assert!(visible_before >= 2, "at least two layers should show");
@@ -517,10 +536,12 @@ fn a_newcomer_opens_their_factory_zip_and_hides_a_layer() -> Result<(), String> 
         app.plot_viewer.visible_layer_count() < visible_before,
         "one fewer layer should stay visible in the list"
     );
-    assert_eq!(
-        app.plot_viewer.visible_flash_count(),
-        flashes_before - front_flashes,
-        "hiding front copper should drop its flashes from the overlay"
+    let front_circles_after = plot_canvas_filled_circles(&ctx, &mut app, FRONT_COPPER_RGB)?;
+    assert!(
+        front_circles_after < front_circles_before,
+        "hiding front copper should remove its circles from the canvas: {} before, {} after",
+        front_circles_before,
+        front_circles_after
     );
     authoring::tests::tap(&ctx, &mut app, "Fit view")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);

@@ -16,7 +16,9 @@
 use crate::a11y::Named;
 use egui::{Color32, Pos2, Rect, Stroke, Vec2};
 use pcbcraft_geom::Point;
-use pcbcraft_io::{PlotPackage, distance_mm, layer_bounds, load_plot_folder, load_plot_zip};
+use pcbcraft_io::{
+    PlotPackage, distance_mm, layer_bounds, load_plot_folder, load_plot_zip, read_bytes,
+};
 use pcbcraft_text::{Catalog, plural_format, t};
 
 /// Camera for the plot canvas: a world centre in millimetres and a zoom.
@@ -109,7 +111,7 @@ fn load_plot_path(path: &std::path::Path) -> Result<PlotPackage, String> {
         .and_then(|e| e.to_str())
         .is_some_and(|e| e.eq_ignore_ascii_case("zip"));
     if zip {
-        let bytes = std::fs::read(path).map_err(|e| format!("could not read zip: {e}"))?;
+        let bytes = read_bytes(path).map_err(|e| format!("could not read zip: {e}"))?;
         load_plot_zip(&bytes)
     } else {
         load_plot_folder(path)
@@ -148,21 +150,6 @@ impl State {
             .unwrap_or(0)
     }
 
-    /// Flashes drawn on layers that are not hidden; end-to-end tests only.
-    #[cfg(test)]
-    pub(crate) fn visible_flash_count(&self) -> usize {
-        self.package
-            .as_ref()
-            .map(|p| {
-                p.layers
-                    .iter()
-                    .filter(|l| self.layer_visible(&l.id))
-                    .map(|l| l.flashes.len())
-                    .sum::<usize>()
-            })
-            .unwrap_or(0)
-    }
-
     /// Flashes on one layer file; end-to-end tests only.
     #[cfg(test)]
     pub(crate) fn layer_flash_count(&self, id: &str) -> usize {
@@ -189,26 +176,6 @@ impl State {
     #[cfg(test)]
     pub(crate) fn measure_active(&self) -> bool {
         self.measure_mode
-    }
-
-    /// First aperture on a layer file; end-to-end tests only.
-    #[cfg(test)]
-    pub(crate) fn first_aperture_on_layer(&self, id: &str) -> Option<pcbcraft_io::PlotAperture> {
-        self.package.as_ref().and_then(|p| {
-            p.layers
-                .iter()
-                .find(|l| l.id == id)
-                .and_then(|l| l.apertures.first())
-                .cloned()
-        })
-    }
-
-    /// First drill tool row; end-to-end tests only.
-    #[cfg(test)]
-    pub(crate) fn first_drill_tool(&self) -> Option<pcbcraft_io::PlotDrillTool> {
-        self.package
-            .as_ref()
-            .and_then(|p| p.drill_tools.first().cloned())
     }
 }
 

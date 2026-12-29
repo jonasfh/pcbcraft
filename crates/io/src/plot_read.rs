@@ -1000,34 +1000,60 @@ pub fn load_plot_zip(bytes: &[u8]) -> Result<PlotPackage, String> {
         .windows(22)
         .rposition(|w| w.starts_with(b"PK\x05\x06"))
         .ok_or_else(|| "not a zip archive: no directory".to_string())?;
-    let read_u16 = |at: usize| -> u16 { u16::from_le_bytes([bytes[at], bytes[at + 1]]) };
-    let read_u32 = |at: usize| -> u32 {
-        u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]])
+    if eocd + 22 > bytes.len() {
+        return Err("corrupt zip directory".into());
+    }
+    let read_u16 = |at: usize| -> Result<u16, String> {
+        let chunk = bytes
+            .get(at..at + 2)
+            .ok_or_else(|| "corrupt zip directory".to_string())?;
+        Ok(u16::from_le_bytes([chunk[0], chunk[1]]))
     };
-    let entries = read_u16(eocd + 10) as usize;
-    let mut at = read_u32(eocd + 16) as usize;
+    let read_u32 = |at: usize| -> Result<u32, String> {
+        let chunk = bytes
+            .get(at..at + 4)
+            .ok_or_else(|| "corrupt zip directory".to_string())?;
+        Ok(u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]))
+    };
+    let entries = read_u16(eocd + 10)? as usize;
+    let mut at = read_u32(eocd + 16)? as usize;
+    if at > bytes.len() {
+        return Err("corrupt zip directory".into());
+    }
     let mut collected: Vec<(String, Vec<u8>)> = Vec::new();
     let mut total: u64 = 0;
     for _ in 0..entries {
-        if !bytes[at..].starts_with(b"PK\x01\x02") || at + 46 > bytes.len() {
+        if at + 46 > bytes.len() {
             return Err("corrupt zip directory".into());
         }
-        let size = read_u32(at + 20) as usize;
-        let name_len = read_u16(at + 28) as usize;
-        let extra_len = read_u16(at + 30) as usize;
-        let comment_len = read_u16(at + 32) as usize;
-        let local_at = read_u32(at + 42) as usize;
+        let header = bytes
+            .get(at..at + 4)
+            .ok_or_else(|| "corrupt zip directory".to_string())?;
+        if header != b"PK\x01\x02" {
+            return Err("corrupt zip directory".into());
+        }
+        let size = read_u32(at + 20)? as usize;
+        let name_len = read_u16(at + 28)? as usize;
+        let extra_len = read_u16(at + 30)? as usize;
+        let comment_len = read_u16(at + 32)? as usize;
+        let local_at = read_u32(at + 42)? as usize;
         if name_len == 0 || at + 46 + name_len > bytes.len() {
             return Err("corrupt zip directory entry".into());
         }
         let name_bytes = &bytes[at + 46..at + 46 + name_len];
         let name = safe_zip_name(name_bytes)?;
         if is_plot_name_ext(&name) {
-            if local_at + 30 > bytes.len() || !bytes[local_at..].starts_with(b"PK\x03\x04") {
+            if local_at + 30 > bytes.len() {
                 return Err("corrupt zip entry header".into());
             }
-            let local_name = read_u16(local_at + 26) as usize;
-            let local_extra = read_u16(local_at + 28) as usize;
+            let local_header = bytes
+                .get(local_at..local_at + 4)
+                .ok_or_else(|| "corrupt zip entry header".to_string())?;
+            if local_header != b"PK\x03\x04" {
+                return Err("corrupt zip entry header".into());
+            }
+            let local_name = read_u16(local_at + 26)? as usize;
+            let local_extra = read_u16(local_at + 28)? as usize;
             if local_at + 30 + local_name > bytes.len() {
                 return Err("corrupt zip entry header".into());
             }
@@ -1044,7 +1070,17 @@ pub fn load_plot_zip(bytes: &[u8]) -> Result<PlotPackage, String> {
             }
             collected.push((name, bytes[data_at..data_at + size].to_vec()));
         }
-        at += 46 + name_len + extra_len + comment_len;
+        let step = 46usize
+            .checked_add(name_len)
+            .and_then(|n| n.checked_add(extra_len))
+            .and_then(|n| n.checked_add(comment_len))
+            .ok_or_else(|| "corrupt zip directory".to_string())?;
+        at = at
+            .checked_add(step)
+            .ok_or_else(|| "corrupt zip directory".to_string())?;
+        if at > bytes.len() {
+            return Err("corrupt zip directory".into());
+        }
     }
     if collected.is_empty() {
         return Err("zip holds no plot or drill files".into());
@@ -1168,6 +1204,23 @@ mod tests {
         let layer = parse_gerber_layer(&text, "shaped_pads_F_Cu.gbr")?;
         assert_eq!(layer.kind, PlotLayerKind::FrontCopper);
         assert!(layer.flash_count >= 2);
+        Ok(())
+    }
+
+    #[test]
+    fn rejects_zip_directory_offset_past_end_of_file() -> Result<(), String> {
+        let gerber = "%FSLAX24Y24*%\n%MOMM*%\n%ADD10C,0.2*%\nM02*\n";
+        let mut zip = crate::zip_entries(&[("plot.gbr".into(), gerber.as_bytes().to_vec())])?;
+        let eocd = zip
+            .windows(22)
+            .rposition(|w| w.starts_with(b"PK\x05\x06"))
+            .ok_or_else(|| "fixture zip has no end directory".to_string())?;
+        let bad = (zip.len() + 1_000).min(u32::MAX as usize) as u32;
+        zip[eocd + 16..eocd + 20].copy_from_slice(&bad.to_le_bytes());
+        assert!(
+            load_plot_zip(&zip).is_err(),
+            "a directory offset past the file should not panic or load"
+        );
         Ok(())
     }
 }
