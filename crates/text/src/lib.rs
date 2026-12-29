@@ -903,6 +903,37 @@ mod tests {
     }
 
     #[test]
+    fn spanish_catalog_uses_informal_address() {
+        const BANNED: [&str; 12] = [
+            "usted",
+            "Usted",
+            "librer",
+            "Desactívelo",
+            "Elija",
+            "Seleccione",
+            "Haga clic",
+            "Añada",
+            "Empiece",
+            "Pruébelo",
+            "póngale",
+            "cámbiese",
+        ];
+        for (key, value) in parse(SPANISH_ES).0 {
+            let lower = value.to_lowercase();
+            for token in BANNED {
+                let hit = if token == "librer" {
+                    lower.contains(token)
+                } else if token.chars().next().is_some_and(|c| c.is_uppercase()) {
+                    value.contains(token)
+                } else {
+                    lower.contains(&token.to_lowercase())
+                };
+                assert!(!hit, "es.txt key {key} still uses formal Spanish ({token})");
+            }
+        }
+    }
+
+    #[test]
     fn loading_german_swaps_menu_labels_and_keeps_placeholders() {
         let english = Catalog::english();
         let german = Catalog::english().with_language("de", GERMAN_DE);
