@@ -119,42 +119,37 @@ pub(crate) fn waits_for_control(
     }
 }
 
-/// True when `needle` appears on the same library card as the title line `title`.
-pub(crate) fn card_with_title_paints(
+/// True when one library card paints both `first` and `second`.
+///
+/// A card clips its own words to its row, so two texts with the same clip are on the same card
+/// and words on the card above or below never count.
+pub(crate) fn one_card_paints(
     ctx: &egui::Context,
     app: &mut App,
-    title: &str,
-    needle: &str,
-) -> Result<bool, String> {
-    const BAND: f32 = 140.0;
-    const X_SLACK: f32 = 24.0;
+    first: &str,
+    second: &str,
+) -> bool {
     for _ in 0..3 {
         let output = frame(ctx, app, vec![], egui::Modifiers::NONE);
-        let mut anchor: Option<egui::Pos2> = None;
-        for shape in &output.shapes {
-            if let egui::Shape::Text(text) = &shape.shape
-                && text.galley.text() == title
-            {
-                anchor = Some(text.pos);
-                break;
-            }
-        }
-        let Some(anchor) = anchor else {
-            continue;
+        let rows_with = |needle: &str| -> Vec<Rect> {
+            output
+                .shapes
+                .iter()
+                .filter_map(|shape| match &shape.shape {
+                    egui::Shape::Text(text) if text.galley.text().contains(needle) => {
+                        Some(shape.clip_rect)
+                    }
+                    _ => None,
+                })
+                .filter(|row| row.is_positive())
+                .collect()
         };
-        let in_card = |pos: egui::Pos2| {
-            (pos.x - anchor.x).abs() <= X_SLACK && pos.y >= anchor.y && pos.y <= anchor.y + BAND
-        };
-        for shape in &output.shapes {
-            if let egui::Shape::Text(text) = &shape.shape
-                && text.galley.text().contains(needle)
-                && in_card(text.pos)
-            {
-                return Ok(true);
-            }
+        let rows = rows_with(second);
+        if rows_with(first).iter().any(|row| rows.contains(row)) {
+            return true;
         }
     }
-    Ok(false)
+    false
 }
 
 /// True when the named words appear anywhere on screen this frame or the

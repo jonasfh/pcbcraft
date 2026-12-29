@@ -240,7 +240,8 @@ impl ResponseCache {
         self.store(key, now, results.clone());
         Ok(results)
     }
-    /// Return a still-fresh fetch entry, including a remembered miss.
+
+    /// Return a still-fresh fetch entry; a remembered miss is an empty list.
     pub fn get_fetch_if_fresh(
         &self,
         source: &dyn PartSource,

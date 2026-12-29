@@ -198,6 +198,11 @@ for an unknown part, pin, pad or role, changes nothing.
 
 When a distributor key is stored, each open-library card in the dock also asks the dated
 distributor cache for the same manufacturer part number and paints stock and price on that card.
+The first distributor that is switched on is asked, one part at a time in the background and only
+after the normal distributor search has answered, so stock appears card by card. A part it does not
+carry keeps its CAD card and is not asked for again until the saved answer expires. With Offline on
+nothing is sent and only saved answers are shown. Once a card has its stock and maker, the list shows
+that one card instead of a second distributor card for the same part number.
 With no key the CAD side and licence stay, and a muted line says to add a key to see stock.
 
 ## Not built yet

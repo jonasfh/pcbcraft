@@ -623,6 +623,14 @@ impl PartSourceCache {
     }
 
     /// Look up one part number through the dated cache, pacer and offline switch.
+    ///
+    /// # Rules
+    /// - Takes the same path as [`Self::search`]: a fresh saved answer is reused, offline never
+    ///   calls the source, and an online ask waits for the pacer.
+    /// - A part the source does not carry is an empty answer, kept and dated like any other.
+    ///
+    /// # Dependencies
+    /// - crates/library/src/sources.rs `PartSource::fetch`, `ResponseCache`
     pub fn fetch_part(
         &mut self,
         source: &dyn PartSource,
@@ -641,14 +649,7 @@ impl PartSourceCache {
 
         if let Some(disk) = self.read_disk(source, &key, now)? {
             match disk.age {
-                AnswerAge::Fresh => {
-                    if disk.results.is_empty() {
-                        self.memory.remember_fetch_miss(source, mpn, now)?;
-                    } else if let Some(part) = disk.results.first() {
-                        self.memory.remember_fetch(source, mpn, now, part.clone())?;
-                    }
-                    return Ok(disk);
-                }
+                AnswerAge::Fresh => return Ok(disk),
                 AnswerAge::Stale { .. } if self.offline => return Ok(disk),
                 AnswerAge::Stale { .. } => {}
             }
@@ -684,50 +685,15 @@ impl PartSourceCache {
             Err(e) => return Err(e),
         };
         part.retrieved_at = now;
-        let results = vec![part];
+        let results = vec![part.clone()];
+        // Keeping the answer is best effort, as in `search`.
         if self.disk.put(source.id(), &key, now, &results).is_ok() {
-            if let Some(p) = results.first() {
-                self.memory.remember_fetch(source, mpn, now, p.clone())?;
-            }
+            self.memory.remember_fetch(source, mpn, now, part)?;
         }
         Ok(CachedSearch {
             results,
             age: AnswerAge::Fresh,
         })
-    }
-
-    /// Overlay distributor stock onto open-library cards through the dated answer cache.
-    ///
-    /// # Rules
-    /// - Each card is looked up with [`Self::fetch_part`].
-    /// - With `key_set` false, returns `cards` unchanged.
-    ///
-    /// # Dependencies
-    /// - crates/library/src/sources.rs `merge_distributor_fields`
-    pub fn join_distributor_into_cards(
-        &mut self,
-        cards: Vec<PartResult>,
-        distributor: Option<&dyn PartSource>,
-        now: u64,
-        key_set: bool,
-    ) -> Result<Vec<PartResult>, SourceError> {
-        use pcbcraft_library::sources::merge_distributor_fields;
-        if !key_set {
-            return Ok(cards);
-        }
-        let Some(distributor) = distributor else {
-            return Ok(cards);
-        };
-        let mut out = Vec::with_capacity(cards.len());
-        for card in cards {
-            let merged = match self.fetch_part(distributor, &card.mpn, now) {
-                Ok(found) if found.results.is_empty() => card,
-                Ok(found) => merge_distributor_fields(card, &found.results[0]),
-                Err(_) => card,
-            };
-            out.push(merged);
-        }
-        Ok(out)
     }
 }
 
