@@ -83,6 +83,10 @@ fn cache_key(source: &str, query: &str) -> String {
     format!("{source}\u{1f}search\u{1f}{}", query.trim().to_lowercase())
 }
 
+fn fetch_cache_key(source: &str, mpn: &str) -> String {
+    format!("{source}\u{1f}fetch\u{1f}{}", mpn.trim().to_lowercase())
+}
+
 /// True when the text names a key, secret or token.
 fn holds_a_key(text: &str) -> bool {
     let low = text.to_ascii_lowercase();
@@ -618,14 +622,88 @@ impl PartSourceCache {
         })
     }
 
-    /// Overlay distributor stock onto open-library cards through the memory cache.
+    /// Look up one part number through the dated cache, pacer and offline switch.
+    pub fn fetch_part(
+        &mut self,
+        source: &dyn PartSource,
+        mpn: &str,
+        now: u64,
+    ) -> Result<CachedSearch, SourceError> {
+        let mpn = check_query(mpn)?;
+        let key = fetch_cache_key(source.id(), mpn);
+
+        if let Some(results) = self.memory.get_fetch_if_fresh(source, mpn, now) {
+            return Ok(CachedSearch {
+                results,
+                age: AnswerAge::Fresh,
+            });
+        }
+
+        if let Some(disk) = self.read_disk(source, &key, now)? {
+            match disk.age {
+                AnswerAge::Fresh => {
+                    if disk.results.is_empty() {
+                        self.memory.remember_fetch_miss(source, mpn, now)?;
+                    } else if let Some(part) = disk.results.first() {
+                        self.memory.remember_fetch(source, mpn, now, part.clone())?;
+                    }
+                    return Ok(disk);
+                }
+                AnswerAge::Stale { .. } if self.offline => return Ok(disk),
+                AnswerAge::Stale { .. } => {}
+            }
+        }
+
+        if self.offline {
+            return Err(SourceError::Unavailable(
+                "Offline: no saved answer for that part.".into(),
+            ));
+        }
+
+        if let Err(wait) = self.pacer.acquire(source.id(), Self::max_rate(source), now) {
+            return Err(SourceError::RateLimited {
+                retry_after_secs: wait,
+            });
+        }
+
+        let mut part = match source.fetch(mpn) {
+            Ok(p) => p,
+            Err(SourceError::RateLimited { retry_after_secs }) => {
+                self.pacer.pause(source.id(), now, retry_after_secs);
+                return Err(SourceError::RateLimited { retry_after_secs });
+            }
+            Err(SourceError::NotFound(_)) => {
+                if self.disk.put(source.id(), &key, now, &[]).is_ok() {
+                    self.memory.remember_fetch_miss(source, mpn, now)?;
+                }
+                return Ok(CachedSearch {
+                    results: Vec::new(),
+                    age: AnswerAge::Fresh,
+                });
+            }
+            Err(e) => return Err(e),
+        };
+        part.retrieved_at = now;
+        let results = vec![part];
+        if self.disk.put(source.id(), &key, now, &results).is_ok() {
+            if let Some(p) = results.first() {
+                self.memory.remember_fetch(source, mpn, now, p.clone())?;
+            }
+        }
+        Ok(CachedSearch {
+            results,
+            age: AnswerAge::Fresh,
+        })
+    }
+
+    /// Overlay distributor stock onto open-library cards through the dated answer cache.
     ///
     /// # Rules
-    /// - Forwards to `join_distributor_into_cards` in the library crate.
+    /// - Each card is looked up with [`Self::fetch_part`].
     /// - With `key_set` false, returns `cards` unchanged.
     ///
     /// # Dependencies
-    /// - crates/library/src/sources.rs `join_distributor_into_cards`
+    /// - crates/library/src/sources.rs `merge_distributor_fields`
     pub fn join_distributor_into_cards(
         &mut self,
         cards: Vec<PartResult>,
@@ -633,13 +711,23 @@ impl PartSourceCache {
         now: u64,
         key_set: bool,
     ) -> Result<Vec<PartResult>, SourceError> {
-        pcbcraft_library::sources::join_distributor_into_cards(
-            cards,
-            distributor,
-            &mut self.memory,
-            now,
-            key_set,
-        )
+        use pcbcraft_library::sources::merge_distributor_fields;
+        if !key_set {
+            return Ok(cards);
+        }
+        let Some(distributor) = distributor else {
+            return Ok(cards);
+        };
+        let mut out = Vec::with_capacity(cards.len());
+        for card in cards {
+            let merged = match self.fetch_part(distributor, &card.mpn, now) {
+                Ok(found) if found.results.is_empty() => card,
+                Ok(found) => merge_distributor_fields(card, &found.results[0]),
+                Err(_) => card,
+            };
+            out.push(merged);
+        }
+        Ok(out)
     }
 }
 

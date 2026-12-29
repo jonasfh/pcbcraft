@@ -358,33 +358,6 @@ impl App {
         self.distributors.cards.iter().any(|c| c.stored)
     }
 
-    /// Attach distributor stock to open-library cards when a key is stored.
-    ///
-    /// # Rules
-    /// - Calls `join_distributor_into_cards` through the dated answer cache.
-    /// - Uses the first configured distributor source when several are on.
-    ///
-    /// # Dependencies
-    /// - crates/library/src/sources.rs `join_distributor_into_cards`
-    /// - crates/engine/src/source_cache.rs `PartSourceCache::join_distributor_into_cards`
-    pub(super) fn join_distributor_into_open_cards(
-        &mut self,
-        cards: Vec<PartResult>,
-    ) -> Result<Vec<PartResult>, SourceError> {
-        if !self.has_distributor_key() {
-            return Ok(cards);
-        }
-        let Some(source) = self.distributors.sources.first() else {
-            return Ok(cards);
-        };
-        let now = pcbcraft_clock::unix_secs();
-        let mut cache =
-            self.distributors.cache.lock().map_err(|_| {
-                SourceError::Unavailable("the distributor answer cache is busy".into())
-            })?;
-        cache.join_distributor_into_cards(cards, Some(source.as_ref()), now, true)
-    }
-
     /// The name and API host of each reachable distributor with a stored key.
     pub(super) fn configured_distributors(&self) -> Vec<(&'static str, &'static str)> {
         let Some((http, _)) = &self.distributors.access else {

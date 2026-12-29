@@ -771,10 +771,54 @@ fn a_newcomer_sees_stock_next_to_an_open_library_part() -> Result<(), String> {
     search_for(&ctx, &mut app, JOIN_PART)?;
     assert!(
         waits_until(&ctx, &mut app, |app| {
-            paints_text(&ctx, app, "CC-BY-SA 4.0").unwrap_or(false)
-                && paints_text(&ctx, app, "450000 in stock").unwrap_or(false)
+            card_with_title_paints(&ctx, app, JOIN_PART, "Open library \u{b7} CC-BY-SA 4.0")
+                .unwrap_or(false)
+                && card_with_title_paints(&ctx, app, JOIN_PART, "450000 in stock")
+                    .unwrap_or(false)
         }),
         "one open-library card shows licence and stock: {}",
+        app.part_sources_state()
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_turns_offline_on_before_open_library_join_and_nothing_is_asked() -> Result<(), String>
+{
+    let http = Arc::new(Recorded::good()?);
+    let flag = Arc::new(AtomicBool::new(true));
+    let (ctx, mut app) = dock(http.clone(), keyed_store()?);
+    app.part_sources_offline_for_test(flag.clone());
+    use_recorded_library(&mut app, "distributor-join-offline")?;
+    app.set_open_library_cards_for_test(
+        JOIN_PART,
+        CardScope::Symbols,
+        vec![open_library_cad_card()],
+    );
+    search_for(&ctx, &mut app, JOIN_PART)?;
+    for _ in 0..12 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    assert_eq!(
+        http.calls.load(Ordering::SeqCst),
+        0,
+        "offline sends no distributor requests for the join"
+    );
+    assert!(
+        card_with_title_paints(&ctx, &mut app, JOIN_PART, "Open library \u{b7} CC-BY-SA 4.0")?,
+        "the open-library card still names the licence"
+    );
+    assert!(
+        !card_with_title_paints(&ctx, &mut app, JOIN_PART, "450000 in stock")?,
+        "offline leaves the open-library card without distributor stock"
+    );
+    flag.store(false, Ordering::SeqCst);
+    app.part_sources_clear_join_for_test();
+    assert!(
+        waits_until(&ctx, &mut app, |app| {
+            card_with_title_paints(&ctx, app, JOIN_PART, "450000 in stock").unwrap_or(false)
+        }),
+        "online again the open-library card gains stock: {}",
         app.part_sources_state()
     );
     Ok(())

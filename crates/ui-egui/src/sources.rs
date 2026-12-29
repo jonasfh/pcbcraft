@@ -4,14 +4,13 @@
 //! - Desktop uses `with_online_fetcher`. The browser uses `with_web_transport`. `CacheOnly` stays offline. Tests use `App::use_open_source`.
 //! - A browser search repeats each frame until the transport is idle. A cross-origin refusal shows its explanation.
 //! - The Online results line says what is kept locally. It says how old the oldest saved list is. Offline mode shows saved parts only.
-//! - Open-library cards call `join_distributor_into_cards` when a distributor key is stored.
+//! - Open-library cards join distributor stock on a worker when a distributor key is stored.
 //!
 //! # Dependencies
 //! - crates/library/src/open_library.rs
 //! - crates/library/src/cad_cache.rs
 //! - crates/library/src/sources.rs
 //! - crates/library/src/web_transport.rs
-//! - crates/ui-egui/src/distributors.rs for `join_distributor_into_open_cards`
 use super::*;
 use pcbcraft_library::cad::CadSource;
 use pcbcraft_library::cad_cache::{CacheStats, CadCache};
@@ -21,6 +20,9 @@ use pcbcraft_library::web_transport::WebTransport;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
+use std::time::Duration;
+
+const JOIN_POLL: Duration = Duration::from_millis(100);
 
 /// Offline transport: it answers nothing, so only files already kept here are served.
 ///
@@ -45,6 +47,15 @@ struct Search {
     partial: Arc<AtomicBool>,
 }
 
+/// Distributor stock join for one open-library answer.
+struct DistributorJoin {
+    query: String,
+    scope: CardScope,
+    mpns: Vec<String>,
+    offline: bool,
+    rx: Receiver<Result<Vec<PartResult>, String>>,
+}
+
 #[derive(Default)]
 /// Online part search state: transport, search request and results.
 pub(super) struct PartSources {
@@ -58,6 +69,9 @@ pub(super) struct PartSources {
     answer: Option<(String, Result<Vec<PartResult>, String>)>,
     /// What the last answer was asked for, so switching Symbols and Footprints asks again.
     answer_scope: Option<CardScope>,
+    join: Option<DistributorJoin>,
+    /// Joined cards for the query, scope, part list and offline flag they were built under.
+    join_answer: Option<(String, CardScope, Vec<String>, bool, Vec<PartResult>)>,
     notice: String,
 }
 
@@ -273,17 +287,115 @@ impl App {
             match open_cards {
                 None => Vec::new(),
                 Some(unjoined) => {
-                    let parts = match self.join_distributor_into_open_cards(unjoined.clone()) {
-                        Ok(joined) => joined,
-                        Err(e) => {
-                            note(ui, &e.to_string());
-                            unjoined
-                        }
-                    };
+                    let parts = self.poll_open_library_join(
+                        ui,
+                        &query,
+                        scope,
+                        &unjoined,
+                        offline,
+                    );
                     parts.iter().map(|p| (p.clone(), credit.clone())).collect()
                 }
             }
         }
+    }
+
+    /// Join distributor stock on a worker, then read the joined cards each frame.
+    fn poll_open_library_join(
+        &mut self,
+        ui: &mut egui::Ui,
+        query: &str,
+        scope: CardScope,
+        unjoined: &[PartResult],
+        offline: bool,
+    ) -> Vec<PartResult> {
+        let mpns: Vec<String> = unjoined
+            .iter()
+            .map(|p| p.mpn.trim().to_lowercase())
+            .collect();
+        if let Some(join) = self.part_sources.join.take() {
+            match join.rx.try_recv() {
+                Ok(Ok(parts)) if join.query == query
+                    && join.scope == scope
+                    && join.mpns == mpns
+                    && join.offline == offline =>
+                {
+                    self.part_sources.join_answer = Some((
+                        query.to_owned(),
+                        scope,
+                        mpns.clone(),
+                        offline,
+                        parts,
+                    ));
+                }
+                Ok(Ok(_)) => {}
+                Ok(Err(_))
+                    if join.query == query
+                        && join.scope == scope
+                        && join.mpns == mpns
+                        && join.offline == offline =>
+                {
+                    self.part_sources.join_answer = Some((
+                        query.to_owned(),
+                        scope,
+                        mpns.clone(),
+                        offline,
+                        unjoined.to_vec(),
+                    ));
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                    self.part_sources.join = Some(join);
+                    ui.ctx().request_repaint_after(JOIN_POLL);
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {}
+            }
+        }
+        let stale = self
+            .part_sources
+            .join
+            .as_ref()
+            .is_some_and(|j| j.offline != offline);
+        if stale {
+            self.part_sources.join = None;
+        }
+        if self.part_sources.join_answer.as_ref().is_some_and(|(q, s, m, off, _)| {
+            q == query && *s == scope && *m == mpns && *off == offline
+        }) && let Some((_, _, _, _, parts)) = self.part_sources.join_answer.clone()
+        {
+            return parts;
+        }
+        if self.has_distributor_key()
+            && self.part_sources.join.is_none()
+            && self.part_sources.join_answer.as_ref().is_none_or(
+                |(q, s, m, off, _)| q != query || *s != scope || *m != mpns || *off != offline,
+            )
+        {
+            let Some(source) = self.distributors.sources.first().cloned() else {
+                return unjoined.to_vec();
+            };
+            let cache = self.distributors.cache.clone();
+            let cards = unjoined.to_vec();
+            let asked_offline = offline;
+            let rx = library_dock::spawn_read(ui.ctx(), move || {
+                let now = pcbcraft_clock::unix_secs();
+                let mut cache = cache
+                    .lock()
+                    .map_err(|_| "the distributor answer cache is busy".to_owned())?;
+                cache.set_offline(asked_offline);
+                cache
+                    .join_distributor_into_cards(cards, Some(source.as_ref()), now, true)
+                    .map_err(|e| e.to_string())
+            });
+            self.part_sources.join = Some(DistributorJoin {
+                query: query.to_owned(),
+                scope,
+                mpns: mpns.clone(),
+                offline,
+                rx,
+            });
+            ui.ctx().request_repaint_after(JOIN_POLL);
+        }
+        unjoined.to_vec()
     }
     /// Switch the open source on over `fetcher`, keeping files in `cache_dir`
     /// (the default folder when `None` and the session has a settings folder, memory otherwise).
@@ -339,6 +451,12 @@ impl App {
     pub(super) fn part_sources_offline_for_test(&mut self, flag: Arc<AtomicBool>) {
         self.part_sources.offline = Some(flag);
     }
+    /// Drop a finished or stale distributor join so a story can ask again.
+    #[cfg(test)]
+    pub(super) fn part_sources_clear_join_for_test(&mut self) {
+        self.part_sources.join = None;
+        self.part_sources.join_answer = None;
+    }
     /// Seed the open-library search answer for a story (recorded CAD cards, no fetch).
     #[cfg(test)]
     pub(super) fn set_open_library_cards_for_test(
@@ -350,6 +468,8 @@ impl App {
         self.part_sources.answer = Some((query.to_owned(), Ok(parts)));
         self.part_sources.answer_scope = Some(scope);
         self.part_sources.search = None;
+        self.part_sources.join = None;
+        self.part_sources.join_answer = None;
     }
     /// Where the part search stands, in words, for a failing story to print.
     #[cfg(test)]
@@ -391,6 +511,8 @@ impl App {
             {
                 flag.store(!off, Ordering::SeqCst);
                 self.part_sources.answer = None;
+                self.part_sources.join = None;
+                self.part_sources.join_answer = None;
                 ui.close();
             }
         }
