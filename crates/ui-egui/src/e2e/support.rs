@@ -899,8 +899,8 @@ fn control_center_within(
 /// Find the button whose label reads exactly `label`, scrolling the page
 /// down and then up if needed, and click it like a person would.
 pub(crate) fn tap(ctx: &egui::Context, app: &mut App, label: &str) -> Result<(), String> {
-    frame(ctx, app, vec![]);
-    frame(ctx, app, vec![]);
+    frame(ctx, app, vec![], egui::Modifiers::NONE);
+    frame(ctx, app, vec![], egui::Modifiers::NONE);
     let lanes = [
         egui::pos2(720.0, 750.0),
         egui::pos2(720.0, 400.0),
@@ -941,9 +941,9 @@ pub(crate) fn tap(ctx: &egui::Context, app: &mut App, label: &str) -> Result<(),
         for direction in [-60.0, 90.0] {
             let mut stills = 0;
             while stills < 2 {
-                let output = frame(ctx, app, vec![]);
+                let output = frame(ctx, app, vec![], egui::Modifiers::NONE);
                 if let Some(seen) = find(&output) {
-                    let pos = find(&frame(ctx, app, vec![])).unwrap_or(seen);
+                    let pos = find(&frame(ctx, app, vec![], egui::Modifiers::NONE)).unwrap_or(seen);
                     for pressed in [true, false] {
                         frame(
                             ctx,
@@ -957,6 +957,7 @@ pub(crate) fn tap(ctx: &egui::Context, app: &mut App, label: &str) -> Result<(),
                                     modifiers: egui::Modifiers::NONE,
                                 },
                             ],
+                            egui::Modifiers::NONE,
                         );
                     }
                     return Ok(());
@@ -968,13 +969,18 @@ pub(crate) fn tap(ctx: &egui::Context, app: &mut App, label: &str) -> Result<(),
                     phase: egui::TouchPhase::Move,
                     modifiers: egui::Modifiers::NONE,
                 };
-                let after = frame(ctx, app, vec![egui::Event::PointerMoved(lane), wheel]);
+                let after = frame(
+                    ctx,
+                    app,
+                    vec![egui::Event::PointerMoved(lane), wheel],
+                    egui::Modifiers::NONE,
+                );
                 if witness(&after) == before {
                     stills += 1;
                 } else {
                     stills = 0;
                 }
-                frame(ctx, app, vec![]);
+                frame(ctx, app, vec![], egui::Modifiers::NONE);
             }
         }
     }
@@ -983,8 +989,8 @@ pub(crate) fn tap(ctx: &egui::Context, app: &mut App, label: &str) -> Result<(),
 
 /// Click a tool-strip icon registered under `id` on the last painted frame.
 pub(crate) fn tap_icon(ctx: &egui::Context, app: &mut App, id: &str) -> Result<(), String> {
-    frame(ctx, app, vec![]);
-    frame(ctx, app, vec![]);
+    frame(ctx, app, vec![], egui::Modifiers::NONE);
+    frame(ctx, app, vec![], egui::Modifiers::NONE);
     let pos = app
         .icon_rects()
         .get(id)
@@ -1003,6 +1009,7 @@ pub(crate) fn tap_icon(ctx: &egui::Context, app: &mut App, id: &str) -> Result<(
                     modifiers: egui::Modifiers::NONE,
                 },
             ],
+            egui::Modifiers::NONE,
         );
     }
     Ok(())
