@@ -707,11 +707,11 @@ impl App {
                         3,
                     ))
                     .on_hover_text(t!("shape.side.offset.tip"))
-                    .named("Side offset");
+                    .named(&t!("a11y.side_offset"));
                     if ui
                         .button(t!("shape.side.move"))
                         .on_hover_text(t!("shape.side.move.tip"))
-                        .named("Move side")
+                        .named(&t!("shape.side.move"))
                         .clicked()
                         && let Some(delta) =
                             pcbcraft_doc::side_offset(&shape.points, side, self.cutout_ui.offset)
@@ -787,7 +787,7 @@ impl App {
                     3,
                 ))
                 .on_hover_text(t!("cutout.circle.tip"))
-                .named("Cutout circle radius");
+                .named(&t!("a11y.cutout_circle_radius"));
             });
         }
         if self.cutout_ui.kind == CutoutKind::Polygon {
@@ -796,7 +796,7 @@ impl App {
                 ui.label(t!("cutout.sides"));
                 ui.add(egui::DragValue::new(&mut sides).range(3..=60))
                     .on_hover_text(t!("cutout.sides.tip"))
-                    .named("Cutout sides");
+                    .named(&t!("a11y.cutout_sides"));
             });
             self.cutout_ui.sides = sides;
         }

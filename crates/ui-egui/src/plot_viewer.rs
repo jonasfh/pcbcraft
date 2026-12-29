@@ -176,7 +176,7 @@ pub fn ui(
                     .desired_width(field_w)
                     .hint_text("Path to copper and drill files"),
             )
-            .named("Path to copper and drill files")
+            .named(&t!("a11y.path_to_copper_and_drill_files"))
             .on_hover_text(
                 "Type the folder where copper and drill files were written, then load them here.",
             );

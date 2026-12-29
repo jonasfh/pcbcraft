@@ -1843,7 +1843,7 @@ impl App {
                     ui.label(t!("library.library_editor.set"))
                         .on_hover_text(t!("library.library_editor.set.tip"));
                     ui.add(crate::targets::text_field(&mut def.set))
-                        .named("Set name")
+                        .named(&t!("a11y.set_name"))
                         .on_hover_text(t!("library.library_editor.set_field.tip"));
                 });
                 if let Err(e) = def.validate() {
@@ -1938,7 +1938,7 @@ impl App {
                                 egui::DragValue::new(&mut pin.unit)
                                     .range(1..=32)
                                     .prefix(format!("{} ", t!("library.library_editor.unit"))),
-                            ).named("Pin unit");
+                            ).named(&t!("a11y.pin_unit"));
                             egui::ComboBox::from_id_salt("pin-type")
                                 .selected_text(&pin.electrical_type)
                                 .show_ui(ui, |ui| {
@@ -1957,7 +1957,7 @@ impl App {
                                         ui.selectable_value(&mut pin.electrical_type, t.into(), t)
                                             .on_hover_text(pin_type_tip(t));
                                     }
-                                }).response.named("Pin type");
+                                }).response.named(&t!("a11y.pin_type"));
                             ui.separator();
                             ui.horizontal(|ui| {
                                 ui.label(t!("library.library_editor.pin_graphical_style"))
@@ -1966,7 +1966,7 @@ impl App {
                                     ui.selectable_value(&mut pin.graphical_style, (*s).into(), *s)
                                         .on_hover_text(pin_style_tip(s));
                                 }
-                            }).response.named("Pin graphical style");
+                            }).response.named(&t!("library.library_editor.pin_graphical_style"));
                             let mut hidden = !pin.visible;
                             if ui
                                 .checkbox(&mut hidden, t!("library.library_editor.pin_hidden"))
@@ -2007,7 +2007,7 @@ impl App {
                                 egui::DragValue::new(&mut g.unit)
                                     .range(0..=32)
                                     .prefix(format!("{} ", t!("library.library_editor.unit_0_shared"))),
-                            ).named("Graphic unit");
+                            ).named(&t!("a11y.graphic_unit"));
                             graphic(ui, &mut g.primitive);
                             if ui
                                 .button(t!("library.library_editor.delete_graphic"))
@@ -2106,7 +2106,7 @@ impl App {
                                     .on_hover_text(
                                         t!("library.library_editor.unplated_hole.tip"),
                                     );
-                                }).response.named("Pad type");
+                                }).response.named(&t!("a11y.pad_type"));
                             if before != pad.pad_type {
                                 if pad.pad_type == "unplated" {
                                     apply_unplated_defaults(pad);

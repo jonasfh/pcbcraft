@@ -899,7 +899,7 @@ impl App {
                         .suffix(format!(" {}", t!("unit.mm"))),
                     3,
                 ))
-                .named("Width")
+                .named(&t!("toolbar.width"))
                 .on_hover_text(t!("toolbar.width.tip"));
                 ui.label(fonts::caption(t!("toolbar.width")).color(t.muted))
                     .on_hover_text(t!("toolbar.width.tip"));
