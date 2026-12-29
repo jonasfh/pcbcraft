@@ -69,6 +69,7 @@ mod library;
 mod library_builtin;
 mod library_collection_file;
 mod library_dock;
+mod library_dock_header;
 mod library_dock_led_tvs;
 mod library_dock_network;
 mod library_dock_part;
@@ -1750,6 +1751,8 @@ pub struct App {
     browser_recovery_forget: bool,
     /// After Discard, do not write recovery again until the session revision changes.
     browser_recovery_skip_store_at_revision: Option<u64>,
+    /// Browser build could not refresh recovery; show the top warning until storage works.
+    browser_recovery_store_warning: Option<browser_recovery::RecoveryStoreOutcome>,
     /// Stored position for the sheet text tool while waiting for text input.
     sheet_text_position: Option<Point>,
     /// The text the user is typing for the sheet text tool.
@@ -2685,6 +2688,7 @@ impl App {
             browser_recovery_banner: false,
             browser_recovery_forget: false,
             browser_recovery_skip_store_at_revision: None,
+            browser_recovery_store_warning: None,
             sheet_text_position: None,
             sheet_text_input: String::new(),
         };
@@ -5840,27 +5844,23 @@ impl App {
                 }
                 ui.horizontal_wrapped(|ui| {
                     if !picks && ui
-                        .button("Run compare")
-                        .on_hover_text(
-                            "Load the baseline file and highlight what changed in the open design.",
-                        )
+                        .button(t!("menu.file.compare.run"))
+                        .on_hover_text(t!("menu.file.compare.run.tip"))
                         .clicked()
                         && let Err(err) = self.run_design_compare()
                     {
                         self.message = err;
                     }
                     if ui
-                        .button("Show text report")
-                        .on_hover_text(
-                            "Open a scrollable list of every change, for copying into a review note.",
-                        )
+                        .button(t!("menu.file.compare.show_report"))
+                        .on_hover_text(t!("menu.file.compare.show_report.tip"))
                         .clicked()
                     {
                         self.compare_report_open = true;
                     }
                     if ui
-                        .button("Stop comparing")
-                        .on_hover_text("Clear highlights and return to normal editing.")
+                        .button(t!("menu.file.compare.stop"))
+                        .on_hover_text(t!("menu.file.compare.stop.tip"))
                         .clicked()
                     {
                         self.compare_diff = None;
@@ -9132,6 +9132,7 @@ impl App {
         self.edit_events(&ctx);
         self.header(ui);
         self.browser_recovery_banner(ui);
+        self.browser_recovery_store_warning_banner(ui);
         self.footer(ui);
         self.renumber_window(&ctx);
         self.rules_dialog_window(&ctx);

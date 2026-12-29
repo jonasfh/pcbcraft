@@ -203,3 +203,18 @@ impl App {
         ui.add_space(8.0);
     }
 }
+
+#[cfg(test)]
+mod tooltip_copy_tests {
+    #[test]
+    fn via_start_layer_tip_names_copper_and_drilled_micro_vias() -> Result<(), String> {
+        let tip = pcbcraft_text::lookup("board.via_span.start_layer.tip", &[]);
+        if !tip.contains("upper copper layer") {
+            return Err("via start-layer tip should name copper".to_string());
+        }
+        if !tip.contains("laser-drilled") {
+            return Err("via start-layer tip should name laser-drilled micro vias".to_string());
+        }
+        Ok(())
+    }
+}
