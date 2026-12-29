@@ -3887,6 +3887,7 @@ impl Default for Board {
             clearance: 0.2,
             track_width: board_default_track_width(),
             rules: None,
+            layer_connection: LayerConnection::default(),
             finish: board_finish(),
             er: board_er(),
             drill_origin: board_origin(),
