@@ -203,24 +203,29 @@ fn user_rotation_scale(rotate: [f64; 3], scale: [f64; 3]) -> [f64; 16] {
     mul(&turn, &scale_m)
 }
 
-/// Centroid of enclosure mesh vertices after occurrence transforms, before user placement.
+/// Centre of the axis-aligned bounds of enclosure mesh vertices in scene space.
 fn enclosure_mesh_centre(bytes: &[u8]) -> Result<[f64; 3], String> {
     let bodies = solidcraft_scene(bytes)?;
-    let mut sum = [0.0, 0.0, 0.0];
-    let mut count = 0u64;
+    let mut min = [f64::INFINITY, f64::INFINITY, f64::INFINITY];
+    let mut max = [f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
+    let mut any = false;
     for body in bodies {
         for p in &body.positions {
-            sum[0] += p[0];
-            sum[1] += p[1];
-            sum[2] += p[2];
-            count += 1;
+            any = true;
+            for i in 0..3 {
+                min[i] = min[i].min(p[i]);
+                max[i] = max[i].max(p[i]);
+            }
         }
     }
-    if count == 0 {
+    if !any {
         return Err("The enclosure file has no vertices.".into());
     }
-    let n = count as f64;
-    Ok([sum[0] / n, sum[1] / n, sum[2] / n])
+    Ok([
+        (min[0] + max[0]) / 2.0,
+        (min[1] + max[1]) / 2.0,
+        (min[2] + max[2]) / 2.0,
+    ])
 }
 
 /// User-placed enclosure offset and rotation follow the same y mirror as board geometry.
