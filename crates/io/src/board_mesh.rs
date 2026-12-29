@@ -2357,7 +2357,8 @@ mod tests {
             washer_diameter: None,
             standoff_diameter: None,
         });
-        let slab = part(&board_mesh(&p, slab_only())?, PartKind::Board)?;
+        let mesh = board_mesh(&p, slab_only())?;
+        let slab = part(&mesh, PartKind::Board)?;
         let probe = Point::new(13.0, 10.0);
         assert!(
             !ray_hits_slab(slab, probe, 5.0),
@@ -2415,7 +2416,8 @@ mod tests {
             washer_diameter: None,
             standoff_diameter: None,
         });
-        let slab = part(&board_mesh(&p, slab_only())?, PartKind::Board)?;
+        let mesh = board_mesh(&p, slab_only())?;
+        let slab = part(&mesh, PartKind::Board)?;
         assert!(!covered(slab, Point::new(14.0, 10.0)));
         assert!(!covered(slab, Point::new(11.0, 10.0)));
         Ok(())
