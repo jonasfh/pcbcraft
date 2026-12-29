@@ -2324,9 +2324,9 @@ pub fn commands() -> Vec<CommandSpec> {
         ),
         (
             "rules.severity",
-            "Change how one check code reports: error, warning, or off to silence it; null or omitting severity restores its default",
+            "Change how one check code reports: error, warning, info, or off to silence it; null or omitting severity restores its default",
             schema(
-                json!({"code":{"type":"string","description":"check code: unassigned_pin, single_pin_net, pin_conflict, undriven_input, clearance, copper_short, track_on_different_layer_pad, pad_clearance_bound, board_edge, cutout_clearance, track_width, track_length, stub_length, acute_angle, unrouted, missing_footprint, panel_copper_near_score, panel_component_near_score, panel_tab_too_narrow, panel_too_large_for_assembler, panel_missing_fiducials"},"severity":{"type":["string","null"],"enum":["error","warning","off",null]}}),
+                json!({"code":{"type":"string","description":"check code: unassigned_pin, single_pin_net, pin_conflict, undriven_input, clearance, copper_short, track_on_different_layer_pad, pad_clearance_bound, board_edge, cutout_clearance, track_width, track_length, stub_length, acute_angle, unrouted, missing_footprint, panel_copper_near_score, panel_component_near_score, panel_tab_too_narrow, panel_too_large_for_assembler, panel_missing_fiducials"},"severity":{"type":["string","null"],"enum":["error","warning","info","off",null]}}),
                 &["code"],
             ),
         ),
@@ -7200,7 +7200,7 @@ fn bom_group_default() -> bool {
 /// Parameters of `rules.severity`: set or clear the severity override for one check code.
 ///
 /// # Rules
-/// - `code` is 1 to 32 bytes. `severity` is `error`, `warning` or `off` when present.
+/// - `code` is 1 to 32 bytes. `severity` is `error`, `warning`, `info` or `off` when present.
 /// - Omitting `severity` removes the override. At most 64 codes may hold an override.
 ///
 /// # Dependencies
@@ -16858,6 +16858,28 @@ fn run_command_part_7(
                 .position(|w| w.id == a.id)
                 .ok_or_else(missing)?;
             let wire = &p.drawn_wires[index];
+            if let Some(vertex) = wire
+                .points
+                .iter()
+                .position(|point| point.distance(a.at) < WIRE_ENDPOINT_SNAP)
+            {
+                if vertex == 0 || vertex + 1 == wire.points.len() {
+                    return Err(Error::Invalid(
+                        "split point must lie on the wire, clear of its ends".into(),
+                    ));
+                }
+                let id = allocate(next)?;
+                let net = wire.net;
+                let head = wire.points[..=vertex].to_vec();
+                let tail = wire.points[vertex..].to_vec();
+                p.drawn_wires[index].points = head;
+                p.drawn_wires.push(DrawnWire {
+                    id,
+                    net,
+                    points: tail,
+                });
+                return Ok(json!({"id":id,"kept":a.id}));
+            }
             let segment = (0..wire.points.len() - 1)
                 .find(|i| {
                     let (from, to) = (wire.points[*i], wire.points[*i + 1]);
@@ -22028,10 +22050,10 @@ fn run_command_part_16(
             }
             if a.severity
                 .as_deref()
-                .is_some_and(|s| !matches!(s, "error" | "warning" | "off"))
+                .is_some_and(|s| !matches!(s, "error" | "warning" | "info" | "off"))
             {
                 return Err(Error::Invalid(
-                    "severity must be error, warning or off".into(),
+                    "severity must be error, warning, info or off".into(),
                 ));
             }
             let set = match &a.severity {
@@ -36211,12 +36233,24 @@ mod tests {
                 .ok_or_else(missing)?["severity"],
             "error"
         );
+        s.execute(
+            "rules.severity",
+            json!({"code":"stub_length","severity":"info"}),
+            None,
+        )?;
+        assert_eq!(
+            s.project.rule_severity("stub_length", "error"),
+            "info",
+            "info is a valid severity override"
+        );
         assert!(s.project.validate().is_ok());
         let text = serde_json::to_string(&s.project).map_err(|e| Error::Invalid(e.to_string()))?;
         let loaded: Project =
             serde_json::from_str(&text).map_err(|e| Error::Invalid(e.to_string()))?;
         loaded.validate()?;
         assert_eq!(loaded, s.project);
+        s.undo()?;
+        assert!(!s.project.rule_severity.contains_key("stub_length"));
         s.undo()?;
         assert!(!s.project.rule_severity.contains_key("single_pin_net"));
         let before = s.inspect();

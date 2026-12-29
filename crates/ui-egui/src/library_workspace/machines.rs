@@ -471,7 +471,7 @@ impl App {
             primary: (&create, &create_tip),
         };
         let mut tab = 0;
-        let outcome = dialog::show(ctx, &dialog, &mut tab, |ui| {
+        let outcome = dialog::show(ctx, &dialog, &mut tab, |ui, _| {
             ui.style_mut().interaction.selectable_labels = false;
             let gap = theme::SPACE[4];
             egui::Frame::NONE
