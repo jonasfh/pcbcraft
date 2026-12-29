@@ -537,7 +537,18 @@ impl App {
         self.message = t!("menu.file.generate_fabrication.done", count = made);
     }
 
+    /// Make the file of one artifact record and keep that record selected.
     pub(crate) fn export_artifact_confirmed(&mut self, id: Id) {
+        let Some(rest) = self
+            .project
+            .artifacts
+            .iter()
+            .find(|a| a.id == id)
+            .map(rest_of)
+        else {
+            self.message = t!("artifact.unknown");
+            return;
+        };
         let directory = self.make_directory();
         if std::fs::create_dir_all(&directory).is_err() {
             self.message = t!("status.write_make_files.that_folder_could_not_be");
@@ -547,6 +558,8 @@ impl App {
             "artifact.export",
             serde_json::json!({"id": id, "directory": directory}),
         );
+        // The command reports the record id, which `run` takes for an object.
+        self.select_subject(Selection::Artifact(rest));
     }
 
     /// Properties of an artifact record: what it is, which layers it comes
@@ -649,7 +662,6 @@ impl App {
                 return;
             }
             self.export_artifact_confirmed(a.id);
-            self.select_subject(Selection::Artifact(rest_of(&a)));
         }
         let show = ui
             .button(t!("artifact.show"))

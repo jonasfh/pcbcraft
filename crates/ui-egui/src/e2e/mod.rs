@@ -41,7 +41,7 @@ mod distributor_place;
 mod drag_items;
 mod drill_table;
 mod editing;
-mod export;
+pub(crate) mod export;
 
 mod export_packages;
 mod manufacture_findings;

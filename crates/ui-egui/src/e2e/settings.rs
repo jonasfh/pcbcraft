@@ -372,6 +372,7 @@ fn a_newcomer_makes_every_file_the_factory_asks_for() -> Result<(), String> {
         "button:Print art, bottom silkscreen",
     ] {
         tap_id(&ctx, &mut app, button)?;
+        super::export::confirm_fabrication_export_if_blocked(&ctx, &mut app)?;
         let now = files_in(&folder);
         assert!(now > seen, "{button} leaves new files: {}", app.message);
         seen = now;

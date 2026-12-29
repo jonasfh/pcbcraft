@@ -270,6 +270,10 @@ impl CaptureScript {
     }
 }
 
+/// True when the format writes files a board maker works from.
+///
+/// # Rules
+/// - Lists and reports that only describe the design export with no extra step.
 fn export_format_needs_fabrication_confirm(f: &FormatSpec) -> bool {
     if f.id == "bom" {
         return false;
@@ -277,7 +281,10 @@ fn export_format_needs_fabrication_confirm(f: &FormatSpec) -> bool {
     match f.export {
         Some(Run::Engine("gerber.files")) | Some(Run::Engine("pinmap.export")) => true,
         Some(Run::Engine("compliance.report")) => false,
-        Some(Run::Kind(kind)) => !matches!(kind, "netlist" | "report"),
+        Some(Run::Kind(kind)) => !matches!(
+            kind,
+            "netlist" | "report" | "bring_up" | "stats" | "si_net_results" | "impedance_table"
+        ),
         _ => false,
     }
 }

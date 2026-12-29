@@ -9079,7 +9079,7 @@ mod tests {
             "the settings page should offer the factory files"
         );
         authoring::tests::tap(&ctx, &mut app, "Copper & drill files")?;
-        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+        crate::e2e::export::confirm_fabrication_export_if_blocked(&ctx, &mut app)?;
         let listed = |directory: &std::path::Path| -> Result<Vec<String>, String> {
             std::fs::read_dir(directory)
                 .map_err(|e| format!("the folder should exist: {e}"))?
