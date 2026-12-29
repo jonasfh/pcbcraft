@@ -142,7 +142,7 @@ pub fn swatches(ui: &mut egui::Ui, state: &GalleryState) {
     let t = &state.tokens;
     ui.label(fonts::title(format!("Colour roles, {:?}", t.theme)));
     ui.add_space(8.0);
-    let roles: [(&str, Color32); 18] = [
+    let roles: [(&str, Color32); 19] = [
         ("ground", t.ground),
         ("panel", t.panel),
         ("raised", t.raised),
@@ -161,6 +161,7 @@ pub fn swatches(ui: &mut egui::Ui, state: &GalleryState) {
         ("gold tint", t.gold_tint),
         ("red tint", t.red_tint),
         ("mask tint", t.mask_tint),
+        ("scrim", t.scrim),
     ];
     swatch_rows(ui, t, &roles);
     ui.add_space(16.0);
@@ -1138,5 +1139,96 @@ mod tests {
                 assert!(!name.is_empty(), "{role:?} has no accessible name");
             }
         }
+    }
+
+    /// The rows page paints list, tree and finding rows plus form rows, number fields and select.
+    ///
+    /// # Rules
+    /// - Every text below is painted by one widget only, and matched whole, so taking
+    ///   any widget off the page fails the test.
+    #[test]
+    fn the_rows_gallery_paints_every_row_and_field_widget() -> Result<(), String> {
+        for dark in [true, false] {
+            let ctx = egui::Context::default();
+            ctx.enable_accesskit();
+            let mut state = GalleryState::new(dark);
+            state.page = Page::Rows;
+            theme::apply(&ctx, &state.tokens);
+            crate::fonts::install(&ctx);
+            let t = state.tokens;
+            let mut draw = || {
+                let mut out = ctx.run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(egui::Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            Vec2::new(1400.0, 900.0),
+                        )),
+                        ..Default::default()
+                    },
+                    |ui| show(ui, &mut state),
+                );
+                out.textures_delta.clear();
+                out
+            };
+            // The first frame only settles the layout.
+            draw();
+            let out = draw();
+            for (widget, needle) in [
+                ("select", "Resistor 1206"),
+                ("number field", "44.00"),
+                ("number field", "0.25"),
+                ("tree row", "Pads"),
+                ("tree row", "Bottom silkscreen"),
+                ("list row", "5V input"),
+                ("list row", "Green LED"),
+                ("finding row", "VCC is not fully routed"),
+                ("finding row button", "Show"),
+                ("form row", "Track width"),
+            ] {
+                let painted = out.shapes.iter().any(
+                    |s| matches!(&s.shape, egui::Shape::Text(text) if text.galley.text() == needle),
+                );
+                if !painted {
+                    return Err(format!(
+                        "the rows page (dark={dark}) is missing the {widget} text: {needle}"
+                    ));
+                }
+            }
+            let footprint_combo = out
+                .platform_output
+                .accesskit_update
+                .as_ref()
+                .is_some_and(|u| {
+                    u.nodes.iter().any(|(_, n)| {
+                        n.role() == egui::accesskit::Role::ComboBox
+                            && n.label() == Some("Footprint")
+                    })
+                });
+            if !footprint_combo {
+                return Err(format!(
+                    "the rows page (dark={dark}) is missing the Footprint select"
+                ));
+            }
+            let count = |want: &dyn Fn(&egui::epaint::RectShape) -> bool| {
+                out.shapes
+                    .iter()
+                    .filter(|s| matches!(&s.shape, egui::Shape::Rect(r) if want(r)))
+                    .count()
+            };
+            // One selected tree row, one selected list row and one selected finding row.
+            let bars = count(&|r| r.fill == t.copper && (r.rect.width() - 3.0).abs() < 0.6);
+            if bars < 3 {
+                return Err(format!(
+                    "the rows page (dark={dark}) should paint three copper selection bars, saw {bars}"
+                ));
+            }
+            let tints = count(&|r| r.fill == t.copper_tint);
+            if tints < 3 {
+                return Err(format!(
+                    "the rows page (dark={dark}) should paint three copper row tints, saw {tints}"
+                ));
+            }
+        }
+        Ok(())
     }
 }
