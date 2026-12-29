@@ -152,7 +152,10 @@ pub fn validate_odb_package(bytes: &[u8]) -> Result<(), String> {
         .iter()
         .find(|name| name.as_str() == misc_path.as_str())
         .ok_or_else(|| format!("ODB++ package is missing {misc_path}"))?;
-    for name in copper_features.iter().chain(std::iter::once(misc_name)) {
+    for name in copper_features
+        .into_iter()
+        .chain(std::iter::once(misc_name))
+    {
         let body = stored_zip_entry(bytes, name)?;
         let text = std::str::from_utf8(&body).map_err(|_| format!("ODB++ {name} is not UTF-8"))?;
         if !text.starts_with("UnitsType=MM") {

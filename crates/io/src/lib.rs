@@ -1999,19 +1999,23 @@ pub fn odb_package(p: &Project) -> Result<Vec<u8>, String> {
     for layer in &copper_layers {
         copper_feats.insert(fab_layers::odb_features_key(p, *layer), Feat::new());
     }
-    let mut copper_feat = |layer: pcbcraft_doc::Layer| -> Result<&mut Feat, String> {
-        let key = fab_layers::odb_features_key(p, layer);
+    fn copper_feat<'a>(
+        copper_feats: &'a mut BTreeMap<String, Feat>,
+        project: &Project,
+        layer: pcbcraft_doc::Layer,
+    ) -> Result<&'a mut Feat, String> {
+        let key = fab_layers::odb_features_key(project, layer);
         copper_feats
             .get_mut(&key)
             .ok_or_else(|| format!("odb copper layer {key} is missing"))
-    };
+    }
     let mut misc = Feat::new();
     for z in &p.board.zones {
         if !z.filled {
             continue;
         }
         let flip = fab_layers::copper_mirror_for_fabrication(p, z.layer);
-        let file = copper_feat(z.layer)?;
+        let file = copper_feat(&mut copper_feats, p, z.layer)?;
         let outline: Vec<(f64, f64)> = z.outline.iter().map(|q| (mirror(q.x, flip), q.y)).collect();
         let holes: Vec<Vec<(f64, f64)>> = z
             .cutouts
@@ -2022,7 +2026,7 @@ pub fn odb_package(p: &Project) -> Result<Vec<u8>, String> {
     }
     for t in &p.board.tracks {
         let flip = fab_layers::copper_mirror_for_fabrication(p, t.layer);
-        let file = copper_feat(t.layer)?;
+        let file = copper_feat(&mut copper_feats, p, t.layer)?;
         let (x1, y1) = (mirror(t.start.x, flip), t.start.y);
         let (x2, y2) = (mirror(t.end.x, flip), t.end.y);
         if let Some(arc) = t.curve() {
@@ -2115,7 +2119,7 @@ pub fn odb_package(p: &Project) -> Result<Vec<u8>, String> {
                     continue;
                 }
                 let flip = fab_layers::copper_mirror_for_fabrication(p, *layer);
-                let file = copper_feat(*layer)?;
+                let file = copper_feat(&mut copper_feats, p, *layer)?;
                 file.symbol(
                     &name,
                     mirror(world.x, flip),
@@ -2129,7 +2133,7 @@ pub fn odb_package(p: &Project) -> Result<Vec<u8>, String> {
         let name = symbol(format!("C{}", um(v.diameter)), v.diameter, v.diameter, true)?;
         for layer in p.via_span_layers(v) {
             let flip = fab_layers::copper_mirror_for_fabrication(p, layer);
-            let file = copper_feat(layer)?;
+            let file = copper_feat(&mut copper_feats, p, layer)?;
             file.symbol(&name, mirror(v.position.x, flip), v.position.y, 0.0)?;
         }
     }
