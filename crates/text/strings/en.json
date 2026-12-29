@@ -4560,6 +4560,7 @@
   "webfs.opened": "Opened {name}.",
   "webfs.open_failed": "Could not open {name}: {reason}",
   "webfs.missing_parsed_design": "missing parsed design",
+  "webfs.open_design_changed_during_load": "the design changed while the file was loading",
   "webfs.unexpected_open_step": "unexpected open step",
   "webfs.not_a_design": "{name} is a library or part file, not a whole design, so it was not opened.",
   "webfs.save_failed": "Could not save the design: {reason}",
