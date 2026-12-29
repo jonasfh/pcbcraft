@@ -95,6 +95,8 @@ pub struct State {
     camera: Camera,
     needs_fit: bool,
     hint_banner: Option<String>,
+    /// When false the Manufacture centre hides the plot viewer card.
+    pub(crate) show_preview: bool,
     /// Last canvas rect from `paint_canvas`; set for end-to-end measure clicks.
     #[cfg(test)]
     test_canvas_rect: Option<Rect>,
@@ -116,6 +118,7 @@ impl Default for State {
             },
             needs_fit: true,
             hint_banner: None,
+            show_preview: true,
             #[cfg(test)]
             test_canvas_rect: None,
         }

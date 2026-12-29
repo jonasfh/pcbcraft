@@ -44,6 +44,7 @@ mod part_records;
 mod part_save;
 mod pin_map;
 pub mod placement;
+mod plugin_import;
 mod plugins;
 mod power_port;
 mod probe;
@@ -2540,7 +2541,7 @@ pub fn commands() -> Vec<CommandSpec> {
         ),
         (
             "rules.profile_list",
-            "List built-in interface rule profiles with id, name, category and summary",
+            "List built-in, user and project interface rule profiles with origin, metadata and content counts",
             schema(json!({}), &[]),
         ),
         (
@@ -2577,6 +2578,25 @@ pub fn commands() -> Vec<CommandSpec> {
                         }}
                 }),
                 &[],
+            ),
+        ),
+        (
+            "rules.profile_add",
+            "Add one interface rule profile to the project library from TOML text",
+            schema(
+                json!({"toml":{"type":"string","minLength":1,"maxLength":1048576}}),
+                &["toml"],
+            ),
+        ),
+        (
+            "rules.profile_remove",
+            "Remove one interface rule profile from the project library by id",
+            schema(
+                json!({
+                    "id":{"type":"string","minLength":1,"maxLength":64},
+                    "confirm":{"type":"boolean","default":false,"description":"required when the design still uses the profile"}
+                }),
+                &["id"],
             ),
         ),
         (
@@ -3002,6 +3022,14 @@ pub fn commands() -> Vec<CommandSpec> {
             ),
         ),
         (
+            "variant.set_omitted_part",
+            "Record why a build leaves one unpopulated part off, the first value to try and any risk; clears the record when every field is blank",
+            schema(
+                json!({"name":{"type":"string","minLength":1,"maxLength":64},"component":id_schema(),"reason":{"type":["string","null"],"maxLength":256},"first_value":{"type":["string","null"],"maxLength":128},"risk":{"type":["string","null"],"maxLength":256}}),
+                &["name", "component"],
+            ),
+        ),
+        (
             "variant.remove",
             "Delete an assembly variant by name",
             schema(
@@ -3139,8 +3167,13 @@ pub fn commands() -> Vec<CommandSpec> {
             schema(json!({"id":{"type":"integer","minimum":1}}), &[]),
         ),
         (
+            "bring_up.preview",
+            "Bring-up probe coverage findings for nets without a qualifying pad; changes nothing in the project",
+            schema(json!({}), &[]),
+        ),
+        (
             "cam.isolation",
-            "Generate isolation milling G-code for one copper side without editing the project; returns named file bodies and a time estimate",
+            "Generate isolation milling G-code for one copper side without editing the project; returns named file bodies, a time estimate and toolpath gap findings",
             schema(
                 json!({
                     "side":{"type":"string","enum":["top","bottom"]},
@@ -3155,7 +3188,7 @@ pub fn commands() -> Vec<CommandSpec> {
         ),
         (
             "cam.isolation_paths",
-            "Preview isolation toolpaths for one copper side without editing the project; returns linearised paths in board space and the same time estimate as cam.isolation",
+            "Preview isolation toolpaths for one copper side without editing the project; returns linearised paths in board space, the same time estimate as cam.isolation and toolpath gap findings",
             schema(
                 json!({
                     "side":{"type":"string","enum":["top","bottom"]},
@@ -3487,6 +3520,14 @@ impl Session {
             self.next_id = next;
         }
         Ok(json!({"revision":self.revision,"results":results}))
+    }
+    /// Applies default-plugin proposed changes as one undo step.
+    pub fn apply_plugin_proposed_changes(
+        &mut self,
+        changes: &[pcbcraft_plugin_sdk::ProposedChange],
+        expected: Option<u64>,
+    ) -> Result<Value, Error> {
+        plugin_import::apply_proposed_changes(self, changes, expected)
     }
     /// The design as `commands` would leave it, with wiring and copper
     /// settled, without committing anything: no revision bump, no undo entry.
@@ -8040,6 +8081,27 @@ struct VariantDnpParams {
     #[serde(default)]
     dnp: Option<bool>,
 }
+/// Parameters of `variant.set_omitted_part`: record or clear metadata for one DNP part.
+///
+/// # Rules
+/// - The component must already be unpopulated on the variant.
+/// - Blank or null fields clear that slice of the record.
+///
+/// # Dependencies
+/// - crates/doc/src/lib.rs
+/// - crates/library/src/omitted_part.rs
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct VariantOmittedPartParams {
+    name: String,
+    component: Id,
+    #[serde(default)]
+    reason: Option<String>,
+    #[serde(default)]
+    first_value: Option<String>,
+    #[serde(default)]
+    risk: Option<String>,
+}
 /// Parameters of `variant.set_footprint` and `variant.clear_footprint`: swap or restore one component footprint on a variant.
 ///
 /// # Rules
@@ -12111,8 +12173,15 @@ pub(crate) fn cam_isolation_command(command: &str) -> bool {
     command == "cam.isolation" || command == "cam.isolation_paths"
 }
 
+fn bring_up_preview(p: &Project) -> Result<Value, String> {
+    p.validate()?;
+    let findings = pcbcraft_rules::testpoint::coverage_findings(p);
+    Ok(json!({"findings": findings}))
+}
+
 fn run_read_only(p: &Project, command: &str, params: &Value) -> Result<Value, Error> {
     match command {
+        "bring_up.preview" => bring_up_preview(p).map_err(Error::Invalid),
         "cam.isolation" => cam_isolation(p, params).map_err(Error::Invalid),
         "cam.isolation_paths" => cam_isolation_paths(p, params).map_err(Error::Invalid),
         "sim.dc" => sim::run_read(p, params),
@@ -12270,6 +12339,7 @@ fn cam_isolation(p: &Project, params: &Value) -> Result<Value, String> {
         mirror_axis,
         alignment_holes,
     };
+    let findings = toolpath_gap_findings(p, &opts)?;
     let out = pcbcraft_io::isolation_gcode(p, &opts, &pcbcraft_io::CncProfile::default())?;
     let files: Vec<Value> = out
         .files
@@ -12280,6 +12350,7 @@ fn cam_isolation(p: &Project, params: &Value) -> Result<Value, String> {
         "files":files,
         "estimate_s":out.estimate_s,
         "alignment":out.alignment,
+        "findings": findings,
     }))
 }
 
@@ -12372,6 +12443,7 @@ fn run_command(
         || layout::handles(command)
         || command == "sim.dc"
         || command == "sim.tran"
+        || command == "bring_up.preview"
         || probe::handles_read(command)
         || scope_cmd::handles_read(command)
         || publication::handles(command)
@@ -12728,6 +12800,8 @@ fn run_command(
         | "rules.profile_list"
         | "rules.profile_read"
         | "rules.profile_apply"
+        | "rules.profile_add"
+        | "rules.profile_remove"
         | "plugins.list"
         | "plugins.approve"
         | "plugins.export"
@@ -12799,6 +12873,7 @@ fn run_command(
         | "variant.create"
         | "variant.set_note"
         | "variant.set_dnp"
+        | "variant.set_omitted_part"
         | "variant.set_footprint"
         | "variant.clear_footprint"
         | "variant.remove"
@@ -22590,13 +22665,15 @@ fn run_command_part_17(
             }
             Ok(json!({"id": a.id}))
         }
-        // rules.profile_list: lists built-in interface rule profiles.
-        "rules.profile_list" => Ok(profiles::profile_list()),
+        // rules.profile_list: lists built-in, user and project interface rule profiles.
+        "rules.profile_list" => Ok(profiles::profile_list(p, config)),
         "rules.profile_read" => profiles::profile_read(p, config, params).map_err(Error::Invalid),
         // rules.profile_apply: applies one interface rule profile by id or path.
         "rules.profile_apply" => {
             profiles::profile_apply(p, next, config, params).map_err(Error::Invalid)
         }
+        "rules.profile_add" => profiles::profile_add(p, params).map_err(Error::Invalid),
+        "rules.profile_remove" => profiles::profile_remove(p, params).map_err(Error::Invalid),
         "plugins.list" => plugins::plugins_list(params).map_err(Error::Invalid),
         "plugins.approve" => plugins::plugins_approve(params).map_err(Error::Invalid),
         "plugins.export" => plugins::plugins_export(p, params).map_err(Error::Invalid),
@@ -24014,6 +24091,7 @@ fn run_command_part_20(
                 name: name.clone(),
                 note: a.note,
                 dnp,
+                omitted_parts: Default::default(),
                 footprints: vec![],
             });
             p.variants.sort_by(|x, y| x.name.cmp(&y.name));
@@ -24052,6 +24130,7 @@ fn run_command_part_20(
             };
             if fitting && a.ids.is_empty() {
                 v.dnp.clear();
+                v.omitted_parts.clear();
             } else if fitting {
                 for id in a.ids {
                     if !v.dnp.contains(&id) {
@@ -24060,9 +24139,58 @@ fn run_command_part_20(
                 }
                 v.dnp.sort();
             } else {
+                for id in &a.ids {
+                    v.omitted_parts.remove(id);
+                }
                 v.dnp.retain(|x| !a.ids.contains(x));
             }
             Ok(json!({"name": name, "dnp": v.dnp.len()}))
+        }
+        "variant.set_omitted_part" => {
+            let a: VariantOmittedPartParams = parse(params)?;
+            let name = a.name.trim();
+            if !p.components.iter().any(|c| c.id == a.component) {
+                return Err(Error::Invalid(format!(
+                    "no component has id {}",
+                    a.component
+                )));
+            }
+            let Some(v) = p.variants.iter_mut().find(|v| v.name == name) else {
+                return Err(Error::Invalid(format!("no variant named {name}")));
+            };
+            if !v.dnp.contains(&a.component) {
+                return Err(Error::Invalid(
+                    "the part must be left off this build before you record a reason".into(),
+                ));
+            }
+            let reason = a
+                .reason
+                .filter(|s| !s.trim().is_empty())
+                .map(|s| s.trim().to_string());
+            let first_value = a
+                .first_value
+                .filter(|s| !s.trim().is_empty())
+                .map(|s| s.trim().to_string());
+            let risk = a
+                .risk
+                .filter(|s| !s.trim().is_empty())
+                .map(|s| s.trim().to_string());
+            let record = pcbcraft_library::OmittedPartRecord {
+                reason,
+                first_value,
+                risk,
+            };
+            if !record.valid() {
+                return Err(Error::Invalid(
+                    "reason and risk hold at most 256 bytes; first value holds at most 128".into(),
+                ));
+            }
+            if record.is_empty() {
+                v.omitted_parts.remove(&a.component);
+            } else {
+                v.omitted_parts.insert(a.component, record);
+            }
+            Ok(json!({"name": name, "component": a.component}))
         }
         "variant.set_footprint" => {
             let a: VariantFootprintParams = parse(params)?;
@@ -34434,6 +34562,59 @@ mod tests {
         Ok(())
     }
     #[test]
+    fn variant_omitted_part_notes_reach_the_grouped_bill() -> Result<(), Error> {
+        let mut s = Session::default();
+        let r1 = s
+            .execute(
+                "component.add",
+                json!({"kind":"resistor","reference":"R1","value":"10k","position":{"x":10.0,"y":10.0}}),
+                None,
+            )?["result"]["id"]
+            .as_u64()
+            .ok_or_else(missing)?;
+        s.execute("variant.create", json!({"name":"NoLed"}), None)?;
+        s.execute("variant.set_dnp", json!({"name":"NoLed","ids":[r1]}), None)?;
+        assert!(
+            s.execute(
+                "variant.set_omitted_part",
+                json!({"name":"NoLed","component":r1,"reason":"panel LED option"}),
+                None,
+            )
+            .is_ok(),
+            "a DNP part can carry a reason"
+        );
+        s.execute(
+            "variant.set_omitted_part",
+            json!({"name":"NoLed","component":r1,"reason":"panel LED option","first_value":"DNP","risk":"wrong colour"}),
+            None,
+        )?;
+        let csv = pcbcraft_io::bom_artifact_csv(
+            &s.project,
+            &[],
+            Some("NoLed"),
+            pcbcraft_io::BomDnp::List,
+        )
+        .map_err(Error::Invalid)?;
+        assert!(
+            csv.contains("panel LED option"),
+            "the grouped bill prints the reason"
+        );
+        assert!(
+            csv.contains("wrong colour"),
+            "the grouped bill prints the risk"
+        );
+        s.execute(
+            "variant.set_dnp",
+            json!({"name":"NoLed","ids":[r1],"dnp":false}),
+            None,
+        )?;
+        assert!(
+            s.project.variants[0].omitted_parts.is_empty(),
+            "removing DNP clears the note"
+        );
+        Ok(())
+    }
+    #[test]
     fn items_update_edits_tracks_vias_and_labels_in_one_undoable_batch() -> Result<(), Error> {
         let mut s = Session::default();
         let net = s.execute("net.create", json!({"name":"SIG"}), None)?["result"]["id"].clone();
@@ -44143,6 +44324,39 @@ mod tests {
     }
 
     #[test]
+    fn bring_up_preview_lists_coverage_findings() -> Result<(), Error> {
+        let mut s = Session::default();
+        s.project.parameters.insert(
+            "probe_min_pad_mm".into(),
+            pcbcraft_doc::Parameter {
+                value: 0.8,
+                note: String::new(),
+            },
+        );
+        s.project.nets.push(pcbcraft_doc::Net {
+            id: 2,
+            name: "SIG".into(),
+            ..Default::default()
+        });
+        s.execute(
+            "track.add",
+            json!({"net":2,"start":[1.0,1.0],"end":[5.0,1.0],"width":0.3,"layer":"F.Cu"}),
+            None,
+        )?;
+        let out = s.execute("bring_up.preview", json!({}), None)?;
+        let findings = out["result"]["findings"]
+            .as_array()
+            .ok_or_else(|| Error::Invalid("expected findings".into()))?;
+        assert!(
+            findings
+                .iter()
+                .any(|f| { f.get("code").and_then(Value::as_str) == Some("testpoint_coverage") }),
+            "{findings:?}"
+        );
+        Ok(())
+    }
+
+    #[test]
     fn uv_print_artifact_refuses_oversize_board() -> Result<(), Error> {
         let mut s = Session::sample()?;
         s.project.board.width = 400.0;
@@ -50319,6 +50533,10 @@ mod tests {
             out["result"]["estimate_s"]
                 .as_f64()
                 .is_some_and(|v| v > 0.0)
+        );
+        assert!(
+            out["result"]["findings"].is_array(),
+            "isolation returns toolpath gap findings"
         );
         Ok(())
     }
