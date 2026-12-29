@@ -174,6 +174,11 @@ pub(crate) fn leftmost_painted_text_center(
     leftmost_painted_text_center_filtered(ctx, app, word, |_| true)
 }
 
+/// The egui area of an open modal dialog registered with `dialog::show`.
+pub(crate) fn dialog_area_rect(ctx: &egui::Context, id: &str) -> Option<egui::Rect> {
+    ctx.memory(|m| m.area_rect(egui::Id::new(id)))
+}
+
 /// Like [`leftmost_painted_text_center`], but only shapes whose centre passes `keep`.
 pub(crate) fn leftmost_painted_text_center_filtered(
     ctx: &egui::Context,
@@ -200,6 +205,18 @@ pub(crate) fn leftmost_painted_text_center_filtered(
         }
     }
     Ok(best.map(|(_, center)| center))
+}
+
+/// Like [`leftmost_painted_text_center`], but only text painted inside `dialog_id`.
+pub(crate) fn leftmost_painted_text_center_in_dialog(
+    ctx: &egui::Context,
+    app: &mut App,
+    word: &str,
+    dialog_id: &str,
+) -> Result<Option<egui::Pos2>, String> {
+    let area = dialog_area_rect(ctx, dialog_id)
+        .ok_or_else(|| format!("the {dialog_id} dialog is not open"))?;
+    leftmost_painted_text_center_filtered(ctx, app, word, |c| area.contains(c))
 }
 
 /// Screen position of the library footprint quality badge when its label is
