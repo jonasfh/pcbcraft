@@ -79,9 +79,6 @@ pub(crate) fn footprint_for_package(
 }
 
 fn pads_for_package(pkg: &PackageVariant) -> Result<Vec<FootprintPad>, String> {
-    if pkg.land.style == LandStyle::Explicit {
-        return explicit_pads(pkg);
-    }
     let land = &pkg.land;
     let count = pkg.pin_count as usize;
     let pitch = land.pitch_mm;
@@ -274,6 +271,7 @@ fn pads_for_package(pkg: &PackageVariant) -> Result<Vec<FootprintPad>, String> {
             pads.push(smd(5, -pitch, off, wide, long));
             pads = upright(pads);
         }
+        LandStyle::Explicit => return explicit_pads(pkg),
     }
     Ok(pads)
 }
