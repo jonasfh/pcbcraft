@@ -115,6 +115,9 @@ fn tab_width(ui: &Ui, item: &TabItem<'_>, size: TabSize) -> f32 {
     text + icon + badge + 2.0 * size.padding()
 }
 
+/// Optional hook that fills each tab's context menu; the `usize` is the tab index.
+pub type TabBarContextMenu<'a> = Option<&'a mut (dyn FnMut(&mut Ui, usize) + 'a)>;
+
 /// A bar of tabs; `current` is the index of the active one.
 ///
 /// Why: every region with sub-views uses the same bar.
@@ -138,7 +141,7 @@ pub fn tab_bar(
     tabs: &[TabItem<'_>],
     size: TabSize,
     tour_anchors: Option<&[&str]>,
-    mut tab_context: Option<&mut dyn FnMut(&mut Ui, usize)>,
+    mut tab_context: TabBarContextMenu<'_>,
 ) -> Response {
     let t = theme::tokens(ui.ctx());
     let count = tabs.len();
