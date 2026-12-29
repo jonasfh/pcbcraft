@@ -3,6 +3,6 @@ type: feature
 area: library
 issues: [1591]
 user_visible: true
-docs: [docs/library-tab.md, docs/page-layouts.md, docs/design-system.md]
+docs: [docs/library-tab.md, docs/page-layouts.md, docs/design-system.md, docs/guide/en/howto/files.md]
 summary: Sources now shows each source's parts, a Library menu reaches it, and file import is one plain button.
 ---

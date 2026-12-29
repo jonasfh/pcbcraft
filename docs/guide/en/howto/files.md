@@ -34,6 +34,16 @@ The {{ui:menu.file}} menu starts, opens, saves and closes a design.
 
 Added parts show in green and changed parts in amber. Removed items appear only in the text report.
 
+## Library parts and files
+
+The {{ui:menu.library}} menu has three entries.
+
+- {{ui:menu.library.parts}}: {{ui:menu.library.parts.tip}}
+- {{ui:menu.library.sources}}: {{ui:menu.library.sources.tip}} Click a source to see what it holds.
+- {{ui:menu.library.import}} adds a symbol file or a footprint file you have to the project library.
+
+<!-- guide-coverage: {{ui:menu.library.tip}} {{ui:menu.library.import.tip}} -->
+
 ## Take results out
 
 - {{ui:menu.file.copy_picture}} copies a PNG picture you can paste into a document.
