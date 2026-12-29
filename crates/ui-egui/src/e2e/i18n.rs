@@ -183,21 +183,42 @@ fn i18n_pseudo_locale_fits_every_screen_at_1280_and_320() -> Result<(), String> 
     Ok(())
 }
 
+fn settle_fonts(ctx: &egui::Context) {
+    let mut output = ctx.run_ui(egui::RawInput::default(), |_ui| {});
+    output.textures_delta.clear();
+}
+
+fn add_fallback_for_tag(ctx: &egui::Context, tag: &str) -> Result<(), String> {
+    let Some(file) = crate::fonts::font_file_for(tag) else {
+        return Ok(());
+    };
+    let path = format!("{}/assets/fonts/{file}", env!("CARGO_MANIFEST_DIR"));
+    let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
+    if !bytes.is_empty() {
+        crate::fonts::add_fallback(ctx, crate::fonts::font_stem(file), bytes);
+        settle_fonts(ctx);
+    }
+    Ok(())
+}
+
+fn missing_glyphs_in_values(ctx: &egui::Context, label: &str, values: &[String]) -> Vec<String> {
+    let font = crate::fonts::Role::Body.font();
+    let mut chars = std::collections::BTreeSet::new();
+    for value in values {
+        chars.extend(value.chars().filter(|c| !c.is_control()));
+    }
+    let mut missing = Vec::new();
+    for c in chars {
+        if !ctx.fonts_mut(|f| f.has_glyph(&font, c)) {
+            missing.push(format!("{label}: U+{:04X} {c}", c as u32));
+        }
+    }
+    missing
+}
+
 #[test]
 fn i18n_every_character_of_every_locale_has_a_glyph() -> Result<(), String> {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../text/strings");
-    let (ctx, mut app) = practice();
-    crate::fonts::install(&ctx);
-    for file in ["NotoSansJP-Regular.otf", "NotoSansSC-Regular.otf"] {
-        let path = format!("{}/assets/fonts/{file}", env!("CARGO_MANIFEST_DIR"));
-        let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
-        if !bytes.is_empty() {
-            crate::fonts::add_fallback(&ctx, crate::fonts::font_stem(file), bytes);
-        }
-    }
-    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    let font = crate::fonts::Role::Body.font();
     let mut missing = Vec::new();
     let entries = std::fs::read_dir(&dir).map_err(|e| e.to_string())?;
     for entry in entries.flatten() {
@@ -210,21 +231,34 @@ fn i18n_every_character_of_every_locale_has_a_glyph() -> Result<(), String> {
         {
             continue;
         }
+        let tag = if is_english_json {
+            "en".to_owned()
+        } else {
+            name.strip_suffix(".txt").unwrap_or(&name).to_owned()
+        };
         let text = std::fs::read_to_string(entry.path()).map_err(|e| e.to_string())?;
-        let mut chars = std::collections::BTreeSet::new();
-        let entries = if is_english_json {
+        let catalog = if is_english_json {
             pcbcraft_text::parse_json(&text).0
         } else {
             pcbcraft_text::parse(&text).0
         };
-        for (_, value) in entries {
-            chars.extend(value.chars().filter(|c| !c.is_control()));
-        }
-        for c in chars {
-            if !ctx.fonts_mut(|f| f.has_glyph(&font, c)) {
-                missing.push(format!("{name}: U+{:04X} {c}", c as u32));
-            }
-        }
+        let values: Vec<String> = catalog.into_iter().map(|(_, v)| v).collect();
+        let ctx = egui::Context::default();
+        crate::fonts::install(&ctx);
+        add_fallback_for_tag(&ctx, &tag)?;
+        missing.extend(missing_glyphs_in_values(&ctx, &name, &values));
+    }
+    let picker_ctx = egui::Context::default();
+    crate::fonts::install(&picker_ctx);
+    for language in pcbcraft_text::shipped_languages() {
+        add_fallback_for_tag(&picker_ctx, &language.tag)?;
+    }
+    for language in pcbcraft_text::shipped_languages() {
+        missing.extend(missing_glyphs_in_values(
+            &picker_ctx,
+            &format!("picker:{}", language.tag),
+            &[language.name.clone()],
+        ));
     }
     assert!(
         missing.is_empty(),

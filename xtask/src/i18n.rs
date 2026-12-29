@@ -38,27 +38,19 @@ const SUFFIXES: [&str; 8] = [
 ];
 
 /// Keys English defines that `locale` lacks. Pass `tag` for the locale file name.
-/// With `tag == "en"`, every English plural suffix is required; Japanese and Chinese
-/// may omit categories they do not use (they ship `.other` only).
+/// A suffix such as `.one` is optional only when English also defines `{base}.other`
+/// and the locale does not use that CLDR category.
 pub fn missing_keys_for_tag(
     tag: &str,
     english: &[(String, String)],
     locale: &[(String, String)],
 ) -> Vec<String> {
-    use pcbcraft_text::{Category, plural_categories};
-    let used: BTreeSet<&str> = plural_categories(tag).iter().map(|c| c.suffix()).collect();
     let have: BTreeSet<&str> = locale.iter().map(|(k, _)| k.as_str()).collect();
     english
         .iter()
         .map(|(k, _)| k.as_str())
         .filter(|k| {
-            if let Some((_, suffix)) = k.rsplit_once('.')
-                && Category::is_suffix(suffix)
-                && !used.contains(suffix)
-            {
-                return false;
-            }
-            !have.contains(k)
+            !have.contains(k) && !pcbcraft_text::locale_may_omit_plural_key(tag, k, english)
         })
         .map(str::to_owned)
         .collect()
@@ -428,6 +420,16 @@ mod tests {
         assert_eq!(
             missing_keys_for_tag("en", &en, &ja),
             vec!["n.one".to_owned()]
+        );
+    }
+
+    #[test]
+    fn dotted_one_stays_required_without_an_other_form() {
+        let en = entries("assistant.run.one = one\nassistant.run.many = many\n");
+        let de = entries("assistant.run.one = eins\n");
+        assert_eq!(
+            missing_keys_for_tag("de", &en, &de),
+            vec!["assistant.run.many".to_owned()]
         );
     }
 

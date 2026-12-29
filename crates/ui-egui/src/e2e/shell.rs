@@ -627,13 +627,7 @@ fn a_newcomer_reads_the_app_in_japanese() -> Result<(), String> {
     );
     app.refresh();
     let ctx = egui::Context::default();
-    let font_path = format!(
-        "{}/assets/fonts/NotoSansJP-Regular.otf",
-        env!("CARGO_MANIFEST_DIR")
-    );
-    let bytes = std::fs::read(&font_path).map_err(|e| e.to_string())?;
     crate::fonts::install(&ctx);
-    crate::fonts::add_fallback(&ctx, "NotoSansJP-Regular", bytes);
     assert!(
         paints_text(&ctx, &mut app, "File")?,
         "the app opens in English and the menu bar says File"

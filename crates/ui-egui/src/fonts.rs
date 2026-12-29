@@ -295,6 +295,44 @@ pub fn load_for_language(ctx: &egui::Context, tag: &str) -> Option<&'static str>
     Some(file)
 }
 
+/// Load every fallback font a shipped language name in the picker may need.
+/// Returns the first missing file name so the caller can warn once.
+///
+/// # Dependencies
+/// - crates/text/src/lib.rs (`shipped_languages`)
+#[cfg(not(target_arch = "wasm32"))]
+pub fn load_shipped_language_name_fonts(ctx: &egui::Context) -> Option<&'static str> {
+    let mut first_missing = None;
+    for language in pcbcraft_text::shipped_languages() {
+        if let Some(file) = load_for_language(ctx, &language.tag) {
+            if first_missing.is_none() {
+                first_missing = Some(file);
+            }
+        }
+    }
+    first_missing
+}
+
+/// Font files the browser should fetch so shipped language names and the
+/// active UI language can draw CJK glyphs.
+#[cfg(target_arch = "wasm32")]
+pub fn font_files_for_shipped_and_active(active_tag: &str) -> Vec<&'static str> {
+    let mut seen = std::collections::BTreeSet::new();
+    let mut out = Vec::new();
+    for tag in std::iter::once(active_tag).chain(
+        pcbcraft_text::shipped_languages()
+            .iter()
+            .map(|language| language.tag.as_str()),
+    ) {
+        if let Some(file) = font_file_for(tag) {
+            if seen.insert(file) {
+                out.push(file);
+            }
+        }
+    }
+    out
+}
+
 /// Register the fonts on a context. Call once at start-up.
 pub fn install(ctx: &egui::Context) {
     ctx.set_fonts(definitions());

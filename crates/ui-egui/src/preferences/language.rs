@@ -11,6 +11,7 @@
 //! - crates/ui-egui/src/ui_kit/select.rs
 //! - crates/ui-egui/src/ui_kit/number_field.rs
 //! - crates/text/src/lib.rs (`shipped_languages`)
+//! - crates/ui-egui/src/fonts.rs (`load_shipped_language_name_fonts`, native)
 //!
 //! # Do not
 //! - Put a unit in a label; the unit sits inside the field.
@@ -44,6 +45,10 @@ impl App {
     }
 
     fn prefs_language_card(&mut self, ui: &mut egui::Ui) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(file) = crate::fonts::load_shipped_language_name_fonts(ui.ctx()) {
+            self.report_missing_font(file);
+        }
         let languages = pcbcraft_text::shipped_languages();
         let system = t!("menu.settings.language.system");
         let mut labels: Vec<String> = vec![system];

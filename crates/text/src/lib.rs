@@ -472,6 +472,27 @@ pub fn plural_categories(tag: &str) -> Vec<Category> {
         .collect()
 }
 
+/// True when a locale file may leave out `key` because it is a CLDR plural
+/// suffix English defines as part of a `{base}.other` family and `tag` does
+/// not use that category. Keys such as `assistant.run.one` stay required
+/// when English has no `{base}.other` form.
+///
+/// # Dependencies
+/// - [`plural_categories`]
+pub fn locale_may_omit_plural_key(tag: &str, key: &str, english: &[(String, String)]) -> bool {
+    let Some((base, suffix)) = key.rsplit_once('.') else {
+        return false;
+    };
+    if !Category::is_suffix(suffix) {
+        return false;
+    }
+    let other = format!("{base}.other");
+    if !english.iter().any(|(k, _)| k == &other) {
+        return false;
+    }
+    !plural_categories(tag).iter().any(|c| c.suffix() == suffix)
+}
+
 /// Problems with the plural keys of a language file, one line each: a base
 /// without `.other`, or a category the language does not use. Keys are the
 /// parsed `(key, value)` pairs.
@@ -999,6 +1020,17 @@ mod tests {
     }
 
     #[test]
+    fn dotted_suffix_keys_stay_required_without_an_english_other_form() {
+        let english = parse_json(ENGLISH).0;
+        assert!(!locale_may_omit_plural_key(
+            "ja",
+            "assistant.run.one",
+            &english
+        ));
+        assert!(locale_may_omit_plural_key("ja", "cmp.count.one", &english));
+    }
+
+    #[test]
     fn japanese_plural_keys_use_only_other() {
         let entries = parse(JAPANESE_JA).0;
         assert!(plural_problems("ja", &entries).is_empty());
@@ -1012,10 +1044,7 @@ mod tests {
         let ja = parse(JAPANESE_JA).0;
         let ja_keys: BTreeSet<_> = ja.iter().map(|(k, _)| k.as_str()).collect();
         for (key, value) in &english {
-            if let Some((_, suffix)) = key.rsplit_once('.')
-                && Category::ALL.iter().any(|c| c.suffix() == suffix)
-                && !plural_categories("ja").iter().any(|c| c.suffix() == suffix)
-            {
+            if locale_may_omit_plural_key("ja", key, &english) {
                 continue;
             }
             assert!(ja_keys.contains(key.as_str()), "ja.txt lacks {key}");
