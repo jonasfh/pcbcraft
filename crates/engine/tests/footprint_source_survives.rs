@@ -64,18 +64,32 @@ fn footprint_source_survives_save_open_and_placement() -> Result<(), Error> {
             "description": "",
             "keywords": "",
             "footprint": "Source_FP",
-            "pins": [{
-                "number": "1",
-                "name": "~",
-                "position": {"x": 0.0, "y": 0.0},
-                "angle": 0.0,
-                "length": 2.54,
-                "electrical_type": "passive",
-                "unit": 1,
-                "body_style": 1,
-                "graphical_style": "line",
-                "visible": true
-            }],
+            "pins": [
+                {
+                    "number": "1",
+                    "name": "~",
+                    "position": {"x": 0.0, "y": 0.0},
+                    "angle": 0.0,
+                    "length": 2.54,
+                    "electrical_type": "passive",
+                    "unit": 1,
+                    "body_style": 1,
+                    "graphical_style": "line",
+                    "visible": true
+                },
+                {
+                    "number": "2",
+                    "name": "~",
+                    "position": {"x": 5.08, "y": 0.0},
+                    "angle": 0.0,
+                    "length": 2.54,
+                    "electrical_type": "passive",
+                    "unit": 1,
+                    "body_style": 1,
+                    "graphical_style": "line",
+                    "visible": true
+                }
+            ],
             "graphics": [],
             "raw_source": "",
             "unsupported": []
@@ -86,8 +100,7 @@ fn footprint_source_survives_save_open_and_placement() -> Result<(), Error> {
         "part.place",
         json!({
             "target": "schematic",
-            "symbol": "SourcePart",
-            "footprint": "Source_FP",
+            "name": "SourcePart",
             "position": {"x": 10.0, "y": 10.0}
         }),
         None,

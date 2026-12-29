@@ -239,7 +239,6 @@ impl App {
                 if w.family == "qfn" {
                     field(ui, "Thermal pad", "Centre pad size; 0 sizes it from the body.", &mut w.thermal_size);
                 }
-                super::authoring::footprint_drawing_source_form(ui, &mut w.source);
                 match &built {
                     Ok(def) => {
                         let thermal = def.pads.iter().any(|p| p.number == "EP");

@@ -605,14 +605,13 @@ pub(crate) fn footprint_drawing_source_form(
         Segment::text(&view_top, &view_top_tip),
         Segment::text(&view_bottom, &view_bottom_tip),
     ];
-    let group = t!("library.library_editor.drawing_view");
     segmented_styled(
         ui,
         "fp-drawing-view",
         &mut idx,
         &segments,
         SegmentedStyle {
-            group_name: Some(group.as_str()),
+            group_name: Some("fp-drawing-view"),
             ..Default::default()
         },
     );
