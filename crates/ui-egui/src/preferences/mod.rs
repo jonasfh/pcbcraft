@@ -156,6 +156,11 @@ impl App {
             TAB_ASSISTANT => {
                 assistant::settings::connections_card(self, ui);
                 ui.add_space(theme::SPACE[3]);
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    assistant::agents_settings::agents_card(self, ui);
+                    ui.add_space(theme::SPACE[3]);
+                }
                 assistant::settings::add_form(self, ui);
                 if self.assistant.dialog.is_some() {
                     ui.add_space(theme::SPACE[3]);

@@ -903,3 +903,116 @@ fn a_newcomer_picks_a_next_step_card() -> Result<(), String> {
     assert_eq!(last_user.as_deref(), Some("Add a capacitor"));
     Ok(())
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+fn acp_bin_fixture() -> Result<(std::path::PathBuf, std::path::PathBuf), String> {
+    let agent = std::env::var_os("CARGO_BIN_EXE_acp_test_agent")
+        .map(std::path::PathBuf::from)
+        .filter(|p| p.is_file())
+        .or_else(|| {
+            let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../target/debug/acp_test_agent");
+            p.is_file().then_some(p)
+        })
+        .ok_or("acp_test_agent was not built")?;
+    let cli_src = std::env::var_os("CARGO_BIN_EXE_pcbcraft-cli")
+        .map(std::path::PathBuf::from)
+        .filter(|p| p.is_file())
+        .or_else(|| {
+            let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../target/debug/pcbcraft-cli");
+            p.is_file().then_some(p)
+        })
+        .ok_or("pcbcraft-cli was not built")?;
+    let dir = std::env::temp_dir().join(format!("pcbcraft-acp-e2e-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let cli_name = if cfg!(windows) {
+        "pcbcraft-cli.exe"
+    } else {
+        "pcbcraft-cli"
+    };
+    let cli = dir.join(cli_name);
+    std::fs::copy(&cli_src, &cli).map_err(|e| e.to_string())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o755));
+    }
+    let app_exe = dir.join(if cfg!(windows) {
+        "pcbcraft.exe"
+    } else {
+        "pcbcraft"
+    });
+    std::fs::write(&app_exe, []).map_err(|e| e.to_string())?;
+    Ok((agent, app_exe))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn a_newcomer_connects_her_own_coding_agent_and_asks_for_a_part() -> Result<(), String> {
+    let (agent, app_exe) = acp_bin_fixture()?;
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    app.assistant.agent_prefs_loaded = true;
+    app.assistant
+        .agent_prefs
+        .custom
+        .push(pcbcraft_assistant::CustomAgent {
+            id: "test-agent".into(),
+            name: "Test agent".into(),
+            command: agent.display().to_string(),
+        });
+    app.assistant.agent_prefs.backend = pcbcraft_assistant::AssistantBackend::Agent {
+        id: "test-agent".into(),
+    };
+    app.assistant_set_app_exe_for_tests(app_exe);
+    app.preferences.aside_lower_tab = 1;
+    let ctx = egui::Context::default();
+    for _ in 0..400 {
+        settle(&ctx, &mut app);
+        if app.assistant.phase() == crate::assistant::Phase::Ready {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+    assert_eq!(
+        app.assistant.phase(),
+        crate::assistant::Phase::Ready,
+        "the test agent should connect"
+    );
+    app.assistant.input = "add a 10k resistor".into();
+    authoring::tests::tap(&ctx, &mut app, "Send")?;
+    for _ in 0..400 {
+        settle(&ctx, &mut app);
+        if app.assistant.waiting() > 0 {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+    assert!(
+        app.assistant.waiting() > 0,
+        "the gate should ask before changing the design"
+    );
+    authoring::tests::tap(&ctx, &mut app, "Apply")?;
+    for _ in 0..400 {
+        settle(&ctx, &mut app);
+        if app.project.components.iter().any(|c| c.reference == "R1") {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+    assert!(
+        app.project.components.iter().any(|c| c.reference == "R1"),
+        "the resistor should be on the sheet"
+    );
+    authoring::tests::tap(&ctx, &mut app, "Undo")?;
+    settle(&ctx, &mut app);
+    assert!(
+        !app.project.components.iter().any(|c| c.reference == "R1"),
+        "undo removes the part"
+    );
+    let _ = std::fs::remove_dir_all(app_exe.parent().ok_or("fixture folder missing")?);
+    Ok(())
+}
