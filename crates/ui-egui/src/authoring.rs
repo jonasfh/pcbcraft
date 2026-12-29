@@ -802,8 +802,7 @@ impl App {
         match tool {
             LibraryTool::Select => {
                 let pick = self.library_pick_at(draft, pos, zoom);
-                self.library.editor.pick = pick;
-                self.library_sync_form_reveal(pick);
+                self.library_set_canvas_pick(pick);
                 self.library.editor.reset_draw();
             }
             LibraryTool::Pin => {
@@ -1050,7 +1049,11 @@ impl App {
         None
     }
 
-    fn library_sync_form_reveal(&mut self, pick: Option<LibraryPick>) {
+    fn library_set_canvas_pick(&mut self, pick: Option<LibraryPick>) {
+        if self.library.editor.pick == pick {
+            return;
+        }
+        self.library.editor.pick = pick;
         self.library.editor.form_reveal = pick.map(|p| match p {
             LibraryPick::Pin(i) => LibraryFormRow::Pin(i),
             LibraryPick::Pad(i) => LibraryFormRow::Pad(i),
@@ -1342,8 +1345,7 @@ impl App {
                 && let Some(pick) = self.library.editor.pick
             {
                 Self::library_delete_pick(draft, pick);
-                self.library.editor.pick = None;
-                self.library_sync_form_reveal(None);
+                self.library_set_canvas_pick(None);
             }
             if self.single_key_shortcuts_enabled()
                 && ui.input(|i| i.key_pressed(egui::Key::R))
@@ -1360,8 +1362,7 @@ impl App {
             let pick = self
                 .library_pick_at(draft, pos, camera.zoom)
                 .or(self.library.editor.pick);
-            self.library.editor.pick = pick;
-            self.library_sync_form_reveal(pick);
+            self.library_set_canvas_pick(pick);
             if let Some(pick) = pick
                 && Self::library_pick_draggable(pick)
                 && let Some(anchor) = Self::library_pick_position(draft, pick)
@@ -1391,8 +1392,7 @@ impl App {
             && let Some(pos) = cursor
         {
             let pick = self.library_pick_at(draft, pos, camera.zoom);
-            self.library.editor.pick = pick;
-            self.library_sync_form_reveal(pick);
+            self.library_set_canvas_pick(pick);
             self.library.editor.reset_draw();
         }
         painter.rect_filled(response.rect, 6.0, self.surface());
@@ -2470,6 +2470,7 @@ impl App {
                 self.library_editor_canvas(ui, &mut draft);
             });
         });
+        self.library.editor.form_reveal = None;
         self.library.editor.draft = Some(draft);
         if let Some((command, mut params)) = save {
             if let Some(notice) = &self.library.editor.notice {
@@ -3024,17 +3025,59 @@ pub(crate) mod tests {
         app: &App,
         output: &egui::FullOutput,
     ) -> Result<usize, String> {
-        let rect = app
-            .library
-            .editor
-            .canvas_rect
-            .ok_or("library canvas was not laid out")?;
+        let rect = library_canvas_clip_rect(app)?;
         Ok(output
             .shapes
             .iter()
             .filter(|s| rect.intersects(s.clip_rect))
             .filter(|s| matches!(s.shape, egui::Shape::LineSegment { .. }))
             .count())
+    }
+
+    /// Count stroked circles painted inside the library editor canvas this frame.
+    pub(crate) fn library_canvas_circle_strokes(
+        app: &App,
+        output: &egui::FullOutput,
+    ) -> Result<usize, String> {
+        let rect = library_canvas_clip_rect(app)?;
+        Ok(output
+            .shapes
+            .iter()
+            .filter(|s| rect.intersects(s.clip_rect))
+            .filter(|s| {
+                matches!(
+                    s.shape,
+                    egui::Shape::Circle(c) if c.stroke.width > 0.0
+                )
+            })
+            .count())
+    }
+
+    /// Count open paths painted inside the library editor canvas this frame.
+    pub(crate) fn library_canvas_open_paths(
+        app: &App,
+        output: &egui::FullOutput,
+    ) -> Result<usize, String> {
+        let rect = library_canvas_clip_rect(app)?;
+        Ok(output
+            .shapes
+            .iter()
+            .filter(|s| rect.intersects(s.clip_rect))
+            .filter(|s| {
+                matches!(
+                    s.shape,
+                    egui::Shape::Path(p)
+                        if !p.closed && p.points.len() >= 2 && p.stroke.width > 0.0
+                )
+            })
+            .count())
+    }
+
+    fn library_canvas_clip_rect(app: &App) -> Result<Rect, String> {
+        app.library
+            .editor
+            .canvas_rect
+            .ok_or_else(|| "library canvas was not laid out".into())
     }
 
     /// Scroll the wheel over the library canvas center.

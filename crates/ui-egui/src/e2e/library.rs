@@ -902,6 +902,11 @@ fn a_newcomer_selects_a_pad_on_the_canvas_and_sees_its_fields() -> Result<(), St
         paints_text(&ctx, &mut app, "Copper size")?,
         "clicking a pad on the canvas opens its form fields without tapping the row"
     );
+    authoring::tests::tap(&ctx, &mut app, "Pad 1 · Plated through-hole")?;
+    assert!(
+        !paints_text(&ctx, &mut app, "Copper size")?,
+        "tapping the row header collapses the canvas-revealed pad row"
+    );
     Ok(())
 }
 
@@ -937,6 +942,16 @@ fn a_newcomer_draws_library_shapes_with_rubber_band_preview() -> Result<(), Stri
     );
     authoring::tests::tap(&ctx, &mut app, "Draw circle")?;
     authoring::tests::library_world_click(&ctx, &mut app, Point::new(0.0, -3.0))?;
+    let hover_baseline =
+        authoring::tests::library_world_hover(&ctx, &mut app, Point::new(0.0, -3.0))?;
+    let baseline = authoring::tests::library_canvas_circle_strokes(&app, &hover_baseline)?;
+    let hover_preview =
+        authoring::tests::library_world_hover(&ctx, &mut app, Point::new(2.0, -3.0))?;
+    let preview = authoring::tests::library_canvas_circle_strokes(&app, &hover_preview)?;
+    assert!(
+        preview > baseline,
+        "the circle tool paints a rubber-band preview before the second click"
+    );
     authoring::tests::library_world_click(&ctx, &mut app, Point::new(2.0, -3.0))?;
     let draft = authoring::tests::draft_symbol(&app)?;
     assert!(
@@ -950,6 +965,16 @@ fn a_newcomer_draws_library_shapes_with_rubber_band_preview() -> Result<(), Stri
     authoring::tests::tap(&ctx, &mut app, "Draw arc")?;
     authoring::tests::library_world_click(&ctx, &mut app, Point::new(-3.0, 1.0))?;
     authoring::tests::library_world_click(&ctx, &mut app, Point::new(-1.0, 2.0))?;
+    let hover_baseline =
+        authoring::tests::library_world_hover(&ctx, &mut app, Point::new(-1.0, 2.0))?;
+    let baseline = authoring::tests::library_canvas_open_paths(&app, &hover_baseline)?;
+    let hover_preview =
+        authoring::tests::library_world_hover(&ctx, &mut app, Point::new(1.0, 1.0))?;
+    let preview = authoring::tests::library_canvas_open_paths(&app, &hover_preview)?;
+    assert!(
+        preview > baseline,
+        "the arc tool paints a path preview before the third click"
+    );
     authoring::tests::library_world_click(&ctx, &mut app, Point::new(1.0, 1.0))?;
     let draft = authoring::tests::draft_symbol(&app)?;
     assert!(
@@ -958,6 +983,16 @@ fn a_newcomer_draws_library_shapes_with_rubber_band_preview() -> Result<(), Stri
     );
     authoring::tests::tap(&ctx, &mut app, "Draw polyline")?;
     authoring::tests::library_world_click(&ctx, &mut app, Point::new(0.0, 3.0))?;
+    let hover_baseline =
+        authoring::tests::library_world_hover(&ctx, &mut app, Point::new(0.0, 3.0))?;
+    let baseline = authoring::tests::library_canvas_open_paths(&app, &hover_baseline)?;
+    let hover_preview =
+        authoring::tests::library_world_hover(&ctx, &mut app, Point::new(2.0, 4.0))?;
+    let preview = authoring::tests::library_canvas_open_paths(&app, &hover_preview)?;
+    assert!(
+        preview > baseline,
+        "the polyline tool paints a path preview before the next click"
+    );
     authoring::tests::library_world_click(&ctx, &mut app, Point::new(2.0, 4.0))?;
     authoring::tests::library_world_click(&ctx, &mut app, Point::new(-2.0, 4.0))?;
     authoring::tests::library_world_click(&ctx, &mut app, Point::new(0.0, 3.0))?;
