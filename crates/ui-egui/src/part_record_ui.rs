@@ -9,6 +9,7 @@
 //! - crates/library/src/part_types.rs (`Part`, `Verification`)
 //! - crates/engine/src/part.rs
 //! - crates/ui-egui/src/properties.rs (`part_properties` calls `part_record_aside`)
+//! - crates/ui-egui/src/library_workspace/model.rs (`part_project_for_record`)
 //!
 //! # Do not
 //! - Store verification messages on the document; the last run lives in egui temp data.
@@ -74,7 +75,7 @@ impl App {
         let muted = self.muted();
         let design_dir = std::path::Path::new(&self.path).parent();
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(spot));
-        self.dock.record_3d.paint_matched_viewport(
+        self.libws.compare_3d.paint_matched_viewport(
             &part_key,
             &fp_key,
             1.0,

@@ -19,7 +19,6 @@ use crate::library_builtin;
 use crate::library_dock_part::BuiltinPartRow;
 use crate::library_dock_series::SeriesRow;
 use crate::library_workspace::Active;
-use crate::library_workspace::compare::Compare3dSlots;
 use crate::targets::TapLink;
 use pcbcraft_library::header_generator::HeaderConnectorKind;
 use pcbcraft_library::led_tvs_generator::LedTvsKind;
@@ -165,8 +164,6 @@ pub(crate) struct Dock {
     footprints: BTreeMap<String, Option<FootprintDefinition>>,
     footprint_request: Option<(String, Reply)>,
     thumbs: BTreeMap<String, egui::TextureHandle>,
-    /// Matched-scale 3D previews on part record cards.
-    record_3d: Compare3dSlots,
     thumb_theme: [Color32; 3],
     /// The card being dragged toward the drawing.
     dragged: Option<Card>,
@@ -271,7 +268,6 @@ impl Default for Dock {
             footprints: BTreeMap::new(),
             footprint_request: None,
             thumbs: BTreeMap::new(),
-            record_3d: Compare3dSlots::default(),
             thumb_theme: [Color32::TRANSPARENT; 3],
             dragged: None,
             dragged_from: None,
