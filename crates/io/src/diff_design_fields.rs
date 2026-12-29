@@ -17,11 +17,11 @@ macro_rules! design_diff_fields {
             $($field:ident : $kind:ident $(, $reason:literal)?),* $(,)?
         }
     ) => {
-        design_diff_fields! { @touch $struct, $touch_fn, $param, $($field),* }
-        design_diff_fields! { @compared const $compared_const, $( $field : $kind ),* }
-        design_diff_fields! { @excluded const $excluded_const, $( $field : $kind $(, $reason)* ),* }
-        design_diff_fields! { @all const $all_const, $($field),* }
-        design_diff_fields! { @partition_check $partition_fn, $partition_label, $all_const, $compared_const, $excluded_const, $( $field : $kind ),* }
+        design_diff_fields! { @touch $struct, $touch_fn, $param, $($field)* }
+        design_diff_fields! { @compared const $compared_const, $( $field : $kind )* }
+        design_diff_fields! { @excluded const $excluded_const, $( $field : $kind $(, $reason)? )* }
+        design_diff_fields! { @all const $all_const, $($field)* }
+        design_diff_fields! { @partition_check $partition_fn, $partition_label, $all_const, $compared_const, $excluded_const, $( $field : $kind )* }
     };
 
     (@touch $struct:ident, $touch_fn:ident, $param:ident, $($field:ident)*) => {
@@ -33,7 +33,7 @@ macro_rules! design_diff_fields {
 
     (@compared const $name:ident, $($field:ident : $kind:ident)*) => {
         pub(crate) const $name: &[&str] = &[
-            design_diff_fields! { @compared_elems $( $field : $kind ),* }
+            design_diff_fields! { @compared_elems $( $field : $kind )* }
         ];
     };
     (@compared_elems) => {};
@@ -50,7 +50,7 @@ macro_rules! design_diff_fields {
 
     (@excluded const $name:ident, $($field:ident : $kind:ident $(, $reason:literal)?)*) => {
         pub(crate) const $name: &[(&str, &str)] = &[
-            design_diff_fields! { @excluded_elems $( $field : $kind $(, $reason)* ),* }
+            design_diff_fields! { @excluded_elems $( $field : $kind $(, $reason)? )* }
         ];
     };
     (@excluded_elems) => {};
