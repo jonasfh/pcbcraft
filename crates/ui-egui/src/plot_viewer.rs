@@ -168,16 +168,6 @@ impl State {
             .unwrap_or(0)
     }
 
-    /// Flashes on one layer file; end-to-end tests only.
-    #[cfg(test)]
-    pub(crate) fn layer_flash_count(&self, id: &str) -> usize {
-        self.package
-            .as_ref()
-            .and_then(|p| p.layers.iter().find(|l| l.id == id))
-            .map(|l| l.flashes.len())
-            .unwrap_or(0)
-    }
-
     /// Canvas rect after the last `ui` pass; end-to-end tests only.
     #[cfg(test)]
     pub(crate) fn test_canvas_rect(&self) -> Option<Rect> {

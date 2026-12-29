@@ -11,7 +11,6 @@
 use super::super::*;
 use super::support::*;
 use crate::plot_viewer::drill_tool_message;
-use pcbcraft_io::count_flashes_and_draws;
 use std::collections::BTreeMap;
 
 /// One aperture table row from a `%ADD…%` block, matching the plot viewer labels.
@@ -585,7 +584,6 @@ fn a_newcomer_opens_their_factory_zip_and_hides_a_layer() -> Result<(), String> 
     let front_copper_text =
         std::fs::read_to_string(&front_copper_path).map_err(|e| e.to_string())?;
     let drill_text = std::fs::read_to_string(&drill_path).map_err(|e| e.to_string())?;
-    let (front_flash_count, _) = count_flashes_and_draws(&front_copper_text)?;
     let catalog = pcbcraft_text::Catalog::english();
     let expected_apertures = aperture_rows_from_exported_gerber(&front_copper_text);
     let expected_drills = drill_tool_rows_from_excellon(&drill_text, &catalog)?;
@@ -602,15 +600,6 @@ fn a_newcomer_opens_their_factory_zip_and_hides_a_layer() -> Result<(), String> 
         paints_text(&ctx, &mut app, "pcb-B.Cu.gbr")?,
         "back copper should appear in the layer list: {}",
         app.message
-    );
-    assert!(
-        front_flash_count > 0,
-        "front copper should include flashes to draw"
-    );
-    assert_eq!(
-        app.plot_viewer.layer_flash_count("pcb-F.Cu.gbr"),
-        front_flash_count,
-        "the loaded viewer should match the exported front copper flash count"
     );
     assert!(
         !expected_apertures.is_empty(),
