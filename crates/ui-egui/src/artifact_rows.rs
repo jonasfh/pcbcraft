@@ -490,6 +490,7 @@ impl App {
     ///
     /// # Dependencies
     /// - crates/engine/src/artifacts.rs (`artifact_is_stale`)
+    /// - crates/ui-egui/src/bottom_sheet.rs (`begin_sheet_output_run`)
     /// - crates/ui-egui/src/lib.rs (`make_directory`)
     pub(super) fn generate_fabrication_files(&mut self) {
         if self.offer_fabrication_export_confirm(
@@ -522,19 +523,18 @@ impl App {
             self.message = t!("status.write_make_files.that_folder_could_not_be");
             return;
         }
-        let made = targets.len();
-        for id in targets {
-            let revision = self.revision;
-            self.run(
-                "artifact.export",
-                serde_json::json!({"id": id, "directory": &directory}),
-            );
-            // Stop at the first failure so its message stays on screen.
-            if self.revision == revision {
-                return;
-            }
+        self.begin_sheet_output_run(targets, directory);
+    }
+
+    /// Make the file of one artifact record, asking first when checks report errors or
+    /// unrouted nets.
+    pub(crate) fn export_artifact(&mut self, id: Id) {
+        if self.offer_fabrication_export_confirm(
+            crate::fabrication_export_confirm::PendingFabricationExport::ExportArtifact { id },
+        ) {
+            return;
         }
-        self.message = t!("menu.file.generate_fabrication.done", count = made);
+        self.export_artifact_confirmed(id);
     }
 
     /// Make the file of one artifact record and keep that record selected.
@@ -654,14 +654,7 @@ impl App {
             .button(t!("artifact.make"))
             .on_hover_text(t!("artifact.make.tip"));
         if make.clicked() {
-            if self.offer_fabrication_export_confirm(
-                crate::fabrication_export_confirm::PendingFabricationExport::ExportArtifact {
-                    id: a.id,
-                },
-            ) {
-                return;
-            }
-            self.export_artifact_confirmed(a.id);
+            self.export_artifact(a.id);
         }
         let show = ui
             .button(t!("artifact.show"))

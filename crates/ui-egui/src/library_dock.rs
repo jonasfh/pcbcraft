@@ -26,7 +26,7 @@ use pcbcraft_library::header_generator::HeaderConnectorKind;
 use pcbcraft_library::led_tvs_generator::LedTvsKind;
 use pcbcraft_library::passive_series::PassiveKind;
 use pcbcraft_library::polarized_capacitor_generator::PolarCapKind;
-use pcbcraft_library::sources::PartResult;
+use pcbcraft_library::sources::{DISTRIBUTOR_KEY_HINT, PartResult};
 use pcbcraft_library::timing_generator::TimingKind;
 use pcbcraft_library::{FootprintDefinition, SymbolDefinition};
 use std::collections::{BTreeMap, BTreeSet};
@@ -2090,7 +2090,13 @@ impl App {
                 let alone = p
                     .sku
                     .strip_prefix(pcbcraft_library::open_library::FOOTPRINT_SKU_PREFIX);
-                let mut meta = if let Some(rest) = alone {
+                let mut meta = if from_open
+                    && !self.has_distributor_key()
+                    && p.distributor.is_empty()
+                    && p.price_breaks.is_empty()
+                {
+                    DISTRIBUTOR_KEY_HINT.to_owned()
+                } else if let Some(rest) = alone {
                     rest.split('/').next().unwrap_or_default().to_owned()
                 } else if p.distributor.is_empty() && p.price_breaks.is_empty() {
                     p.sku.clone()
