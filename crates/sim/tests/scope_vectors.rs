@@ -216,7 +216,7 @@ fn second_method(name: &str) -> Result<f64, String> {
         "hamming_enbw" => window_gain("hamming")?.1,
         "blackman_cg" => window_gain("blackman")?.0,
         "blackman_enbw" => window_gain("blackman")?.1,
-        "dbv_1v_peak" => 20.0 * (1.0f64 / 1.0).log10(),
+        "dbv_1v_peak" => 20.0 * 1.0f64.log10(),
         "dbv_0p1v_peak" => 20.0 * (0.1f64 / 1.0).log10(),
         other => return Err(format!("no second method for {other}")),
     })
