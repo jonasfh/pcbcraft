@@ -180,9 +180,9 @@ impl Controller {
         }
     }
 
-    /// Allow or stop offers the controller makes on its own (test harness only).
-    #[cfg(test)]
-    pub fn set_unprompted_offers(&mut self, on: bool) {
+    /// Allow or stop offers the controller makes on its own. Capture mode and the
+    /// test harness turn this off so a first-launch card does not cover the canvas.
+    pub(crate) fn set_unprompted_offers(&mut self, on: bool) {
         self.unprompted_offers = on;
     }
 
@@ -613,6 +613,36 @@ mod tests {
         ctrl.session.pending = None;
         ctrl.sync_triggers(view, pcbcraft_clock::instant_now());
         assert!(ctrl.pending_offer().is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn unprompted_offers_off_blocks_first_launch_card() -> Result<(), String> {
+        let catalog = vec![TourMeta {
+            id: "welcome".into(),
+            version: 1,
+            trigger: Trigger::FirstLaunch,
+            workspace: WorkspaceId::Files,
+            step_count: 3,
+        }];
+        let progress = BTreeMap::new();
+        let mut ctrl = Controller::new(catalog);
+        ctrl.set_unprompted_offers(false);
+        let view = ShellView {
+            offer_tours: true,
+            modal_open: false,
+            file_busy: false,
+            tab: crate::Tab::Files,
+            workspace: Some(WorkspaceId::Files),
+            progress: &progress,
+            first_launch_done: false,
+            tab_changed_at: None,
+        };
+        ctrl.sync_triggers(view, pcbcraft_clock::instant_now());
+        assert!(ctrl.pending_offer().is_none());
+        ctrl.set_unprompted_offers(true);
+        ctrl.sync_triggers(view, pcbcraft_clock::instant_now());
+        assert!(ctrl.pending_offer().is_some());
         Ok(())
     }
 

@@ -169,18 +169,18 @@
       "origin": "capture",
       "source": "showcase-schematic-probes",
       "crop": [
-        380,
-        220,
-        1180,
-        820
+        280,
+        200,
+        960,
+        720
       ],
       "mobile": [
-        420,
-        260,
-        1080,
-        760
+        320,
+        240,
+        900,
+        680
       ],
-      "alt": "The Power schematic page of the showcase board with probe badges on the rails and nets, each badge naming the probe and showing its DC voltage."
+      "alt": "The Power schematic page with probe badges on the USB supply, battery, 3V3 rail, sensor rail, and related nets, each naming the probe and showing its DC voltage."
     }
   },
   "slots": {

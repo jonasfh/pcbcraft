@@ -2671,13 +2671,12 @@ impl App {
                 }
                 #[cfg(test)]
                 catalog.extend(tour::state::e2e_fixture_catalog());
-                let controller = tour::Controller::new(catalog);
+                let mut controller = tour::Controller::new(catalog);
+                if capture.is_some() {
+                    controller.set_unprompted_offers(false);
+                }
                 #[cfg(test)]
-                let controller = {
-                    let mut quiet = controller;
-                    quiet.set_unprompted_offers(false);
-                    quiet
-                };
+                controller.set_unprompted_offers(false);
                 controller
             },
             #[cfg(test)]
