@@ -223,21 +223,33 @@ fn net_copper_cost(p: &Project, nets: &BTreeSet<Id>) -> f64 {
     copper_cost(p, &tracks, &vias)
 }
 
-/// Expand the selection to every track on each affected net, so partial
-/// selection and T junctions do not leave stubs beside a new path.
-fn connected_tracks_to_rip_up(p: &Project, selected: &BTreeSet<Id>) -> BTreeSet<Id> {
+/// Tracks and vias on every net touched by the selection, so partial
+/// selection and T junctions do not leave stubs or via bridges beside a new path.
+fn copper_to_rip_for_selected_nets(
+    p: &Project,
+    selected: &BTreeSet<Id>,
+) -> (BTreeSet<Id>, BTreeSet<Id>) {
     let mut nets = BTreeSet::new();
     for id in selected {
         if let Some(t) = p.board.tracks.iter().find(|t| t.id == *id) {
             nets.insert(t.net);
         }
     }
-    p.board
+    let tracks = p
+        .board
         .tracks
         .iter()
         .filter(|t| nets.contains(&t.net))
         .map(|t| t.id)
-        .collect()
+        .collect();
+    let vias = p
+        .board
+        .vias
+        .iter()
+        .filter(|v| nets.contains(&v.net))
+        .map(|v| v.id)
+        .collect();
+    (tracks, vias)
 }
 
 /// Track count per foreign net from existing copper at the start of routing.
@@ -461,7 +473,7 @@ fn improve_routed(
     routed: &mut [RoutedConnection],
     opts: &ImproveRoutedOpts<'_>,
 ) -> u32 {
-    if routed.len() < 2 || opts.max_attempts == 0 {
+    if routed.is_empty() || opts.max_attempts == 0 {
         return 0;
     }
     let mut candidates: Vec<(usize, usize)> = Vec::new();
@@ -978,13 +990,19 @@ fn run_improve(p: &mut Project, next: &mut Id, params: &Value) -> Result<Value, 
     let saved_next = *next;
     let before_errors = crate::route::errors(p);
     let before_cost = net_copper_cost(p, &nets);
-    let rip_tracks = connected_tracks_to_rip_up(p, &selected);
+    let (rip_tracks, rip_vias) = copper_to_rip_for_selected_nets(p, &selected);
     let layer = routing_layer_for_tracks(p, &rip_tracks);
     let net_widths = routing_widths_for_tracks(p, &rip_tracks);
     let mode = a.mode.unwrap_or(Mode::Octilinear);
     let net_list: Vec<Id> = nets.iter().copied().collect();
 
-    p.board.tracks.retain(|t| !rip_tracks.contains(&t.id));
+    remove_copper(
+        p,
+        &rip_tracks,
+        &rip_vias,
+        &BTreeSet::new(),
+        &BTreeSet::new(),
+    );
 
     let connections = open_connections(p, "net", &net_list);
     if connections.is_empty() {
@@ -1035,7 +1053,7 @@ fn run_improve(p: &mut Project, next: &mut Id, params: &Value) -> Result<Value, 
         ));
     }
 
-    if !open_connections(p, "net", &net_list).is_empty() {
+    if !scoped_nets_still_routed(p, &nets) {
         p.board = saved_board;
         *next = saved_next;
         return Err(Error::Invalid(
