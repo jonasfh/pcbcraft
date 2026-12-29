@@ -176,46 +176,114 @@ fn rotation_is_counter_clockwise_in_copper_and_placement_on_both_sides() -> T {
     Ok(())
 }
 
-#[test]
-fn the_generated_soic_counts_counter_clockwise_from_the_top_left() -> T {
-    let params = LandPatternParams {
-        name: "SOIC8".into(),
-        description: String::new(),
-        keywords: String::new(),
-        pitch: 1.27,
-        pin_count: 8,
-        body_length: 4.9,
-        body_width: 3.9,
-        row_spacing: 0.0,
-        lead_width: 0.0,
-        pad_length: 0.0,
-        lead_diameter: 0.0,
-        grid_rows: 0,
-        grid_cols: 0,
-        thermal_size: 0.0,
-    };
-    let def = generate_footprint("soic", LandPatternDensity::Nominal, &params)?;
+fn place_generated(family: &str, params: LandPatternParams) -> Result<Session, String> {
+    let name = params.name.clone();
+    let def = generate_footprint(family, LandPatternDensity::Nominal, &params)?;
+    let mut s = Session::sample().map_err(|e| e.to_string())?;
+    run(
+        &mut s,
+        "library.footprint.upsert",
+        json!({"definition": def}),
+    )?;
+    let component = s
+        .project
+        .components
+        .iter()
+        .find(|c| c.reference == "R1")
+        .ok_or("no R1")?
+        .id;
+    run(
+        &mut s,
+        "footprint.assign_custom",
+        json!({"id": component, "name": name}),
+    )?;
+    run(&mut s, "board.sync", json!({}))?;
+    Ok(s)
+}
+
+/// Pads 1, 2 and 3 on the board follow the generator, not a mirror of it.
+fn assert_pins_count_counter_clockwise(s: &Session) -> T {
+    let component = s
+        .project
+        .components
+        .iter()
+        .find(|c| c.reference == "R1")
+        .ok_or("no R1")?
+        .id;
+    let f = s
+        .project
+        .board
+        .footprints
+        .iter()
+        .find(|fp| fp.component == component)
+        .ok_or("R1 has no footprint")?;
     let mut at = Vec::new();
-    for number in 1..=8 {
-        let pad = def
-            .pads
-            .iter()
-            .find(|p| p.number == number.to_string())
-            .ok_or("missing pad")?;
-        at.push(pcbcraft_doc::place_local(
-            Point::default(),
-            0.0,
-            pad.position,
-        ));
+    for number in ["1", "2", "3"] {
+        at.push(
+            f.pad_position(number)
+                .ok_or_else(|| format!("pad {number} is missing"))?,
+        );
     }
-    let one = at.first().copied().ok_or("no pads")?;
-    assert!(one.x < 0.0 && one.y > 0.0, "pin 1 is top left: {one:?}");
+    let one = at[0];
+    assert!(
+        one.x < f.position.x && one.y > f.position.y,
+        "pin 1 is top left of the part: {one:?} at {}",
+        f.position
+    );
     let area: f64 = at
         .iter()
         .zip(at.iter().cycle().skip(1))
         .map(|(a, b)| a.x * b.y - b.x * a.y)
         .sum();
-    assert!(area > 0.0, "pins count counter clockwise: {at:?}");
+    assert!(
+        area > 0.0,
+        "pads 1 to 3 count counter clockwise on the board: {at:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_generated_footprint_is_not_mirrored_on_the_board() -> T {
+    let families = [
+        (
+            "soic",
+            LandPatternParams {
+                name: "SOIC8".into(),
+                pitch: 1.27,
+                pin_count: 8,
+                body_length: 4.9,
+                body_width: 3.9,
+                ..LandPatternParams::default()
+            },
+        ),
+        (
+            "dfn",
+            LandPatternParams {
+                name: "DFN8".into(),
+                pitch: 0.5,
+                pin_count: 8,
+                body_length: 2.0,
+                body_width: 2.0,
+                ..LandPatternParams::default()
+            },
+        ),
+        (
+            "qfp",
+            LandPatternParams {
+                name: "QFP48".into(),
+                pitch: 0.5,
+                pin_count: 48,
+                body_length: 7.0,
+                body_width: 7.0,
+                row_spacing: 9.0,
+                ..LandPatternParams::default()
+            },
+        ),
+    ];
+    for (family, params) in families {
+        let s = place_generated(family, params)?;
+        assert_pins_count_counter_clockwise(&s).map_err(|e| format!("{family}: {e}"))?;
+    }
     Ok(())
 }
 
