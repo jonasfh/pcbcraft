@@ -822,13 +822,8 @@ fn a_newcomer_sees_the_usb_eye_against_its_mask() -> Result<(), String> {
         "the plot draws the mask outline"
     );
     assert!(
-        paints_text(&ctx, &mut app, "Pass")?,
-        "default channel controls should pass the teaching mask: {}",
-        painted(&ctx, &mut app)
-    );
-    assert!(
-        paints_text(&ctx, &mut app, "Status")?,
-        "Pass should sit beside a Status label: {}",
+        paints_text(&ctx, &mut app, "Status Pass:")?,
+        "default channel controls should show a passing mask verdict, not only the tip text: {}",
         painted(&ctx, &mut app)
     );
     Ok(())
