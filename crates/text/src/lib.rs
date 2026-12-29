@@ -478,7 +478,7 @@ pub fn plural_categories(tag: &str) -> Vec<Category> {
 /// when English has no `{base}.other` form.
 ///
 /// # Dependencies
-/// - [`plural_categories`]
+/// - crates/text/src/lib.rs#plural_categories
 pub fn locale_may_omit_plural_key(tag: &str, key: &str, english: &[(String, String)]) -> bool {
     let Some((base, suffix)) = key.rsplit_once('.') else {
         return false;

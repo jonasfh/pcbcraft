@@ -257,7 +257,7 @@ fn i18n_every_character_of_every_locale_has_a_glyph() -> Result<(), String> {
         missing.extend(missing_glyphs_in_values(
             &picker_ctx,
             &format!("picker:{}", language.tag),
-            &[language.name.clone()],
+            std::slice::from_ref(&language.name),
         ));
     }
     assert!(

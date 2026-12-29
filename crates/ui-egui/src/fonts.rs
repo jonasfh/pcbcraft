@@ -304,10 +304,10 @@ pub fn load_for_language(ctx: &egui::Context, tag: &str) -> Option<&'static str>
 pub fn load_shipped_language_name_fonts(ctx: &egui::Context) -> Option<&'static str> {
     let mut first_missing = None;
     for language in pcbcraft_text::shipped_languages() {
-        if let Some(file) = load_for_language(ctx, &language.tag) {
-            if first_missing.is_none() {
-                first_missing = Some(file);
-            }
+        if let Some(file) = load_for_language(ctx, &language.tag)
+            && first_missing.is_none()
+        {
+            first_missing = Some(file);
         }
     }
     first_missing
