@@ -3106,7 +3106,7 @@ const THUMB_PX: usize = 160;
 /// # Rules
 /// - Scaled to fit with a margin; a part is never drawn bigger than 120 px/mm.
 /// - Pads come from the same outlines the board draws, so shapes agree.
-fn footprint_image(
+pub(crate) fn footprint_image(
     def: &FootprintDefinition,
     copper: Color32,
     ink: Color32,
@@ -3205,14 +3205,55 @@ fn footprint_image(
 #[cfg(test)]
 mod footprint_preview_corner {
     use super::footprint_image;
-    use crate::library::{library_geometry_paths, library_paths_extent};
     use egui::Color32;
     use pcbcraft_geom::Point;
     use pcbcraft_library::{FootprintDefinition, read_footprint};
 
     const SKEWED: &str = "(footprint \"Skewed\" (layer \"F.Cu\") \
         (pad \"1\" smd rect (at -2 -1) (size 1 1) (layers \"F.Cu\" \"F.Mask\")) \
-        (pad \"2\" smd rect (at 2 1) (size 1 1) (layers \"F.Cu\" \"F.Mask\")))";
+        (pad \"2\" smd rect (at 2 1) (size 2 2) (layers \"F.Cu\" \"F.Mask\")))";
+
+    fn near_color(got: Color32, want: Color32) -> bool {
+        let [r1, g1, b1, _] = got.to_srgba_unmultiplied();
+        let [r2, g2, b2, _] = want.to_srgba_unmultiplied();
+        r1.abs_diff(r2) <= 2 && g1.abs_diff(g2) <= 2 && b1.abs_diff(b2) <= 2
+    }
+
+    fn copper_blob_centroids(
+        image: &egui::ColorImage,
+        copper: Color32,
+    ) -> Result<((Point, usize), (Point, usize)), String> {
+        let w = image.width();
+        let mut pixels = Vec::new();
+        for row in 0..image.height() {
+            for col in 0..w {
+                if near_color(image[(col, row)], copper) {
+                    pixels.push(Point::new(col as f64, row as f64));
+                }
+            }
+        }
+        if pixels.len() < 8 {
+            return Err(format!(
+                "expected two copper pads in the preview, saw {}",
+                pixels.len()
+            ));
+        }
+        pixels.sort_by(|a, b| a.x.total_cmp(&b.x));
+        let split = pixels.partition_point(|p| p.x <= pixels[pixels.len() / 2].x);
+        let (left, right) = pixels.split_at(split.max(1).min(pixels.len() - 1));
+        let (mut pad_one, mut pad_two) =
+            ((centroid(left), left.len()), (centroid(right), right.len()));
+        if pad_one.0.x > pad_two.0.x {
+            std::mem::swap(&mut pad_one, &mut pad_two);
+        }
+        Ok((pad_one, pad_two))
+    }
+
+    fn centroid(pts: &[Point]) -> Point {
+        let n = pts.len() as f64;
+        let (sx, sy) = pts.iter().fold((0.0, 0.0), |(x, y), p| (x + p.x, y + p.y));
+        Point::new(sx / n, sy / n)
+    }
 
     fn pad_centres(def: &FootprintDefinition) -> Result<(Point, Point), String> {
         let one = def
@@ -3238,23 +3279,17 @@ mod footprint_preview_corner {
             one.x < two.x && one.y < two.y,
             "datasheet space should put pad 1 top left: {one:?} vs {two:?}"
         );
-        let paths = library_geometry_paths(None, Some(&def), 1);
-        let (center, extent) = library_paths_extent(&paths);
-        let n = super::THUMB_PX as f64;
-        let scale = ((n - 20.0) / extent.x.max(extent.y)).min(120.0);
-        let to_px = |p: Point| {
-            Point::new(
-                (p.x - center.x) * scale + n / 2.0,
-                (p.y - center.y) * scale + n / 2.0,
-            )
-        };
-        let p1 = to_px(one);
-        let p2 = to_px(two);
+        let image = footprint_image(&def, Color32::WHITE, Color32::GRAY, Color32::BLACK);
+        let ((one_px, one_px_count), (two_px, two_px_count)) =
+            copper_blob_centroids(&image, Color32::WHITE)?;
         assert!(
-            p1.x < p2.x && p1.y < p2.y,
-            "preview pixels should keep pad 1 top left: {p1:?} vs {p2:?}"
+            one_px.x < two_px.x && one_px.y < two_px.y,
+            "pad 1 should paint north west of pad 2 in the preview image: {one_px:?} vs {two_px:?}"
         );
-        let _image = footprint_image(&def, Color32::WHITE, Color32::GRAY, Color32::BLACK);
+        assert!(
+            one_px_count * 2 < two_px_count,
+            "pad 2 is twice the size of pad 1 in the footprint file: {one_px_count} vs {two_px_count} pixels"
+        );
         Ok(())
     }
 }

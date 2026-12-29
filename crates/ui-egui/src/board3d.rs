@@ -876,8 +876,49 @@ pub(crate) fn viewport(view: &mut View3d, ui: &mut egui::Ui, env: &mut Env<'_>, 
 }
 
 #[cfg(test)]
+pub(crate) fn copper_halo_pixels(view: &View3d, mesh: &BoardMesh, rect: Rect, at: Pos2) -> usize {
+    let side = 400usize;
+    let image = raster::render(
+        mesh,
+        &view.basis(),
+        side,
+        side,
+        &raster::Look {
+            gold: false,
+            selected: None,
+            ss: 2,
+            mask: raster::MASK_SRGB,
+            silk: raster::SILK_SRGB,
+        },
+    );
+    let x0 = ((at.x - rect.min.x) / rect.width() * side as f32)
+        .round()
+        .clamp(0.0, side as f32 - 1.0) as usize;
+    let y0 = ((at.y - rect.min.y) / rect.height() * side as f32)
+        .round()
+        .clamp(0.0, side as f32 - 1.0) as usize;
+    let mut count = 0usize;
+    for dy in -14..=14 {
+        for dx in -14..=14 {
+            let x = x0 as i32 + dx;
+            let y = y0 as i32 + dy;
+            if x < 0 || y < 0 || x as usize >= side || y as usize >= side {
+                continue;
+            }
+            let [r, g, b, a] = image[(x as usize, y as usize)].to_srgba_unmultiplied();
+            if a > 0 && r.abs_diff(201) <= 24 && g.abs_diff(205) <= 24 && b.abs_diff(211) <= 24 {
+                count += 1;
+            }
+        }
+    }
+    count
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
+    use pcbcraft_geom::Point;
+    use pcbcraft_io::PartKind;
 
     #[test]
     fn top_view_keeps_pad_one_north_west_of_pad_two_on_screen() -> Result<(), String> {
@@ -886,7 +927,7 @@ mod tests {
         use std::f64::consts::FRAC_PI_2;
         const SKEWED: &str = "(footprint \"Skewed\" (layer \"F.Cu\") \
             (pad \"1\" smd rect (at -2 -1) (size 1 1) (layers \"F.Cu\" \"F.Mask\")) \
-            (pad \"2\" smd rect (at 2 1) (size 1 1) (layers \"F.Cu\" \"F.Mask\")))";
+            (pad \"2\" smd rect (at 2 1) (size 2 2) (layers \"F.Cu\" \"F.Mask\")))";
         let mut session = pcbcraft_engine::Session::sample().map_err(|e| e.to_string())?;
         let definition = read_footprint(SKEWED).map_err(|e| e.to_string())?;
         let part = session
@@ -915,15 +956,46 @@ mod tests {
         };
         view.fit();
         let rect = Rect::from_min_size(Pos2::ZERO, egui::vec2(800.0, 600.0));
+        let mesh = view.mesh.as_ref().map(|(_, m)| m).ok_or("mesh missing")?;
+        let copper = mesh
+            .parts
+            .iter()
+            .find(|p| p.kind == PartKind::CopperTop)
+            .ok_or("no top copper mesh")?;
+        let copper_centroid = |target: Point| -> Result<Point, String> {
+            let mut sum = [0.0, 0.0];
+            let mut n = 0usize;
+            for pos in &copper.positions {
+                let dx = pos[0] - target.x;
+                let dy = pos[1] - target.y;
+                if dx * dx + dy * dy < 2.25 {
+                    sum[0] += pos[0];
+                    sum[1] += pos[1];
+                    n += 1;
+                }
+            }
+            if n < 8 {
+                return Err(format!("not enough copper vertices near {target:?}"));
+            }
+            Ok(Point::new(sum[0] / n as f64, sum[1] / n as f64))
+        };
+        let mesh_one = copper_centroid(one)?;
+        let mesh_two = copper_centroid(two)?;
+        assert!(
+            mesh_one.x < mesh_two.x && mesh_one.y > mesh_two.y,
+            "mesh copper should keep pad 1 north west of pad 2: {mesh_one:?} vs {mesh_two:?}"
+        );
         let (s1, _) = view
             .project_point(rect, [one.x, one.y, 0.0])
             .ok_or("pad 1 should project in the top view")?;
         let (s2, _) = view
             .project_point(rect, [two.x, two.y, 0.0])
             .ok_or("pad 2 should project in the top view")?;
+        let halo_one = copper_halo_pixels(&view, mesh, rect, s1);
+        let halo_two = copper_halo_pixels(&view, mesh, rect, s2);
         assert!(
-            s1.x < s2.x && s1.y < s2.y,
-            "pad 1 should be north west of pad 2 on screen: {s1:?} vs {s2:?}"
+            halo_one > 0 && halo_two > halo_one * 2,
+            "the drawn copper under pad 2 should cover more pixels than pad 1: {halo_one} vs {halo_two}"
         );
         Ok(())
     }

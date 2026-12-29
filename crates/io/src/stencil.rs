@@ -330,12 +330,13 @@ pub fn stencil_cut_svg(
     Ok(format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
          <svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}mm\" height=\"{h}mm\" viewBox=\"{min_x} {min_y} {w} {h}\">\n\
+         <g transform=\"scale(1,-1)\">\n\
          {body}\
-         </svg>\n",
+         </g>\n</svg>\n",
         w = mm_num(width),
         h = mm_num(height),
         min_x = mm_num(min.x),
-        min_y = mm_num(min.y),
+        min_y = mm_num(-max.y),
         body = body
     ))
 }
@@ -506,13 +507,14 @@ mod stencil_tests {
         fp.side = None;
         fp.rotation = 90.0;
         let svg = stencil_cut_svg(&p, Layer::Front, &StencilOptions::default())?;
-        assert!(svg.contains("viewBox=\"29.6 21.4 0.8 1.2\""), "{svg}");
+        assert!(svg.contains("scale(1,-1)"), "{svg}");
+        assert!(svg.contains("viewBox=\"29.6 -22.6 0.8 1.2\""), "{svg}");
         let kerfed = StencilOptions {
             kerf_mm: 0.2,
             ..StencilOptions::default()
         };
         let svg = stencil_cut_svg(&p, Layer::Front, &kerfed)?;
-        assert!(svg.contains("viewBox=\"29.7 21.5 0.6 1\""), "{svg}");
+        assert!(svg.contains("viewBox=\"29.7 -22.5 0.6 1\""), "{svg}");
         Ok(())
     }
 
@@ -543,7 +545,7 @@ mod stencil_tests {
         p.board.footprints[0].position = Point::new(10.0, 20.0);
         let svg = stencil_cut_svg(&p, Layer::Back, &StencilOptions::default())?;
         assert!(
-            svg.contains("viewBox=\"49.4 19.6 1.2 0.8\""),
+            svg.contains("viewBox=\"49.4 -20.4 1.2 0.8\""),
             "bottom pad appears mirrored in cut view: {svg}"
         );
         Ok(())
@@ -641,11 +643,11 @@ mod stencil_tests {
         assert_eq!(paste_opening_path_count(top)?, 1);
         assert_eq!(paste_opening_path_count(bottom)?, 1);
         assert!(
-            top.contains("viewBox=\"9.4 19.6 1.2 0.8\""),
+            top.contains("viewBox=\"9.4 -20.4 1.2 0.8\""),
             "top drawing keeps top coordinates: {top}"
         );
         assert!(
-            bottom.contains("viewBox=\"49.4 19.6 1.2 0.8\""),
+            bottom.contains("viewBox=\"49.4 -20.4 1.2 0.8\""),
             "bottom drawing mirrors the back pad: {bottom}"
         );
         Ok(())

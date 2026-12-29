@@ -3,12 +3,13 @@
 //! # Rules
 //! - Board space is y up; footprint space is y down. The skewed fixture marks pad 1 north west.
 //! - Copper flashes are read with `gerber_parser`, independent of the writers under test.
+//! - Stencil paths stay in board millimetres inside `scale(1,-1)`; laser page paths are read back as SVG y down.
 //!
 //! # Dependencies
 //! - `crates/io/tests/footprint_handedness.rs` (same skewed footprint and sample R1 placement)
 use gerber_parser::gerber_types::{Command, DCode, FunctionCode, Operation};
-use pcbcraft_doc::Layer;
 use pcbcraft_doc::LibraryFootprint;
+use pcbcraft_doc::{Cutout, Layer};
 use pcbcraft_engine::Session;
 use pcbcraft_geom::Point;
 use pcbcraft_io::{LaserBoardCutOptions, StencilOptions, laser_board_cut_svg, stencil_cut_svg};
@@ -19,7 +20,7 @@ type T = Result<(), String>;
 
 const SKEWED: &str = "(footprint \"Skewed\" (layer \"F.Cu\") \
     (pad \"1\" smd rect (at -2 -1) (size 1 1) (layers \"F.Cu\" \"F.Mask\")) \
-    (pad \"2\" smd rect (at 2 1) (size 1 1) (layers \"F.Cu\" \"F.Mask\")))";
+    (pad \"2\" smd rect (at 2 1) (size 2 2) (layers \"F.Cu\" \"F.Mask\")))";
 
 fn run(s: &mut Session, command: &str, params: serde_json::Value) -> T {
     s.execute(command, params, None)
@@ -78,17 +79,7 @@ fn pad_one_is_north_west_of_pad_two(one: Point, two: Point) -> bool {
     one.x < two.x && one.y > two.y
 }
 
-fn opening_centroid(svg: &str) -> Result<Point, String> {
-    let chunk = svg
-        .split("<g id=\"paste-openings\"")
-        .nth(1)
-        .and_then(|t| t.split("</g>").next())
-        .ok_or("paste openings group missing")?;
-    let d = chunk
-        .split("d=\"")
-        .nth(1)
-        .and_then(|t| t.split('"').next())
-        .ok_or("opening path missing")?;
+fn parse_path_points(d: &str) -> Result<Vec<Point>, String> {
     let mut pts = Vec::new();
     let mut parts = d.split_whitespace();
     while let Some(cmd) = parts.next() {
@@ -109,9 +100,77 @@ fn opening_centroid(svg: &str) -> Result<Point, String> {
     if pts.is_empty() {
         return Err("opening path has no points".into());
     }
+    Ok(pts)
+}
+
+fn opening_centroid(svg: &str) -> Result<Point, String> {
+    let chunk = svg
+        .split("<g id=\"paste-openings\"")
+        .nth(1)
+        .and_then(|t| t.split("</g>").next())
+        .ok_or("paste openings group missing")?;
+    let d = chunk
+        .split("d=\"")
+        .nth(1)
+        .and_then(|t| t.split('"').next())
+        .ok_or("opening path missing")?;
+    let pts = parse_path_points(d)?;
     let (sx, sy) = pts.iter().fold((0.0, 0.0), |(x, y), p| (x + p.x, y + p.y));
     let n = pts.len() as f64;
     Ok(Point::new(sx / n, sy / n))
+}
+
+fn laser_page_height(svg: &str) -> Result<f64, String> {
+    let quote = svg
+        .split("height=\"")
+        .nth(1)
+        .and_then(|t| t.split("mm\"").next())
+        .ok_or("svg height missing")?;
+    quote
+        .parse()
+        .map_err(|_| "svg height is not a number".into())
+}
+
+fn laser_cut_paths(svg: &str) -> Result<Vec<Vec<Point>>, String> {
+    let chunk = svg
+        .split("<g id=\"board-cut\"")
+        .nth(1)
+        .and_then(|t| t.split("</g>").next())
+        .ok_or("board cut group missing")?;
+    let mut out = Vec::new();
+    let mut rest = chunk;
+    while let Some(start) = rest.find("d=\"") {
+        let d = rest[(start + 3)..]
+            .split('"')
+            .next()
+            .ok_or("cut path data missing")?;
+        out.push(parse_path_points(d)?);
+        rest = &rest[(start + 3 + d.len() + 1)..];
+    }
+    if out.is_empty() {
+        return Err("no board cut paths".into());
+    }
+    Ok(out)
+}
+
+/// Page y up inside the path, converted to SVG y down on the page.
+fn laser_path_centroid_svg(svg: &str, path: &[Point]) -> Result<Point, String> {
+    let height = laser_page_height(svg)?;
+    let (sx, sy) = path.iter().fold((0.0, 0.0), |(x, y), p| (x + p.x, y + p.y));
+    let n = path.len() as f64;
+    Ok(Point::new(sx / n, height - sy / n))
+}
+
+fn path_bbox_area(path: &[Point]) -> f64 {
+    let mut min = Point::new(f64::INFINITY, f64::INFINITY);
+    let mut max = Point::new(f64::NEG_INFINITY, f64::NEG_INFINITY);
+    for p in path {
+        min.x = min.x.min(p.x);
+        min.y = min.y.min(p.y);
+        max.x = max.x.max(p.x);
+        max.y = max.y.max(p.y);
+    }
+    (max.x - min.x) * (max.y - min.y)
 }
 
 #[test]
@@ -137,6 +196,10 @@ fn stencil_cut_svg_centroid_matches_top_copper_for_pad_one() -> T {
         .copied()
         .ok_or_else(|| format!("copper flashes {found:?}, expected pad 1 at {one:?}"))?;
     let svg = stencil_cut_svg(&s.project, Layer::Front, &StencilOptions::default())?;
+    assert!(
+        svg.contains("scale(1,-1)"),
+        "stencil cut is drawn y down: {svg}"
+    );
     let open = opening_centroid(&svg)?;
     assert!(
         near(open, Point::new(flash_one.0, flash_one.1)),
@@ -147,8 +210,17 @@ fn stencil_cut_svg_centroid_matches_top_copper_for_pad_one() -> T {
 }
 
 #[test]
-fn laser_board_cut_svg_keeps_board_outline_y_up() -> T {
-    let s = skewed_sample()?;
+fn laser_board_cut_svg_places_an_off_centre_cutout_by_pad_one_in_the_north_west() -> T {
+    let mut s = skewed_sample()?;
+    let fp = s.project.footprint(11).ok_or("no footprint")?;
+    let one = fp.pad_position("1").ok_or("no pad 1")?;
+    let two = fp.pad_position("2").ok_or("no pad 2")?;
+    let cutout_center = Point::new(one.x - 1.5, one.y + 0.75);
+    s.project
+        .board
+        .cutouts
+        .push(Cutout::circle(50, cutout_center, 0.6));
+    s.project.validate().map_err(|e| e.to_string())?;
     let svg = laser_board_cut_svg(
         &s.project,
         &LaserBoardCutOptions {
@@ -156,39 +228,47 @@ fn laser_board_cut_svg_keeps_board_outline_y_up() -> T {
             margin_mm: 1.0,
         },
     )?;
-    let d = svg
-        .split("d=\"")
+    assert!(
+        svg.contains("translate(0,") && svg.contains("scale(1,-1)"),
+        "board cut paths are drawn y down: {svg}"
+    );
+    let paths = laser_cut_paths(&svg)?;
+    let height = laser_page_height(&svg)?;
+    let width = svg
+        .split("width=\"")
         .nth(1)
-        .and_then(|t| t.split('"').next())
-        .ok_or("board cut path missing")?;
-    let mut pts = Vec::new();
-    let mut parts = d.split_whitespace();
-    while let Some(cmd) = parts.next() {
-        if cmd == "M" || cmd == "L" {
-            let x: f64 = parts
-                .next()
-                .ok_or("path coordinate missing")?
-                .parse()
-                .map_err(|_| "path x is not a number")?;
-            let y: f64 = parts
-                .next()
-                .ok_or("path coordinate missing")?
-                .parse()
-                .map_err(|_| "path y is not a number")?;
-            pts.push(Point::new(x, y));
-        }
-    }
-    let min_y = pts.iter().map(|p| p.y).fold(f64::INFINITY, f64::min);
-    let max_y = pts.iter().map(|p| p.y).fold(f64::NEG_INFINITY, f64::max);
+        .and_then(|t| t.split("mm\"").next())
+        .ok_or("svg width missing")?
+        .parse::<f64>()
+        .map_err(|_| "svg width is not a number")?;
     assert!(
-        max_y > min_y,
-        "outline path should span y, got {pts:?} in {svg}"
+        paths.len() >= 2,
+        "expected outline and cutout paths, got {paths:?}"
     );
-    let fp = s.project.footprint(11).ok_or("no footprint")?;
-    let one = fp.pad_position("1").ok_or("no pad 1")?;
+    let mut by_area: Vec<(f64, &Vec<Point>)> =
+        paths.iter().map(|p| (path_bbox_area(p), p)).collect();
+    by_area.sort_by(|a, b| b.0.total_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+    let outline = by_area[0].1;
+    let cutout = by_area[1].1;
+    let cut_svg = laser_path_centroid_svg(&svg, cutout)?;
     assert!(
-        one.y > min_y && one.y < max_y,
-        "pad 1 at {one:?} should sit inside the board cut page vertically"
+        cut_svg.x < width / 2.0 && cut_svg.y < height / 2.0,
+        "cutout should sit in the north west of the page as opened in svg y down: {cut_svg:?} on {width}x{height}"
     );
+    let outline_svg = laser_path_centroid_svg(&svg, outline)?;
+    assert!(
+        outline_svg.y > cut_svg.y,
+        "outline should sit lower on the page than the north west cutout: outline {outline_svg:?}, cutout {cut_svg:?}"
+    );
+    assert!(
+        pad_one_is_north_west_of_pad_two(one, two),
+        "board pads keep pad 1 north west of pad 2: {one:?} vs {two:?}"
+    );
+    assert!(
+        cutout_center.x < s.project.board.width / 2.0
+            && cutout_center.y > s.project.board.height / 2.0,
+        "the cutout hugging pad 1 should sit in the north west of the board: {cutout_center:?}"
+    );
+    let _ = height;
     Ok(())
 }

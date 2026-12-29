@@ -3,14 +3,16 @@
 use super::super::*;
 use super::modifiers::screen_of;
 use super::support::*;
+use egui::{Color32, Pos2};
 use pcbcraft_doc::LibraryFootprint;
+use pcbcraft_io::{MeshLayers, PartKind, board_mesh};
 use pcbcraft_library::read_footprint;
 use serde_json::json;
 use std::f64::consts::FRAC_PI_2;
 
 const SKEWED: &str = "(footprint \"Skewed\" (layer \"F.Cu\") \
     (pad \"1\" smd rect (at -2 -1) (size 1 1) (layers \"F.Cu\" \"F.Mask\")) \
-    (pad \"2\" smd rect (at 2 1) (size 1 1) (layers \"F.Cu\" \"F.Mask\")))";
+    (pad \"2\" smd rect (at 2 1) (size 2 2) (layers \"F.Cu\" \"F.Mask\")))";
 
 fn assign_skewed_to_r1(app: &mut App) -> Result<(), String> {
     let definition = read_footprint(SKEWED).map_err(|e| e.to_string())?;
@@ -36,8 +38,67 @@ fn assign_skewed_to_r1(app: &mut App) -> Result<(), String> {
     Ok(())
 }
 
-fn north_west_screen(one: egui::Pos2, two: egui::Pos2) -> bool {
+fn north_west_screen(one: Pos2, two: Pos2) -> bool {
     one.x < two.x && one.y < two.y
+}
+
+fn shape_centroid(points: &[Pos2]) -> Pos2 {
+    let n = points.len() as f32;
+    let (sx, sy) = points
+        .iter()
+        .fold((0.0f32, 0.0f32), |(x, y), p| (x + p.x, y + p.y));
+    Pos2::new(sx / n, sy / n)
+}
+
+fn filled_copper_centroid_near(shape: &egui::Shape, copper: Color32, near: Pos2) -> Option<Pos2> {
+    let near_point = |points: &[Pos2]| -> Option<Pos2> {
+        let c = shape_centroid(points);
+        (c.distance(near) < 24.0).then_some(c)
+    };
+    match shape {
+        egui::Shape::Path(path)
+            if path.closed
+                && matches!(path.fill, egui::epaint::ColorMode::Solid(c) if c == copper) =>
+        {
+            near_point(&path.points)
+        }
+        egui::Shape::Mesh(mesh) => mesh
+            .vertices
+            .first()
+            .filter(|_| mesh.vertices.iter().all(|v| v.color == copper))
+            .map(|_| {
+                let pts: Vec<Pos2> = mesh.vertices.iter().map(|v| v.pos).collect();
+                shape_centroid(&pts)
+            })
+            .filter(|c| c.distance(near) < 24.0),
+        egui::Shape::Vec(inner) => inner
+            .iter()
+            .find_map(|child| filled_copper_centroid_near(child, copper, near)),
+        _ => None,
+    }
+}
+
+fn layout_pad_centroids(
+    output: &egui::FullOutput,
+    app: &App,
+    near_one: Pos2,
+    near_two: Pos2,
+) -> Result<(Pos2, Pos2), String> {
+    let copper = app.pcb.art().top_copper;
+    let mut one = None;
+    let mut two = None;
+    for clipped in &output.shapes {
+        if let Some(c) = filled_copper_centroid_near(&clipped.shape, copper, near_one) {
+            one = Some(c);
+        }
+        if let Some(c) = filled_copper_centroid_near(&clipped.shape, copper, near_two) {
+            two = Some(c);
+        }
+    }
+    Ok((
+        one.ok_or("pad 1 copper was not painted near its board position")?,
+        two.ok_or("pad 2 copper was not painted near its board position")?,
+    ))
 }
 
 #[test]
@@ -67,11 +128,13 @@ fn a_newcomer_sees_pin_one_in_the_same_corner_in_the_preview_and_on_the_board() 
     for _ in 0..3 {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
-    let on_board_one = screen_of(&app, one);
-    let on_board_two = screen_of(&app, two);
+    let hint_one = screen_of(&app, one);
+    let hint_two = screen_of(&app, two);
+    let layout_output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let (drawn_one, drawn_two) = layout_pad_centroids(&layout_output, &app, hint_one, hint_two)?;
     assert!(
-        north_west_screen(on_board_one, on_board_two),
-        "on Layout pad 1 should be north west of pad 2: {on_board_one:?} vs {on_board_two:?}"
+        north_west_screen(drawn_one, drawn_two),
+        "on Layout pad 1 should be painted north west of pad 2: {drawn_one:?} vs {drawn_two:?}"
     );
     app.change_tab(Tab::Board3d);
     for _ in 0..4 {
@@ -84,6 +147,38 @@ fn a_newcomer_sees_pin_one_in_the_same_corner_in_the_preview_and_on_the_board() 
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
     let rect = app.view3d.rect;
+    let mesh = board_mesh(&app.project, MeshLayers::default())?;
+    let copper = mesh
+        .parts
+        .iter()
+        .find(|p| p.kind == PartKind::CopperTop)
+        .ok_or("top copper should be in the board mesh")?;
+    let mesh_centroid = |target: pcbcraft_geom::Point| -> Result<pcbcraft_geom::Point, String> {
+        let mut sum = [0.0, 0.0];
+        let mut n = 0usize;
+        for pos in &copper.positions {
+            let dx = pos[0] - target.x;
+            let dy = pos[1] - target.y;
+            if dx * dx + dy * dy < 2.25 {
+                sum[0] += pos[0];
+                sum[1] += pos[1];
+                n += 1;
+            }
+        }
+        if n < 8 {
+            return Err(format!("not enough copper vertices near {target:?}"));
+        }
+        Ok(pcbcraft_geom::Point::new(
+            sum[0] / n as f64,
+            sum[1] / n as f64,
+        ))
+    };
+    let mesh_one = mesh_centroid(one)?;
+    let mesh_two = mesh_centroid(two)?;
+    assert!(
+        mesh_one.x < mesh_two.x && mesh_one.y > mesh_two.y,
+        "mesh copper should keep pad 1 north west of pad 2: {mesh_one:?} vs {mesh_two:?}"
+    );
     let (top_one, _) = app
         .view3d
         .project_point(rect, [one.x, one.y, 0.0])
@@ -92,38 +187,43 @@ fn a_newcomer_sees_pin_one_in_the_same_corner_in_the_preview_and_on_the_board() 
         .view3d
         .project_point(rect, [two.x, two.y, 0.0])
         .ok_or("pad 2 should show in the 3D top view")?;
+    let halo_one = crate::board3d::copper_halo_pixels(&app.view3d, &mesh, rect, top_one);
+    let halo_two = crate::board3d::copper_halo_pixels(&app.view3d, &mesh, rect, top_two);
     assert!(
-        north_west_screen(top_one, top_two),
-        "in 3D top view pad 1 should be north west of pad 2: {top_one:?} vs {top_two:?}"
+        halo_one > 0 && halo_two > halo_one * 2,
+        "drawn 3D copper under pad 2 should cover more pixels than pad 1: {halo_one} vs {halo_two}"
     );
     let def = read_footprint(SKEWED).map_err(|e| e.to_string())?;
-    let paths = crate::library::library_geometry_paths(None, Some(&def), 1);
-    let (center, extent) = crate::library::library_paths_extent(&paths);
-    let n = 160.0_f64;
-    let scale = ((n - 20.0) / extent.x.max(extent.y)).min(120.0);
-    let to_px = |p: pcbcraft_geom::Point| {
-        pcbcraft_geom::Point::new(
-            (p.x - center.x) * scale + n / 2.0,
-            (p.y - center.y) * scale + n / 2.0,
-        )
-    };
-    let pad1 = def
-        .pads
-        .iter()
-        .find(|p| p.number == "1")
-        .map(|p| p.position)
-        .ok_or("pad 1 in the footprint file")?;
-    let pad2 = def
-        .pads
-        .iter()
-        .find(|p| p.number == "2")
-        .map(|p| p.position)
-        .ok_or("pad 2 in the footprint file")?;
-    let preview_one = to_px(pad1);
-    let preview_two = to_px(pad2);
+    let image =
+        crate::library_dock::footprint_image(&def, Color32::WHITE, Color32::GRAY, Color32::BLACK);
+    let w = image.width();
+    let mut left = Vec::new();
+    let mut right = Vec::new();
+    for row in 0..image.height() {
+        for col in 0..w {
+            let px = image[(col, row)];
+            if px != Color32::WHITE {
+                continue;
+            }
+            let p = Pos2::new(col as f32, row as f32);
+            if col < w / 2 {
+                left.push(p);
+            } else {
+                right.push(p);
+            }
+        }
+    }
+    let c1 = shape_centroid(&left);
+    let c2 = shape_centroid(&right);
     assert!(
-        preview_one.x < preview_two.x && preview_one.y < preview_two.y,
-        "the footprint preview should keep pad 1 top left: {preview_one:?} vs {preview_two:?}"
+        north_west_screen(c1, c2),
+        "the footprint preview should paint pad 1 north west of pad 2: {c1:?} vs {c2:?}"
+    );
+    assert!(
+        left.len() * 2 < right.len(),
+        "pad 2 is twice as large as pad 1 in the footprint file: {} vs {} pixels",
+        left.len(),
+        right.len()
     );
     Ok(())
 }
