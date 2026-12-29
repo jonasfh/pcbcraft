@@ -1238,7 +1238,8 @@ mod tests {
         );
         let svg = raster_svg(&p, &opts)?;
         assert!(
-            svg.contains("fill=\"white\" stroke=\"none\""),
+            svg.lines()
+                .any(|line| { line.starts_with("<path") && line.contains("fill=\"white\"") }),
             "SVG clearance voids use white filled paths, not only the sheet background"
         );
         Ok(())
