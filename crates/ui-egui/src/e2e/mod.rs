@@ -44,6 +44,7 @@ mod export;
 mod export_packages;
 
 mod a_newcomer_types_a_rise_time_in_nanoseconds;
+mod bipolar_cards;
 mod fiber_laser;
 mod files_home;
 mod files_shape;
@@ -88,6 +89,7 @@ mod parts_table;
 mod passive_cards;
 mod pick_covered;
 mod pin_map;
+mod plot_viewer_layout;
 mod plugins_panel;
 mod pnp_machine;
 mod polar_cap_cards;
