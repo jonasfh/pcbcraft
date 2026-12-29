@@ -4252,17 +4252,20 @@ impl App {
     }
     /// Shared side or top panel frame for the app bar and dock chrome.
     fn dock_frame(style: &egui::Style) -> egui::Frame {
-        egui::Frame::side_top_panel(style).inner_margin(egui::Margin::symmetric(16, 12))
+        egui::Frame::side_top_panel(style).inner_margin(egui::Margin::symmetric(
+            theme::SPACE[3] as i8,
+            theme::SPACE[1] as i8,
+        ))
     }
     /// The smallest side of any control a pointer must hit (WCAG 2.5.8).
     const MIN_TARGET: f32 = targets::MIN_TARGET;
-    const APP_BAR_HEIGHT: f32 = 34.0;
+    pub(crate) const APP_BAR_HEIGHT: f32 = theme::MENU_BAR_HEIGHT;
     /// Left edge shared by the tab row, the tool strip and the page content.
     const PAGE_GUTTER: f32 = 28.0;
-    /// Top app bar: brand control, File, Edit, View and Help menus, optional presence.
+    /// Top menu bar: brand control, File, Edit, View and Help menus, optional presence.
     fn header(&mut self, ui: &mut egui::Ui) {
         egui::Panel::top("app-bar")
-            .exact_size(Self::APP_BAR_HEIGHT)
+            .exact_size(theme::MENU_BAR_HEIGHT)
             .frame(Self::dock_frame(ui.style()))
             .show(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
