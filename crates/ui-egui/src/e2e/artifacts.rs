@@ -499,6 +499,11 @@ fn a_newcomer_opens_their_factory_zip_and_hides_a_layer() -> Result<(), String> 
         front_expected.flash_count > 0,
         "front copper should include flashes to draw"
     );
+    assert_eq!(
+        app.plot_viewer.layer_flash_count("pcb-F.Cu.gbr"),
+        front_expected.flash_count,
+        "the loaded viewer should match the folder flash count for front copper"
+    );
     let catalog = pcbcraft_text::Catalog::english();
     for ap in &front_expected.apertures {
         let row = aperture_table_row(ap);
