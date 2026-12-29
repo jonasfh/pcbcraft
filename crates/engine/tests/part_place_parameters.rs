@@ -62,22 +62,16 @@ fn placing_the_same_part_again_keeps_fields_from_part_save() -> Result<(), Strin
         power_w: 0.125,
     };
     let part = generate_isolated_network(isolated_pinouts()[0], &ratings)?;
-    let place = || {
-        s.execute(
-            "part.place",
-            json!({
-                "target": "schematic",
-                "position": {"x": 20.0, "y": 20.0},
-                "symbol": part.symbol,
-                "footprint": part.footprint,
-                "value": part.symbol.value,
-                "parameters": part.parameters,
-            }),
-            None,
-        )
-        .map_err(|e| e.to_string())
-    };
-    place()?;
+    let place_payload = json!({
+        "target": "schematic",
+        "position": {"x": 20.0, "y": 20.0},
+        "symbol": part.symbol,
+        "footprint": part.footprint,
+        "value": part.symbol.value,
+        "parameters": part.parameters,
+    });
+    s.execute("part.place", place_payload.clone(), None)
+        .map_err(|e| e.to_string())?;
     let id = s
         .project
         .components
@@ -98,7 +92,8 @@ fn placing_the_same_part_again_keeps_fields_from_part_save() -> Result<(), Strin
     .map_err(|e| e.to_string())?;
     s.execute("part.save", json!({"id": id, "target": "project"}), None)
         .map_err(|e| e.to_string())?;
-    place()?;
+    s.execute("part.place", place_payload, None)
+        .map_err(|e| e.to_string())?;
     let sidecar = s
         .project
         .library
