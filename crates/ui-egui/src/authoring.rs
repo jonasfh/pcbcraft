@@ -796,13 +796,19 @@ fn dist_segment(pos: Point, a: Point, b: Point) -> f64 {
 }
 
 impl App {
-    fn library_editor_click(&mut self, draft: &mut Draft, pos: Point, zoom: f32) {
+    fn library_editor_click(
+        &mut self,
+        draft: &mut Draft,
+        pos: Point,
+        zoom: f32,
+        ctx: &egui::Context,
+    ) {
         let at = canvas::snap(pos);
         let tool = self.library.editor.tool;
         match tool {
             LibraryTool::Select => {
                 let pick = self.library_pick_at(draft, pos, zoom);
-                self.library_set_canvas_pick(pick);
+                self.library_set_canvas_pick(pick, ctx);
                 self.library.editor.reset_draw();
             }
             LibraryTool::Pin => {
@@ -1049,7 +1055,7 @@ impl App {
         None
     }
 
-    fn library_set_canvas_pick(&mut self, pick: Option<LibraryPick>) {
+    fn library_set_canvas_pick(&mut self, pick: Option<LibraryPick>, ctx: &egui::Context) {
         if self.library.editor.pick == pick {
             return;
         }
@@ -1064,6 +1070,9 @@ impl App {
                 LibraryFormRow::FootprintGraphic(i)
             }
         });
+        if self.library.editor.form_reveal.is_some() {
+            ctx.request_repaint();
+        }
     }
 
     fn library_move_pick(draft: &mut Draft, pick: LibraryPick, pos: Point) {
@@ -1345,7 +1354,7 @@ impl App {
                 && let Some(pick) = self.library.editor.pick
             {
                 Self::library_delete_pick(draft, pick);
-                self.library_set_canvas_pick(None);
+                self.library_set_canvas_pick(None, ui.ctx());
             }
             if self.single_key_shortcuts_enabled()
                 && ui.input(|i| i.key_pressed(egui::Key::R))
@@ -1362,7 +1371,7 @@ impl App {
             let pick = self
                 .library_pick_at(draft, pos, camera.zoom)
                 .or(self.library.editor.pick);
-            self.library_set_canvas_pick(pick);
+            self.library_set_canvas_pick(pick, ui.ctx());
             if let Some(pick) = pick
                 && Self::library_pick_draggable(pick)
                 && let Some(anchor) = Self::library_pick_position(draft, pick)
@@ -1385,14 +1394,14 @@ impl App {
             && let Some(pos) = cursor
             && self.library.editor.tool != LibraryTool::Select
         {
-            self.library_editor_click(draft, pos, camera.zoom);
+            self.library_editor_click(draft, pos, camera.zoom, ui.ctx());
         }
         if response.clicked()
             && self.library.editor.tool == LibraryTool::Select
             && let Some(pos) = cursor
         {
             let pick = self.library_pick_at(draft, pos, camera.zoom);
-            self.library_set_canvas_pick(pick);
+            self.library_set_canvas_pick(pick, ui.ctx());
             self.library.editor.reset_draw();
         }
         painter.rect_filled(response.rect, 6.0, self.surface());
@@ -2048,6 +2057,8 @@ impl App {
             return;
         };
         let mut save = None;
+        let form_reveal = self.library.editor.form_reveal.take();
+        let canvas_pick = self.library.editor.pick;
         ui.label(t!(
             "library.library_editor.dimensions_are_millimetres_angles_are"
         ));
@@ -2150,8 +2161,6 @@ impl App {
                     ));
                 }
                 let mut remove = None;
-                let form_reveal = self.library.editor.form_reveal;
-                let canvas_pick = self.library.editor.pick;
                 let pin_highlight = Color32::from_rgb(255, 214, 102);
                 for (i, pin) in def.pins.iter_mut().enumerate().take(64) {
                     let reveal = form_reveal == Some(LibraryFormRow::Pin(i));
@@ -2326,8 +2335,6 @@ impl App {
                     def.pads.push(new_pad(&n.to_string(), 0.0));
                 }
                 let mut remove = None;
-                let form_reveal = self.library.editor.form_reveal;
-                let canvas_pick = self.library.editor.pick;
                 let pad_highlight = Color32::from_rgb(255, 214, 102);
                 for (i, pad) in def.pads.iter_mut().enumerate().take(PAD_LIST_LIMIT) {
                     let reveal = form_reveal == Some(LibraryFormRow::Pad(i));
@@ -2470,7 +2477,6 @@ impl App {
                 self.library_editor_canvas(ui, &mut draft);
             });
         });
-        self.library.editor.form_reveal = None;
         self.library.editor.draft = Some(draft);
         if let Some((command, mut params)) = save {
             if let Some(notice) = &self.library.editor.notice {

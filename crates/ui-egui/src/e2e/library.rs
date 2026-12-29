@@ -941,10 +941,10 @@ fn a_newcomer_draws_library_shapes_with_rubber_band_preview() -> Result<(), Stri
         "the second click commits the line"
     );
     authoring::tests::tap(&ctx, &mut app, "Draw circle")?;
-    authoring::tests::library_world_click(&ctx, &mut app, Point::new(0.0, -3.0))?;
     let hover_baseline =
         authoring::tests::library_world_hover(&ctx, &mut app, Point::new(0.0, -3.0))?;
     let baseline = authoring::tests::library_canvas_circle_strokes(&app, &hover_baseline)?;
+    authoring::tests::library_world_click(&ctx, &mut app, Point::new(0.0, -3.0))?;
     let hover_preview =
         authoring::tests::library_world_hover(&ctx, &mut app, Point::new(2.0, -3.0))?;
     let preview = authoring::tests::library_canvas_circle_strokes(&app, &hover_preview)?;
@@ -963,11 +963,11 @@ fn a_newcomer_draws_library_shapes_with_rubber_band_preview() -> Result<(), Stri
         "two clicks commit a circle"
     );
     authoring::tests::tap(&ctx, &mut app, "Draw arc")?;
+    let hover_baseline =
+        authoring::tests::library_world_hover(&ctx, &mut app, Point::new(-3.0, 1.0))?;
+    let baseline = authoring::tests::library_canvas_open_paths(&app, &hover_baseline)?;
     authoring::tests::library_world_click(&ctx, &mut app, Point::new(-3.0, 1.0))?;
     authoring::tests::library_world_click(&ctx, &mut app, Point::new(-1.0, 2.0))?;
-    let hover_baseline =
-        authoring::tests::library_world_hover(&ctx, &mut app, Point::new(-1.0, 2.0))?;
-    let baseline = authoring::tests::library_canvas_open_paths(&app, &hover_baseline)?;
     let hover_preview =
         authoring::tests::library_world_hover(&ctx, &mut app, Point::new(1.0, 1.0))?;
     let preview = authoring::tests::library_canvas_open_paths(&app, &hover_preview)?;
@@ -982,10 +982,10 @@ fn a_newcomer_draws_library_shapes_with_rubber_band_preview() -> Result<(), Stri
         "three clicks commit an arc"
     );
     authoring::tests::tap(&ctx, &mut app, "Draw polyline")?;
-    authoring::tests::library_world_click(&ctx, &mut app, Point::new(0.0, 3.0))?;
     let hover_baseline =
         authoring::tests::library_world_hover(&ctx, &mut app, Point::new(0.0, 3.0))?;
     let baseline = authoring::tests::library_canvas_open_paths(&app, &hover_baseline)?;
+    authoring::tests::library_world_click(&ctx, &mut app, Point::new(0.0, 3.0))?;
     let hover_preview =
         authoring::tests::library_world_hover(&ctx, &mut app, Point::new(2.0, 4.0))?;
     let preview = authoring::tests::library_canvas_open_paths(&app, &hover_preview)?;
