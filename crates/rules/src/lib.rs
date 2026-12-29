@@ -187,6 +187,8 @@ pub const CHECK_CODES: &[(&str, &str)] = &[
     ("parallel_crosstalk", "warning"),
     ("net_electrically_long", "warning"),
     ("testpoint_coverage", "warning"),
+    ("peripheral_instance_conflict", "error"),
+    ("missing_companion", "warning"),
     ("acute_angle", "warning"),
     ("track_radius", "error"),
     ("probe_out_of_range", "warning"),
@@ -1604,6 +1606,10 @@ pub fn erc(project: &Project) -> Vec<Finding> {
     }
     result.extend(decoupling::missing_decoupling(project));
     result.extend(esd_device_far_findings(project));
+    // Rules stored on the project. The built-in interface checks are not part of the live checks.
+    if !project.companion_rules.is_empty() {
+        result.extend(companion::project_rule_findings(project));
+    }
     for net in &project.nets {
         let open_count = project
             .components
