@@ -369,8 +369,9 @@ impl App {
         ui: &mut egui::Ui,
         surface: LibrarySourcesSurface,
     ) {
-        let hide_add = surface == LibrarySourcesSurface::Preferences
-            && (self.browser || self.host.takes_bytes());
+        let hide_add = (surface == LibrarySourcesSurface::Page && self.browser)
+            || (surface == LibrarySourcesSurface::Preferences
+                && (self.browser || self.host.takes_bytes()));
         if !hide_add
             && primary_button(
                 ui,
