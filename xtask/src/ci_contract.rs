@@ -11,6 +11,7 @@
 //! - .github/workflows/release.yml
 //! - .github/workflows/build-dist.yml
 //! - docs/ci.md
+//! - rust-toolchain.toml
 //!
 //! # Do not
 //! - Pull in a YAML parser; use the same line-based style as the workflow lint.
@@ -22,6 +23,7 @@ const NIGHTLY_WORKFLOW: &str = ".github/workflows/nightly.yml";
 const RELEASE_WORKFLOW: &str = ".github/workflows/release.yml";
 const DIST_WORKFLOW: &str = ".github/workflows/build-dist.yml";
 const CI_DOC: &str = "docs/ci.md";
+const LOCAL_TOOLCHAIN: &str = "rust-toolchain.toml";
 
 /// Runs the pipeline contract against the repository root.
 pub fn check(root: &Path) -> Result<(), String> {
@@ -48,8 +50,11 @@ pub fn check(root: &Path) -> Result<(), String> {
     nightly_packages(&nightly_yml)?;
     nightly_screenshots(&nightly_yml)?;
     draft_tag_release(&release_yml)?;
+    local_toolchain_lists_clippy(root)?;
 
-    println!("ci-contract: gate, nightly packages, screenshots and draft release match docs");
+    println!(
+        "ci-contract: gate, nightly packages, screenshots, draft release and local toolchain match docs"
+    );
     Ok(())
 }
 
@@ -91,7 +96,7 @@ fn xtask_commands(text: &str) -> BTreeSet<String> {
                     commands.insert(name);
                 }
             }
-            tail = if rest.is_empty() { "" } else { &rest[1..] };
+            tail = rest;
         }
     }
     commands
@@ -134,6 +139,33 @@ fn nightly_screenshots(nightly_yml: &str) -> Result<(), String> {
     } else {
         Err(format!(
             "{NIGHTLY_WORKFLOW} must capture UI screenshots and upload them (capture={captures}, upload={uploads})"
+        ))
+    }
+}
+
+fn toolchain_text_lists_clippy(toolchain: &str) -> bool {
+    toolchain.lines().any(|line| {
+        let compact: String = line.split_whitespace().collect();
+        compact.contains("clippy")
+    })
+}
+
+/// `rust-toolchain.toml` must list Clippy when CI installs it and docs say locals get the same lints.
+fn local_toolchain_lists_clippy(root: &Path) -> Result<(), String> {
+    let ci_yml = read(root, GATE_WORKFLOW)?;
+    if !ci_yml.contains("components: clippy") {
+        return Ok(());
+    }
+    let ci_doc = read(root, CI_DOC)?;
+    if !ci_doc.contains("Clippy") && !ci_doc.contains("clippy") {
+        return Ok(());
+    }
+    let toolchain = read(root, LOCAL_TOOLCHAIN)?;
+    if toolchain_text_lists_clippy(&toolchain) {
+        Ok(())
+    } else {
+        Err(format!(
+            "{LOCAL_TOOLCHAIN} must list components that include clippy so rustup matches CI (docs/ci.md and {GATE_WORKFLOW})"
         ))
     }
 }
@@ -191,5 +223,34 @@ mod tests {
         assert!(draft_tag_release(bad).is_err());
         let good = "gh release create v1 --draft --verify-tag\n";
         assert!(draft_tag_release(good).is_ok());
+    }
+
+    #[test]
+    fn a_multi_byte_character_after_the_command_is_scanned() {
+        let text = "note cargo xtask \u{00a3} padding cargo xtask lint\n";
+        let commands = xtask_commands(text);
+        assert!(commands.contains("lint"), "{commands:?}");
+    }
+
+    #[test]
+    fn changeset_subcommands_are_still_recognized() {
+        let text = "run: cargo xtask changeset require\nrun: cargo xtask changeset check\n";
+        let commands = xtask_commands(text);
+        assert!(commands.contains("changeset require"));
+        assert!(commands.contains("changeset check"));
+    }
+
+    #[test]
+    fn local_toolchain_must_list_clippy_when_docs_and_ci_do() -> Result<(), String> {
+        let root = fixture_root();
+        local_toolchain_lists_clippy(&root)
+    }
+
+    #[test]
+    fn toolchain_text_detects_clippy_component() {
+        let with = "[toolchain]\nchannel = \"1.99.1\"\ncomponents = [\"clippy\"]\n";
+        let without = "[toolchain]\nchannel = \"1.99.1\"\n";
+        assert!(toolchain_text_lists_clippy(with));
+        assert!(!toolchain_text_lists_clippy(without));
     }
 }

@@ -150,13 +150,16 @@ fn the_fabrication_outline_follows_the_turned_package_body() -> Result<(), Strin
 }
 
 #[test]
-fn a_part_file_without_a_datasheet_url_is_refused() {
+fn a_part_file_without_a_datasheet_url_is_refused() -> Result<(), String> {
     let text = include_str!("../data/parts/pic12f675.toml").replace(
         "url = \"https://ww1.microchip.com/downloads/en/devicedoc/41190g.pdf\"",
         "url = \"\"",
     );
-    let said = parse_part_file(&text).err().unwrap_or_default();
-    assert!(said.contains("datasheet url"), "got {said:?}");
+    let Err(said) = parse_part_file(&text) else {
+        return Err("empty datasheet url must be refused".into());
+    };
+    assert!(said.contains("datasheet url"), "message names url");
+    Ok(())
 }
 
 /// Pads must turn counterclockwise in fabrication coordinates (+y up), or the

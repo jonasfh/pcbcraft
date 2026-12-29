@@ -432,6 +432,22 @@ pub fn plural_category(tag: &str, count: u64) -> Category {
     }
 }
 
+/// User-visible text for a counted message: `{base}.{suffix}` with placeholders.
+///
+/// # Rules
+/// `suffix` comes from [`plural_category`] for `catalog.number_tag()` and
+/// `count`. Plot viewer, reference image and other screens build plurals
+/// through this helper so tests can drive counts 1 and 2 without naming
+/// `.one` or `.other` in the test.
+///
+/// # Dependencies
+/// - `crates/text/strings/en.json` supplies the one and other plural suffix keys.
+pub fn plural_format(catalog: &Catalog, base: &str, count: u64, args: &[(&str, &str)]) -> String {
+    let suffix = plural_category(catalog.number_tag(), count).suffix();
+    let key = format!("{base}.{suffix}");
+    catalog.format(&key, args)
+}
+
 /// The categories a language uses, so a file can be checked against them.
 /// Derived from [`plural_category`] over a spread of counts that reaches
 /// every branch. `other` is always included: CLDR keeps it for fractions.
@@ -942,6 +958,37 @@ mod tests {
             french.missing_keys().is_empty(),
             "fr.txt defines every key, so nothing falls back"
         );
+    }
+
+    #[test]
+    fn place_by_rule_and_mixed_line_keys_ship_in_de_es_and_fr() {
+        let keys = [
+            "board.inspector.place_by_rule",
+            "board.inspector.place_by_rule.tip",
+            "board.inspector.place_by_rule.none",
+            "board.inspector.place_by_rule.done",
+            "mixed_line.net_sentence",
+            "library.collection_browser.choose_an_entry_to_preview.tip",
+        ];
+        let english = Catalog::english();
+        for (tag, body) in [("de", GERMAN_DE), ("es", SPANISH_ES), ("fr", FRENCH_FR)] {
+            let locale = Catalog::english().with_language(tag, body);
+            for key in keys {
+                locale.get(key);
+            }
+            let missing = locale.missing_keys();
+            for key in keys {
+                assert!(
+                    !missing.iter().any(|m| m == key),
+                    "{tag}.txt should define {key}"
+                );
+                assert_eq!(
+                    placeholders(&english.get(key)),
+                    placeholders(&locale.get(key)),
+                    "{tag} keeps placeholders for {key}"
+                );
+            }
+        }
     }
 
     #[test]
@@ -1544,7 +1591,7 @@ mod area_tests {
     }
 
     #[test]
-    fn converted_ui_plurals_show_one_and_two_items_in_english() {
+    fn converted_ui_plurals_show_one_and_two_items_in_english() -> Result<(), String> {
         let english = Catalog::english();
         assert_eq!(english.plural("library.browser.set_len.parts", 1), "1 part");
         assert_eq!(
@@ -1552,47 +1599,75 @@ mod area_tests {
             "2 parts"
         );
         assert_eq!(
-            english.format(
-                "manufacture.plot_viewer.loaded.one",
+            plural_format(
+                &english,
+                "manufacture.plot_viewer.loaded",
+                1,
                 &[("count", "1"), ("folder", "tmp")]
             ),
             "Loaded 1 layer file from tmp"
         );
         assert_eq!(
-            english.format(
-                "manufacture.plot_viewer.loaded.other",
+            plural_format(
+                &english,
+                "manufacture.plot_viewer.loaded",
+                2,
                 &[("count", "2"), ("folder", "tmp")]
             ),
             "Loaded 2 layer files from tmp"
         );
         assert_eq!(
-            english.format(
-                "manufacture.plot_viewer.drill_tool.one",
-                &[("tool", "1"), ("diameter", "0.500"), ("count", "1")]
+            plural_format(
+                &english,
+                "manufacture.plot_viewer.drill_tool",
+                1,
+                &[("tool", "1"), ("diameter", "0.500"), ("count", "1"),]
             ),
             "T1 · 0.500 mm · 1 hit"
         );
         assert_eq!(
-            english.format(
-                "manufacture.plot_viewer.drill_tool.other",
-                &[("tool", "1"), ("diameter", "0.500"), ("count", "2")]
+            plural_format(
+                &english,
+                "manufacture.plot_viewer.drill_tool",
+                2,
+                &[("tool", "1"), ("diameter", "0.500"), ("count", "2"),]
             ),
             "T1 · 0.500 mm · 2 hits"
         );
         assert_eq!(
-            english.format(
-                "settings.reference_image.traced.one",
+            plural_format(
+                &english,
+                "settings.reference_image.traced",
+                1,
                 &[("count", "1"), ("target", "Front silk")]
             ),
             "Traced 1 outline to Front silk"
         );
         assert_eq!(
-            english.format(
-                "settings.reference_image.traced.other",
+            plural_format(
+                &english,
+                "settings.reference_image.traced",
+                2,
                 &[("count", "2"), ("target", "Front silk")]
             ),
             "Traced 2 outlines to Front silk"
         );
+        let ui_src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../ui-egui/src");
+        let plot =
+            std::fs::read_to_string(ui_src.join("plot_viewer.rs")).map_err(|e| e.to_string())?;
+        for hook in ["loaded_layers_message(", "drill_tool_message("] {
+            assert!(
+                plot.contains(hook),
+                "plot_viewer.rs must call {hook} for plural messages"
+            );
+        }
+        let reference = std::fs::read_to_string(ui_src.join("reference_panel.rs"))
+            .map_err(|e| e.to_string())?;
+        assert!(
+            reference.contains("traced_outline_message("),
+            "reference_panel.rs must call traced_outline_message for plural messages"
+        );
+        Ok(())
     }
 
     #[test]

@@ -6,11 +6,17 @@
 //!
 //! # Dependencies
 //! - crates/doc/src/lib.rs (`NetClass`, `ClassPairRule`)
-//! - crates/engine/src/lib.rs (`netclass.add`, `netclass.set`, `netclass.clearance`, `netclass.remove`, `netclass.assign`, `rules.class_pair_set`, `rules.class_pair_remove`)
+//! - crates/engine/src/lib.rs for `netclass.add`
+//! - crates/engine/src/lib.rs for `netclass.set`
+//! - crates/engine/src/lib.rs for `netclass.clearance`
+//! - crates/engine/src/lib.rs for `netclass.remove`
+//! - crates/engine/src/lib.rs for `netclass.assign`
+//! - crates/engine/src/lib.rs for `rules.class_pair_set`
+//! - crates/engine/src/lib.rs for `rules.class_pair_remove`
 //!
 //! # Do not
 //! - Offer a pair of one class with itself. The engine refuses it.
-use super::{NAME_WIDTH, SELECT_WIDTH, ghost, mm_spec, note, num, secondary};
+use super::{NAME_WIDTH, SELECT_WIDTH, control_width, ghost, mm_spec, note, num, secondary};
 use crate::ui_kit::card::card;
 use crate::ui_kit::chip::chip;
 use crate::ui_kit::empty_state::empty_state;
@@ -57,7 +63,8 @@ impl App {
     /// - Every number is its own engine command, so each edit is one undo step.
     ///
     /// # Dependencies
-    /// - crates/ui-egui/src/ui_kit/card.rs, chip.rs
+    /// - crates/ui-egui/src/ui_kit/card.rs
+    /// - crates/ui-egui/src/ui_kit/chip.rs
     ///
     /// # Do not
     /// - Hold a copy of a class; read it from the project each frame.
@@ -383,7 +390,8 @@ impl App {
                 a = a.min(classes.len() - 1);
                 b = b.min(classes.len() - 1);
                 let options: Vec<&str> = classes.iter().map(|(_, n)| n.as_str()).collect();
-                ui.horizontal(|ui| {
+                let stack_add = ui.available_width() < 520.0;
+                let add_row = |ui: &mut egui::Ui| {
                     select(
                         ui,
                         key_a,
@@ -391,7 +399,7 @@ impl App {
                         &options,
                         &t!("settings.project.pairs.first"),
                         &t!("settings.project.pairs.first.tip"),
-                        SELECT_WIDTH,
+                        control_width(ui, SELECT_WIDTH),
                     );
                     select(
                         ui,
@@ -400,7 +408,7 @@ impl App {
                         &options,
                         &t!("settings.project.pairs.second"),
                         &t!("settings.project.pairs.second.tip"),
-                        SELECT_WIDTH,
+                        control_width(ui, SELECT_WIDTH),
                     );
                     if let Some(v) = num(
                         ui,
@@ -424,7 +432,12 @@ impl App {
                             json!({"class_a": classes[a].0, "class_b": classes[b].0, "clearance": gap}),
                         );
                     }
-                });
+                };
+                if stack_add {
+                    ui.vertical(add_row);
+                } else {
+                    ui.horizontal(add_row);
+                }
                 ui.data_mut(|d| {
                     d.insert_temp(key_a, a);
                     d.insert_temp(key_b, b);

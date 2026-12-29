@@ -23,21 +23,21 @@ use crate::listing::{Category, Lifecycle, ListingSource, PartListing};
 /// Summary row for library search and the dock.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BuiltinPartListing {
-    /// Stable id within the file or catalog.
+    /// Part family id.
     pub id: String,
-    /// Maker of the part.
+    /// Manufacturer name from the cited file.
     pub manufacturer: String,
-    /// Maker part number.
+    /// Manufacturer part number.
     pub mpn: String,
-    /// One line about the part.
+    /// Short description for search.
     pub description: String,
-    /// Library dock kind chip the row sits under.
+    /// Library dock kind filter for this family.
     pub dock_category: String,
-    /// Extra search words.
+    /// Extra search keywords from the cited file.
     pub keywords: String,
-    /// Datasheet the tables were read from.
+    /// Datasheet URL copied from the cited file.
     pub datasheet_url: String,
-    /// Package choices in file order.
+    /// Human labels for each package variant.
     pub package_labels: Vec<String>,
 }
 
@@ -74,6 +74,7 @@ pub fn library_listings() -> Result<Vec<PartListing>, String> {
 fn part_listing(row: BuiltinPartListing) -> PartListing {
     let (category, source_category) = match row.dock_category.as_str() {
         "ic_regulator" => (Category::IcRegulator, "regulator"),
+        "ic_analog" => (Category::IcAnalog, "analog"),
         _ => (Category::IcMcu, "microcontroller"),
     };
     PartListing {

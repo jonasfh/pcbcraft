@@ -92,11 +92,31 @@ fn to220_pins_run_left_to_right() -> Result<(), String> {
 }
 
 #[test]
-fn a_regulator_part_file_without_a_datasheet_url_is_refused() {
+fn a_regulator_part_file_without_a_datasheet_url_is_refused() -> Result<(), String> {
     let text = include_str!("../data/parts/lm7805.toml").replace(
         "url = \"https://www.ti.com/lit/ds/symlink/lm340.pdf\"",
         "url = \"\"",
     );
-    let said = parse_part_file(&text).err().unwrap_or_default();
-    assert!(said.contains("datasheet url"), "got {said:?}");
+    let Err(said) = parse_part_file(&text) else {
+        return Err("empty datasheet url must be refused".into());
+    };
+    assert!(said.contains("datasheet url"), "message names url");
+    Ok(())
+}
+
+#[test]
+fn embedded_regulator_parts_follow_pic_families_in_the_catalog() -> Result<(), String> {
+    use pcbcraft_library::builtin_ids;
+    let ids: Vec<_> = builtin_ids().to_vec();
+    for part in ["lm7805", "lm1117-33", "lm317", "ap2112k-33"] {
+        assert!(ids.contains(&part), "catalog lists {part}");
+    }
+    for id in ["lm7805", "lm1117-33", "lm317", "ap2112k-33"] {
+        let file = load_builtin(id)?;
+        assert_eq!(
+            file.part.dock_category, "ic_regulator",
+            "{id} dock category"
+        );
+    }
+    Ok(())
 }

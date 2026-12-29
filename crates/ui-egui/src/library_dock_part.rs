@@ -1,4 +1,4 @@
-//! Cited built-in part rows in the Library dock (issue #992).
+//! Cited built-in part rows in the Library dock (PIC, regulators, op amps and comparators).
 //!
 //! # Rules
 //! - Rows come from embedded TOML under `crates/library/data/parts/`.
@@ -64,7 +64,8 @@ pub(crate) fn builtin_part_rows(query: &str) -> Vec<BuiltinPartRow> {
     for entry in list {
         let family = match entry.dock_category.as_str() {
             "ic_regulator" => "regulator ldo linear voltage",
-            _ => "microcontroller mcu",
+            "ic_analog" => "op amp operational amplifier comparator analog",
+            _ => "microcontroller mcu pic",
         };
         let hay = format!(
             "{} {} {} {} {family}",
@@ -217,15 +218,44 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_search_narrows_the_built_in_rows() {
-        let all: Vec<String> = builtin_part_rows("").into_iter().map(|r| r.id).collect();
-        for id in ["pic12f675", "lm7805", "ap2112k-33"] {
-            assert!(all.iter().any(|x| x == id), "{id} is listed: {all:?}");
+    fn an_empty_search_lists_every_embedded_cited_part() -> Result<(), String> {
+        let rows = builtin_part_rows("");
+        let ids: Vec<_> = rows.iter().map(|r| r.id.as_str()).collect();
+        let expected: Vec<_> = pcbcraft_library::builtin_ids().to_vec();
+        assert_eq!(ids, expected, "catalog order matches embedded ids");
+        for row in &rows {
+            let file = load_builtin(&row.id)?;
+            assert!(!file.package.is_empty(), "{} has a package", row.id);
+            for package in &file.package {
+                assert!(
+                    row.detail.contains(&package.label),
+                    "{} row names {}: {}",
+                    row.id,
+                    package.label,
+                    row.detail
+                );
+            }
         }
+        Ok(())
+    }
+
+    #[test]
+    fn a_search_narrows_the_built_in_rows() -> Result<(), String> {
         let found: Vec<String> = builtin_part_rows("7805")
             .into_iter()
             .map(|r| r.id)
             .collect();
-        assert_eq!(found, ["lm7805"]);
+        assert_eq!(found, vec!["lm7805".to_owned()]);
+        Ok(())
+    }
+
+    #[test]
+    fn typing_op_amp_finds_lm358() -> Result<(), String> {
+        let rows = builtin_part_rows("op amp");
+        assert!(
+            rows.iter().any(|r| r.mpn == "LM358"),
+            "an op amp query finds the dual op amp"
+        );
+        Ok(())
     }
 }

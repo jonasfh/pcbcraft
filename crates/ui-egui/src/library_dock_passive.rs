@@ -18,7 +18,7 @@
 //! # Dependencies
 //! - crates/library/src/passive_series.rs (`ESeries`, `PassiveKind`, `values_between`)
 //! - crates/library/src/passive_generator.rs (`generate_passive`)
-//! - crates/engine/src/authoring.rs (`part.place`)
+//! - crates/engine/src/authoring.rs for `part.place`
 //! - crates/ui-egui/src/library_dock.rs (`kind_allows`, `dock_sheet`, `with_sheet`)
 //!
 //! # Do not
@@ -33,7 +33,7 @@ use serde_json::json;
 pub(crate) const PACKAGES: [&str; 4] = ["0402", "0603", "0805", "1206"];
 
 /// The series the form offers, with the name shown on its chip.
-const SERIES: [(ESeries, &str); 4] = [
+pub(crate) const SERIES: [(ESeries, &str); 4] = [
     (ESeries::E6, "E6"),
     (ESeries::E12, "E12"),
     (ESeries::E24, "E24"),
