@@ -16,19 +16,11 @@ pub(super) fn seed_soic8_part_record(
 ) -> Result<Id, String> {
     let p = LandPatternParams {
         name: "SOIC8".into(),
-        description: String::new(),
-        keywords: String::new(),
         pitch: 1.27,
         pin_count: 8,
         body_length: 4.9,
         body_width: 3.9,
-        row_spacing: 0.0,
-        lead_width: 0.0,
-        pad_length: 0.0,
-        lead_diameter: 0.0,
-        grid_rows: 0,
-        grid_cols: 0,
-        thermal_size: 0.0,
+        ..Default::default()
     };
     let mut footprint = generate_footprint("soic", LandPatternDensity::Nominal, &p)?;
     if remove_pad_eight {
