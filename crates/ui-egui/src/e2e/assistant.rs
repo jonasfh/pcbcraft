@@ -966,6 +966,12 @@ fn standards_story_http() -> pcbcraft_assistant::HttpFn {
         if req.url.starts_with(STORY_KB_URL) {
             return mcp_retrieval_reply(req);
         }
+        // The model list asked for on connecting is not a chat turn and must not use one up.
+        if req.method == "GET" {
+            return Ok(HttpResponse::ok(
+                br#"{"data":[{"id":"small-model"}]}"#.to_vec(),
+            ));
+        }
         let n = chat_turn.fetch_add(1, Ordering::SeqCst);
         if n == 0 {
             return Ok(HttpResponse::ok(
