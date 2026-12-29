@@ -2989,7 +2989,13 @@ impl App {
             );
             for run in crate::track_runs::assemble(segs) {
                 let points: Vec<Pos2> = run.iter().map(|q| camera.screen(*q, rect)).collect();
-                painter.add(egui::Shape::line(points, stroke));
+                if *layer == Layer::Back {
+                    for shape in egui::Shape::dashed_line(&points, stroke, 4.0, 3.0) {
+                        painter.add(shape);
+                    }
+                } else {
+                    painter.add(egui::Shape::line(points, stroke));
+                }
             }
         }
         for t in &ordered {

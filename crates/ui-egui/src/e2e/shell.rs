@@ -2785,6 +2785,130 @@ fn a_newcomer_sees_the_mark_on_the_start_page() -> Result<(), String> {
     Ok(())
 }
 
+fn send_text(ctx: &egui::Context, app: &mut App, text: &str) {
+    for ch in text.chars() {
+        frame(
+            ctx,
+            app,
+            vec![egui::Event::Text(ch.to_string())],
+            egui::Modifiers::NONE,
+        );
+    }
+}
+
+fn key_event(key: egui::Key, modifiers: egui::Modifiers) -> egui::Event {
+    egui::Event::Key {
+        key,
+        physical_key: Some(key),
+        pressed: true,
+        repeat: false,
+        modifiers,
+    }
+}
+
+#[test]
+fn a_newcomer_places_a_part_with_the_keyboard_only() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared.clone(), Preferences::default(), None, None);
+    app.refresh();
+    app.tool_call("new_design", json!({}));
+    let ctx = egui::Context::default();
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let before = shared
+        .lock()
+        .map_err(|_| "session unavailable")?
+        .project
+        .components
+        .len();
+    let ctrl = egui::Modifiers {
+        ctrl: true,
+        command: true,
+        ..Default::default()
+    };
+    frame(&ctx, &mut app, vec![key_event(egui::Key::K, ctrl)], ctrl);
+    assert!(app.command_open, "Ctrl+K opens the command console");
+    send_text(&ctx, &mut app, "component.add");
+    frame(
+        &ctx,
+        &mut app,
+        vec![key_event(egui::Key::Enter, egui::Modifiers::NONE)],
+        egui::Modifiers::NONE,
+    );
+    let params =
+        r#"{"kind":"resistor","reference":"R1","value":"1k","position":{"x":50.0,"y":40.0}}"#;
+    send_text(&ctx, &mut app, params);
+    frame(
+        &ctx,
+        &mut app,
+        vec![key_event(egui::Key::Enter, egui::Modifiers::NONE)],
+        egui::Modifiers::NONE,
+    );
+    let after = shared
+        .lock()
+        .map_err(|_| "session unavailable")?
+        .project
+        .components
+        .len();
+    assert_eq!(
+        after,
+        before + 1,
+        "the command console places one part without the pointer: {}",
+        app.message
+    );
+    Ok(())
+}
+
+#[test]
+fn high_contrast_preference_persists_and_applies() -> Result<(), String> {
+    let prefs = Preferences {
+        high_contrast: true,
+        ..Preferences::default()
+    };
+    let text = serde_json::to_string(&prefs).map_err(|e| e.to_string())?;
+    let back: Preferences = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    assert!(back.high_contrast, "high contrast survives a restart");
+    let (ctx, mut app) = practice_app();
+    app.preferences.high_contrast = true;
+    for _ in 0..3 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    let ring = app.focus_ring_colour();
+    let accent = app.accent();
+    assert_ne!(
+        ring, accent,
+        "high contrast moves the focus ring off the accent colour"
+    );
+    assert!(
+        crate::contrast::contrast_ratio(ring, theme::Tokens::for_appearance(true, true).panel)
+            >= 3.0,
+        "focus ring meets non-text contrast on panels"
+    );
+    Ok(())
+}
+
+#[test]
+fn layer_and_net_colours_carry_a_second_cue_on_canvas_and_in_the_tree() -> Result<(), String> {
+    let (ctx, mut app) = practice_app();
+    app.change_tab(Tab::Pcb);
+    assert!(
+        paints_text(&ctx, &mut app, &t!("tree.layer.cue.top"))?,
+        "the top copper row shows a letter cue besides colour"
+    );
+    assert!(
+        paints_text(&ctx, &mut app, &t!("tree.layer.cue.bottom"))?,
+        "the bottom copper row shows a letter cue besides colour"
+    );
+    let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let back = theme::CanvasColors::for_dark(app.preferences.dark).bottom_copper;
+    let rgb = [back.r(), back.g(), back.b()];
+    let segments = board_line_segment_count(&app, &output, rgb);
+    assert!(
+        segments > 4,
+        "bottom copper tracks are dashed so layer is not colour alone: {segments} segments"
+    );
+    Ok(())
+}
+
 #[test]
 fn a_newcomer_in_the_browser_is_told_when_export_is_not_available_yet() -> Result<(), String> {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());

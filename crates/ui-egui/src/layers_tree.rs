@@ -118,6 +118,8 @@ pub(crate) struct Row {
     pub swatch: Option<Color32>,
     /// Round swatch (a net colour) instead of a square one.
     pub round: bool,
+    /// A letter beside the swatch colour so the row is not colour alone.
+    pub swatch_cue: Option<String>,
     /// The net this row stands for, which the canvas highlights.
     pub net: Option<Id>,
     /// The drawing target clicking this row sets, when it is one.
@@ -426,6 +428,7 @@ pub(crate) fn row(path: &str, seg: &str, kind: RowKind, label: String) -> Row {
         controls: None,
         swatch: None,
         round: false,
+        swatch_cue: None,
         net: None,
         target: None,
         stack: None,
@@ -528,6 +531,7 @@ fn net_rows(env: &Env, path: &str, unit_key: &str) -> Vec<Row> {
             };
             r.swatch = Some(net_colour(&env.colours, n.id));
             r.round = true;
+            r.swatch_cue = Some(((n.id % 9) + 1).to_string());
             r.net = Some(n.id);
             r.expandable = true;
             r
@@ -670,6 +674,13 @@ fn top_level(env: &Env) -> Vec<Row> {
                 };
                 let mut r = row("", &key, RowKind::Layer, label);
                 r.swatch = Some(sw);
+                r.swatch_cue = if i == 0 {
+                    Some(t!("tree.layer.cue.top"))
+                } else if i + 1 >= total {
+                    Some(t!("tree.layer.cue.bottom"))
+                } else {
+                    None
+                };
                 r.expandable = true;
                 r.target = Layer::from_index(i as u8).ok().map(Target::Copper);
                 r.stack = Some(name);
@@ -1072,6 +1083,7 @@ fn layout_children(env: &Env, key: &str) -> Vec<Row> {
                 r.count = n.to_string();
                 r.swatch = Some(net_colour(&c, id));
                 r.round = true;
+                r.swatch_cue = Some(((id % 9) + 1).to_string());
                 r.net = Some(id);
                 r.expandable = true;
                 out.push(r);
@@ -1274,6 +1286,7 @@ fn layout_children(env: &Env, key: &str) -> Vec<Row> {
                 r.count = t!("tree.pads", n = pads);
                 r.swatch = Some(net_colour(&c, n.id));
                 r.round = true;
+                r.swatch_cue = Some(((n.id % 9) + 1).to_string());
                 r.net = Some(n.id);
                 r.expandable = true;
                 out.push(r);
@@ -1746,6 +1759,7 @@ pub(crate) fn rows(env: &Env, view: &mut TreeView) -> std::rc::Rc<Vec<Row>> {
                         controls: None,
                         swatch: None,
                         round: false,
+                        swatch_cue: None,
                         net: None,
                         target: None,
                         stack: None,
@@ -3007,6 +3021,20 @@ fn paint_row(
                 painter.circle_filled(icon_c, 5.0, sw.gamma_multiply(dim));
             } else {
                 painter.rect_filled(box_, 3.0, sw.gamma_multiply(dim));
+            }
+            if let Some(cue) = &r.swatch_cue {
+                let ink = if colours.ink.gamma_multiply(dim).g() > 128 {
+                    Color32::BLACK
+                } else {
+                    Color32::WHITE
+                };
+                painter.text(
+                    icon_c,
+                    egui::Align2::CENTER_CENTER,
+                    cue,
+                    crate::fonts::Role::Caption.font(),
+                    ink,
+                );
             }
         } else {
             let g = if r.kind == RowKind::Group {
@@ -5060,6 +5088,7 @@ mod tests {
                 controls: None,
                 swatch: None,
                 round: false,
+                swatch_cue: None,
                 target: None,
                 net: None,
                 page: None,
@@ -5082,6 +5111,7 @@ mod tests {
                 controls: None,
                 swatch: None,
                 round: false,
+                swatch_cue: None,
                 target: None,
                 net: None,
                 page: None,
@@ -5104,6 +5134,7 @@ mod tests {
                 controls: None,
                 swatch: None,
                 round: false,
+                swatch_cue: None,
                 target: None,
                 net: None,
                 page: None,
@@ -5134,6 +5165,7 @@ mod tests {
             controls: None,
             swatch: None,
             round: false,
+            swatch_cue: None,
             target: None,
             net: None,
             page: None,

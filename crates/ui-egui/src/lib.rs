@@ -991,6 +991,9 @@ struct Preferences {
     /// Interface scale, 0.75 to 2.0; 1.0 is normal size.
     #[serde(default = "default_ui_scale")]
     ui_scale: f32,
+    /// Stronger text, borders and focus ring for low vision.
+    #[serde(default)]
+    high_contrast: bool,
     /// Cut routed corners at 45 degrees; off allows right-angle corners.
     #[serde(default = "default_true")]
     chamfer_corners: bool,
@@ -1122,6 +1125,7 @@ impl Default for Preferences {
             reduced_motion: motion::os_prefers_reduced_motion(),
             minimap: Default::default(),
             ui_scale: a11y::DEFAULT_UI_SCALE,
+            high_contrast: false,
             chamfer_corners: true,
             route_shove: false,
             single_key_shortcuts: true,
@@ -3138,6 +3142,14 @@ impl App {
     fn accent(&self) -> Color32 {
         self.colours().accent
     }
+    /// Colour of the keyboard focus ring around shell controls.
+    pub(crate) fn focus_ring_colour(&self) -> Color32 {
+        if self.preferences.high_contrast {
+            theme::Tokens::for_appearance(self.preferences.dark, true).text
+        } else {
+            self.accent()
+        }
+    }
     /// Panel fill colour from the active theme.
     fn surface(&self) -> Color32 {
         self.colours().surface
@@ -4192,7 +4204,10 @@ impl App {
             fonts::install(ctx);
             ctx.data_mut(|d| d.insert_temp(fonts_key, true));
         }
-        theme::apply(ctx, &theme::Tokens::for_dark(self.preferences.dark));
+        theme::apply(
+            ctx,
+            &theme::Tokens::for_appearance(self.preferences.dark, self.preferences.high_contrast),
+        );
         let reduced = self.preferences.reduced_motion;
         ctx.style_mut_of(ctx.theme(), |s| {
             s.spacing.interact_size = Vec2::new(40.0, Self::MIN_TARGET);
@@ -8490,6 +8505,14 @@ impl App {
                         }
                     }
                     if enter
+                        && search.has_focus()
+                        && let Some(spec) =
+                            matches.get(step_index(self.command_index, matches.len(), 0))
+                    {
+                        self.command = spec.id.into();
+                        self.params = params_template(spec);
+                        fields.request_focus();
+                    } else if enter
                         && search.lost_focus()
                         && let Some(spec) =
                             matches.get(step_index(self.command_index, matches.len(), 0))
@@ -9169,7 +9192,7 @@ impl App {
                     }
                 });
         }
-        a11y::paint_focus_ring(&ctx, self.accent());
+        a11y::paint_focus_ring(&ctx, self.focus_ring_colour());
         let muted = self.muted();
         let accent = self.accent();
         tour::paint_offers(

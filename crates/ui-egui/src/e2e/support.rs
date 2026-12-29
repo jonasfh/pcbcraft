@@ -1547,9 +1547,40 @@ pub(crate) fn box_select_by_drag(
     Ok(())
 }
 
+/// Count line segments on the board canvas in one colour. Dashed copper draws
+/// many segments; solid copper draws one per run.
+pub(crate) fn board_line_segment_count(
+    app: &App,
+    output: &egui::FullOutput,
+    rgb: [u8; 3],
+) -> usize {
+    fn near(c: egui::Color32, rgb: [u8; 3]) -> bool {
+        let [r, g, b, a] = c.to_srgba_unmultiplied();
+        let close = |x: u8, y: u8| x.abs_diff(y) <= 3;
+        a > 0 && close(r, rgb[0]) && close(g, rgb[1]) && close(b, rgb[2])
+    }
+    let canvas = app.canvas_rect;
+    let corner = |x: f64, y: f64| app.pcb.screen(pcbcraft_geom::Point::new(x, y), canvas);
+    let board = Rect::from_two_pos(
+        corner(0.0, 0.0),
+        corner(app.project.board.width, app.project.board.height),
+    );
+    output
+        .shapes
+        .iter()
+        .filter(|clipped| {
+            if let egui::Shape::LineSegment { stroke, points } = &clipped.shape {
+                board.contains(points[0]) && near(stroke.color, rgb)
+            } else {
+                false
+            }
+        })
+        .count()
+}
+
 /// Alpha of every line, outline or text painted inside the board on the Layout canvas in one
 /// colour (red, green and blue within three steps of `rgb`). Each entry is one
-/// painted mark, so a story can count what a person would see and how strongly.
+/// painted mark, so a story can count what a person would see and how powerfully.
 pub(crate) fn canvas_marks_of(app: &App, output: &egui::FullOutput, rgb: [u8; 3]) -> Vec<u8> {
     fn near(c: egui::Color32, rgb: [u8; 3]) -> Option<u8> {
         let [r, g, b, a] = c.to_srgba_unmultiplied();
