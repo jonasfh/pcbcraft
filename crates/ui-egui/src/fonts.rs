@@ -329,21 +329,18 @@ pub fn load_for_language(ctx: &egui::Context, tag: &str) -> Option<&'static str>
 }
 
 /// Load every fallback font a shipped language name in the picker may need.
-/// Returns the first missing file name so the caller can warn once.
+///
+/// # Rules
+/// - A missing file is skipped without a warning: the person has not chosen that language.
+///   `App::set_language` reports it when they do.
 ///
 /// # Dependencies
 /// - crates/text/src/lib.rs (`shipped_languages`)
 #[cfg(not(target_arch = "wasm32"))]
-pub fn load_shipped_language_name_fonts(ctx: &egui::Context) -> Option<&'static str> {
-    let mut first_missing = None;
+pub fn load_shipped_language_name_fonts(ctx: &egui::Context) {
     for language in pcbcraft_text::shipped_languages() {
-        if let Some(file) = load_for_language(ctx, &language.tag)
-            && first_missing.is_none()
-        {
-            first_missing = Some(file);
-        }
+        let _ = load_for_language(ctx, &language.tag);
     }
-    first_missing
 }
 
 /// Font files the browser should fetch so shipped language names and the
