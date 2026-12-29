@@ -113,8 +113,9 @@ fn push_change(
 
 fn short_debug<T: std::fmt::Debug>(value: &T) -> String {
     let text = format!("{value:?}");
-    if text.len() > 64 {
-        format!("{}...", &text[..61])
+    if text.chars().count() > 64 {
+        let truncated: String = text.chars().take(61).collect();
+        format!("{truncated}...")
     } else {
         text
     }
@@ -761,6 +762,9 @@ fn diff_custom_checks(changes: &mut Vec<DesignChange>, old: &Project, new: &Proj
                     Some(format!("{} {} {}", n.name, n.measure, n.limit)),
                 );
             }
+            if local.is_empty() && o != n {
+                push_generic_changed(&mut local, o.id, &format!("custom check {}", o.name));
+            }
             local
         },
     );
@@ -905,6 +909,32 @@ fn diff_board_outline(changes: &mut Vec<DesignChange>, old: &Project, new: &Proj
             Some(short_len(&new.board.outline_arcs)),
         );
     }
+}
+
+/// Fields omitted from [`project_diff`], with a short reason (used by the field audit test).
+pub(crate) fn design_diff_excluded_fields() -> &'static [(&'static str, &'static str)] {
+    &[
+        (
+            "format",
+            "file format marker, not schematic or board geometry",
+        ),
+        (
+            "version",
+            "file format version number, not editable design content",
+        ),
+        (
+            "layer_naming",
+            "stackup naming marker on save, not a design setting",
+        ),
+        (
+            "collab_seq",
+            "collaboration sequence metadata, not design geometry",
+        ),
+        (
+            "preserved",
+            "verbatim import subtrees kept for export round-trip",
+        ),
+    ]
 }
 
 /// Lists every [`Project`] field so a new one fails compilation until diff handles it.
@@ -1627,9 +1657,14 @@ pub fn project_diff(old: &Project, new: &Project) -> DesignDiff {
 }
 
 #[cfg(test)]
+#[path = "diff_field_audit.rs"]
+mod field_audit;
+
+#[cfg(test)]
 mod tests {
+    use super::field_audit;
     use super::*;
-    use pcbcraft_doc::{Component, Footprint, Net, Pad, Pin, Project};
+    use pcbcraft_doc::{Component, CustomCheck, Footprint, Net, Pad, Pin, Project};
 
     fn minimal_project() -> Project {
         let mut p = Project::default();
@@ -2262,16 +2297,45 @@ mod tests {
 
     #[test]
     fn every_design_field_is_compared_or_excluded() {
-        const EXCLUDED: &[&str] = &[
-            "format",
-            "version",
-            "layer_naming",
-            "collab_seq",
-            "preserved",
-        ];
-        let project = Project::default();
-        project_diff_touch_fields(&project);
-        board_diff_touch_fields(&project.board);
-        assert_eq!(EXCLUDED.len(), 5);
+        let base = minimal_project();
+        project_diff_touch_fields(&base);
+        board_diff_touch_fields(&base.board);
+        field_audit::run_field_audit(&base);
+    }
+
+    #[test]
+    fn short_debug_truncates_on_char_boundaries_for_non_ascii_names() {
+        let old = minimal_project();
+        let mut new = minimal_project();
+        new.name = format!("a{}", "\u{03a9}".repeat(40));
+        let diff = project_diff(&old, &new);
+        assert!(
+            diff.changes
+                .iter()
+                .any(|c| c.field.as_deref() == Some("name"))
+        );
+    }
+
+    #[test]
+    fn custom_check_severity_only_change_is_reported() {
+        let mut old = minimal_project();
+        let mut new = minimal_project();
+        let check = CustomCheck {
+            id: 95,
+            name: "vias".into(),
+            measure: "via count above".into(),
+            limit: 3.0,
+            severity: "warning".into(),
+        };
+        old.custom_checks.push(check.clone());
+        let mut severe = check;
+        severe.severity = "error".into();
+        new.custom_checks.push(severe);
+        let diff = project_diff(&old, &new);
+        assert!(
+            diff.changes
+                .iter()
+                .any(|c| c.summary.contains("custom check"))
+        );
     }
 }
