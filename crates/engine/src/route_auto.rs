@@ -380,6 +380,29 @@ fn route_connection(
     })
 }
 
+/// Connection indices to re-route after ripping every track on `trial_nets`.
+fn reroute_indices_for_trial(
+    routed: &[RoutedConnection],
+    trial_nets: &BTreeSet<Id>,
+    start: usize,
+    span: usize,
+) -> Vec<usize> {
+    let mut order: Vec<usize> = routed
+        .iter()
+        .enumerate()
+        .filter(|(_, step)| trial_nets.contains(&step.conn.net))
+        .map(|(i, _)| i)
+        .collect();
+    if span == 2 {
+        let pos_start = order.iter().position(|&i| i == start);
+        let pos_next = order.iter().position(|&i| i == start + 1);
+        if let (Some(p0), Some(p1)) = (pos_start, pos_next) {
+            order.swap(p0, p1);
+        }
+    }
+    order
+}
+
 /// Rip up one or two neighbouring routed connections and try another order.
 ///
 /// # Rules
@@ -466,11 +489,7 @@ fn improve_routed(
             opts.protected_vias,
         );
 
-        let order: Vec<usize> = if span == 2 {
-            vec![start + 1, start]
-        } else {
-            vec![start]
-        };
+        let order = reroute_indices_for_trial(routed, &trial_nets, start, span);
         let mut failed = false;
         for &pos in &order {
             let conn = &routed[pos].conn;
