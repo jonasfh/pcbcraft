@@ -107,44 +107,6 @@ impl App {
             .collect()
     }
 
-    /// Align, distribute and array rows in the Edit menu.
-    pub(super) fn arrange_menu(&mut self, ui: &mut egui::Ui) {
-        let enough = self.selection().len() >= 2;
-        ui.menu_button("Align and distribute", |ui| {
-            for (label, mode, tip) in MODES {
-                if mode == "distribute_x" {
-                    ui.separator();
-                }
-                if ui
-                    .add_enabled(enough, egui::Button::new(label))
-                    .on_hover_text(tip)
-                    .on_disabled_hover_text("Select at least two objects first.")
-                    .clicked()
-                {
-                    self.align_selection(mode);
-                    ui.close();
-                }
-            }
-        })
-        .response
-        .on_hover_text("Line up or space out the selected objects. Needs two or more.");
-        let layout = self.tab == Tab::Pcb;
-        let source = self.array_source();
-        if ui
-            .add_enabled(layout && source.is_some(), egui::Button::new("Array..."))
-            .on_hover_text("Make rows and columns of copies of the selected part.")
-            .on_disabled_hover_text(if layout {
-                "Select a part on the board first."
-            } else {
-                "Arrays work on the Layout tab only."
-            })
-            .clicked()
-        {
-            self.open_array_dialog();
-            ui.close();
-        }
-    }
-
     /// Run one align or distribute mode on the selection.
     ///
     /// # Rules
