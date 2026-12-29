@@ -2567,6 +2567,7 @@
   "library.datasheet_reader.link_out.tip": "Cross-origin fetches are blocked. Open the link, download the PDF, then drop the file on this reader to attach it.",
   "library.datasheet_reader.forget_cache": "Clear saved copy",
   "library.datasheet_reader.forget_cache.tip": "Remove the PDF kept for this link so you can open the maker site or attach a different file.",
+  "library.datasheet_reader.saved_copies_removed": "Saved datasheet copies were removed to make room for recovery.",
   "library.dock.show_source": "Show source and licence",
   "library.dock.show_source.tip": "Say where this part comes from and under what licence.",
   "library.dock.source_line": "{name} comes from {source}. {licence}",

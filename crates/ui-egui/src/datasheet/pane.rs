@@ -1,6 +1,7 @@
 //! Floating datasheet window with search, selection, and highlights.
 
 use crate::a11y::{self, Named};
+use crate::library_drop;
 use crate::theme;
 use crate::ui_kit::button::{Size, secondary_button};
 use egui::{Color32, Context, Id, Pos2, Rect, Sense, TextureHandle, TextureOptions, Vec2};
@@ -453,7 +454,13 @@ impl Pane {
         });
     }
 
+    /// PDF drops stay with the window open path; the page picture is not a drop target for them.
+    fn skip_pdf_drops(ui: &mut egui::Ui) {
+        ui.input_mut(|i| retain_non_pdf_drops(&mut i.raw.dropped_files));
+    }
+
     fn page_body(&mut self, ui: &mut egui::Ui, ctx: &Context) {
+        Self::skip_pdf_drops(ui);
         self.reload_layer();
         if let Some(err) = self.layer_error.as_ref() {
             ui.colored_label(theme::tokens(ui.ctx()).red, err);
@@ -564,5 +571,59 @@ impl Pane {
     #[cfg(test)]
     pub(crate) fn page_shows_no_text_message(&self) -> bool {
         !pcbcraft_datasheet::page_has_text(&self.layer)
+    }
+}
+
+fn retain_non_pdf_drops(files: &mut Vec<egui::DroppedFileHandle>) {
+    files.retain(|file| {
+        !library_drop::dropped_file_name(file)
+            .to_ascii_lowercase()
+            .ends_with(".pdf")
+    });
+}
+
+#[cfg(test)]
+mod drop_skip_tests {
+    use super::*;
+    use std::sync::Arc;
+
+    struct DummyPdf;
+
+    impl egui::DroppedFile for DummyPdf {
+        fn path(&self) -> &std::path::Path {
+            std::path::Path::new("sheet.pdf")
+        }
+        fn bytes(&self) -> Result<Vec<u8>, String> {
+            Ok(vec![b'%'])
+        }
+    }
+
+    struct DummyDesign;
+
+    impl egui::DroppedFile for DummyDesign {
+        fn path(&self) -> &std::path::Path {
+            std::path::Path::new("board.pcbcraft")
+        }
+        fn bytes(&self) -> Result<Vec<u8>, String> {
+            Ok(b"x".to_vec())
+        }
+    }
+
+    #[test]
+    fn the_page_body_drop_handler_skips_pdfs() {
+        let mut files = vec![
+            Arc::new(DummyPdf) as egui::DroppedFileHandle,
+            Arc::new(DummyDesign) as egui::DroppedFileHandle,
+        ];
+        retain_non_pdf_drops(&mut files);
+        let names: Vec<_> = files
+            .iter()
+            .map(|f| library_drop::dropped_file_name(f).to_string())
+            .collect();
+        assert_eq!(
+            names,
+            vec!["board.pcbcraft".to_string()],
+            "only non-PDF drops stay on the page body list"
+        );
     }
 }

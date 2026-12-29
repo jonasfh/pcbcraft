@@ -2705,6 +2705,7 @@ library.datasheet_reader.link_out.lead = Esta hoja de datos no se puede leer aqu
 library.datasheet_reader.link_out.tip = Las descargas entre orígenes están bloqueadas. Abre el enlace, descarga el PDF y suelta el archivo en este lector para adjuntarlo.
 library.datasheet_reader.forget_cache = Borrar copia guardada
 library.datasheet_reader.forget_cache.tip = Quita el PDF guardado para este enlace para poder abrir el sitio del fabricante o adjuntar otro archivo.
+library.datasheet_reader.saved_copies_removed = Se quitaron las copias guardadas de la hoja de datos para hacer sitio a la recuperación.
 library.dock.show_source = Mostrar origen y licencia
 library.dock.show_source.tip = Indica de dónde viene esta pieza y bajo qué licencia.
 library.dock.source_line = {name} proviene de {source}. {licence}
