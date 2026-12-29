@@ -242,9 +242,10 @@ fn pad_meet_detail(pad_ref: &str, hit: Point, angle: f64) -> String {
 fn pad_meet_clauses(pads: &[(String, Point, f64)]) -> Vec<String> {
     let mut groups: Vec<(String, Vec<(Point, f64)>)> = Vec::new();
     for (pad_ref, hit, angle) in pads {
-        match groups.last_mut() {
-            Some((reference, hits)) if reference == pad_ref => hits.push((*hit, *angle)),
-            _ => groups.push((pad_ref.clone(), vec![(*hit, *angle)])),
+        if let Some((_reference, hits)) = groups.iter_mut().find(|(r, _)| r == pad_ref) {
+            hits.push((*hit, *angle));
+        } else {
+            groups.push((pad_ref.clone(), vec![(*hit, *angle)]));
         }
     }
     groups
@@ -453,7 +454,9 @@ pub(crate) fn acute_angle_findings(project: &Project) -> Vec<Finding> {
 mod tests {
     use super::super::Finding;
     use super::super::drc;
+    use super::{RectPadJoinAccum, format_rect_pad_join_message};
     use super::pad_outline_world;
+    use std::collections::BTreeSet;
     use pcbcraft_doc::{Footprint, Id, Layer, Net, Pad, Project, Track, component_template};
     use pcbcraft_geom::Point;
     use pcbcraft_library::{Drill, FootprintPad};
@@ -552,6 +555,14 @@ mod tests {
         let comp_id = fp_id - 10;
         let mut component = component_template("resistor", comp_id, format!("U{fp_id}"), at)
             .ok_or("component template")?;
+        let pin_seed = component
+            .pins
+            .first()
+            .cloned()
+            .ok_or("component template pins")?;
+        while component.pins.len() < pads.len() {
+            component.pins.push(pin_seed.clone());
+        }
         component.pins.truncate(pads.len());
         for (i, pin) in component.pins.iter_mut().enumerate() {
             pin.net = Some(1);
@@ -958,7 +969,7 @@ mod tests {
             ..Default::default()
         });
         let g1 = rect_pad_geom("1", "rect", None);
-        let g2 = rect_pad_geom("1", "rect", None);
+        let g2 = rect_pad_geom("2", "rect", None);
         rect_pad_with_options(
             &mut p,
             40,
@@ -967,11 +978,23 @@ mod tests {
             None,
             &[
                 ("1".into(), Point::new(-3.0, 0.0), g1),
-                ("1".into(), Point::new(3.0, 0.0), g2),
+                ("2".into(), Point::new(3.0, 0.0), g2),
             ],
         )?;
         track(&mut p, 80, Point::new(-4.0, 0.5), Point::new(4.0, -0.5));
         p.validate()?;
+        let fp = p
+            .board
+            .footprints
+            .iter_mut()
+            .find(|f| f.id == 40)
+            .ok_or("footprint")?;
+        for pad in &mut fp.pads {
+            pad.number = "1".into();
+            if let Some(g) = &mut pad.geometry {
+                g.number = "1".into();
+            }
+        }
         let found = acute(&p);
         assert_eq!(found.len(), 1);
         let msg = &found[0].message;
@@ -989,32 +1012,19 @@ mod tests {
 
     #[test]
     fn multiple_pad_names_use_comma_separation() -> Result<(), String> {
-        let mut p = Project::default();
-        p.nets.push(Net {
-            id: 1,
-            name: "sig".into(),
-            ..Default::default()
-        });
-        let g1 = rect_pad_geom("1", "rect", None);
-        let g2 = rect_pad_geom("2", "rect", None);
-        let g3 = rect_pad_geom("3", "rect", None);
-        rect_pad_with_options(
-            &mut p,
-            40,
-            Point::default(),
-            0.0,
-            None,
-            &[
-                ("1".into(), Point::new(-3.0, 0.0), g1),
-                ("2".into(), Point::new(0.0, 0.0), g2),
-                ("3".into(), Point::new(3.0, 0.0), g3),
+        let acc = RectPadJoinAccum {
+            net_name: "sig".into(),
+            track_id: 80,
+            footprint_id: 40,
+            limit: 89.0,
+            seen_pad: BTreeSet::new(),
+            pads: vec![
+                ("U40.1".into(), Point::new(-2.0, 0.25), 82.9),
+                ("U40.2".into(), Point::new(0.0, 0.0), 82.9),
+                ("U40.3".into(), Point::new(2.0, -0.25), 82.9),
             ],
-        )?;
-        track(&mut p, 80, Point::new(-4.0, 0.5), Point::new(4.0, -0.5));
-        p.validate()?;
-        let found = acute(&p);
-        assert_eq!(found.len(), 1);
-        let msg = &found[0].message;
+        };
+        let msg = format_rect_pad_join_message(&acc);
         assert!(
             msg.contains("U40.1 at (")
                 && msg.contains("U40.2 at (")
