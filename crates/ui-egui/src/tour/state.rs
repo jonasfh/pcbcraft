@@ -675,6 +675,43 @@ mod tests {
     }
 
     #[test]
+    fn app_create_wiring_matches_capture_helper_for_png_paths() -> Result<(), String> {
+        let catalog = vec![TourMeta {
+            id: "welcome".into(),
+            version: 1,
+            trigger: Trigger::FirstLaunch,
+            workspace: WorkspaceId::Files,
+            step_count: 3,
+        }];
+        let progress = BTreeMap::new();
+        let view = ShellView {
+            offer_tours: true,
+            modal_open: false,
+            file_busy: false,
+            tab: crate::Tab::Files,
+            workspace: Some(WorkspaceId::Files),
+            progress: &progress,
+            first_launch_done: false,
+            tab_changed_at: None,
+        };
+        let capture_png = "/tmp/showcase-analyze.png";
+        let now = pcbcraft_clock::instant_now();
+        let mut via_app = Controller::for_shell_at_app_create(catalog.clone(), Some(capture_png));
+        via_app.sync_triggers(view, now);
+        let mut via_helper = Controller::for_shell_with_capture(catalog, Some(capture_png));
+        via_helper.sync_triggers(view, now);
+        if via_app.pending_offer().is_some() {
+            return Err(
+                "app create wiring must suppress first-launch offers during capture".into(),
+            );
+        }
+        if via_helper.pending_offer().is_some() {
+            return Err("capture helper must suppress first-launch offers".into());
+        }
+        Ok(())
+    }
+
+    #[test]
     fn modal_open_blocks_unprompted_offers() -> Result<(), String> {
         let catalog = vec![TourMeta {
             id: "visit".into(),
