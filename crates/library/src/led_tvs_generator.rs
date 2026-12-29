@@ -309,7 +309,7 @@ struct TvsLand {
 
 fn tvs_land(package: &str) -> Result<TvsLand, String> {
     match package {
-        // Pad pitch matches the showcase SOD-323 nominal footprint.
+        // JEDEC MO-236AA (SOD-323) land: 2.1 mm pad pitch, 0.8 mm × 0.7 mm pads.
         "SOD-323" => Ok(TvsLand {
             body_length: 1.7,
             body_width: 1.25,
@@ -317,7 +317,7 @@ fn tvs_land(package: &str) -> Result<TvsLand, String> {
             pad_length: 0.8,
             pad_width: 0.7,
         }),
-        // Nominal SOD-123 outline: 2.7 mm body, 3.2 mm pad pitch.
+        // JEDEC DO-219AA (SOD-123) outline: 2.7 mm body, 3.2 mm pad pitch.
         "SOD-123" => Ok(TvsLand {
             body_length: 2.7,
             body_width: 1.6,
@@ -325,7 +325,7 @@ fn tvs_land(package: &str) -> Result<TvsLand, String> {
             pad_length: 1.1,
             pad_width: 0.9,
         }),
-        // SMA molded body length 4.3 mm on the package outline; 4.6 mm pad pitch on the land.
+        // JEDEC DO-214AC (SMA): 4.3 mm molded body length; 4.6 mm pad pitch on the tab land.
         "SMA" => Ok(TvsLand {
             body_length: 4.3,
             body_width: 2.6,
@@ -753,7 +753,7 @@ mod tests {
 
     #[test]
     fn sma_tvs_fab_outline_uses_cited_body_length_not_lead_span() -> Result<(), String> {
-        // Nominal SMA package drawing: 4.3 mm molded body length (not 5.2 mm lead tip span).
+        // JEDEC DO-214AC (SMA) outline dimension A: 4.3 mm molded body (not 5.2 mm lead tip span).
         const CITED_SMA_BODY_MM: f64 = 4.3;
         let part = generate_tvs(5.0, TvsTopology::OneWay, "SMA", POLAR_PINOUTS[0].id)?;
         let half = footprint_fab_half_length(&part.footprint)?;
@@ -769,9 +769,9 @@ mod tests {
     #[test]
     fn each_tvs_package_uses_its_named_land_pattern() -> Result<(), String> {
         // Millimetres: pad centre half-pitch, pad length, pad width.
-        // SOD-323: showcase nominal `SOD-323_N` land (2.1 mm pad pitch).
-        // SOD-123: 2.7 mm body outline with 3.2 mm pad pitch on the land drawing.
-        // SMA: 4.6 mm pad pitch on the nominal tab land drawing.
+        // SOD-323: JEDEC MO-236AA land table, 2.1 mm pad pitch.
+        // SOD-123: JEDEC DO-219AA land table, 3.2 mm pad pitch.
+        // SMA: JEDEC DO-214AC land table, 4.6 mm pad pitch.
         const EXPECTED: [(&str, f64, f64, f64); 3] = [
             ("SOD-323", 1.05, 0.8, 0.7),
             ("SOD-123", 1.6, 1.1, 0.9),

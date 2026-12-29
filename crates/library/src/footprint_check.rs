@@ -241,21 +241,41 @@ fn pin1_mark_present(def: &FootprintDefinition) -> bool {
             return true;
         }
     }
+    let pad1 = def.pads.iter().find(|p| p.number.trim() == "1");
     for graphic in &def.graphics {
-        if matches!(
-            graphic,
-            Graphic::Circle {
-                center,
-                radius,
-                layer,
-                ..
-            } if layer == SILK_LAYER
-                && *radius > 0.05
-                && *radius < 2.0
-                && center.x <= 0.0
-                && center.y <= 0.0
-        ) {
+        let Graphic::Circle {
+            center,
+            radius,
+            layer,
+            ..
+        } = graphic
+        else {
+            continue;
+        };
+        if layer != SILK_LAYER || *radius <= 0.05 || *radius >= 2.0 {
+            continue;
+        }
+        if center.x <= 0.0 && center.y <= 0.0 {
             return true;
+        }
+        if let Some(pad1) = pad1 {
+            let reach = pad1.size.x.max(pad1.size.y) + 1.5;
+            let dx = center.x - pad1.position.x;
+            let dy = center.y - pad1.position.y;
+            let d1_sq = dx * dx + dy * dy;
+            if d1_sq <= reach * reach {
+                let nearer_pad1 = def.pads.iter().all(|pad| {
+                    if pad.number.trim() == "1" {
+                        return true;
+                    }
+                    let pdx = center.x - pad.position.x;
+                    let pdy = center.y - pad.position.y;
+                    pdx * pdx + pdy * pdy >= d1_sq - 1e-12
+                });
+                if nearer_pad1 {
+                    return true;
+                }
+            }
         }
     }
     false
@@ -1124,6 +1144,29 @@ mod tests {
             check_footprint(&def)
                 .iter()
                 .any(|f| f.code == "lib_model_origin_mismatch")
+        );
+    }
+
+    #[test]
+    fn a_pin1_silk_dot_beside_pad_two_does_not_count_as_pin_one_marked() {
+        let mut pad1 = minimal_smd_pad();
+        pad1.position = Point::new(0.0, 0.0);
+        let mut pad2 = pad1.clone();
+        pad2.number = "2".into();
+        pad2.position = Point::new(2.54, 0.0);
+        let mark = Graphic::Circle {
+            center: Point::new(1.8, 0.8),
+            radius: 0.25,
+            width: 0.12,
+            fill: String::new(),
+            layer: SILK_LAYER.into(),
+        };
+        let def = bare(vec![pad1, pad2], vec![mark]);
+        assert!(
+            check_footprint(&def)
+                .iter()
+                .any(|f| f.code == "lib_pin1_missing"),
+            "a mark nearer pad 2 than pad 1 should not satisfy pin 1"
         );
     }
 

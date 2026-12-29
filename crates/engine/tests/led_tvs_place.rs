@@ -4,14 +4,6 @@ use pcbcraft_engine::Session;
 use pcbcraft_library::{POLAR_PINOUTS, generate_led};
 use serde_json::json;
 
-fn place_fields(part: &pcbcraft_library::GeneratedLedTvs) -> serde_json::Value {
-    part.parameters
-        .iter()
-        .map(|(key, value)| json!({"key": key, "value": value}))
-        .collect::<Vec<_>>()
-        .into()
-}
-
 #[test]
 fn placing_both_led_pinouts_keeps_two_symbols_and_footprints() -> Result<(), String> {
     let mut s = Session::default();
@@ -25,7 +17,7 @@ fn placing_both_led_pinouts_keeps_two_symbols_and_footprints() -> Result<(), Str
                 "symbol": part.symbol,
                 "footprint": part.footprint,
                 "value": part.value,
-                "fields": place_fields(&part),
+                "parameters": part.parameters,
             }),
             None,
         )
@@ -48,7 +40,7 @@ fn placing_a_generated_led_keeps_its_parameters_on_the_component() -> Result<(),
             "symbol": part.symbol,
             "footprint": part.footprint,
             "value": part.value,
-            "fields": place_fields(&part),
+            "parameters": part.parameters,
         }),
         None,
     )

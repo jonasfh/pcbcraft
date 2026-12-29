@@ -49,8 +49,12 @@ fn token_has_word(token: &str, word: &str) -> bool {
     if token == word {
         return true;
     }
-    if word == "led" && token == "leds" {
-        return true;
+    if word.len() > 1 && token.len() == word.len() + 1 && token.ends_with('s') {
+        if let Some(stem) = token.strip_suffix('s') {
+            if stem == word {
+                return true;
+            }
+        }
     }
     let mut start = 0;
     while let Some(at) = token[start..].find(word) {
@@ -149,13 +153,6 @@ fn pin_map_text(pinout: &PolarPinout) -> String {
         pin2 = pinout.pin2_name,
         pad2 = "2"
     )
-}
-
-fn part_fields(parameters: &BTreeMap<String, String>) -> Vec<serde_json::Value> {
-    parameters
-        .iter()
-        .map(|(key, value)| json!({"key": key, "value": value}))
-        .collect()
 }
 
 /// State for the open LED or TVS generator card.
@@ -414,7 +411,7 @@ impl App {
                 "footprint": part.footprint,
                 "notice": t!("library.dock.led_tvs.notice", name = part.generic_name),
                 "value": part.value,
-                "fields": part_fields(&part.parameters),
+                "parameters": part.parameters,
             }),
             sheet,
         );
@@ -459,6 +456,7 @@ mod tests {
         assert_eq!(led_tvs_cards("generator").len(), 2);
         assert_eq!(led_tvs_cards("tv"), vec![LedTvsKind::Tvs]);
         assert_eq!(led_tvs_cards("leds"), vec![LedTvsKind::Led]);
+        assert_eq!(led_tvs_cards("lights"), vec![LedTvsKind::Led]);
         assert_eq!(led_tvs_cards("handled led"), vec![LedTvsKind::Led]);
         assert!(led_tvs_cards("handled").is_empty());
         assert!(led_tvs_cards("colored").is_empty());
