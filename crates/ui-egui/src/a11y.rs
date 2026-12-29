@@ -50,15 +50,15 @@ pub(crate) fn name_combo(response: &Response, name: &str) {
         .accesskit_node_builder(response.id, |node| node.set_label(name));
 }
 
-/// Give a field a spoken name in one call: `ui.add(field).named(&t!("toolbar.width"))`.
+/// Give a field a spoken name in one call: `ui.add(field).named(&t!(key))`.
 ///
 /// # Rules
 /// - The name is short and says what the field holds, not its value.
 /// - Does nothing while no screen reader is attached.
 ///
 /// # Dependencies
-/// - `crates/text/strings/en.json` holds the English names passed through `t!(...)`.
-/// - `crates/ui-egui/src/e2e/shell.rs` gate counts controls left without a name.
+/// - `crates/text/strings/en.json`
+/// - `crates/ui-egui/src/e2e/shell.rs`
 ///
 /// # Do not
 /// - Pass a string literal; the scan test in this file fails when one appears.
