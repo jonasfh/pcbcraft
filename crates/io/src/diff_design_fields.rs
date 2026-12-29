@@ -80,6 +80,7 @@ design_diff_fields! {
         package_runs: compared,
         panel: compared,
         custom_checks: compared,
+        assumptions: compared,
         probes: compared,
         pin_matrix: compared,
         reroute_parts: compared,

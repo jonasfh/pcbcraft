@@ -60,6 +60,12 @@ mod sourcing;
 mod track_shape;
 mod vendor_handoff;
 mod via_protection;
+mod assumption;
+pub use assumption::{
+    AssumptionAuthor, AssumptionField, AssumptionObject, AssumptionRecord, AssumptionState,
+    MAX_ASSUMPTION_NOTE, MAX_ASSUMPTION_SOURCE, MAX_ASSUMPTION_VALUE, MAX_ASSUMPTIONS,
+    field_value, validate_object_field,
+};
 pub use compliance::{
     Compliance, ComplianceFindingMute, ComplianceOrgRole, ComplianceProjectSettings,
     CountryOfOrigin, Declaration, DeclarationSource, DeclarationSourceKind, DeclarationStatus,
@@ -4786,6 +4792,9 @@ pub struct Project {
     /// Checks the designer wrote themselves, in the order they were made.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub custom_checks: Vec<CustomCheck>,
+    /// Assumed values and choices with their source, one record per object and field.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub assumptions: Vec<AssumptionRecord>,
     /// Virtual probes on nets or pins, read from the DC simulation, ordered by id.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub probes: Vec<Probe>,
@@ -5234,6 +5243,7 @@ impl Default for Project {
             package_runs: vec![],
             panel: PanelSettings::default(),
             custom_checks: vec![],
+            assumptions: vec![],
             probes: vec![],
             pin_matrix: BTreeMap::new(),
             files: vec![],
@@ -5826,6 +5836,7 @@ impl Project {
     /// engine command so deletes never leave dangling ids.
     pub fn prune_object_refs(&mut self) {
         self.prune_probes();
+        self.prune_assumptions();
         if self.object_groups.is_empty()
             && self.locked_objects.is_empty()
             && self.constraints.is_empty()
@@ -6701,6 +6712,7 @@ impl Project {
         self.validate_manufacturers()?;
         self.compliance_settings.validate()?;
         self.validate_compliance_mutes()?;
+        self.validate_assumptions()?;
         self.validate_probes()?;
         if self
             .components

@@ -24,6 +24,7 @@ mod manifest;
 mod privacy;
 mod scan;
 mod spdx;
+mod assumptions;
 mod strip;
 mod zip_read;
 
@@ -38,6 +39,7 @@ pub use scan::{
     BundleFile, BundledPart, PublicationScanInput, PublicationScanResult, ScanOutcome, ScanRequest,
     scan,
 };
+pub use assumptions::{scan_assumption_sources, strip_assumption_sources};
 pub use strip::{StripNote, strip_text};
 
 pub use check::{

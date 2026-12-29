@@ -10,6 +10,7 @@
 //! - crates/doc/src/lib.rs
 //! - crates/engine/src/route/mod.rs
 //! - crates/geom/src/lib.rs
+mod assumption;
 mod artifacts;
 mod authoring;
 mod backdrill;
@@ -80,6 +81,7 @@ pub use collab::{
     apply_room_command, command_lock_scope, encode_peer_snapshot, replay_ops_after,
     resync_strategy, shareable_room_command, update_collab_seq_in_room,
 };
+pub use assumption::SessionActor;
 pub use dry_run::{ChangeSummary, DryRun};
 pub use legalize::{MAX_PASSES, Plan, plan_moves};
 use pcbcraft_doc::*;
@@ -3213,6 +3215,7 @@ pub fn commands() -> Vec<CommandSpec> {
         .chain(part::commands())
         .chain(part_save::commands())
         .chain(publication::commands())
+        .chain(assumption::commands())
         .chain(teardrop::commands())
         .chain(legalize::commands())
         .chain(route_auto::commands())
@@ -3371,7 +3374,8 @@ impl Session {
         if artifacts::command_is_read_only(id) {
             return self.query(id, params, expected);
         }
-        let result = self.batch(
+        let result = self.batch_as(
+            SessionActor::Default,
             &[Command {
                 command: id.into(),
                 params,
@@ -3404,10 +3408,21 @@ impl Session {
             &params,
             self.revision,
             false,
+            SessionActor::Default,
         )?;
         Ok(json!({"revision": self.revision, "result": result}))
     }
     pub fn batch(&mut self, commands: &[Command], expected: Option<u64>) -> Result<Value, Error> {
+        self.batch_as(SessionActor::Default, commands, expected)
+    }
+
+    /// Like [`Session::batch`] but records assumption authorship from the actor.
+    pub fn batch_as(
+        &mut self,
+        actor: SessionActor,
+        commands: &[Command],
+        expected: Option<u64>,
+    ) -> Result<Value, Error> {
         self.check_revision(expected)?;
         if commands.is_empty() || commands.len() > 128 {
             return Err(Error::Invalid("batch must contain 1–128 commands".into()));
@@ -3484,6 +3499,7 @@ impl Session {
             &mut next,
             commands,
             post_revision,
+            actor,
         )?;
         if auto_sync && needs_sync && !manual_sync {
             results.push(sync_board_from_schematic(&mut candidate, &mut next)?);
@@ -3501,6 +3517,52 @@ impl Session {
         }
         Ok(json!({"revision":self.revision,"results":results}))
     }
+
+    /// Like [`Session::execute`] but records assumption authorship from the actor.
+    pub fn execute_as(
+        &mut self,
+        actor: SessionActor,
+        id: &str,
+        params: Value,
+        expected: Option<u64>,
+    ) -> Result<Value, Error> {
+        if publication::handles(id) {
+            self.check_revision(expected)?;
+            let result = publication::run(&self.project, &params).map_err(Error::Invalid)?;
+            return Ok(json!({"revision": self.revision, "result": result}));
+        }
+        if datasheet_annotations::is_profile_command(id) {
+            self.check_revision(expected)?;
+            let result = datasheet_annotations::run_profile(id, &params).map_err(Error::Invalid)?;
+            return Ok(json!({"revision": self.revision, "result": result}));
+        }
+        if compliance_lists::command_is_host_only(id) {
+            self.check_revision(expected)?;
+            let result = compliance_lists::run_host_command(&self.config, id, &params)
+                .map_err(Error::Invalid)?;
+            return Ok(json!({"revision": self.revision, "result": result}));
+        }
+        if collab::join::handles(id) {
+            self.check_revision(expected)?;
+            let result = collab::join::run(self, id, &params)?;
+            return Ok(json!({"revision": self.revision, "result": result}));
+        }
+        if artifacts::command_is_read_only(id) {
+            return self.query(id, params, expected);
+        }
+        let result = self.batch_as(
+            actor,
+            &[Command {
+                command: id.into(),
+                params,
+            }],
+            expected,
+        )?;
+        Ok(
+            json!({"revision":self.revision,"result":result.get("results").and_then(Value::as_array).and_then(|a|a.first()).cloned().unwrap_or(Value::Null)}),
+        )
+    }
+
     /// The design as `commands` would leave it, with wiring and copper
     /// settled, without committing anything: no revision bump, no undo entry.
     /// A drag draws this while the pointer is held.
@@ -3514,6 +3576,7 @@ impl Session {
             &mut next,
             commands,
             self.revision,
+            SessionActor::Default,
         )?;
         Ok(candidate)
     }
@@ -3531,6 +3594,7 @@ impl Session {
             &params,
             self.revision,
             false,
+            SessionActor::Default,
         )
     }
     fn commit(&mut self, p: Project) {
@@ -12076,6 +12140,7 @@ fn run(
     params: &Value,
     record_revision: u64,
     mutating: bool,
+    actor: SessionActor,
 ) -> Result<Value, Error> {
     let resolved = resolve_parameters(p, command, params)?;
     let target = BindingTarget::of(command);
@@ -12111,6 +12176,7 @@ fn run(
         &resolved.params,
         record_revision,
         mutating,
+        actor,
     )?;
     p.prune_bindings();
     if !resolved.bound.is_empty() {
@@ -12167,6 +12233,7 @@ fn run_read_only(p: &Project, command: &str, params: &Value) -> Result<Value, Er
         c if firmware_plugin::handles(c) => {
             firmware_plugin::run(p, c, params).map_err(Error::Invalid)
         }
+        c if assumption::handles_read(c) => assumption::run_read(p, params),
         _ => Err(Error::Invalid(format!(
             "unknown read-only command: {command}"
         ))),
@@ -12409,6 +12476,7 @@ fn run_command(
     params: &Value,
     record_revision: u64,
     mutating: bool,
+    actor: SessionActor,
 ) -> Result<Value, Error> {
     if cam_isolation_command(command)
         || snapmaker::handles(command)
@@ -12503,6 +12571,12 @@ fn run_command(
     }
     if let Some(result) = datasheet_extract::run_design(p, command, params) {
         return result;
+    }
+    if assumption::handles_read(command) {
+        return assumption::run_read(p, params);
+    }
+    if assumption::handles(command) {
+        return assumption::run_mutating(p, command, params, actor);
     }
     #[cfg(feature = "vendor-handoff")]
     if let Some(result) = vendor_handoff::run(p, command, params) {

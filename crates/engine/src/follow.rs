@@ -143,6 +143,7 @@ pub(super) fn apply(
     next: &mut Id,
     commands: &[Command],
     revision: u64,
+    actor: super::SessionActor,
 ) -> Result<Vec<Value>, Error> {
     let mut results = vec![];
     // The design the wiring was last settled against.
@@ -161,6 +162,7 @@ pub(super) fn apply(
             &command.params,
             revision,
             true,
+            actor,
         )?);
         if let Some((page, known)) = page.zip(known) {
             for id in drawn(candidate).difference(&known) {
