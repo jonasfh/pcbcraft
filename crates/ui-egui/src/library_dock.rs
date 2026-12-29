@@ -2080,19 +2080,17 @@ impl App {
         _mpn: &str,
         def: Option<&(SymbolDefinition, Option<FootprintDefinition>)>,
     ) -> bool {
-        let packed = def
-            .map(|(sym, fp)| (sym.clone(), fp.clone()))
+        let packed = self
+            .dock
+            .online_import_params
+            .get(sku)
+            .and_then(Self::import_params_definitions)
+            .or_else(|| def.map(|(sym, fp)| (sym.clone(), fp.clone())))
             .or_else(|| {
                 self.dock
                     .online
                     .get(sku)
                     .and_then(|entry| entry.as_ref().map(|(sym, fp)| (sym.clone(), fp.clone())))
-            })
-            .or_else(|| {
-                self.dock
-                    .online_import_params
-                    .get(sku)
-                    .and_then(Self::import_params_definitions)
             });
         let Some((sym, fp_opt)) = packed else {
             return false;

@@ -2244,6 +2244,11 @@ fn a_newcomer_imports_a_part_and_sees_where_its_licence_is_recorded() -> Result<
         app.project.library.notices
     );
     app.part_search = "resistor".into();
+    assert!(
+        waits_until(&ctx, &mut app, |app| app.online_settled()),
+        "the open library search should finish: {}",
+        app.part_sources_state()
+    );
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     assert!(
         paints_text(&ctx, &mut app, "Imported")?,
@@ -2278,6 +2283,13 @@ fn a_newcomer_works_offline_with_parts_already_imported() -> Result<(), String> 
         "the cached card shows Imported after the first import"
     );
     app.change_tab(Tab::Library);
+    app.region().left_tab = "library".to_owned();
+    app.part_search = "resistor".into();
+    assert!(
+        waits_until(&ctx, &mut app, |app| app.online_settled()),
+        "the dock search should finish: {}",
+        app.part_sources_state()
+    );
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     let pos = control_center(&ctx, &mut app, R_SMALL_CARD)?;
     double_click_at(&ctx, &mut app, pos)?;
@@ -2347,6 +2359,13 @@ fn a_newcomer_keeps_both_when_a_part_name_is_taken() -> Result<(), String> {
     );
     let count = app.project.library.symbols.len();
     app.change_tab(Tab::Library);
+    app.region().left_tab = "library".to_owned();
+    app.part_search = "resistor".into();
+    assert!(
+        waits_until(&ctx, &mut app, |app| app.online_settled()),
+        "the dock search should finish: {}",
+        app.part_sources_state()
+    );
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     let pos = control_center(&ctx, &mut app, R_SMALL_CARD)?;
     double_click_at(&ctx, &mut app, pos)?;
