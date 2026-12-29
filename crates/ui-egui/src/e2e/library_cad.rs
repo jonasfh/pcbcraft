@@ -29,6 +29,20 @@ fn resolved_companion_path(app: &App, model_path: &str) -> Result<String, String
     ))
 }
 
+/// Every line of text painted this frame, for failure messages.
+fn painted(ctx: &egui::Context, app: &mut App) -> String {
+    let output = frame(ctx, app, vec![], egui::Modifiers::NONE);
+    output
+        .shapes
+        .iter()
+        .filter_map(|s| match &s.shape {
+            egui::Shape::Text(t) => Some(t.galley.text().to_owned()),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join(" | ")
+}
+
 #[test]
 fn a_newcomer_sees_companion_cad_actions_on_the_model_page() -> Result<(), String> {
     let tmp = tempfile::tempdir().map_err(|e| e.to_string())?;
@@ -745,9 +759,7 @@ fn a_newcomer_compares_parts_with_a_folder_relative_companion_model() -> Result<
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
     assert_eq!(
-        app.libws
-            .compare_3d
-            .model_status_for(&resistor_key, pcbcraft_doc::Id(1)),
+        app.libws.compare_3d.model_status_for(&resistor_key, 1),
         Some(pcbcraft_io::ModelStatus::Loaded),
         "the compare preview loads the folder-relative companion model"
     );
