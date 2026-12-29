@@ -981,6 +981,7 @@ fn place_refuses_when_no_candidate_clears_other_parts() -> Result<(), Error> {
             }),
             None,
         )?)?;
+        s.execute("board.sync", json!({}), None)?;
         let rad = degrees.to_radians();
         place(
             &mut s,
@@ -989,7 +990,6 @@ fn place_refuses_when_no_candidate_clears_other_parts() -> Result<(), Error> {
             40.0 + radius * rad.sin(),
         )?;
     }
-    s.execute("board.sync", json!({}), None)?;
     s.execute(
         "rules.decoupling_set",
         json!({"max_distance_mm": 5.0}),
