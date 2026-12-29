@@ -320,6 +320,29 @@ fn stitch(g: &mut Gen) -> Res<()> {
     Ok(())
 }
 
+/// One ground stitch beside the battery test point for the testpoint_ground check.
+pub fn battery_testpoint_ground(g: &mut Gen) -> Res<()> {
+    let gnd = g.nets["GND"];
+    let tp = board::pad_at(g, "TP1", "1")?;
+    let candidates = [
+        Point::new(tp.x + 1.0, tp.y),
+        Point::new(tp.x + 1.5, tp.y),
+        Point::new(tp.x + 1.0, tp.y + 0.5),
+        Point::new(tp.x + 1.0, tp.y - 0.5),
+        Point::new(tp.x + 1.5, tp.y + 0.5),
+    ];
+    for p in candidates {
+        if board::stub_why_margin(g, gnd, p, p, 0.45).is_none() {
+            g.cmd(
+                "via.place",
+                json!({"net": gnd, "position": pt(p.x, p.y), "diameter": board::VIA, "drill": board::DRILL}),
+            )?;
+            return Ok(());
+        }
+    }
+    Err("no room for a ground via beside the battery test point".into())
+}
+
 /// Silkscreen, the logo layer and the cut line.
 pub fn artwork(g: &mut Gen) -> Res<()> {
     for (text, x, y, size) in [
