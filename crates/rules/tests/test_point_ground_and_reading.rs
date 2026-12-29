@@ -143,11 +143,12 @@ fn test_point_with_expected_reading_validates_when_the_field_is_numeric() -> T {
 }
 
 #[test]
-fn a_non_numeric_expected_reading_is_refused_at_validate() {
-    let mut p = board_with_test_point(Some(11.0)).unwrap();
+fn a_non_numeric_expected_reading_is_refused_at_validate() -> Result<(), String> {
+    let mut p = board_with_test_point(Some(11.0))?;
     p.components[0].fields.push(ComponentField {
         key: EXPECTED_READING_FIELD.into(),
         value: "high".into(),
     });
     assert!(p.validate().is_err());
+    Ok(())
 }
