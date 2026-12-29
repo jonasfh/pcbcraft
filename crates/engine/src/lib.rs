@@ -44,6 +44,7 @@ mod part_records;
 mod part_save;
 mod pin_map;
 pub mod placement;
+mod plugin_import;
 mod plugins;
 mod power_port;
 mod probe;
@@ -3487,6 +3488,14 @@ impl Session {
             self.next_id = next;
         }
         Ok(json!({"revision":self.revision,"results":results}))
+    }
+    /// Applies default-plugin proposed changes as one undo step.
+    pub fn apply_plugin_proposed_changes(
+        &mut self,
+        changes: &[pcbcraft_plugin_sdk::ProposedChange],
+        expected: Option<u64>,
+    ) -> Result<Value, Error> {
+        plugin_import::apply_proposed_changes(self, changes, expected)
     }
     /// The design as `commands` would leave it, with wiring and copper
     /// settled, without committing anything: no revision bump, no undo entry.

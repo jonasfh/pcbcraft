@@ -426,6 +426,7 @@ impl CadFile {
 /// - Calls [`CadRef::check`] before any path or URL from a reference.
 /// - Refuses files over [`MAX_FILE_BYTES`] with [`SourceError::Invalid`].
 /// - Offline answers use its cache, else [`SourceError::Unavailable`].
+/// - [`check_cad_source_contract`] must pass on every implementation.
 /// # Dependencies
 /// - crates/library/src/sources.rs
 ///
@@ -487,4 +488,54 @@ fn want(cad_ref: &CadRef, kind: CadKind) -> Result<(), SourceError> {
         )));
     }
     Ok(())
+}
+
+/// Runs licence, attribution and fetch checks every [`CadSource`] must pass.
+pub fn check_cad_source_contract(source: &dyn CadSource) -> Result<(), SourceError> {
+    if source.id().is_empty() {
+        return Err(SourceError::Invalid("source id must not be empty".into()));
+    }
+    if source.name().is_empty() {
+        return Err(SourceError::Invalid("source name must not be empty".into()));
+    }
+    let license = source.license();
+    if license.name.trim().is_empty() {
+        return Err(SourceError::Invalid(
+            "license name must not be empty".into(),
+        ));
+    }
+    let attribution = source.attribution();
+    if attribution.text.trim().is_empty() {
+        return Err(SourceError::Invalid(
+            "attribution text must not be empty".into(),
+        ));
+    }
+    for kind in [CadKind::Symbol, CadKind::Footprint, CadKind::Model] {
+        let libraries = source.list_libraries(kind)?;
+        for library in libraries {
+            let entries = source.list_entries(kind, &library)?;
+            if let Some(entry) = entries.first() {
+                let file = source.fetch(entry)?;
+                if file.bytes.is_empty() {
+                    return Err(SourceError::Invalid(
+                        "a listed entry must return non-empty bytes".into(),
+                    ));
+                }
+                if file.provenance.attribution.trim().is_empty() {
+                    return Err(SourceError::Invalid(
+                        "fetched file provenance must carry attribution".into(),
+                    ));
+                }
+                if file.provenance.license_name.trim().is_empty() {
+                    return Err(SourceError::Invalid(
+                        "fetched file provenance must carry a licence name".into(),
+                    ));
+                }
+                return Ok(());
+            }
+        }
+    }
+    Err(SourceError::Invalid(
+        "source must list at least one fetchable entry".into(),
+    ))
 }
