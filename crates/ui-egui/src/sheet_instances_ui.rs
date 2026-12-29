@@ -282,7 +282,7 @@ impl App {
                     for inst in on_parent {
                         ui.label(fonts::text(
                             fonts::Role::Mono,
-                            &format!(
+                            format!(
                                 "{} · {} +{}",
                                 inst.name,
                                 page_label(&self.project, inst.sheet),

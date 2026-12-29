@@ -45,7 +45,7 @@ Added parts show in green and changed parts in amber. Removed items appear only 
 ## Design blocks
 
 - {{ui:menu.file.design_block_save}} writes one template schematic page and the library it needs to a portable archive file.
-- {{ui:menu.file.design_block_insert}} reads a design block archive as a new template page and places the first copy on the open schematic page.
+- {{ui:menu.file.design_block_insert}} loads a design block as a template page and places the first copy on the schematic.
 
 <!-- guide-coverage: {{ui:menu.file.design_block_save.tip}} {{ui:menu.file.design_block_insert.tip}} -->
 
