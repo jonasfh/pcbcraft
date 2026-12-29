@@ -2018,22 +2018,44 @@ fn a_newcomer_holds_space_and_drags_to_pan_the_layout_view() -> Result<(), Strin
     for _ in 0..5 {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
-    let from = app.canvas_rect.center();
-    let to = from + Vec2::new(120.0, 60.0);
-    let parts = app.project.board.footprints.len();
-    let tracks = app.project.board.tracks.len();
-    let first_part = app
+    app.tool_call(
+        "track.route",
+        json!({"from":{"footprint":10,"pad":"1"},"to":{"footprint":11,"pad":"1"},"layer":"F.Cu"}),
+    );
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let footprints_before: Vec<_> = app
+        .project
+        .board
+        .footprints
+        .iter()
+        .map(|f| (f.id, f.position, f.rotation))
+        .collect();
+    let tracks_before: Vec<_> = app
+        .project
+        .board
+        .tracks
+        .iter()
+        .map(|t| (t.id, t.start, t.end, t.arc))
+        .collect();
+    assert!(
+        !tracks_before.is_empty(),
+        "the layout needs routed copper to check that pan does not edit tracks: {}",
+        app.message
+    );
+    let on_part = app
         .project
         .board
         .footprints
         .first()
-        .map(|f| (f.id, f.position));
-    let first_track = app
-        .project
-        .board
-        .tracks
-        .first()
-        .map(|t| (t.id, t.start, t.end, t.arc));
+        .map(|f| f.position)
+        .ok_or_else(|| {
+            format!(
+                "the sample should place parts on the board: {}",
+                app.message
+            )
+        })?;
+    let from = pcb_screen(&app, on_part);
+    let to = from + Vec2::new(120.0, 60.0);
     let before = app.pcb.center;
 
     drag_on_canvas(&ctx, &mut app, from, to, true);
@@ -2044,22 +2066,23 @@ fn a_newcomer_holds_space_and_drags_to_pan_the_layout_view() -> Result<(), Strin
     );
     assert_eq!(
         app.project.board.footprints.len(),
-        parts,
+        footprints_before.len(),
         "the pan adds no part"
     );
     assert_eq!(
         app.project.board.tracks.len(),
-        tracks,
+        tracks_before.len(),
         "the pan adds no track"
     );
-    if let Some((id, pos)) = first_part {
-        assert_eq!(
-            app.project.footprint(id).map(|f| f.position),
-            Some(pos),
-            "the pan moves no part"
-        );
+    for (id, position, rotation) in footprints_before {
+        let f = app
+            .project
+            .footprint(id)
+            .ok_or_else(|| format!("footprint {id} should still be on the board"))?;
+        assert_eq!(f.position, position, "the pan moves no part");
+        assert_eq!(f.rotation, rotation, "the pan rotates no part");
     }
-    if let Some((id, start, end, arc)) = first_track {
+    for (id, start, end, arc) in tracks_before {
         let after = app
             .project
             .board
@@ -2067,7 +2090,11 @@ fn a_newcomer_holds_space_and_drags_to_pan_the_layout_view() -> Result<(), Strin
             .iter()
             .find(|t| t.id == id)
             .map(|t| (t.start, t.end, t.arc));
-        assert_eq!(after, Some((start, end, arc)), "the pan moves no track");
+        assert_eq!(
+            after,
+            Some((start, end, arc)),
+            "the pan moves no track with id {id}"
+        );
     }
 
     let before = app.pcb.center;
