@@ -8,8 +8,7 @@
 //! - Assert on finding count alone without checking the code and the gap direction.
 
 use pcbcraft_doc::{
-    FabRules, Footprint, Layer, LibraryFootprint, Net, Pad, Project, Track,
-    component_template,
+    FabRules, Footprint, Layer, LibraryFootprint, Net, Pad, Project, Track, component_template,
 };
 use pcbcraft_geom::Point;
 use pcbcraft_library::{FootprintDefinition, FootprintPad};
@@ -203,7 +202,8 @@ fn same_net_u_shaped_parallel_tracks_still_report_the_long_slot() -> Result<(), 
 }
 
 #[test]
-fn same_net_gap_skipped_when_track_reaches_rect_pad_through_another_segment() -> Result<(), String> {
+fn same_net_gap_skipped_when_track_reaches_rect_pad_through_another_segment() -> Result<(), String>
+{
     let mut p = Project::default();
     p.nets.push(Net {
         id: 1,
@@ -215,8 +215,8 @@ fn same_net_gap_skipped_when_track_reaches_rect_pad_through_another_segment() ->
         ..FabRules::default()
     });
     let pad_centre = Point::new(11.1, 0.0);
-    let mut component = component_template("resistor", 3, "U1".into(), pad_centre)
-        .ok_or("component template")?;
+    let mut component =
+        component_template("resistor", 3, "U1".into(), pad_centre).ok_or("component template")?;
     component.pins.truncate(1);
     component.pins[0].net = Some(1);
     let geometry = FootprintPad {

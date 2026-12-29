@@ -19,9 +19,7 @@
 //!
 //! # Do not
 //! - Reuse `min_space` findings for different nets; that check stays separate.
-use super::{
-    Copper, Finding, FindingMarkers, Grid, copper, copper_covers_witness_segment, gap,
-};
+use super::{Copper, Finding, FindingMarkers, Grid, copper, copper_covers_witness_segment, gap};
 use pcbcraft_doc::Project;
 use pcbcraft_geom::Point;
 
@@ -74,10 +72,9 @@ pub(crate) fn same_net_gap_findings(project: &Project) -> Vec<Finding> {
                     b,
                     separation,
                     &items,
+                    (i, j),
                     candidates,
                     grid.near.get(j),
-                    i,
-                    j,
                 )
             {
                 continue;
@@ -115,11 +112,11 @@ fn same_net_copper_fills_gap(
     b: &Copper,
     separation: f64,
     items: &[Copper],
+    pair: (usize, usize),
     near_a: &[usize],
     near_b: Option<&Vec<usize>>,
-    i: usize,
-    j: usize,
 ) -> bool {
+    let (i, j) = pair;
     let witnesses = gap_witness_samples(a, b, separation);
     if witnesses.is_empty() {
         return false;
@@ -132,13 +129,11 @@ fn same_net_copper_fills_gap(
         .collect();
     witnesses.iter().all(|(witness_a, witness_b)| {
         filler_indices.iter().any(|k| {
-            items
-                .get(*k)
-                .is_some_and(|piece| {
-                    piece.net == a.net
-                        && piece.layer == a.layer
-                        && copper_covers_witness_segment(piece, *witness_a, *witness_b)
-                })
+            items.get(*k).is_some_and(|piece| {
+                piece.net == a.net
+                    && piece.layer == a.layer
+                    && copper_covers_witness_segment(piece, *witness_a, *witness_b)
+            })
         })
     })
 }
@@ -188,7 +183,7 @@ fn gap_spine(c: &Copper) -> Option<[Point; 2]> {
 fn facing_sample_count(spine: &[Point; 2]) -> usize {
     let length = spine[0].distance(spine[1]);
     let along = (length / 0.5).ceil() as usize;
-    along.max(3).min(24)
+    along.clamp(3, 24)
 }
 
 fn lerp(a: Point, b: Point, t: f64) -> Point {
@@ -226,8 +221,16 @@ fn surface_witness(a: &Copper, pa: Point, b: &Copper, qb: Point) -> Option<(Poin
     }
     let ux = dx / length;
     let uy = dy / length;
-    let a_out = a.outline.as_ref().map(|_| a.outline_error).unwrap_or(a.radius);
-    let b_in = b.outline.as_ref().map(|_| b.outline_error).unwrap_or(b.radius);
+    let a_out = a
+        .outline
+        .as_ref()
+        .map(|_| a.outline_error)
+        .unwrap_or(a.radius);
+    let b_in = b
+        .outline
+        .as_ref()
+        .map(|_| b.outline_error)
+        .unwrap_or(b.radius);
     Some((
         Point::new(pa.x + ux * a_out, pa.y + uy * a_out),
         Point::new(qb.x - ux * b_in, qb.y - uy * b_in),
