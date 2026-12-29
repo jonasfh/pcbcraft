@@ -204,6 +204,7 @@ impl App {
                 ) {
                     self.settings_run("netclass.set", json!({"class": id, "width": v}));
                 }
+                self.class_decoupling_limit(ui, class);
                 let rows: [(&str, Option<f64>, f64); 4] = [
                     ("via_diameter", class.via_diameter, 0.8),
                     ("via_drill", class.via_drill, 0.4),
