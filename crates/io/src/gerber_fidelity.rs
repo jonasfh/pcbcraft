@@ -247,7 +247,7 @@ fn mask_kind(rec: &pcbcraft_doc::LayerRecord) -> &str {
 pub fn mask_stack_gerber_files(p: &Project) -> Result<BTreeMap<String, String>, String> {
     use crate::gerber::{DEFAULT_MASK_MARGIN, gerber_mask_for_stack_row};
     p.validate()?;
-    let mut rows: Vec<(usize, &pcbcraft_doc::LayerRecord)> = p
+    let rows: Vec<(usize, &pcbcraft_doc::LayerRecord)> = p
         .board
         .layer_records
         .iter()
