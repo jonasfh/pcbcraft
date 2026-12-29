@@ -1443,6 +1443,19 @@ pub fn commands() -> Vec<CommandSpec> {
             ),
         ),
         (
+            "board.hole_set_hardware",
+            "Record screw head, washer or standoff diameters on a mounting hole in millimetres",
+            schema(
+                json!({
+                    "id": id_schema(),
+                    "screw_head_diameter": {"type": "number", "exclusiveMinimum": 0, "maximum": 100},
+                    "washer_diameter": {"type": "number", "exclusiveMinimum": 0, "maximum": 100},
+                    "standoff_diameter": {"type": "number", "exclusiveMinimum": 0, "maximum": 100}
+                }),
+                &["id"],
+            ),
+        ),
+        (
             "hole.slot",
             "Route an unplated slot: a capsule drill from one centre to another at the given width, at least 0.01 mm and at most 50 mm between the centres",
             schema(
@@ -1712,6 +1725,7 @@ pub fn commands() -> Vec<CommandSpec> {
                     "hole_to_copper_via":{"type":"number","exclusiveMinimum":0,"maximum":100},
                     "hole_to_copper_pth":{"type":"number","exclusiveMinimum":0,"maximum":100},
                     "hole_to_copper_npth":{"type":"number","exclusiveMinimum":0,"maximum":100},
+                    "mounting_hardware_position_tolerance":{"type":"number","exclusiveMinimum":0,"maximum":100},
                     "edge_routed":{"type":"number","exclusiveMinimum":0,"maximum":100},
                     "edge_vscore":{"type":"number","exclusiveMinimum":0,"maximum":100},
                     "silk_line":{"type":"number","exclusiveMinimum":0,"maximum":100},
@@ -1744,6 +1758,7 @@ pub fn commands() -> Vec<CommandSpec> {
                     "hole_to_copper_via":{"type":"number","exclusiveMinimum":0,"maximum":100},
                     "hole_to_copper_pth":{"type":"number","exclusiveMinimum":0,"maximum":100},
                     "hole_to_copper_npth":{"type":"number","exclusiveMinimum":0,"maximum":100},
+                    "mounting_hardware_position_tolerance":{"type":"number","exclusiveMinimum":0,"maximum":100},
                     "edge_routed":{"type":"number","exclusiveMinimum":0,"maximum":100},
                     "edge_vscore":{"type":"number","exclusiveMinimum":0,"maximum":100},
                     "silk_line":{"type":"number","exclusiveMinimum":0,"maximum":100},
@@ -1959,6 +1974,20 @@ pub fn commands() -> Vec<CommandSpec> {
             schema(
                 json!({"covering":{"type":"string","enum":["open","tented","tented_covered","plugged","plugged_covered","filled","filled_covered","filled_capped"]}}),
                 &["covering"],
+            ),
+        ),
+        (
+            "board.layer_connection.set",
+            "Set how the two board sides connect at vias: plated holes, hollow rivets or soldered wire",
+            schema(
+                json!({
+                    "method":{"type":"string","enum":["plated","rivet","soldered_wire"]},
+                    "via_rivet":{"type":["string","null"]},
+                    "rivet_clearance_mm":{"type":["number","null"]},
+                    "rivet_flare_mm":{"type":["number","null"]},
+                    "rivet":{"type":"array"}
+                }),
+                &[],
             ),
         ),
         (
@@ -6745,6 +6774,24 @@ struct HoleSizeParams {
     id: Id,
     diameter: f64,
 }
+/// Parameters of `board.hole_set_hardware`: set mounting hardware diameters on one hole.
+///
+/// # Rules
+/// - Hole must exist; each diameter is 0.001 to 100 mm when set; at least one field is sent.
+///
+/// # Dependencies
+/// - crates/doc/src/lib.rs
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HoleHardwareParams {
+    id: Id,
+    #[serde(default)]
+    screw_head_diameter: Option<f64>,
+    #[serde(default)]
+    washer_diameter: Option<f64>,
+    #[serde(default)]
+    standoff_diameter: Option<f64>,
+}
 /// Parameters of `hole.slot`: place a slotted unplated hole from two centres.
 ///
 /// # Rules
@@ -9925,6 +9972,8 @@ struct FabLimitsSetParams {
     #[serde(default)]
     hole_to_copper_npth: Option<f64>,
     #[serde(default)]
+    mounting_hardware_position_tolerance: Option<f64>,
+    #[serde(default)]
     edge_routed: Option<f64>,
     #[serde(default)]
     edge_vscore: Option<f64>,
@@ -9963,6 +10012,7 @@ impl FabLimitsSetParams {
             || self.hole_to_copper_via.is_some()
             || self.hole_to_copper_pth.is_some()
             || self.hole_to_copper_npth.is_some()
+            || self.mounting_hardware_position_tolerance.is_some()
             || self.edge_routed.is_some()
             || self.edge_vscore.is_some()
             || self.silk_line.is_some()
@@ -9990,6 +10040,10 @@ fn apply_fab_limits(rules: &mut FabRules, a: &FabLimitsSetParams) -> Result<(), 
     merge_fab_mm(&mut rules.hole_to_copper_via, a.hole_to_copper_via)?;
     merge_fab_mm(&mut rules.hole_to_copper_pth, a.hole_to_copper_pth)?;
     merge_fab_mm(&mut rules.hole_to_copper_npth, a.hole_to_copper_npth)?;
+    merge_fab_mm(
+        &mut rules.mounting_hardware_position_tolerance,
+        a.mounting_hardware_position_tolerance,
+    )?;
     merge_fab_mm(&mut rules.edge_routed, a.edge_routed)?;
     merge_fab_mm(&mut rules.edge_vscore, a.edge_vscore)?;
     merge_fab_mm(&mut rules.silk_line, a.silk_line)?;
@@ -12716,6 +12770,7 @@ fn run_command(
         | "pattern.repeat"
         | "board.notch"
         | "board.hole_set_size"
+        | "board.hole_set_hardware"
         | "board.datum_add"
         | "board.datum_move" => {
             run_command_part_12(config, p, next, command, params, record_revision, mutating)
@@ -12927,6 +12982,7 @@ fn run_command(
         | "track.set_end"
         | "track.drag"
         | "board.set_via_covering_default"
+        | "board.layer_connection.set"
         | "via.set_size"
         | "text.place"
         | "text.move"
@@ -19626,12 +19682,9 @@ fn run_command_part_12(
                 ));
             }
             let id = allocate(next)?;
-            p.board.holes.push(pcbcraft_doc::Hole {
-                id,
-                position: a.position,
-                diameter: a.diameter,
-                end: None,
-            });
+            p.board
+                .holes
+                .push(pcbcraft_doc::Hole::round(id, a.position, a.diameter));
             Ok(json!({"id":id}))
         }
         "board.hole_move" => {
@@ -19699,6 +19752,9 @@ fn run_command_part_12(
                 position: a.start,
                 diameter: a.width,
                 end: Some(a.end),
+                screw_head_diameter: None,
+                washer_diameter: None,
+                standoff_diameter: None,
             });
             Ok(json!({"id":id,"span":span,"length":span + a.width}))
         }
@@ -19947,6 +20003,44 @@ fn run_command_part_12(
             }
             hole.diameter = a.diameter;
             Ok(json!({"id":a.id,"diameter":a.diameter}))
+        }
+        "board.hole_set_hardware" => {
+            let a: HoleHardwareParams = parse(params)?;
+            if a.screw_head_diameter.is_none()
+                && a.washer_diameter.is_none()
+                && a.standoff_diameter.is_none()
+            {
+                return Err(Error::Invalid("set at least one hardware diameter".into()));
+            }
+            let hole = p
+                .board
+                .holes
+                .iter_mut()
+                .find(|h| h.id == a.id)
+                .ok_or_else(missing)?;
+            let check = |v: Option<f64>, name: &str| -> Result<(), Error> {
+                if let Some(d) = v
+                    && !(0.001..=100.0).contains(&d)
+                {
+                    return Err(Error::Invalid(format!(
+                        "{name} must be within 0.001 to 100 mm"
+                    )));
+                }
+                Ok(())
+            };
+            check(a.screw_head_diameter, "screw head diameter")?;
+            check(a.washer_diameter, "washer diameter")?;
+            check(a.standoff_diameter, "standoff diameter")?;
+            if let Some(d) = a.screw_head_diameter {
+                hole.screw_head_diameter = Some(d);
+            }
+            if let Some(d) = a.washer_diameter {
+                hole.washer_diameter = Some(d);
+            }
+            if let Some(d) = a.standoff_diameter {
+                hole.standoff_diameter = Some(d);
+            }
+            Ok(json!({"id": a.id}))
         }
         "board.datum_add" => {
             let a: DatumAddParams = parse(params)?;
@@ -25948,6 +26042,13 @@ fn run_command_part_23(
             let a: ViaCoveringDefaultParams = parse(params)?;
             p.board.via_covering_default = a.covering;
             Ok(json!({"covering":p.board.via_covering_default}))
+        }
+        "board.layer_connection.set" => {
+            let next: pcbcraft_doc::LayerConnection = parse(params)?;
+            next.validate().map_err(Error::Invalid)?;
+            p.board.layer_connection = next;
+            Ok(serde_json::to_value(&p.board.layer_connection)
+                .map_err(|e| Error::Invalid(e.to_string()))?)
         }
         "via.set_size" => {
             let a: ViaSizeParams = parse(params)?;
@@ -49250,9 +49351,45 @@ mod tests {
     }
 
     #[test]
-    fn a_rivet_laser_on_the_design_sizes_new_vias() -> Result<(), Error> {
+    fn board_rivet_rules_accept_the_first_size_before_it_is_picked() -> Result<(), Error> {
         let mut s = Session::sample()?;
-        s.execute("machine.add", json!({"preset":"commarker-b6-mopa"}), None)?;
+        s.execute(
+            "board.layer_connection.set",
+            json!({"method": "rivet"}),
+            None,
+        )?;
+        s.execute(
+            "board.layer_connection.set",
+            json!({
+                "method": "rivet",
+                "rivet": [{
+                    "name": "rivet 1",
+                    "barrel_mm": 1.0,
+                    "length_mm": 3.0
+                }]
+            }),
+            None,
+        )?;
+        Ok(())
+    }
+
+    #[test]
+    fn board_rivet_rules_size_new_vias_without_a_laser_profile() -> Result<(), Error> {
+        let mut s = Session::sample()?;
+        s.execute(
+            "board.layer_connection.set",
+            json!({
+                "method": "rivet",
+                "via_rivet": "M0.9x2.5",
+                "rivet": [{
+                    "name": "M0.9x2.5",
+                    "barrel_mm": 0.9,
+                    "length_mm": 2.5,
+                    "pad_mm": 1.8
+                }]
+            }),
+            None,
+        )?;
         let net = s.project.nets.first().map(|n| n.id).ok_or_else(missing)?;
         s.execute(
             "via.place",
@@ -49261,6 +49398,58 @@ mod tests {
         )?;
         let via = s.project.board.vias.last().ok_or_else(missing)?;
         assert_eq!((via.diameter, via.drill), (1.8, 0.95));
+        Ok(())
+    }
+
+    #[test]
+    fn adding_a_laser_profile_does_not_resize_new_vias() -> Result<(), Error> {
+        let mut s = Session::sample()?;
+        s.execute(
+            "board.layer_connection.set",
+            json!({
+                "method": "rivet",
+                "via_rivet": "M0.9x2.5",
+                "rivet": [{
+                    "name": "M0.9x2.5",
+                    "barrel_mm": 0.9,
+                    "length_mm": 2.5,
+                    "pad_mm": 1.8
+                }]
+            }),
+            None,
+        )?;
+        s.execute("machine.add", json!({"preset":"commarker-b6-mopa"}), None)?;
+        let net = s.project.nets.first().map(|n| n.id).ok_or_else(missing)?;
+        s.execute(
+            "via.place",
+            json!({"net": net, "position": {"x": 6.0, "y": 6.0}}),
+            None,
+        )?;
+        let via = s.project.board.vias.last().ok_or_else(missing)?;
+        assert_eq!((via.diameter, via.drill), (1.8, 0.95));
+        Ok(())
+    }
+
+    #[test]
+    fn laser_rivets_on_an_old_file_move_to_board_rules_on_load() -> Result<(), Error> {
+        let mut s = Session::sample()?;
+        let mut profile =
+            pcbcraft_io::builtin_machine_profile("commarker-b6-mopa").map_err(Error::Invalid)?;
+        profile.laser.via_rivet = Some("M0.9x2.5".into());
+        profile.laser.rivet = vec![pcbcraft_doc::ViaRivet {
+            name: "M0.9x2.5".into(),
+            barrel_mm: 0.9,
+            length_mm: 2.5,
+            head_mm: None,
+            pad_mm: Some(1.8),
+        }];
+        s.project.machine_profiles.push(profile);
+        let text = serde_json::to_string(&s.project).map_err(|e| Error::Invalid(e.to_string()))?;
+        let mut back: pcbcraft_doc::Project =
+            serde_json::from_str(&text).map_err(|e| Error::Invalid(e.to_string()))?;
+        pcbcraft_io::migrate_loaded_project(&mut back).map_err(Error::Invalid)?;
+        assert_eq!(back.rivet_via_size(), Some((1.8, 0.95)));
+        assert!(back.machine_profiles[0].laser.via_rivet.is_none());
         Ok(())
     }
 

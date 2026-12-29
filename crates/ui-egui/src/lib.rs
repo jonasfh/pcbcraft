@@ -10769,6 +10769,8 @@ mod tests {
             egui::Key::Copy,
             egui::Key::Cut,
             egui::Key::Paste,
+            // Space is not treated as a printable character: it pans the canvas,
+            // toggles layer visibility, and activates focused controls.
             egui::Key::Space,
             egui::Key::F1,
             egui::Key::F2,
@@ -10823,6 +10825,47 @@ mod tests {
                 key.name()
             );
         }
+    }
+
+    #[test]
+    fn question_mark_starts_wire_with_switch_on() -> Result<(), String> {
+        let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+        let mut app = App::create(shared, Preferences::default(), None, None);
+        app.refresh();
+        let chord = keymap::KeyChord {
+            key: egui::Key::Questionmark,
+            ctrl: false,
+            shift: false,
+            alt: false,
+        };
+        app.preferences
+            .active_keymap_mut()
+            .set_binding(keymap::KeyAction::WireTool, chord)
+            .map_err(|err| format!("rebind wire to question mark: {err}"))?;
+        assert!(
+            app.preferences.single_key_shortcuts,
+            "defaults leave single-key shortcuts on"
+        );
+        app.tab = Tab::Schematic;
+        let ctx = egui::Context::default();
+        frame(
+            &ctx,
+            &mut app,
+            vec![egui::Event::Key {
+                key: egui::Key::Questionmark,
+                physical_key: Some(egui::Key::Questionmark),
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            egui::Modifiers::NONE,
+        );
+        assert!(
+            matches!(app.tool, Tool::Wire(None)),
+            "pressing ? with single-key shortcuts on starts Wire: {:?}",
+            app.tool
+        );
+        Ok(())
     }
 
     #[test]
