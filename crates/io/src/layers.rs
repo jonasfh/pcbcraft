@@ -35,9 +35,12 @@ pub enum FabLayer {
     User(Id),
 }
 
+/// Whether raster and plot output paints ink or clears it on a layer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ShapePolarity {
+    /// Filled or stroked features are dark on the film or page.
     Positive,
+    /// Clears material, for example a drill hole in mask or paste.
     Negative,
 }
 
@@ -57,7 +60,9 @@ pub enum Shape {
 /// Geometry collected for one layer, plus reasons anything was skipped.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct LayerShapes {
+    /// Primitives collected for the layer in fabrication coordinates.
     pub shapes: Vec<Shape>,
+    /// Plain sentences when geometry was omitted, for example an empty outline.
     pub skipped: Vec<String>,
 }
 
