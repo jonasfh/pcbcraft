@@ -66,7 +66,11 @@ fn a_newcomer_makes_a_green_led_from_its_card_and_places_it_on_the_schematic() -
 fn a_newcomer_configures_the_tvs_card_with_its_chips_and_places_it() -> Result<(), String> {
     let (ctx, mut app) = dock();
     open_card(&ctx, &mut app, "TVS generator")?;
-    tap_id(&ctx, &mut app, "button:3.3 V")?;
+    tap_id(
+        &ctx,
+        &mut app,
+        &format!("button:{}", super::audit::fold_label("3.3 V")),
+    )?;
     tap_id(&ctx, &mut app, "button:SMA")?;
     tap_id(&ctx, &mut app, "button:Cathode on pad 1")?;
     settle(&ctx, &mut app);
