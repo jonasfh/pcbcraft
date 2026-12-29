@@ -24,7 +24,6 @@ use pcbcraft_library::{
     TVS_PACKAGES, TvsTopology, generate_led, generate_tvs, offered_pinouts, pinout_by_id,
 };
 use serde_json::json;
-use std::collections::BTreeMap;
 
 const LED_TVS_SEARCH: [(LedTvsKind, &[&str]); 2] = [
     (LedTvsKind::Led, &["led", "light", "diode", "generator"]),
@@ -49,12 +48,13 @@ fn token_has_word(token: &str, word: &str) -> bool {
     if token == word {
         return true;
     }
-    if word.len() > 1 && token.len() == word.len() + 1 && token.ends_with('s') {
-        if let Some(stem) = token.strip_suffix('s') {
-            if stem == word {
-                return true;
-            }
-        }
+    if word.len() > 1
+        && token.len() == word.len() + 1
+        && token.ends_with('s')
+        && let Some(stem) = token.strip_suffix('s')
+        && stem == word
+    {
+        return true;
     }
     let mut start = 0;
     while let Some(at) = token[start..].find(word) {
