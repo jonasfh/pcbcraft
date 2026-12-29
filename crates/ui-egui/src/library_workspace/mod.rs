@@ -716,7 +716,7 @@ impl App {
                     None,
                     None,
                 );
-            let _ = r;
+                let _ = r;
             });
             if crate::ui_kit::button::icon_button(
                 ui,

@@ -138,7 +138,7 @@ pub fn tab_bar(
     tabs: &[TabItem<'_>],
     size: TabSize,
     tour_anchors: Option<&[&str]>,
-    tab_context: Option<&mut dyn FnMut(&mut Ui, usize)>,
+    mut tab_context: Option<&mut dyn FnMut(&mut Ui, usize)>,
 ) -> Response {
     let t = theme::tokens(ui.ctx());
     let count = tabs.len();
@@ -270,9 +270,9 @@ pub fn tab_bar(
                 ui.memory_mut(|m| m.request_focus(tab_id(ui, &salt, target)));
             }
         }
-        let mut response = response.on_hover_text(item.tip);
-        if let Some(menu) = tab_context {
-            response = response.context_menu(|ui| menu(ui, i));
+        let response = response.on_hover_text(item.tip);
+        if let Some(menu) = tab_context.as_mut() {
+            let _ = response.context_menu(|ui| menu(ui, i));
         }
         if let Some(ids) = tour_anchors
             && let Some(id) = ids.get(i)

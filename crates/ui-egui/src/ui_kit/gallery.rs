@@ -515,7 +515,15 @@ pub fn tabs(ui: &mut egui::Ui, state: &mut GalleryState) {
         },
     ];
     ui.allocate_ui(Vec2::new(320.0, 40.0), |ui| {
-        tab_bar::tab_bar(ui, "aside", &mut state.tab[1], &aside, TabSize::Aside, None, None);
+        tab_bar::tab_bar(
+            ui,
+            "aside",
+            &mut state.tab[1],
+            &aside,
+            TabSize::Aside,
+            None,
+            None,
+        );
     });
     let sheet = [
         TabItem {
@@ -529,7 +537,15 @@ pub fn tabs(ui: &mut egui::Ui, state: &mut GalleryState) {
         },
     ];
     ui.allocate_ui(Vec2::new(420.0, 36.0), |ui| {
-        tab_bar::tab_bar(ui, "sheet", &mut state.tab[2], &sheet, TabSize::Sheet, None, None);
+        tab_bar::tab_bar(
+            ui,
+            "sheet",
+            &mut state.tab[2],
+            &sheet,
+            TabSize::Sheet,
+            None,
+            None,
+        );
     });
     if state.frames == 2 {
         let id = tab_bar::tab_id(ui, "aside", 0);
