@@ -226,6 +226,33 @@ fn a_bottom_rotation_policy_changes_only_bottom_parts() -> Result<(), String> {
 }
 
 #[test]
+#[test]
+fn typed_sourcing_without_free_form_fields_reaches_component_layers() -> Result<(), String> {
+    let mut p = two_side_board()?;
+    let c = p
+        .components
+        .iter_mut()
+        .find(|c| c.reference == "R1")
+        .ok_or("R1 missing")?;
+    c.fields.clear();
+    c.sourcing.manufacturer = "Acme".into();
+    c.sourcing.mpn = "MPN-R1".into();
+    let files = gerber_component_layers(&p, None)?;
+    let top = files
+        .get("pcb-F.Cmp.gbr")
+        .ok_or("top component layer missing")?;
+    assert!(
+        top.contains("%TO.CMfr,Acme*%"),
+        "manufacturer comes from typed sourcing"
+    );
+    assert!(
+        top.contains("%TO.CMPN,MPN-R1*%"),
+        "mpn comes from typed sourcing"
+    );
+    Ok(())
+}
+
+#[test]
 fn the_component_layer_round_trips_through_the_gerber_reader() -> Result<(), String> {
     let project = two_side_board()?;
     let profile = AssemblyPlacementProfile {

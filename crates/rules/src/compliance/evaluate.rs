@@ -260,10 +260,8 @@ fn snake_case_role(role: PartRole) -> String {
 }
 
 fn component_manufacturer(component: &Component) -> Option<&str> {
-    component
-        .field("Manufacturer")
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
+    let name = component.manufacturer().trim();
+    (!name.is_empty()).then_some(name)
 }
 
 fn message_or_default(text: &str, default: &str) -> String {

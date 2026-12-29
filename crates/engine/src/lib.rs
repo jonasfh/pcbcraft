@@ -9563,6 +9563,32 @@ fn expand_tokens(text: &str, component: &pcbcraft_doc::Component) -> String {
             out = out.replace(&token, &field.value);
         }
     }
+    for key in [
+        "Manufacturer",
+        "MPN",
+        "Description",
+        "Datasheet",
+        "Lifecycle",
+        "Suppliers",
+        "Moisture level",
+        "RoHS",
+        "REACH",
+        "Halogen free",
+        "Packaging",
+        "Stock",
+    ] {
+        let token = format!("${{{key}}}");
+        if out.contains(&token) {
+            out = out.replace(&token, &component.bom_value(key));
+        }
+    }
+    for sp in &component.sourcing.suppliers {
+        let key = format!("Supplier:{}", sp.supplier);
+        let token = format!("${{{key}}}");
+        if out.contains(&token) {
+            out = out.replace(&token, sp.part_number.as_str());
+        }
+    }
     out
 }
 /// Default board text height in millimetres for `text.place`.
@@ -18877,7 +18903,7 @@ fn run_command_part_11(
                 match key {
                     "reference" => c.reference.clone(),
                     "value" => c.value.clone(),
-                    other => c.field(other).unwrap_or("").to_string(),
+                    other => c.bom_value(other),
                 }
             };
             let mut rows: Vec<Vec<String>> = p

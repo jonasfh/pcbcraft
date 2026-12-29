@@ -426,10 +426,12 @@ fn a_newcomer_on_the_browser_build_sees_why_sources_are_missing() -> Result<(), 
         paints_text(&ctx, &mut app, &line)?,
         "the Sources page shows the explanation: {line}"
     );
-    assert!(
-        !paints_text(&ctx, &mut app, "Add distributor key")?,
-        "the browser build does not show distributor setup cards"
-    );
+    for title in ["Distributor keys", "Add a source", "Fetching"] {
+        assert!(
+            !paints_text_tall(&ctx, &mut app, title)?,
+            "the browser build does not show the source card: {title}"
+        );
+    }
     assert!(
         !paints_text(&ctx, &mut app, "desktop app")?,
         "the line does not send people to the desktop app"

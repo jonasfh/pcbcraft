@@ -299,6 +299,65 @@ fn attaching_a_source_part_fills_the_typed_record() -> Result<(), Error> {
 }
 
 #[test]
+fn attach_source_appears_in_ungrouped_parts_table_csv() -> Result<(), Error> {
+    let (mut s, id) = session_with_part()?;
+    s.execute(
+        "part.attach_source",
+        json!({"id":id,"manufacturer":"Yageo","mpn":"RC0603","datasheet":"https://example.test/d.pdf",
+               "distributor":"Mouser","sku":"603-RC0603"}),
+        None,
+    )?;
+    let csv = pcbcraft_io::parts_table_csv(
+        &s.project,
+        &[
+            "Manufacturer".into(),
+            "MPN".into(),
+            "Datasheet".into(),
+            "Supplier:Mouser".into(),
+        ],
+        None,
+        false,
+    )
+    .map_err(|e| Error::Invalid(e))?;
+    assert!(csv.contains("Yageo"), "manufacturer column: {csv}");
+    assert!(csv.contains("RC0603"), "mpn column: {csv}");
+    assert!(
+        csv.contains("https://example.test/d.pdf"),
+        "datasheet column: {csv}"
+    );
+    assert!(csv.contains("603-RC0603"), "supplier column: {csv}");
+    Ok(())
+}
+
+#[test]
+fn attach_source_expands_bound_board_text_tokens() -> Result<(), Error> {
+    let (mut s, id) = session_with_part()?;
+    s.execute(
+        "part.attach_source",
+        json!({"id":id,"manufacturer":"Yageo","mpn":"RC0603","distributor":"Mouser","sku":"603-RC0603"}),
+        None,
+    )?;
+    let text_id = s.execute(
+        "text.place",
+        json!({"text":"${MPN}","position":{"x":1.0,"y":1.0},"size":1.0}),
+        None,
+    )?["result"]["id"]
+        .as_u64()
+        .ok_or_else(missing)?;
+    s.execute("text.bind", json!({"id":text_id,"component":id}), None)?;
+    s.execute("text.expand", json!({}), None)?;
+    let text = s
+        .project
+        .board
+        .texts
+        .iter()
+        .find(|t| t.id == text_id)
+        .ok_or_else(missing)?;
+    assert_eq!(text.text, "RC0603");
+    Ok(())
+}
+
+#[test]
 fn attaching_a_source_keeps_stock_and_both_dates() -> Result<(), Error> {
     let (mut s, id) = session_with_part()?;
     s.execute(

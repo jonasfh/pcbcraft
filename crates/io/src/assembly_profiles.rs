@@ -386,7 +386,12 @@ fn gerber_field(text: &str) -> String {
 
 fn component_field(c: &Component, keys: &[&str]) -> String {
     for key in keys {
-        if let Some(value) = c.field(key).filter(|v| !v.is_empty()) {
+        let value = match *key {
+            "manufacturer" | "Manufacturer" | "Mfr" => c.manufacturer(),
+            "mpn" | "MPN" => c.mpn(),
+            _ => c.field(key).unwrap_or(""),
+        };
+        if !value.is_empty() {
             return gerber_field(value);
         }
     }
