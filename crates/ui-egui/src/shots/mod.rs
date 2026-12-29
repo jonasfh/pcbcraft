@@ -14,6 +14,8 @@
 //! - Pull this module into default builds; gate it with the `shots` feature.
 
 #[cfg(test)]
+mod catalog;
+#[cfg(test)]
 mod docs;
 
 use super::App;
