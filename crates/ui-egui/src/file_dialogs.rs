@@ -1465,6 +1465,7 @@ fn bom_needs_ui(ui: &mut egui::Ui, table: &bom_export::Table, o: &bom_export::Op
             )
         };
         if more > 0 {
+            text.push(' ');
             text.push_str(&t!(
                 "file.dialogs.bom_missing_more",
                 more = more.to_string()

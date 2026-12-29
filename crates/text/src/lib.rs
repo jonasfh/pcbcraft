@@ -1605,6 +1605,56 @@ pub mod scan {
             .any(|w| w[0].is_alphabetic() && w[1].is_alphabetic())
     }
 
+    /// The inside of the first `(...)` in `text`, which must start with `(`.
+    fn balanced_parens_inside(text: &str) -> Option<&str> {
+        if !text.starts_with('(') {
+            return None;
+        }
+        let from = 1;
+        let mut depth = 1usize;
+        for (i, c) in text[from..].char_indices() {
+            match c {
+                '(' => depth += 1,
+                ')' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        return Some(&text[from..from + i]);
+                    }
+                }
+                _ => {}
+            }
+        }
+        None
+    }
+
+    /// Every quoted string in `source`, without escapes expanded.
+    fn quoted_string_literals(source: &str) -> Vec<String> {
+        let mut out = Vec::new();
+        let bytes = source.as_bytes();
+        let mut i = 0;
+        while i < bytes.len() {
+            if bytes[i] == b'"' {
+                let start = i + 1;
+                i += 1;
+                let mut lit = String::new();
+                while i < bytes.len() && bytes[i] != b'"' {
+                    if bytes[i] == b'\\' {
+                        i += 1;
+                        if i < bytes.len() {
+                            lit.push(bytes[i] as char);
+                        }
+                    } else {
+                        lit.push(bytes[i] as char);
+                    }
+                    i += 1;
+                }
+                out.push(lit);
+            }
+            i += 1;
+        }
+        out
+    }
+
     fn first_string_literal(after_call: &str) -> Option<String> {
         let after = after_call.trim_start();
         if !after.starts_with('"') {
@@ -1627,6 +1677,20 @@ pub mod scan {
         None
     }
 
+    fn user_visible_literals_after_call(after_call: &str) -> Vec<String> {
+        let after = after_call.trim_start();
+        if after.starts_with('"') {
+            return first_string_literal(after).into_iter().collect();
+        }
+        if let Some(rest) = after.strip_prefix("format!") {
+            let rest = rest.trim_start();
+            if let Some(inner) = balanced_parens_inside(rest) {
+                return quoted_string_literals(inner);
+            }
+        }
+        Vec::new()
+    }
+
     /// User-visible string literals in production code, for a whole file.
     pub fn file_ui_literal_excerpts(source: &str) -> Vec<String> {
         let code = without_cfg_test_items(source);
@@ -1635,11 +1699,11 @@ pub mod scan {
             let mut rest: &str = code.as_str();
             while let Some(at) = rest.find(call) {
                 let after = &rest[at + call.len()..];
-                if let Some(lit) = first_string_literal(after)
-                    && looks_like_words(&lit)
-                {
-                    let short: String = lit.chars().take(48).collect();
-                    found.push(format!("{call}\"{short}\""));
+                for lit in user_visible_literals_after_call(after) {
+                    if looks_like_words(&lit) {
+                        let short: String = lit.chars().take(48).collect();
+                        found.push(format!("{call}\"{short}\""));
+                    }
                 }
                 rest = &rest[at + call.len()..];
             }
@@ -2080,6 +2144,15 @@ ui.label("Save the board");
         let stripped = scan::without_cfg_test_items(sample);
         assert!(stripped.contains("Save the board"));
         assert!(!stripped.contains("In a test"));
+    }
+
+    #[test]
+    fn file_ui_literal_excerpts_finds_literals_inside_format() {
+        let hits = scan::file_ui_literal_excerpts(r#"ui.label(format!("Min track {v:.3} mm"));"#);
+        assert!(
+            hits.iter().any(|h| h.contains("Min track")),
+            "format! templates should be scanned: {hits:?}"
+        );
     }
 
     #[test]

@@ -6704,21 +6704,31 @@ impl App {
                 crate::fonts::section_caption(t!("rules.fab.minimums.heading")).color(self.muted()),
             );
 
+            let unit = self.project.unit.as_str();
             if let Some(name) = rules.preset.as_deref() {
-                ui.label(format!("Preset: {name}"))
+                ui.label(t!("rules.fab.minimums.preset", name = name))
                     .on_hover_text(t!("rules.fab.minimums.preset.tip"));
             }
             if let Some(v) = rules.min_track {
-                ui.label(format!("Min track {v:.3} mm"))
-                    .on_hover_text(t!("rules.fab.minimums.track.tip"));
+                ui.label(t!(
+                    "rules.fab.minimums.track",
+                    value = pcbcraft_text::format_length_mm(v, unit)
+                ))
+                .on_hover_text(t!("rules.fab.minimums.track.tip"));
             }
             if let Some(v) = rules.min_space {
-                ui.label(format!("Min space {v:.3} mm"))
-                    .on_hover_text(t!("rules.fab.minimums.space.tip"));
+                ui.label(t!(
+                    "rules.fab.minimums.space",
+                    value = pcbcraft_text::format_length_mm(v, unit)
+                ))
+                .on_hover_text(t!("rules.fab.minimums.space.tip"));
             }
             if let Some(v) = rules.min_drill {
-                ui.label(format!("Min drill {v:.3} mm"))
-                    .on_hover_text(t!("rules.fab.minimums.drill.tip"));
+                ui.label(t!(
+                    "rules.fab.minimums.drill",
+                    value = pcbcraft_text::format_length_mm(v, unit)
+                ))
+                .on_hover_text(t!("rules.fab.minimums.drill.tip"));
             }
             ui.add_space(8.0);
         }
@@ -9372,12 +9382,12 @@ mod tests {
         );
         assert_eq!(
             find(track, "Width").as_deref(),
-            Some("0.300 mm · chosen for this wire"),
+            Some("0.3 mm · chosen for this wire"),
             "a track states its width and says it was picked on purpose"
         );
         assert_eq!(
             find(via, "Drill").as_deref(),
-            Some("0.30 mm"),
+            Some("0.3 mm"),
             "a via states its drill"
         );
         assert_eq!(
