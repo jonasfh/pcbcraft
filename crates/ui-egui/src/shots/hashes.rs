@@ -6,7 +6,7 @@
 //! - When the renderer id differs, byte compare is skipped and a warning is recorded.
 //!
 //! # Dependencies
-//! - sha2 (workspace)
+//! - docs/shots/hashes.toml
 //!
 //! # Do not
 //! - Run the harness here.
