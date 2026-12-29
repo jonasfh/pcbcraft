@@ -33,37 +33,26 @@ macro_rules! design_diff_fields {
 
     (@compared const $name:ident, $( $field:ident : $kind:ident ),* $(,)?) => {
         pub(crate) const $name: &[&str] = &[
-            design_diff_fields! { @compared_elems $( $field : $kind ),* }
+            $( design_diff_fields! { @compared_one $field, $kind } )*
         ];
     };
-    (@compared_elems) => {};
-    (@compared_elems $field:ident : compared $(, $tail:tt)*) => {
+    (@compared_one $field:ident, compared) => {
         stringify!($field),
-        design_diff_fields! { @compared_elems $($tail)* }
     };
-    (@compared_elems $field:ident : excluded $(, $reason:literal)? $(, $tail:tt)*) => {
-        design_diff_fields! { @compared_elems $($tail)* }
-    };
-    (@compared_elems $field:ident : nested $(, $tail:tt)*) => {
-        design_diff_fields! { @compared_elems $($tail)* }
-    };
+    (@compared_one $field:ident, excluded) => {};
+    (@compared_one $field:ident, nested) => {};
 
     (@excluded const $name:ident, $( $field:ident : $kind:ident $(, $reason:literal)? ),* $(,)?) => {
         pub(crate) const $name: &[(&str, &str)] = &[
-            design_diff_fields! { @excluded_elems $( $field : $kind $(, $reason)? ),* }
+            $( design_diff_fields! { @excluded_one $field, $kind $(, $reason)? } )*
         ];
     };
-    (@excluded_elems) => {};
-    (@excluded_elems $field:ident : excluded, $reason:literal $(, $tail:tt)*) => {
+    (@excluded_one $field:ident, excluded, $reason:literal) => {
         (stringify!($field), $reason),
-        design_diff_fields! { @excluded_elems $($tail)* }
     };
-    (@excluded_elems $field:ident : compared $(, $tail:tt)*) => {
-        design_diff_fields! { @excluded_elems $($tail)* }
-    };
-    (@excluded_elems $field:ident : nested $(, $tail:tt)*) => {
-        design_diff_fields! { @excluded_elems $($tail)* }
-    };
+    (@excluded_one $field:ident, excluded) => {};
+    (@excluded_one $field:ident, compared) => {};
+    (@excluded_one $field:ident, nested) => {};
 
     (@all const $name:ident, $($field:ident),* $(,)?) => {
         pub(crate) const $name: &[&str] = &[ $( stringify!($field) ),* ];
@@ -104,7 +93,11 @@ macro_rules! design_diff_fields {
                     "{stringify_struct}: excluded field {name} listed twice"
                 );
             }
-            let nested: BTreeSet<&str> = design_diff_fields! { @nested_names $( $field : $kind ),* };
+            let nested: BTreeSet<&str> = {
+                let mut set = BTreeSet::new();
+                $( design_diff_fields! { @insert_nested set, $field, $kind } )*
+                set
+            };
             for name in &nested {
                 assert!(
                     all.contains(name),
@@ -120,13 +113,6 @@ macro_rules! design_diff_fields {
                     "{stringify_struct}: field {name} must be compared, excluded, or nested exactly once"
                 );
             }
-        }
-    };
-    (@nested_names $( $field:ident : $kind:ident ),* $(,)?) => {
-        {
-            let mut set = BTreeSet::new();
-            $( design_diff_fields! { @insert_nested set, $field, $kind } )*
-            set
         }
     };
     (@insert_nested $set:ident, $field:ident, nested) => {
