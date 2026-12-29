@@ -1,24 +1,24 @@
-//! Typed `route.auto` engine command: auto-route nets in a bounded scope.
+//! Typed `route.auto` and `route.improve` engine commands for bounded auto-routing.
 //!
-//! Takes a scope (net, layer, or board), optional net list, routing mode, and
-//! a bounded rip-up count. Loops the existing router over unrouted connections
-//! in scope, in net-class priority order. Returns completion count, failures
-//! with the blocking rule, and clearance-check delta. One undo reverses the
-//! whole run.
+//! `route.auto` routes open connections in a fixed order, then may run a bounded
+//! improvement pass that rips up routed connections and retries other orders.
+//! `route.improve` removes selected tracks and re-routes the affected nets.
+//! One undo step reverses either command when called through `Session::batch`.
 //!
 //! # Dependencies
 //! - crates/engine/src/lib.rs
 //! - crates/engine/src/route/mod.rs
+//! - crates/engine/src/placement/rng.rs
 //! - crates/doc/src/lib.rs
 //! - crates/geom/src/lib.rs
 
 use super::*;
+use crate::placement::Rng;
+use crate::route::Mode;
+use pcbcraft_rules::{airwires, layer_anchor};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
-
-use crate::route::Mode;
-use pcbcraft_rules::{airwires, layer_anchor};
 
 /// One open (unrouted) connection that needs a track.
 ///
@@ -34,6 +34,14 @@ struct Connection {
     net: Id,
     from: Point,
     to: Point,
+}
+
+/// Tracks and vias one successful routing step added.
+#[derive(Clone, Debug)]
+struct RoutedConnection {
+    conn: Connection,
+    tracks: BTreeSet<Id>,
+    vias: BTreeSet<Id>,
 }
 
 /// List the open connections in scope in a fixed order.
@@ -108,6 +116,9 @@ fn open_connections(p: &Project, scope: &str, nets: &[Id]) -> Vec<Connection> {
 /// Maximum rip-up attempts per net in one auto-route pass.
 pub const MAX_RIPUPS: u32 = 1000;
 
+/// Most improvement trials after the initial routing pass.
+pub const MAX_IMPROVEMENT_ATTEMPTS: u32 = 128;
+
 fn default_max_ripups() -> u32 {
     50
 }
@@ -118,6 +129,228 @@ fn default_keep_existing() -> bool {
 
 fn default_seed() -> u64 {
     0
+}
+
+fn default_max_improvement_attempts() -> u32 {
+    64
+}
+
+fn default_improve() -> bool {
+    true
+}
+
+fn copper_id_set(p: &Project) -> (BTreeSet<Id>, BTreeSet<Id>) {
+    (
+        p.board.tracks.iter().map(|t| t.id).collect(),
+        p.board.vias.iter().map(|v| v.id).collect(),
+    )
+}
+
+fn diff_new_ids(
+    before_tracks: &BTreeSet<Id>,
+    before_vias: &BTreeSet<Id>,
+    p: &Project,
+) -> (BTreeSet<Id>, BTreeSet<Id>) {
+    let tracks = p
+        .board
+        .tracks
+        .iter()
+        .filter(|t| !before_tracks.contains(&t.id))
+        .map(|t| t.id)
+        .collect();
+    let vias = p
+        .board
+        .vias
+        .iter()
+        .filter(|v| !before_vias.contains(&v.id))
+        .map(|v| v.id)
+        .collect();
+    (tracks, vias)
+}
+
+/// Total track length plus a cost per via for the given ids.
+fn copper_cost(p: &Project, tracks: &BTreeSet<Id>, vias: &BTreeSet<Id>) -> f64 {
+    let via_unit = p.board.thickness.max(0.0);
+    let length: f64 = p
+        .board
+        .tracks
+        .iter()
+        .filter(|t| tracks.contains(&t.id))
+        .map(|t| t.length())
+        .sum();
+    let via_count = p.board.vias.iter().filter(|v| vias.contains(&v.id)).count();
+    length + via_count as f64 * via_unit
+}
+
+fn routed_copper_cost(p: &Project, routed: &[RoutedConnection]) -> f64 {
+    let mut tracks = BTreeSet::new();
+    let mut vias = BTreeSet::new();
+    for step in routed {
+        tracks.extend(step.tracks.iter().copied());
+        vias.extend(step.vias.iter().copied());
+    }
+    copper_cost(p, &tracks, &vias)
+}
+
+fn remove_copper(
+    p: &mut Project,
+    tracks: &BTreeSet<Id>,
+    vias: &BTreeSet<Id>,
+    protected_tracks: &BTreeSet<Id>,
+    protected_vias: &BTreeSet<Id>,
+) {
+    p.board
+        .tracks
+        .retain(|t| !tracks.contains(&t.id) || protected_tracks.contains(&t.id));
+    p.board
+        .vias
+        .retain(|v| !vias.contains(&v.id) || protected_vias.contains(&v.id));
+}
+
+fn connection_still_open(p: &Project, conn: &Connection) -> bool {
+    airwires(p)
+        .iter()
+        .any(|w| w.net == conn.net && w.from == conn.from && w.to == conn.to)
+}
+
+fn route_connection(
+    p: &mut Project,
+    next: &mut Id,
+    conn: &Connection,
+    layer: Layer,
+    mode: Mode,
+    protected_tracks: &BTreeSet<Id>,
+    protected_vias: &BTreeSet<Id>,
+) -> Result<RoutedConnection, String> {
+    let saved_tracks = p.board.tracks.clone();
+    let saved_vias = p.board.vias.clone();
+    let saved_next = *next;
+    let (before_tracks, before_vias) = copper_id_set(p);
+
+    let width = crate::class_width(p, conn.net);
+    let from = layer_anchor(p, conn.from, conn.net, layer).unwrap_or(conn.from);
+    let to = layer_anchor(p, conn.to, conn.net, layer).unwrap_or(conn.to);
+
+    if let Err(e) = crate::route::run(p, next, from, to, conn.net, width, layer, mode) {
+        p.board.tracks = saved_tracks;
+        p.board.vias = saved_vias;
+        *next = saved_next;
+        return Err(e.to_string());
+    }
+
+    if connection_still_open(p, conn) {
+        p.board.tracks = saved_tracks;
+        p.board.vias = saved_vias;
+        *next = saved_next;
+        return Err("track ended on pad not on this layer".into());
+    }
+
+    let (mut tracks, mut vias) = diff_new_ids(&before_tracks, &before_vias, p);
+    tracks.retain(|id| !protected_tracks.contains(id));
+    vias.retain(|id| !protected_vias.contains(id));
+
+    Ok(RoutedConnection {
+        conn: conn.clone(),
+        tracks,
+        vias,
+    })
+}
+
+/// Rip up one or two neighbouring routed connections and try another order.
+///
+/// # Rules
+/// - Keeps a change only when total routed length plus via cost falls and no
+///   new check error appears.
+/// - Trial order depends only on `seed` and the routed connection count.
+/// - Stops after `max_attempts` trials even when improvement is still possible.
+///
+/// # Do not
+/// - Remove tracks listed in `protected_tracks` or vias in `protected_vias`.
+fn improve_routed(
+    p: &mut Project,
+    next: &mut Id,
+    routed: &mut [RoutedConnection],
+    protected_tracks: &BTreeSet<Id>,
+    protected_vias: &BTreeSet<Id>,
+    before_errors: &BTreeSet<(&'static str, Vec<Id>)>,
+    layer: Layer,
+    mode: Mode,
+    seed: u64,
+    max_attempts: u32,
+) -> u32 {
+    if routed.len() < 2 || max_attempts == 0 {
+        return 0;
+    }
+    let mut candidates: Vec<(usize, usize)> = Vec::new();
+    for i in 0..routed.len() {
+        candidates.push((i, 1));
+        if i + 1 < routed.len() {
+            candidates.push((i, 2));
+        }
+    }
+    if candidates.is_empty() {
+        return 0;
+    }
+
+    let mut rng = Rng::new(seed.wrapping_add(0x524F_5545_4D50));
+    let mut kept = 0u32;
+    let mut best_cost = routed_copper_cost(p, routed);
+    let max_tries = max_attempts.min(candidates.len() as u32 * 16);
+
+    for _ in 0..max_tries {
+        let idx = rng.below(candidates.len());
+        let (start, span) = candidates[idx];
+        let saved_board = p.board.clone();
+        let saved_next = *next;
+        let saved_routed = routed.to_vec();
+
+        for step in &routed[start..start + span] {
+            remove_copper(
+                p,
+                &step.tracks,
+                &step.vias,
+                protected_tracks,
+                protected_vias,
+            );
+        }
+
+        let order: Vec<usize> = if span == 2 {
+            vec![start + 1, start]
+        } else {
+            vec![start]
+        };
+        let mut failed = false;
+        for &pos in &order {
+            let conn = &routed[pos].conn;
+            match route_connection(p, next, conn, layer, mode, protected_tracks, protected_vias) {
+                Ok(updated) => routed[pos] = updated,
+                Err(_) => {
+                    failed = true;
+                    break;
+                }
+            }
+        }
+
+        let after_errors = crate::route::errors(p);
+        let regressed = first_new_error(before_errors, &after_errors).is_some();
+        if failed || regressed {
+            p.board = saved_board;
+            *next = saved_next;
+            routed.copy_from_slice(&saved_routed);
+            continue;
+        }
+
+        let trial_cost = routed_copper_cost(p, routed);
+        if trial_cost + 1e-6 < best_cost {
+            best_cost = trial_cost;
+            kept += 1;
+        } else {
+            p.board = saved_board;
+            *next = saved_next;
+            routed.copy_from_slice(&saved_routed);
+        }
+    }
+    kept
 }
 
 /// Find the first new error that appeared after routing.
@@ -179,25 +412,174 @@ pub struct RouteAutoParams {
     pub seed: u64,
     #[serde(default = "default_keep_existing")]
     pub keep_existing: bool,
+    #[serde(default = "default_improve")]
+    pub improve: bool,
+    #[serde(default = "default_max_improvement_attempts")]
+    pub max_improvement_attempts: u32,
+}
+
+/// Parsed `route.improve` parameters.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RouteImproveParams {
+    pub tracks: Vec<Id>,
+    #[serde(default = "default_seed")]
+    pub seed: u64,
+    #[serde(default = "default_max_improvement_attempts")]
+    pub max_improvement_attempts: u32,
+    #[serde(default)]
+    pub mode: Option<Mode>,
 }
 
 pub(super) fn commands() -> Vec<CommandSpec> {
-    vec![CommandSpec {
-        id: "route.auto",
-        description: "Auto-route nets in scope, rip up and retry failed nets up to the given count, then report which nets are still unrouted and which rule blocked them; identical input and seed produce identical copper",
-        input_schema: schema(
-            json!({
-                "scope":{"type":"string","enum":["net","layer","board"],"description":"what to route: specific nets, one layer, or the whole board"},
-                "nets":{"type":"array","items":{"type":"integer","minimum":1},"minItems":1,"maxItems":1024,"description":"net ids when scope is net; required and non-empty then"},
-                "layer":{"type":"string","maxLength":64,"description":"copper layer name for scope layer or for net scope to constrain routing to a single layer; defaults to the top copper layer"},
-                "mode":{"type":"string","enum":["orthogonal","octilinear","octilinear_shove"],"description":"how to route; octilinear walkaround with shove is the default"},
-                "max_ripups":{"type":"integer","minimum":1,"maximum":1000,"description":"how many times to rip up and retry a failing net; 50 by default"},
-                "seed":{"type":"integer","minimum":0,"description":"random seed for tie-breaking; 0 by default, same seed gives same result"},
-                "keep_existing":{"type":"boolean","description":"do not rip up tracks the user already placed; true by default"}
-            }),
-            &["scope"],
-        ),
-    }]
+    vec![
+        CommandSpec {
+            id: "route.auto",
+            description: "Auto-route nets in scope, rip up and retry failed nets up to the given count, optionally shorten the result by ripping up successful routes and retrying other orders, then report which nets are still unrouted and which rule blocked them; identical input and seed produce identical copper",
+            input_schema: schema(
+                json!({
+                    "scope":{"type":"string","enum":["net","layer","board"],"description":"what to route: specific nets, one layer, or the whole board"},
+                    "nets":{"type":"array","items":{"type":"integer","minimum":1},"minItems":1,"maxItems":1024,"description":"net ids when scope is net; required and non-empty then"},
+                    "layer":{"type":"string","maxLength":64,"description":"copper layer name for scope layer or for net scope to constrain routing to a single layer; defaults to the top copper layer"},
+                    "mode":{"type":"string","enum":["orthogonal","octilinear","octilinear_shove"],"description":"how to route; octilinear walkaround with shove is the default"},
+                    "max_ripups":{"type":"integer","minimum":1,"maximum":1000,"description":"how many times to rip up and retry a failing net; 50 by default"},
+                    "seed":{"type":"integer","minimum":0,"description":"random seed for tie-breaking and the improvement pass; 0 by default, same seed gives same result"},
+                    "keep_existing":{"type":"boolean","description":"do not rip up tracks the user already placed; true by default"},
+                    "improve":{"type":"boolean","description":"after routing, try to shorten successful routes; true by default"},
+                    "max_improvement_attempts":{"type":"integer","minimum":0,"maximum":128,"description":"how many improvement trials to run after routing; 64 by default"}
+                }),
+                &["scope"],
+            ),
+        },
+        CommandSpec {
+            id: "route.improve",
+            description: "Remove the listed tracks, re-route the affected connections, and run the same bounded improvement pass as route.auto; one undo step; identical input and seed produce identical copper",
+            input_schema: schema(
+                json!({
+                    "tracks":{"type":"array","items":{"type":"integer","minimum":1},"minItems":1,"maxItems":1024,"description":"track ids to rip up and revisit"},
+                    "seed":{"type":"integer","minimum":0,"description":"random seed for the improvement pass; 0 by default"},
+                    "max_improvement_attempts":{"type":"integer","minimum":0,"maximum":128,"description":"how many improvement trials to run; 64 by default"},
+                    "mode":{"type":"string","enum":["orthogonal","octilinear","octilinear_shove"],"description":"how to route; octilinear walkaround with shove is the default"}
+                }),
+                &["tracks"],
+            ),
+        },
+    ]
+}
+
+struct RunOutcome {
+    scope: &'static str,
+    open_count: usize,
+    completed: u64,
+    failed: Vec<Value>,
+    attempts: u64,
+    seed: u64,
+    keep_existing: bool,
+    improve_applied: u32,
+    findings_before: usize,
+}
+
+fn auto_route_body(
+    p: &mut Project,
+    next: &mut Id,
+    a: &RouteAutoParams,
+    layer: Option<Layer>,
+    mode: Mode,
+    scope_name: &str,
+    connections: &[Connection],
+) -> Result<RunOutcome, Error> {
+    let before = crate::route::errors(p);
+    let (protected_tracks, protected_vias) = if a.keep_existing {
+        copper_id_set(p)
+    } else {
+        (BTreeSet::new(), BTreeSet::new())
+    };
+
+    let open_count = connections.len();
+    let mut completed = 0u64;
+    let mut failed: Vec<Value> = vec![];
+    let mut attempts = 0u64;
+    let mut routed: Vec<RoutedConnection> = vec![];
+
+    let on = layer.unwrap_or_else(|| p.copper_layers().into_iter().next().unwrap_or(Layer::Front));
+
+    for conn in connections {
+        attempts += 1;
+        match route_connection(p, next, conn, on, mode, &protected_tracks, &protected_vias) {
+            Ok(step) => {
+                completed += 1;
+                routed.push(step);
+            }
+            Err(reason) => {
+                failed.push(json!({
+                    "net": conn.net,
+                    "net_name": p.net_name(conn.net),
+                    "from": json!({"x": conn.from.x, "y": conn.from.y}),
+                    "to": json!({"x": conn.to.x, "y": conn.to.y}),
+                    "reason": reason,
+                }));
+            }
+        }
+    }
+
+    let after_route = crate::route::errors(p);
+    if let Some(code) = first_new_error(&before, &after_route) {
+        return Err(Error::Invalid(format!(
+            "route.auto would break the {code} check; nothing was changed",
+        )));
+    }
+
+    let improve_cap = a.max_improvement_attempts.min(MAX_IMPROVEMENT_ATTEMPTS);
+    let improve_applied = if a.improve && !routed.is_empty() {
+        improve_routed(
+            p,
+            next,
+            &mut routed,
+            &protected_tracks,
+            &protected_vias,
+            &before,
+            on,
+            mode,
+            a.seed,
+            improve_cap,
+        )
+    } else {
+        0
+    };
+
+    let after = crate::route::errors(p);
+    if let Some(code) = first_new_error(&before, &after) {
+        return Err(Error::Invalid(format!(
+            "route.auto would break the {code} check; nothing was changed",
+        )));
+    }
+
+    Ok(RunOutcome {
+        scope: scope_name,
+        open_count,
+        completed,
+        failed,
+        attempts,
+        seed: a.seed,
+        keep_existing: a.keep_existing,
+        improve_applied,
+        findings_before: before.len(),
+    })
+}
+
+fn run_outcome_json(out: &RunOutcome) -> Value {
+    json!({
+        "scope": out.scope,
+        "open_connections": out.open_count,
+        "completed": out.completed,
+        "failed": out.failed,
+        "attempts": out.attempts,
+        "seed": out.seed,
+        "keep_existing": out.keep_existing,
+        "improvements_kept": out.improve_applied,
+        "findings_before": out.findings_before,
+        "new_findings": 0,
+    })
 }
 
 pub(super) fn run(
@@ -206,13 +588,16 @@ pub(super) fn run(
     command: &str,
     params: &Value,
 ) -> Option<Result<Value, Error>> {
-    if command != "route.auto" {
-        return None;
+    match command {
+        "route.auto" => Some(run_auto(p, next, params)),
+        "route.improve" => Some(run_improve(p, next, params)),
+        _ => None,
     }
-    let a: RouteAutoParams = match serde_json::from_value(params.clone()) {
-        Ok(a) => a,
-        Err(e) => return Some(Err(Error::Invalid(format!("route.auto params: {e}")))),
-    };
+}
+
+fn run_auto(p: &mut Project, next: &mut Id, params: &Value) -> Result<Value, Error> {
+    let a: RouteAutoParams = serde_json::from_value(params.clone())
+        .map_err(|e| Error::Invalid(format!("route.auto params: {e}")))?;
 
     let mode = a.mode.unwrap_or(Mode::Octilinear);
 
@@ -220,7 +605,7 @@ pub(super) fn run(
         ScopeKind::Net => match &a.layer {
             Some(s) => match resolve_layer_param(p, s) {
                 Ok(layer) => Some(layer),
-                Err(e) => return Some(Err(e)),
+                Err(e) => return Err(e),
             },
             None => None,
         },
@@ -228,14 +613,14 @@ pub(super) fn run(
             let resolved = match &a.layer {
                 Some(s) => match resolve_layer_param(p, s) {
                     Ok(layer) => layer,
-                    Err(e) => return Some(Err(e)),
+                    Err(e) => return Err(e),
                 },
                 None => {
                     let top = p.copper_layers().into_iter().next();
                     match top {
                         Some(top) => top,
                         None => {
-                            return Some(Err(Error::Invalid("board has no copper layers".into())));
+                            return Err(Error::Invalid("board has no copper layers".into()));
                         }
                     }
                 }
@@ -246,41 +631,40 @@ pub(super) fn run(
     };
 
     if a.scope == ScopeKind::Net && a.nets.is_empty() {
-        return Some(Err(Error::Invalid(
+        return Err(Error::Invalid(
             "route.auto: net scope requires a non-empty nets list".into(),
-        )));
+        ));
     }
 
     for net in &a.nets {
         if !p.nets.iter().any(|n| n.id == *net) {
-            return Some(Err(Error::Invalid(format!(
-                "route.auto: unknown net id {net}"
-            ))));
+            return Err(Error::Invalid(format!("route.auto: unknown net id {net}")));
         }
     }
 
     if a.max_ripups == 0 || a.max_ripups > MAX_RIPUPS {
-        return Some(Err(Error::Invalid(format!(
+        return Err(Error::Invalid(format!(
             "route.auto: max_ripups must be between 1 and {MAX_RIPUPS}, got {}",
             a.max_ripups
-        ))));
+        )));
     }
 
-    // Check for new DRC errors after routing; if any, refuse the whole run.
-    let before = crate::route::errors(p);
+    if a.max_improvement_attempts > MAX_IMPROVEMENT_ATTEMPTS {
+        return Err(Error::Invalid(format!(
+            "route.auto: max_improvement_attempts must be at most {MAX_IMPROVEMENT_ATTEMPTS}, got {}",
+            a.max_improvement_attempts
+        )));
+    }
 
-    // Get the list of open connections to route.
     let scope_name = match a.scope {
         ScopeKind::Net => "net",
         ScopeKind::Layer => "layer",
         ScopeKind::Board => "board",
     };
     let connections = open_connections(p, scope_name, &a.nets);
-    let open_count = connections.len();
 
-    // Refuse if there is nothing to route after parsing the scope.
     if connections.is_empty() {
-        return Some(Ok(json!({
+        return Ok(json!({
             "scope": scope_name,
             "open_connections": 0,
             "completed": 0,
@@ -288,101 +672,87 @@ pub(super) fn run(
             "attempts": 0,
             "seed": a.seed,
             "keep_existing": a.keep_existing,
-            "findings_before": before.len(),
+            "improvements_kept": 0,
+            "findings_before": crate::route::errors(p).len(),
             "new_findings": 0,
-        })));
-    }
-    // Route each connection, saving and restoring state on failure.
-    let mut completed = 0;
-    let mut failed: Vec<Value> = vec![];
-    let mut attempts = 0;
-
-    for conn in &connections {
-        attempts += 1;
-
-        // Save current board state before attempting to route.
-        let saved_tracks = p.board.tracks.clone();
-        let saved_vias = p.board.vias.clone();
-        let saved_next = *next;
-
-        // Determine the width for this net.
-        let width = crate::class_width(p, conn.net);
-
-        let on =
-            layer.unwrap_or_else(|| p.copper_layers().into_iter().next().unwrap_or(Layer::Front));
-        // A surface-mount pad has copper on its own side alone, so a route on
-        // the other layer cannot finish on it. Where the island already
-        // carries a via, a through-hole pad or a track on this layer, aim at
-        // that instead: it is the same copper, and it is reachable. Without
-        // this the router laid a track that connected nothing, noticed the
-        // airwire had not closed, and threw the work away.
-        let from = layer_anchor(p, conn.from, conn.net, on).unwrap_or(conn.from);
-        let to = layer_anchor(p, conn.to, conn.net, on).unwrap_or(conn.to);
-
-        // Try to route this connection.
-        let result = crate::route::run(p, next, from, to, conn.net, width, on, mode);
-
-        match result {
-            Ok(_) => {
-                // Check if the connection is actually completed (airwire is gone).
-                let still_open = airwires(p)
-                    .iter()
-                    .any(|w| w.net == conn.net && w.from == conn.from && w.to == conn.to);
-                if still_open {
-                    // The track was placed but the connection is not actually completed.
-                    // This can happen when a track ends on a pad that's on a different layer.
-                    // Undo the routing and mark as failed.
-                    p.board.tracks = saved_tracks;
-                    p.board.vias = saved_vias;
-                    *next = saved_next;
-                    failed.push(json!({
-                        "net": conn.net,
-                        "net_name": p.net_name(conn.net),
-                        "from": json!({"x": conn.from.x, "y": conn.from.y}),
-                        "to": json!({"x": conn.to.x, "y": conn.to.y}),
-                        "reason": "track ended on pad not on this layer",
-                    }));
-                } else {
-                    completed += 1;
-                }
-            }
-            Err(e) => {
-                // Routing failed; restore the board state and record the failure.
-                p.board.tracks = saved_tracks;
-                p.board.vias = saved_vias;
-                *next = saved_next;
-
-                failed.push(json!({
-                    "net": conn.net,
-                    "net_name": p.net_name(conn.net),
-                    "from": json!({"x": conn.from.x, "y": conn.from.y}),
-                    "to": json!({"x": conn.to.x, "y": conn.to.y}),
-                    "reason": e.to_string(),
-                }));
-            }
-        }
+        }));
     }
 
-    // Check for new DRC errors after routing.
+    let out = auto_route_body(p, next, &a, layer, mode, scope_name, &connections)?;
+    Ok(run_outcome_json(&out))
+}
+
+fn run_improve(p: &mut Project, next: &mut Id, params: &Value) -> Result<Value, Error> {
+    let a: RouteImproveParams = serde_json::from_value(params.clone())
+        .map_err(|e| Error::Invalid(format!("route.improve params: {e}")))?;
+
+    if a.tracks.is_empty() {
+        return Err(Error::Invalid(
+            "route.improve: tracks must list at least one track id".into(),
+        ));
+    }
+    if a.tracks.len() > 1024 {
+        return Err(Error::Invalid(
+            "route.improve: at most 1024 track ids".into(),
+        ));
+    }
+    if a.max_improvement_attempts > MAX_IMPROVEMENT_ATTEMPTS {
+        return Err(Error::Invalid(format!(
+            "route.improve: max_improvement_attempts must be at most {MAX_IMPROVEMENT_ATTEMPTS}"
+        )));
+    }
+
+    let mut nets = BTreeSet::new();
+    for id in &a.tracks {
+        let Some(track) = p.board.tracks.iter().find(|t| t.id == *id) else {
+            return Err(Error::Invalid(format!(
+                "route.improve: unknown track id {id}"
+            )));
+        };
+        nets.insert(track.net);
+    }
+
+    let before = crate::route::errors(p);
+    let remove_tracks: BTreeSet<Id> = a.tracks.iter().copied().collect();
+
+    p.board.tracks.retain(|t| !remove_tracks.contains(&t.id));
+
+    let mode = a.mode.unwrap_or(Mode::Octilinear);
+    let layer = p.copper_layers().into_iter().next().unwrap_or(Layer::Front);
+
+    let net_list: Vec<Id> = nets.iter().copied().collect();
+    let connections = open_connections(p, "net", &net_list);
+    if connections.is_empty() {
+        return Err(Error::Invalid(
+            "route.improve: removing those tracks left no open connections to re-route".into(),
+        ));
+    }
+
+    let auto = RouteAutoParams {
+        scope: ScopeKind::Net,
+        nets: net_list.clone(),
+        layer: None,
+        mode: Some(mode),
+        max_ripups: default_max_ripups(),
+        seed: a.seed,
+        keep_existing: true,
+        improve: true,
+        max_improvement_attempts: a.max_improvement_attempts,
+    };
+
+    let out = auto_route_body(p, next, &auto, Some(layer), mode, "net", &connections)?;
+
     let after = crate::route::errors(p);
     if let Some(code) = first_new_error(&before, &after) {
-        return Some(Err(Error::Invalid(format!(
-            "route.auto would break the {} check; nothing was changed",
-            code,
-        ))));
+        return Err(Error::Invalid(format!(
+            "route.improve would break the {code} check; nothing was changed",
+        )));
     }
 
-    Some(Ok(json!({
-        "scope": scope_name,
-        "open_connections": open_count,
-        "completed": completed,
-        "failed": failed,
-        "attempts": attempts,
-        "seed": a.seed,
-        "keep_existing": a.keep_existing,
-        "findings_before": before.len(),
-        "new_findings": 0,
-    })))
+    let mut result = run_outcome_json(&out);
+    result["removed_tracks"] = json!(remove_tracks.len());
+    result["nets"] = json!(net_list);
+    Ok(result)
 }
 
 #[cfg(test)]
@@ -402,6 +772,14 @@ mod tests {
         Ok(())
     }
 
+    fn total_board_copper_length(s: &Session) -> f64 {
+        s.project.board.tracks.iter().map(|t| t.length()).sum()
+    }
+
+    fn board_tracks_json(s: &Session) -> Result<String, Error> {
+        serde_json::to_string(&s.project.board.tracks).map_err(|e| Error::Invalid(e.to_string()))
+    }
+
     use super::*;
     use crate::{Error, Session};
 
@@ -411,17 +789,14 @@ mod tests {
         s.project.auto_sync = false;
         let before = s.inspect();
 
-        // net scope with no nets is refused
         let r = s.execute("route.auto", json!({"scope":"net"}), None);
         assert!(r.is_err(), "net scope requires nets");
         assert_eq!(s.inspect()["project"], before["project"]);
 
-        // unknown net id is refused
         let r = s.execute("route.auto", json!({"scope":"net","nets":[999999]}), None);
         assert!(r.is_err(), "unknown net id refused");
         assert_eq!(s.inspect()["project"], before["project"]);
 
-        // layer name that is not copper is refused
         let r = s.execute(
             "route.auto",
             json!({"scope":"layer","layer":"Nope.Cu"}),
@@ -430,12 +805,10 @@ mod tests {
         assert!(r.is_err(), "non-copper layer refused");
         assert_eq!(s.inspect()["project"], before["project"]);
 
-        // max_ripups 0 is refused
         let r = s.execute("route.auto", json!({"scope":"board","max_ripups":0}), None);
         assert!(r.is_err(), "max_ripups 0 refused");
         assert_eq!(s.inspect()["project"], before["project"]);
 
-        // max_ripups above cap is refused
         let r = s.execute(
             "route.auto",
             json!({"scope":"board","max_ripups":1001}),
@@ -444,12 +817,10 @@ mod tests {
         assert!(r.is_err(), "max_ripups above cap refused");
         assert_eq!(s.inspect()["project"], before["project"]);
 
-        // unknown field is refused
         let r = s.execute("route.auto", json!({"scope":"board","typo":true}), None);
         assert!(r.is_err(), "unknown field refused");
         assert_eq!(s.inspect()["project"], before["project"]);
 
-        // valid board scope on an empty board returns the shell result
         let r = s.execute("route.auto", json!({"scope":"board"}), None)?;
         assert_eq!(r["result"]["scope"], json!("board"));
         assert_eq!(r["result"]["completed"], json!(0));
@@ -465,7 +836,6 @@ mod tests {
 
     #[test]
     fn open_connections_are_in_scope_and_ordered() -> Result<(), Error> {
-        // Build a 2-net fixture: N1 (id 1) and N2 (id 2)
         let mut s = Session::default();
         s.execute("board.resize", json!({"width":50,"height":50}), None)?;
 
@@ -479,7 +849,6 @@ mod tests {
             .as_u64()
             .ok_or_else(|| Error::Invalid("n2 id not found".into()))?;
 
-        // Part 1: two pads on N1
         let r = s.execute(
             "component.add",
             json!({"kind":"resistor","reference":"R1","position":{"x":10,"y":10}}),
@@ -494,7 +863,6 @@ mod tests {
             None,
         )?;
 
-        // Part 2: two pads on N2
         let r = s.execute(
             "component.add",
             json!({"kind":"resistor","reference":"R2","position":{"x":20,"y":20}}),
@@ -512,13 +880,11 @@ mod tests {
         s.execute("board.sync", json!({}), None)?;
         move_footprints_inward(&mut s)?;
 
-        // Board scope: both nets appear, N1 first (smaller id)
         let conns = open_connections(&s.project, "board", &[]);
         assert_eq!(conns.len(), 2, "board scope lists both open connections");
         assert_eq!(conns[0].net, n1, "N1 comes first by net id");
         assert_eq!(conns[1].net, n2, "N2 comes second");
 
-        // Net scope: only N2 when asked
         let conns = open_connections(&s.project, "net", &[n2]);
         assert_eq!(conns.len(), 1, "net scope filters to requested nets");
         assert_eq!(conns[0].net, n2, "only N2 appears");
@@ -528,12 +894,10 @@ mod tests {
 
     #[test]
     fn route_auto_completes_a_fixture_board() -> Result<(), Error> {
-        // Build a simple board with one net that can be routed.
         let mut s = Session::default();
         s.project.auto_sync = false;
         s.execute("board.resize", json!({"width":40,"height":30}), None)?;
 
-        // Create a net and two components with pads on that net.
         let r = s.execute("net.create", json!({"name":"N1"}), None)?;
         let n1 = r["result"]["id"]
             .as_u64()
@@ -557,7 +921,6 @@ mod tests {
             .as_u64()
             .ok_or_else(|| Error::Invalid("p2 id not found".into()))?;
 
-        // Connect pads to the net.
         s.execute(
             "net.connect",
             json!({"net":n1,"pins":[{"component":p1,"pin":"1"},{"component":p2,"pin":"1"}]}),
@@ -567,11 +930,9 @@ mod tests {
         s.execute("board.sync", json!({}), None)?;
         move_footprints_inward(&mut s)?;
 
-        // Run route.auto on the board.
         let r = s.execute("route.auto", json!({"scope":"board"}), None)?;
         let result = &r["result"];
 
-        // Expect one completed connection.
         assert_eq!(result["completed"], json!(1), "one connection routed");
         assert_eq!(result["attempts"], json!(1), "one attempt made");
         assert_eq!(
@@ -580,13 +941,11 @@ mod tests {
             "one open connection found"
         );
 
-        // Expect no failures.
         let failed = result["failed"]
             .as_array()
             .ok_or_else(|| Error::Invalid("failed is not an array".into()))?;
         assert_eq!(failed.len(), 0, "no failed connections");
 
-        // Expect tracks to have been created.
         assert!(
             !s.project.board.tracks.is_empty(),
             "tracks were created by routing"
@@ -595,8 +954,6 @@ mod tests {
         Ok(())
     }
 
-    /// Two resistors on one net, parked well inside a 100 by 60 board. Their pads are
-    /// front-side surface-mount pads, so they have copper on the front layer only.
     fn two_resistors_on_one_net() -> Result<(Session, u64), Error> {
         let mut s = Session::default();
         s.project.auto_sync = false;
@@ -633,8 +990,6 @@ mod tests {
 
     #[test]
     fn route_auto_net_scope_routes_on_the_requested_layer() -> Result<(), Error> {
-        // The pads are on the front, so asking for the front layer completes the connection
-        // and every track it laid is on that layer.
         let (mut s, net) = two_resistors_on_one_net()?;
         let r = s.execute(
             "route.auto",
@@ -659,8 +1014,6 @@ mod tests {
 
     #[test]
     fn route_auto_net_scope_refuses_a_layer_its_pads_do_not_reach() -> Result<(), Error> {
-        // Asking for the back layer cannot join two front-only pads. The run reports the
-        // connection as failed, leaves the board as it was, and never calls it completed.
         let (mut s, net) = two_resistors_on_one_net()?;
         let before = s.project.board.tracks.len();
         let r = s.execute(
@@ -687,7 +1040,6 @@ mod tests {
 
     #[test]
     fn route_auto_hard_rule_failure_reports_blocked() -> Result<(), Error> {
-        // Create a board where routing may fail due to clearance.
         let mut s = Session::default();
         s.project.auto_sync = false;
         s.execute("board.resize", json!({"width":40,"height":30}), None)?;
@@ -724,11 +1076,9 @@ mod tests {
         s.execute("board.sync", json!({}), None)?;
         move_footprints_inward(&mut s)?;
 
-        // Run route.auto - should either route or report failure
         let r = s.execute("route.auto", json!({"scope":"board"}), None)?;
         let result = &r["result"];
 
-        // Either it completes or it fails with a reason
         let completed = result["completed"].as_u64().unwrap_or(0);
         let failed = result["failed"].as_array().map(|a| a.len()).unwrap_or(0);
         assert!(
@@ -736,7 +1086,6 @@ mod tests {
             "either routed or reported failure"
         );
 
-        // If it failed, it should have a reason
         if failed == 1 {
             let failures = result["failed"]
                 .as_array()
@@ -788,19 +1137,15 @@ mod tests {
         s.execute("board.sync", json!({}), None)?;
         move_footprints_inward(&mut s)?;
 
-        // Run route.auto
         let r = s.execute("route.auto", json!({"scope":"board"}), None)?;
         let result = &r["result"];
         assert_eq!(result["completed"], json!(1), "one connection routed");
 
-        // Verify tracks exist
         let tracks_before_undo = s.project.board.tracks.len();
         assert!(tracks_before_undo > 0, "tracks exist after routing");
 
-        // Undo once
         s.undo()?;
 
-        // Verify tracks are gone
         assert!(
             s.project.board.tracks.is_empty(),
             "one undo reverses all routing"
@@ -847,7 +1192,6 @@ mod tests {
         s.execute("board.sync", json!({}), None)?;
         move_footprints_inward(&mut s)?;
 
-        // Dry run
         let dry = s.dry_run(
             &[crate::Command {
                 command: "route.auto".into(),
@@ -860,10 +1204,8 @@ mod tests {
             .first()
             .ok_or_else(|| Error::Invalid("no dry run result".into()))?;
 
-        // Dry run should report what would be done
         assert_eq!(result["open_connections"], json!(1));
 
-        // But no tracks should be created
         assert!(
             s.project.board.tracks.is_empty(),
             "dry run does not create tracks"
@@ -873,8 +1215,209 @@ mod tests {
     }
 
     #[test]
+    fn the_same_seed_gives_identical_copper() -> Result<(), Error> {
+        fn run_with_seed(seed: u64) -> Result<String, Error> {
+            let mut s = Session::default();
+            s.project.auto_sync = false;
+            s.execute("board.resize", json!({"width":60,"height":40}), None)?;
+
+            let r = s.execute("net.create", json!({"name":"NA"}), None)?;
+            let na = r["result"]["id"]
+                .as_u64()
+                .ok_or_else(|| Error::Invalid("na id".into()))?;
+            let r = s.execute("net.create", json!({"name":"NB"}), None)?;
+            let nb = r["result"]["id"]
+                .as_u64()
+                .ok_or_else(|| Error::Invalid("nb id".into()))?;
+
+            place_resistor_pair(&mut s, "R1", na, 8.0, 20.0)?;
+            place_resistor_pair(&mut s, "R2", nb, 28.0, 20.0)?;
+
+            let r = s.execute(
+                "component.add",
+                json!({"kind":"resistor","reference":"R3","position":{"x":20,"y":20}}),
+                None,
+            )?;
+            let r3 = r["result"]["id"]
+                .as_u64()
+                .ok_or_else(|| Error::Invalid("r3 id".into()))?;
+            s.execute(
+                "net.connect",
+                json!({"net":nb,"pins":[{"component":r3,"pin":"1"},{"component":r3,"pin":"2"}]}),
+                None,
+            )?;
+
+            s.execute("board.sync", json!({}), None)?;
+            for f in s.project.board.footprints.iter_mut() {
+                if f.reference == "R3" {
+                    f.position = Point::new(42.0, 20.0);
+                    for pad in &mut f.pads {
+                        pad.diameter = 3.0;
+                    }
+                }
+            }
+
+            s.execute(
+                "route.auto",
+                json!({"scope":"board","seed":seed,"mode":"octilinear"}),
+                None,
+            )?;
+            board_tracks_json(&s)
+        }
+
+        assert_eq!(
+            run_with_seed(9)?,
+            run_with_seed(9)?,
+            "same seed, same copper"
+        );
+        Ok(())
+    }
+
+    fn place_resistor_pair(
+        s: &mut Session,
+        reference: &str,
+        net: u64,
+        x: f64,
+        y: f64,
+    ) -> Result<(), Error> {
+        let r = s.execute(
+            "component.add",
+            json!({"kind":"resistor","reference":reference,"position":{"x":x,"y":y}}),
+            None,
+        )?;
+        let id = r["result"]["id"]
+            .as_u64()
+            .ok_or_else(|| Error::Invalid("part id".into()))?;
+        s.execute(
+            "net.connect",
+            json!({"net":net,"pins":[{"component":id,"pin":"1"},{"component":id,"pin":"2"}]}),
+            None,
+        )?;
+        Ok(())
+    }
+
+    /// Two nets across a blocking pad: the fixed net order can leave a long first route
+    /// that the improvement pass shortens by ripping both connections and reversing order.
+    fn detour_auto_route_fixture() -> Result<Session, Error> {
+        let mut s = Session::default();
+        s.project.auto_sync = false;
+        s.execute("board.resize", json!({"width":60,"height":40}), None)?;
+
+        let r = s.execute("net.create", json!({"name":"N_LONG"}), None)?;
+        let n_long = r["result"]["id"]
+            .as_u64()
+            .ok_or_else(|| Error::Invalid("n_long".into()))?;
+        let r = s.execute("net.create", json!({"name":"N_BLOCK"}), None)?;
+        let n_block = r["result"]["id"]
+            .as_u64()
+            .ok_or_else(|| Error::Invalid("n_block".into()))?;
+
+        place_resistor_pair(&mut s, "R1", n_long, 10.0, 20.0)?;
+        place_resistor_pair(&mut s, "R2", n_block, 30.0, 14.0)?;
+
+        let r = s.execute(
+            "component.add",
+            json!({"kind":"resistor","reference":"R3","position":{"x":30,"y":26}}),
+            None,
+        )?;
+        let r3 = r["result"]["id"]
+            .as_u64()
+            .ok_or_else(|| Error::Invalid("r3".into()))?;
+        s.execute(
+            "net.connect",
+            json!({"net":n_block,"pins":[{"component":r3,"pin":"1"},{"component":r3,"pin":"2"}]}),
+            None,
+        )?;
+
+        s.execute("board.sync", json!({}), None)?;
+        for f in s.project.board.footprints.iter_mut() {
+            f.position = Point::new(0.0, 0.0);
+            for pad in &mut f.pads {
+                match f.reference.as_str() {
+                    "R1" if pad.number == "1" => pad.offset = Point::new(8.0, -20.0),
+                    "R1" if pad.number == "2" => pad.offset = Point::new(52.0, -20.0),
+                    "R2" if pad.number == "1" => {
+                        pad.offset = Point::new(30.0, -14.0);
+                        pad.diameter = 2.5;
+                    }
+                    "R2" if pad.number == "2" => {
+                        pad.offset = Point::new(30.0, -26.0);
+                        pad.diameter = 2.5;
+                    }
+                    "R3" if pad.number == "1" => pad.offset = Point::new(42.0, -20.0),
+                    "R3" if pad.number == "2" => pad.offset = Point::new(48.0, -20.0),
+                    _ => {}
+                }
+            }
+        }
+        Ok(s)
+    }
+
+    #[test]
+    fn improvement_removes_the_detour_left_by_the_fixed_order() -> Result<(), Error> {
+        let mut without = detour_auto_route_fixture()?;
+        without.execute(
+            "route.auto",
+            json!({"scope":"board","improve":false,"mode":"octilinear","seed":1}),
+            None,
+        )?;
+        let len_without = total_board_copper_length(&without);
+
+        let mut with = detour_auto_route_fixture()?;
+        with.execute(
+            "route.auto",
+            json!({
+                "scope":"board",
+                "improve":true,
+                "mode":"octilinear",
+                "seed":1,
+                "max_improvement_attempts":128
+            }),
+            None,
+        )?;
+        let len_with = total_board_copper_length(&with);
+
+        assert!(
+            len_with + 0.5 < len_without,
+            "improvement should shorten the detour: {len_with} vs {len_without}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn total_length_never_grows_on_the_route_fixtures() -> Result<(), Error> {
+        let cases: Vec<Box<dyn Fn() -> Result<Session, Error>>> = vec![
+            Box::new(detour_auto_route_fixture),
+            Box::new(|| two_resistors_on_one_net().map(|(s, _)| s)),
+        ];
+        for build in cases {
+            let mut s = build()?;
+            let before = total_board_copper_length(&s);
+            s.execute(
+                "route.auto",
+                json!({"scope":"board","seed":2,"mode":"octilinear"}),
+                None,
+            )?;
+            let after = total_board_copper_length(&s);
+            let only_auto = after - before;
+            let mut s2 = build()?;
+            let b2 = total_board_copper_length(&s2);
+            s2.execute(
+                "route.auto",
+                json!({"scope":"board","seed":2,"mode":"octilinear","improve":false}),
+                None,
+            )?;
+            let auto_len = total_board_copper_length(&s2) - b2;
+            assert!(
+                only_auto + 1e-6 >= auto_len,
+                "improvement must not grow length versus the same route without it"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
     fn route_auto_deterministic_with_same_seed() -> Result<(), Error> {
-        // Run route.auto twice with the same seed and verify identical results.
         fn run_with_seed(seed: u64) -> Result<(u64, u64), Error> {
             let mut s = Session::default();
             s.project.auto_sync = false;
