@@ -904,7 +904,7 @@ mod tests {
 
     #[test]
     fn spanish_catalog_uses_informal_address() {
-        const BANNED: [&str; 61] = [
+        const BANNED: [&str; 59] = [
             "usted",
             "Usted",
             "librer",
