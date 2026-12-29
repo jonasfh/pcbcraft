@@ -679,14 +679,22 @@ mod stencil_tests {
     #[test]
     fn stencil_package_writes_paste_and_cut_for_sample_led_board() -> Result<(), String> {
         let json = include_str!("../tests/fixtures/sample_led_panel_base.json");
-        let p: Project = serde_json::from_str(json).map_err(|e| e.to_string())?;
+        let mut p: Project = serde_json::from_str(json).map_err(|e| e.to_string())?;
+        // The LED sample is through-hole only; add one back SMD so cut export has a side to write.
+        p.board.footprints.push(smd_footprint(
+            15,
+            4,
+            Point::new(30.0, 20.0),
+            Some(Layer::Back),
+        ));
+        p.components.push(smd_component(4, "U4"));
+        crate::test_support::embed_pad_geometry(&mut p);
         p.validate()?;
         let files = stencil_files(&p, &StencilOptions::default())?;
         assert!(files.contains_key("paste-top.gbr"));
         assert!(files.contains_key("paste-bottom.gbr"));
         assert!(
-            files.contains_key("stencil-cut-top.svg")
-                || files.contains_key("stencil-cut-bottom.svg"),
+            files.contains_key("stencil-cut-bottom.svg"),
             "cut files are per side"
         );
         let manifest = files.get("manifest.json").ok_or("manifest")?;
