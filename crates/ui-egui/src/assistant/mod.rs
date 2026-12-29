@@ -408,7 +408,6 @@ impl App {
             Tab::Library => "library",
             Tab::Analyze => "analyze",
             Tab::Settings => "settings",
-            Tab::Checks => "findings",
         };
         let bottom_sheet = layout
             .bottom_open
