@@ -229,7 +229,7 @@ fn fidelity_export_project() -> Result<Project, String> {
         ..Default::default()
     });
     p.board.footprints.push(Footprint {
-        id: 2,
+        id: 4,
         component: 3,
         position: Point::new(10.0, 10.0),
         rotation: 0.0,
