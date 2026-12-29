@@ -616,6 +616,24 @@ fn a_built_in_collection_cannot_be_removed() -> Result<(), Error> {
 }
 
 #[test]
+fn removing_a_used_collection_without_confirm_is_refused() -> Result<(), Error> {
+    let mut s = Session::default();
+    s.execute("rules.profile_add", json!({"toml": LAB_TEST_PROFILE}), None)?;
+    s.execute("net.create", json!({"name":"LAB_CLK"}), None)?;
+    s.execute("rules.profile_apply", json!({"id":"lab-test-bus"}), None)?;
+    let err = match s.execute("rules.profile_remove", json!({"id":"lab-test-bus"}), None) {
+        Ok(_) => return Err(Error::Invalid("remove without confirm should fail".into())),
+        Err(e) => e,
+    };
+    assert!(
+        err.to_string().contains("confirm"),
+        "unexpected error: {err}"
+    );
+    assert_eq!(s.project.library.interface_profiles.len(), 1);
+    Ok(())
+}
+
+#[test]
 fn removing_a_used_collection_keeps_the_applied_rules() -> Result<(), Error> {
     let mut s = Session::default();
     s.execute("rules.profile_add", json!({"toml": LAB_TEST_PROFILE}), None)?;
