@@ -601,8 +601,8 @@ impl Keepout {
 ///   test of both.
 ///
 /// # Dependencies
-/// - `crates/doc/src/fill.rs` (`items`) builds the list; `crates/doc/src/lib.rs`
-///   (`Project::via_span_layers`) decides which vias reach the layer.
+/// - `crates/doc/src/fill.rs` (`items`) builds the list.
+/// - `crates/doc/src/lib.rs` (`Project::via_span_layers`) decides which vias reach the layer.
 ///
 /// # Do not
 /// - Use this to edit the board; it reports, it never changes the document.

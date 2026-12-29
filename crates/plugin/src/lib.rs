@@ -7,7 +7,8 @@
 //!
 //! # Dependencies
 //! - crates/plugin/SCHEMA.md manifest and template fields.
-//! - crates/engine/profiles and crates/library/src/sources.rs for prior art on data packs.
+//! - crates/engine/profiles
+//! - crates/library/src/sources.rs for prior art on data packs.
 //!
 //! # Do not
 //! - Open network connections or run WebAssembly in this crate.
