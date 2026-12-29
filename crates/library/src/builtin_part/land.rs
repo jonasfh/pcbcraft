@@ -102,6 +102,7 @@ fn pads_for_package(pkg: &PackageVariant) -> Result<Vec<FootprintPad>, String> {
     let wrong_count = || Err(format!("package {} has the wrong pin count", pkg.id));
     let mut pads = Vec::with_capacity(count);
     match land.style {
+        LandStyle::Explicit => return explicit_pads(pkg),
         LandStyle::Single => {
             for i in 0..count {
                 let number = (i + 1).to_string();
