@@ -156,7 +156,7 @@ fn a_newcomer_opens_the_resistor_form_after_the_inductor_when_both_match_generat
     assert!(ranked, "the dock finished reading after the search");
     settle(&ctx, &mut app);
     assert!(
-        scrolled_to_left(&ctx, &mut app, "Inductor generator")?,
+        scrolled_to_left_tall(&ctx, &mut app, "Inductor generator")?,
         "the inductor card is visible after filtering for generator"
     );
     tap_id(&ctx, &mut app, "button:Inductor generator")?;
@@ -166,7 +166,7 @@ fn a_newcomer_opens_the_resistor_form_after_the_inductor_when_both_match_generat
         "the inductor form is open"
     );
     assert!(
-        scrolled_to_left(&ctx, &mut app, "Resistor generator")?,
+        scrolled_to_left_tall(&ctx, &mut app, "Resistor generator")?,
         "the resistor card is visible after filtering for generator"
     );
     tap_id(&ctx, &mut app, "button:Resistor generator")?;
