@@ -590,7 +590,13 @@ impl App {
             })
             .count();
         let moved = nudged + following_moved;
-        let asked = self.with_group_members(self.selection()).len();
+        let expanded = self.with_group_members(self.selection());
+        let non_wires = expanded
+            .iter()
+            .filter(|id| !self.follows_selection(**id))
+            .count();
+        // A selected wire that did not slide is not part of the move report.
+        let asked = non_wires + following_moved;
         if asked > moved {
             self.message = t!(
                 "status.move_selection.moved_left_stayed",
