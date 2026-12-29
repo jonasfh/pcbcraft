@@ -49230,6 +49230,29 @@ mod tests {
     }
 
     #[test]
+    fn board_rivet_rules_accept_the_first_size_before_it_is_picked() -> Result<(), Error> {
+        let mut s = Session::sample()?;
+        s.execute(
+            "board.layer_connection.set",
+            json!({"method": "rivet"}),
+            None,
+        )?;
+        s.execute(
+            "board.layer_connection.set",
+            json!({
+                "method": "rivet",
+                "rivet": [{
+                    "name": "rivet 1",
+                    "barrel_mm": 1.0,
+                    "length_mm": 3.0
+                }]
+            }),
+            None,
+        )?;
+        Ok(())
+    }
+
+    #[test]
     fn board_rivet_rules_size_new_vias_without_a_laser_profile() -> Result<(), Error> {
         let mut s = Session::sample()?;
         s.execute(
