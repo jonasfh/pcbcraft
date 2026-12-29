@@ -679,9 +679,13 @@ impl App {
                     {
                         close = true;
                     }
-                    if narrow && d.mode == Mode::Export && spec(&d.format).is_some() {
-                        let bom_in_browser = d.format == "bom" && browser;
-                        file_dialog_primary_button(ui, &d, bom_in_browser, &mut go);
+                    if narrow && d.mode == Mode::Export {
+                        if !d.package_pick.is_empty() {
+                            file_dialog_package_primary_button(ui, &mut d);
+                        } else if spec(&d.format).is_some() {
+                            let bom_in_browser = d.format == "bom" && browser;
+                            file_dialog_primary_button(ui, &d, bom_in_browser, &mut go);
+                        }
                     }
                 });
                 ui.add_space(6.0);
@@ -1217,15 +1221,18 @@ fn detail_list_column(
                                         d.duplicate = Some((d.package_pick.clone(), id, name));
                                     }
                                 });
-                                ui.add_space(4.0);
-                                let primary = ui
-                                    .button(t!("export.package.go"))
-                                    .on_hover_text(t!("export.package.go.tip"));
-                                note_probe(ui.ctx(), |p| {
-                                    p.primary = Some(primary.rect);
-                                });
-                                if primary.clicked() {
-                                    d.package = d.package_pick.clone();
+                                if !(narrow && d.mode == Mode::Export) {
+                                    ui.add_space(4.0);
+                                    let tip = t!("export.package.go.tip");
+                                    let primary = ui
+                                        .button(t!("export.package.go"))
+                                        .on_hover_text(tip.as_str());
+                                    note_probe(ui.ctx(), |p| {
+                                        p.primary = Some(primary.rect);
+                                    });
+                                    if primary.clicked() {
+                                        d.package = d.package_pick.clone();
+                                    }
                                 }
                             };
                             if narrow {
@@ -1405,6 +1412,19 @@ fn previous_package_row(ui: &mut egui::Ui, d: &mut DialogState, muted: egui::Col
             d.previous_package.clear();
         }
     });
+}
+
+/// Package export action on the dialog footer when the stacked body is too short.
+fn file_dialog_package_primary_button(ui: &mut egui::Ui, d: &mut DialogState) {
+    ui.add_space(10.0);
+    let tip = t!("export.package.go.tip");
+    let primary = ui
+        .button(t!("export.package.go"))
+        .on_hover_text(tip.as_str());
+    note_probe(ui.ctx(), |p| p.primary = Some(primary.rect));
+    if primary.clicked() {
+        d.package = d.package_pick.clone();
+    }
 }
 
 /// Primary action for the format detail column; records layout probe data for stories.
