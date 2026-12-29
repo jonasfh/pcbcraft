@@ -458,7 +458,7 @@ impl App {
     /// The full-width tool bar under the tab nav, for the workspaces that have one.
     ///
     /// # Rules
-    /// - Every work area tab has one row except none are skipped here.
+    /// - Every work area tab has one row. Pages such as Settings have none and get no panel.
     ///
     /// # Dependencies
     /// - crates/ui-egui/src/toolbar.rs

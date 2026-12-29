@@ -3,6 +3,6 @@ type: feature
 area: ui-shell
 issues: [311]
 user_visible: true
-docs: n/a: toolbar rules already documented in docs/page-layouts.md and docs/design-system.md
-summary: Adds the Manufacture secondary tool bar row, keeps artifact selection after Run and Export, and stories that check each tab strip.
+docs: n/a: the Manufacture tool bar is already described in docs/page-layouts.md, this builds it
+summary: The Manufacture tab has a tool bar to make all files, add an output, panelize, run or export the picked output and hide the preview.
 ---

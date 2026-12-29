@@ -5,7 +5,6 @@ use super::support::*;
 use crate::selection::Selection;
 use crate::theme::{self, BAR_HEIGHT};
 use egui::accesskit::Role;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 fn sample_app() -> (egui::Context, App) {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
@@ -165,15 +164,12 @@ fn three_d_tab_shows_correct_tools() -> Result<(), String> {
     Ok(())
 }
 
-#[test]
-fn a_newcomer_keeps_a_selected_output_after_export_on_the_manufacture_tool_bar()
--> Result<(), String> {
-    static CALLS: AtomicUsize = AtomicUsize::new(0);
-    let call = CALLS.fetch_add(1, Ordering::Relaxed);
-    let folder = std::env::temp_dir().join(format!(
-        "pcbcraft-mfg-toolbar-{}-{call}",
-        std::process::id()
-    ));
+/// A practice design on the Manufacture tab with one copper plot record, writing to a
+/// folder of its own.
+fn manufacture_app(
+    name: &str,
+) -> Result<(egui::Context, App, std::path::PathBuf, Selection), String> {
+    let folder = std::env::temp_dir().join(format!("pcbcraft-mfg-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&folder);
     let (ctx, mut app) = pcb_app();
     app.make_dir = folder.to_string_lossy().into_owned();
@@ -182,35 +178,117 @@ fn a_newcomer_keeps_a_selected_output_after_export_on_the_manufacture_tool_bar()
         json!({"name": "Top copper plot", "kind": "copper_plot", "path": "pcb-F.Cu.gbr", "layers": ["F.Cu"]}),
     );
     app.refresh();
-    let copper = app
-        .project
+    let copper = copper_plot(&app)?;
+    app.change_tab(Tab::PlotFiles);
+    Ok((ctx, app, folder, copper))
+}
+
+/// The selection value of the copper plot record.
+fn copper_plot(app: &App) -> Result<Selection, String> {
+    app.project
         .artifacts
         .iter()
         .find(|a| a.kind == "copper_plot")
-        .map(|a| a.id)
-        .ok_or("the copper plot record should exist")?;
-    let want = Selection::Artifact(format!("copper_plot:{copper}"));
-    app.change_tab(Tab::PlotFiles);
+        .map(|a| Selection::Artifact(crate::artifact_rows::rest_of(a)))
+        .ok_or_else(|| format!("the copper plot record should exist: {}", app.message))
+}
+
+#[test]
+fn a_newcomer_runs_and_exports_an_output_and_it_stays_picked() -> Result<(), String> {
+    let (ctx, mut app, folder, want) = manufacture_app("export")?;
     app.select_subject(want.clone());
+    for label in ["Export", "Run"] {
+        let _ = std::fs::remove_dir_all(&folder);
+        assert!(
+            toolbar_control_enabled(&ctx, &mut app, label)?,
+            "{label} is on while an output is picked: {}",
+            app.message
+        );
+        tap_strip(&ctx, &mut app, &format!("button:{label}"))?;
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+        assert!(
+            std::fs::read_dir(&folder).is_ok_and(|mut files| files.next().is_some()),
+            "{label} writes the file into the make folder: {}",
+            app.message
+        );
+        assert_eq!(
+            app.subject, want,
+            "{label} leaves the same output picked: {}",
+            app.message
+        );
+        assert!(
+            toolbar_control_enabled(&ctx, &mut app, label)?,
+            "{label} can be pressed again straight away: {}",
+            app.message
+        );
+    }
+    let _ = std::fs::remove_dir_all(folder);
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_generates_all_files_and_keeps_the_picked_output() -> Result<(), String> {
+    let (ctx, mut app, folder, want) = manufacture_app("all")?;
+    app.select_subject(want.clone());
+    tap_strip(&ctx, &mut app, "button:Generate all")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     assert!(
-        toolbar_control_enabled(&ctx, &mut app, "Export")?,
-        "Export is enabled with a picked output: {}",
+        std::fs::read_dir(&folder).is_ok_and(|mut files| files.next().is_some()),
+        "Generate all writes into the make folder: {}",
         app.message
     );
-    tap_id(&ctx, &mut app, "button:Export")?;
-    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     assert_eq!(
         app.subject, want,
-        "export from the tool bar keeps the artifact selected: {}",
-        app.message
-    );
-    assert!(
-        toolbar_control_enabled(&ctx, &mut app, "Export")?,
-        "Export stays enabled after writing: {}",
+        "Generate all leaves the picked output alone: {}",
         app.message
     );
     let _ = std::fs::remove_dir_all(folder);
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_adds_an_output_and_can_export_it_straight_away() -> Result<(), String> {
+    let (ctx, mut app) = sample_app();
+    assert!(
+        copper_plot(&app).is_err(),
+        "the practice design starts without a copper plot"
+    );
+    app.change_tab(Tab::PlotFiles);
+    tap_strip(&ctx, &mut app, "button:Add output")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let added = copper_plot(&app)?;
+    assert_eq!(
+        app.subject, added,
+        "the new output is the picked one: {}",
+        app.message
+    );
+    for label in ["Run", "Export"] {
+        assert!(
+            toolbar_control_enabled(&ctx, &mut app, label)?,
+            "{label} is on straight after adding an output: {}",
+            app.message
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_hides_the_preview_and_opens_the_machines_from_the_tool_bar() -> Result<(), String> {
+    let (ctx, mut app) = sample_app();
+    app.change_tab(Tab::PlotFiles);
+    for shown in [false, true] {
+        tap_strip(&ctx, &mut app, "checkbox:Preview")?;
+        assert_eq!(
+            app.plot_viewer.show_preview, shown,
+            "pressing Preview flips the preview card"
+        );
+    }
+    tap_strip(&ctx, &mut app, "button:Machine picker")?;
+    assert_eq!(
+        app.region().left_tab,
+        "machines",
+        "Machine picker shows the Machines list in the left aside"
+    );
     Ok(())
 }
 
@@ -290,12 +368,19 @@ fn toolbar_buttons_have_accessible_names() -> Result<(), String> {
     );
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     let names = toolbar_control_names(&ctx, &mut app)?;
-    assert!(
-        names.iter().any(|n| n.contains("Generate all")),
-        "Generate all is named for screen readers: {names:?}"
-    );
-    for name in &names {
-        assert!(!name.is_empty(), "every toolbar control has a name");
+    for want in [
+        "Generate all",
+        "Add output",
+        "Panelize",
+        "Machine picker",
+        "Run",
+        "Export",
+        "Preview",
+    ] {
+        assert!(
+            names.iter().any(|n| n == want),
+            "{want} is named for screen readers: {names:?}"
+        );
     }
     let unnamed: usize = {
         let out = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
@@ -325,14 +410,15 @@ fn toolbar_buttons_have_accessible_names() -> Result<(), String> {
 #[test]
 fn secondary_toolbar_is_forty_pixels_high() -> Result<(), String> {
     let (ctx, mut app) = sample_app();
-    app.change_tab(Tab::Schematic);
-    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    let bar = tool_bar_rect(&ctx)?;
-    assert!(
-        (bar.height() - BAR_HEIGHT).abs() < 0.5,
-        "the tool bar is {} px high, expected {}",
-        bar.height(),
-        BAR_HEIGHT
-    );
+    for tab in [Tab::Schematic, Tab::PlotFiles] {
+        app.change_tab(tab);
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+        let bar = tool_bar_rect(&ctx)?;
+        assert!(
+            (bar.height() - BAR_HEIGHT).abs() < 0.5,
+            "the {tab:?} tool bar is {} px high, expected {BAR_HEIGHT}",
+            bar.height()
+        );
+    }
     Ok(())
 }

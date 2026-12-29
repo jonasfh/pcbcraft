@@ -148,6 +148,12 @@ impl App {
                         .named(&label);
                 }
                 ui.add_space(theme::SPACE[2]);
+                // Right to left: the words come first so they sit right of the box.
+                ui.label(
+                    crate::fonts::text(crate::fonts::Role::Body, t!("manufacture.tool.preview"))
+                        .color(tokens.text),
+                )
+                .on_hover_text(t!("manufacture.tool.preview.tip"));
                 checkbox(
                     ui,
                     &mut self.plot_viewer.show_preview,

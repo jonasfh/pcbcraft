@@ -514,6 +514,8 @@ impl App {
             return;
         }
         let made = targets.len();
+        // Each export reports the record id, which `run` takes for a picked object.
+        let kept = self.subject.clone();
         for id in targets {
             let revision = self.revision;
             self.run(
@@ -522,9 +524,11 @@ impl App {
             );
             // Stop at the first failure so its message stays on screen.
             if self.revision == revision {
+                self.select_subject(kept);
                 return;
             }
         }
+        self.select_subject(kept);
         self.message = t!("menu.file.generate_fabrication.done", count = made);
     }
 
