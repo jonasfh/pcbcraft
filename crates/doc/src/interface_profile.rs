@@ -491,12 +491,7 @@ impl InterfaceProfileDocument {
             }
         }
         if let Some(record) = &self.record {
-            let kind = if record.kind.is_empty() {
-                INTERFACE_PROFILE_RECORD_KIND
-            } else {
-                record.kind.as_str()
-            };
-            if kind != INTERFACE_PROFILE_RECORD_KIND {
+            if record.kind != INTERFACE_PROFILE_RECORD_KIND {
                 return Err(format!(
                     "record kind must be {INTERFACE_PROFILE_RECORD_KIND}"
                 ));
@@ -504,8 +499,8 @@ impl InterfaceProfileDocument {
             if !optional_bounded(&record.license, MAX_LICENSE) {
                 return Err("record license must be at most 128 bytes".into());
             }
-            if !optional_bounded(&record.source, MAX_SOURCE_NOTE) {
-                return Err("record source must be at most 512 bytes".into());
+            if !bounded(&record.source, MAX_SOURCE_NOTE) {
+                return Err("record source must be 1 to 512 bytes".into());
             }
             for (label, value) in [
                 ("record version", record.version.as_deref()),
@@ -1007,5 +1002,102 @@ mod tests {
             electrical_class: "single-ended".into(),
         });
         assert!(doc.validate().is_ok());
+    }
+
+    fn minimal_schema1_profile() -> InterfaceProfileDocument {
+        InterfaceProfileDocument {
+            schema: 1,
+            profile: ProfileMeta {
+                id: "t".into(),
+                name: "T".into(),
+                category: "bus".into(),
+                summary: "test".into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn record_with_empty_source_is_refused() -> Result<(), String> {
+        let mut doc = minimal_schema1_profile();
+        doc.record = Some(ProfileRecordMeta {
+            kind: INTERFACE_PROFILE_RECORD_KIND.to_string(),
+            license: "MIT".into(),
+            source: String::new(),
+            ..Default::default()
+        });
+        match doc.validate() {
+            Ok(()) => return Err("empty record source should be refused".into()),
+            Err(err) if err.contains("record source must be 1 to 512 bytes") => Ok(()),
+            Err(err) => Err(format!("unexpected error: {err}")),
+        }
+    }
+
+    #[test]
+    fn record_table_without_source_is_refused_after_parse() -> Result<(), String> {
+        let text = r#"
+schema = 1
+
+[profile]
+id = "t"
+name = "T"
+category = "bus"
+summary = "test"
+
+[record]
+license = "MIT"
+"#;
+        let doc: InterfaceProfileDocument = toml::from_str(text).map_err(|e| e.to_string())?;
+        match doc.validate() {
+            Ok(()) => return Err("missing record source should be refused".into()),
+            Err(err) if err.contains("record source must be 1 to 512 bytes") => Ok(()),
+            Err(err) => Err(format!("unexpected error: {err}")),
+        }
+    }
+
+    #[test]
+    fn record_with_empty_kind_is_refused() -> Result<(), String> {
+        let mut doc = minimal_schema1_profile();
+        doc.record = Some(ProfileRecordMeta {
+            kind: String::new(),
+            license: "MIT".into(),
+            source: "unit test".into(),
+            ..Default::default()
+        });
+        let want = format!("record kind must be {INTERFACE_PROFILE_RECORD_KIND}");
+        match doc.validate() {
+            Ok(()) => return Err("empty record kind should be refused".into()),
+            Err(err) if err.contains(&want) => Ok(()),
+            Err(err) => Err(format!("unexpected error: {err}")),
+        }
+    }
+
+    #[test]
+    fn record_with_omitted_kind_still_validates_after_parse() -> Result<(), String> {
+        let text = r#"
+schema = 1
+
+[profile]
+id = "t"
+name = "T"
+category = "bus"
+summary = "test"
+
+[record]
+license = "MIT"
+source = "fixture"
+"#;
+        let doc: InterfaceProfileDocument = toml::from_str(text).map_err(|e| e.to_string())?;
+        let kind = doc
+            .record
+            .as_ref()
+            .map(|r| r.kind.as_str())
+            .ok_or_else(|| "record table missing".to_string())?;
+        if kind != INTERFACE_PROFILE_RECORD_KIND {
+            return Err(format!("record kind should default, got {kind}"));
+        }
+        doc.validate()?;
+        Ok(())
     }
 }
