@@ -37,16 +37,16 @@ fn aperture_row_from_add_chunk(chunk: &str, inch: bool) -> Option<String> {
         }
         let parts: Vec<&str> = r.trim_start_matches(',').split('X').collect();
         if parts.len() >= 2 {
-            let w: f64 = parts[0].parse().ok()? * scale;
-            let h: f64 = parts[1].parse().ok()? * scale;
+            let w = parts[0].parse::<f64>().ok()? * scale;
+            let h = parts[1].parse::<f64>().ok()? * scale;
             return Some(format!("D{code} · R · {w:.3}×{h:.3} mm · —"));
         }
     }
     if let Some(r) = rest.strip_prefix('O') {
         let parts: Vec<&str> = r.trim_start_matches(',').split('X').collect();
         if parts.len() >= 2 {
-            let w: f64 = parts[0].parse().ok()? * scale;
-            let h: f64 = parts[1].parse().ok()? * scale;
+            let w = parts[0].parse::<f64>().ok()? * scale;
+            let h = parts[1].parse::<f64>().ok()? * scale;
             return Some(format!("D{code} · O · {w:.3}×{h:.3} mm · —"));
         }
     }
@@ -82,7 +82,9 @@ fn drill_tool_rows_from_excellon(
             continue;
         }
         let tool_part = &line[1..c_at];
-        let tool: u32 = tool_part.parse().map_err(|_| format!("bad drill tool line {line}"))?;
+        let tool: u32 = tool_part
+            .parse()
+            .map_err(|_| format!("bad drill tool line {line}"))?;
         let dia: f64 = line[c_at + 1..]
             .parse()
             .map_err(|_| format!("bad drill diameter on {line}"))?;

@@ -112,9 +112,11 @@ fn a_newcomer_keeps_load_and_clear_on_one_row_at_a_wide_window() -> Result<(), S
 fn a_newcomer_sees_the_empty_plot_viewer_message_centred() -> Result<(), String> {
     let (ctx, mut app) = fresh_plot_tab();
     let out = settled_at(&ctx, &mut app, WIDE);
-    let delta =
-        horizontal_centre_delta(&out, "Load a folder or zip of plot files to inspect layers here.")
-            .ok_or("the empty plot viewer message should be on screen")?;
+    let delta = horizontal_centre_delta(
+        &out,
+        "Load a folder or zip of plot files to inspect layers here.",
+    )
+    .ok_or("the empty plot viewer message should be on screen")?;
     assert!(
         delta < 24.0,
         "the empty state text should sit near the horizontal centre of its panel: offset {delta}"
