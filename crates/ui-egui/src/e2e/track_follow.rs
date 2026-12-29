@@ -4,6 +4,7 @@
 
 use super::super::*;
 use super::support::*;
+use egui::Rect;
 
 fn sample() -> Result<App, String> {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
@@ -81,6 +82,47 @@ fn release(ctx: &egui::Context, app: &mut App, at: egui::Pos2) {
         egui::Modifiers::NONE,
     );
     frame(ctx, app, vec![], egui::Modifiers::NONE);
+}
+
+/// Midpoints of copper strokes painted on the Layout canvas this frame.
+fn painted_track_samples(ctx: &egui::Context, app: &mut App) -> Vec<egui::Pos2> {
+    let output = frame(ctx, app, vec![], egui::Modifiers::NONE);
+    let canvas = app.canvas_rect;
+    let corner = |x: f64, y: f64| app.pcb.screen(Point::new(x, y), canvas);
+    let board = Rect::from_two_pos(
+        corner(0.0, 0.0),
+        corner(app.project.board.width, app.project.board.height),
+    );
+    let mut samples = Vec::new();
+    fn walk(shape: &egui::Shape, board: Rect, out: &mut Vec<egui::Pos2>) {
+        match shape {
+            egui::Shape::Vec(inner) => inner.iter().for_each(|s| walk(s, board, out)),
+            egui::Shape::LineSegment { points, stroke }
+                if stroke.width >= 0.35
+                    && board.contains(points[0])
+                    && board.contains(points[1]) =>
+            {
+                out.push(egui::pos2(
+                    (points[0].x + points[1].x) * 0.5,
+                    (points[0].y + points[1].y) * 0.5,
+                ));
+            }
+            egui::Shape::Path(path)
+                if path.stroke.width >= 0.35
+                    && path.points.len() >= 2
+                    && path.points.iter().any(|p| board.contains(*p)) =>
+            {
+                let a = path.points[0];
+                let b = *path.points.last().expect("path length checked");
+                out.push(egui::pos2((a.x + b.x) * 0.5, (a.y + b.y) * 0.5));
+            }
+            _ => {}
+        }
+    }
+    for clipped in &output.shapes {
+        walk(&clipped.shape, board, &mut samples);
+    }
+    samples
 }
 
 /// Where the canvas paints the text `word`.
@@ -225,6 +267,27 @@ fn undo(app: &mut App) -> Result<(), String> {
         .undo()
         .map_err(|e| e.to_string())?;
     app.refresh();
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_sees_routed_copper_move_on_screen_while_dragging() -> Result<(), String> {
+    let (ctx, mut app) = routed()?;
+    let rest = painted_track_samples(&ctx, &mut app);
+    assert!(
+        !rest.is_empty(),
+        "routed copper should be visible on the canvas"
+    );
+    let from = part_at(&app, 10)?;
+    hold_drag(&ctx, &mut app, from, Point::new(from.x + 6.0, from.y + 8.0));
+    let during = painted_track_samples(&ctx, &mut app);
+    assert!(
+        during
+            .iter()
+            .all(|p| rest.iter().all(|q| p.distance(*q) > 8.0)),
+        "the painted tracks should follow the drag preview: {rest:?} {during:?}"
+    );
+    key(&ctx, &mut app, egui::Key::Escape);
     Ok(())
 }
 

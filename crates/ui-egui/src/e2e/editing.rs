@@ -22,6 +22,78 @@ fn two_parts(app: &App) -> Result<(Id, Id), String> {
 }
 
 #[test]
+fn a_group_move_commits_after_batch_preview_accepts() -> Result<(), String> {
+    let mut app = sample();
+    app.change_tab(Tab::Schematic);
+    let (a, b) = two_parts(&app)?;
+    let from = app
+        .project
+        .component(a)
+        .and_then(|c| c.pin_position("2"))
+        .ok_or("pin 2 should exist on the first part")?;
+    let to = app
+        .project
+        .component(b)
+        .and_then(|c| c.pin_position("1"))
+        .ok_or("pin 1 should exist on the second part")?;
+    app.run("net.create", json!({"name": "SIG"}));
+    let net = app
+        .project
+        .nets
+        .last()
+        .map(|n| n.id)
+        .ok_or("the net should be created")?;
+    let mid = Point::new((from.x + to.x) / 2.0, from.y);
+    let elbow = Point::new(mid.x, to.y);
+    app.run(
+        "wire.place",
+        json!({
+            "points": [from, mid, elbow, to],
+            "pins": [
+                {"component": a, "pin": "2"},
+                {"component": b, "pin": "1"}
+            ],
+            "net": net
+        }),
+    );
+    let wire = app
+        .project
+        .drawn_wires
+        .last()
+        .ok_or("the wire should be placed")?
+        .id;
+    let before = app
+        .project
+        .drawn_wires
+        .iter()
+        .find(|w| w.id == wire)
+        .map(|w| w.points.clone())
+        .ok_or("the wire should remain")?;
+    app.set_selection(vec![a, b]);
+    let rev = app.revision;
+    app.move_selection(5.0, 0.0);
+    assert_eq!(
+        app.revision,
+        rev + 1,
+        "batch preview should match commit: {}",
+        app.message
+    );
+    let after = app
+        .project
+        .drawn_wires
+        .iter()
+        .find(|w| w.id == wire)
+        .map(|w| w.points.clone())
+        .ok_or("the wire should remain")?;
+    let shifted: Vec<Point> = before.iter().map(|q| Point::new(q.x + 5.0, q.y)).collect();
+    assert_eq!(
+        after, shifted,
+        "settling should match preview for both parts: {after:?}"
+    );
+    Ok(())
+}
+
+#[test]
 fn a_newcomer_reads_the_part_kind_and_copies_one_object() -> Result<(), String> {
     let mut app = sample();
     app.tab = Tab::Schematic;
