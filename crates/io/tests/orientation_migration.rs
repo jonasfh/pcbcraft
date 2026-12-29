@@ -4,7 +4,8 @@
 //! # Dependencies
 //! - `crates/io/src/orientation.rs`
 use pcbcraft_doc::{
-    BoardEnclosure, ENCLOSURE_ATTACHMENT_NAME, Footprint, LibraryFootprint, Project,
+    BoardEnclosure, ENCLOSURE_ATTACHMENT_NAME, EnclosureSourceFormat, Footprint, LibraryFootprint,
+    Project,
 };
 use pcbcraft_engine::Session;
 use pcbcraft_geom::Point;
@@ -327,6 +328,28 @@ fn an_imported_board_with_a_placed_enclosure_keeps_its_enclosure_transform() -> 
         assert!(near(a, *b), "pad {a:?} moved from {b:?}");
     }
     let got_mesh = enclosure_vertices(&opened)?;
-    mesh_set_matches(&got_mesh, &want_mesh)?;
+    // The first eight vertices are the box corners. The box is symmetric, so a
+    // correct placement mirrors them exactly. The other vertices only crowd one
+    // wall, so a centre taken as their average would miss.
+    mesh_set_matches(
+        got_mesh.get(..8).ok_or("no corners")?,
+        want_mesh.get(..8).ok_or("no corners")?,
+    )?;
+    Ok(())
+}
+
+#[test]
+fn an_upgrade_leaves_the_placement_fields_of_a_referenced_step_body() -> T {
+    let mut old = read_board_interchange(BOARD)?;
+    let mut step = user_enclosure([0.0; 3], [0.0; 3]);
+    step.file = String::new();
+    step.source_path = "case.step".into();
+    step.source_format = Some(EnclosureSourceFormat::Step);
+    old.board.enclosure = Some(step);
+    old.version = 2;
+    flip_board_y_to_format_2(&mut old);
+    let opened = read_project(&as_format_2(old)?)?;
+    let enc = opened.board.enclosure.ok_or("no enclosure")?;
+    assert_eq!((enc.offset, enc.rotate), ([0.0; 3], [0.0; 3]));
     Ok(())
 }

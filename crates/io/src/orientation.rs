@@ -230,7 +230,8 @@ fn enclosure_mesh_centre(bytes: &[u8]) -> Result<[f64; 3], String> {
 
 /// User-placed enclosure offset and rotation follow the same y mirror as board geometry.
 fn mirror_enclosure(project: &Project, enc: &mut BoardEnclosure, height: f64) {
-    if enc.auto_aligned {
+    // A referenced STEP body is placed by `transform`, never by these fields.
+    if enc.auto_aligned || enc.source_format.is_some() {
         return;
     }
     let offset = enc.offset;
