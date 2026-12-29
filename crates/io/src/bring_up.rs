@@ -175,7 +175,7 @@ fn what_to_check_rail(kind: PowerKind, expected: &str) -> String {
 
 fn what_to_check_missing_pad(settings: ProbeSettings) -> String {
     format!(
-        "If no probe pad on this net meets the minimum size, add a probe pad at least {:.3} mm across with {:.3} mm spacing to other probe sites, then re-measure.",
+        "If no probe pad on this net meets the minimum size. Add a probe pad at least {:.3} mm across with {:.3} mm spacing to other probe sites, then re-measure.",
         settings.min_pad_mm, settings.min_spacing_mm
     )
 }
