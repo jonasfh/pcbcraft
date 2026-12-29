@@ -595,6 +595,8 @@ fn a_newcomer_reaches_package_export_in_a_short_three_hundred_twenty_point_windo
     settled_at_size(&ctx, &mut app, SHORT_REFLOW_SIZE);
     let screen = ctx.content_rect();
     let mut reached = false;
+    // Step the wheel down a few x positions so a text field does not swallow it.
+    let lanes = [(160.0, 80.0), (160.0, 120.0), (160.0, 144.0)];
     for step in 0..240 {
         let probe: FileDialogLayoutProbe = ctx
             .data(|d| d.get_temp(file_dialog_probe_key()))
@@ -606,6 +608,7 @@ fn a_newcomer_reaches_package_export_in_a_short_three_hundred_twenty_point_windo
             break;
         }
         let direction = if step < 120 { -48.0 } else { 48.0 };
+        let (lane_x, lane_y) = lanes[step % lanes.len()];
         let wheel = egui::Event::MouseWheel {
             unit: egui::MouseWheelUnit::Point,
             delta: egui::vec2(0.0, direction),
@@ -616,7 +619,7 @@ fn a_newcomer_reaches_package_export_in_a_short_three_hundred_twenty_point_windo
             &ctx,
             &mut app,
             SHORT_REFLOW_SIZE,
-            vec![egui::Event::PointerMoved(egui::pos2(160.0, 128.0)), wheel],
+            vec![egui::Event::PointerMoved(egui::pos2(lane_x, lane_y)), wheel],
             egui::Modifiers::NONE,
         );
     }
