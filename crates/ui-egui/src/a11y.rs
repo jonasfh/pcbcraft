@@ -57,6 +57,7 @@ pub(crate) fn name_tree_row(
     response.ctx.accesskit_node_builder(response.id, |node| {
         use egui::accesskit::Role;
         node.set_role(Role::TreeItem);
+        node.set_label(name);
         node.set_level(usize::from(level));
         node.set_selected(selected);
         if let Some(on) = expanded {

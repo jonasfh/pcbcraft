@@ -2271,7 +2271,6 @@ pub(crate) fn show(ui: &mut Ui, env: &Env, view: &mut TreeView) -> Vec<Action> {
     view.hovered_row = None;
     header(ui, env, view, &all, &colours, &mut actions);
     let n = all.len();
-    keyboard(ui, env, view, &all, &mut actions);
     let mut scroll = egui::ScrollArea::vertical()
         .id_salt("layers-tree-scroll")
         .auto_shrink([false, false]);
@@ -2312,6 +2311,7 @@ pub(crate) fn show(ui: &mut Ui, env: &Env, view: &mut TreeView) -> Vec<Action> {
     }
     view.editing_drawn = false;
     keep_cursor(view, &all, tree_had_focus);
+    keyboard(ui, env, view, &all, &mut actions);
     if ui.input(|i| i.time) - view.typeahead_at > TYPEAHEAD_SECONDS {
         view.typeahead.clear();
     }

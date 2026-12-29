@@ -312,6 +312,7 @@ fn removing_the_focused_row_keeps_keyboard_focus_in_the_tree() -> Result<(), Str
     app.project.board.footprints.retain(|f| f.id != fp_id);
     app.refresh();
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     assert!(
         app.tree.keyboard_focused(),
         "focus must stay in the tree when the cursor row is removed: {}",
