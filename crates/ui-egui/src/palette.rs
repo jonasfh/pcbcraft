@@ -210,6 +210,52 @@ pub(crate) fn canvas_colours(dark: bool) -> CanvasColours {
     }
 }
 
+/// Inner copper colours in stackup order, between top and bottom.
+const INNER_COPPER_DARK: [Color32; 4] = [
+    Color32::from_rgb(79, 203, 140),
+    Color32::from_rgb(181, 138, 224),
+    Color32::from_rgb(230, 190, 90),
+    Color32::from_rgb(92, 200, 232),
+];
+const INNER_COPPER_LIGHT: [Color32; 4] = [
+    Color32::from_rgb(20, 102, 63),
+    Color32::from_rgb(138, 82, 184),
+    Color32::from_rgb(122, 90, 0),
+    Color32::from_rgb(11, 103, 133),
+];
+
+/// The canvas copper colour for one stackup index.
+///
+/// Why: inner layers must read apart on the board; the top and bottom keep the
+/// design-system front and back values.
+///
+/// # Rules
+/// - `index` is `0` through `last_index` inclusive; `last_index` is the bottom.
+/// - Inner indices cycle through [`INNER_COPPER_DARK`] or [`INNER_COPPER_LIGHT`].
+///
+/// # Dependencies
+/// - `crates/ui-egui/src/canvas.rs` track, zone and via painters.
+/// - `crates/ui-egui/src/canvas/layer_shapes.rs` outline colours.
+///
+/// # Do not
+/// - Build a colour by hand in `canvas.rs`; call this.
+pub(crate) fn copper_layer_colour(dark: bool, index: u8, last_index: u8) -> Color32 {
+    let canvas = canvas_colours(dark);
+    if index == 0 {
+        return canvas.front;
+    }
+    if index >= last_index {
+        return canvas.back;
+    }
+    let table = if dark {
+        &INNER_COPPER_DARK
+    } else {
+        &INNER_COPPER_LIGHT
+    };
+    let slot = usize::from(index - 1);
+    table[slot % table.len()]
+}
+
 /// The egui visuals for a theme.
 ///
 /// Why: `App::style` and the contrast test must see the same widget colours,
@@ -252,4 +298,40 @@ pub(crate) fn visuals(colours: &ThemeColours) -> egui::Visuals {
         egui::Stroke::new(1.0, colours.ink),
     );
     visuals
+}
+
+#[cfg(test)]
+mod copper_layer_colour_tests {
+    use super::*;
+
+    #[test]
+    fn six_copper_indices_get_six_distinct_colours_in_each_theme() {
+        let last = 5u8;
+        for dark in [true, false] {
+            let colours: Vec<Color32> = (0..=last)
+                .map(|i| copper_layer_colour(dark, i, last))
+                .collect();
+            let mut uniq = colours.clone();
+            uniq.sort_by_key(|c| (c.r(), c.g(), c.b()));
+            uniq.ded_by_key(|c| (c.r(), c.g(), c.b()));
+            assert_eq!(
+                uniq.len(),
+                6,
+                "each copper index should have its own colour (dark={dark})"
+            );
+        }
+    }
+
+    #[test]
+    fn a_two_layer_board_uses_front_and_back_only() {
+        let last = 1u8;
+        assert_eq!(
+            copper_layer_colour(true, 0, last),
+            canvas_colours(true).front
+        );
+        assert_eq!(
+            copper_layer_colour(true, 1, last),
+            canvas_colours(true).back
+        );
+    }
 }
