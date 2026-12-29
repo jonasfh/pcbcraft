@@ -1,0 +1,247 @@
+//! End-to-end stories for the ui kit tabs gallery page and keyboard controls.
+//!
+//! Context: issue #306. The gallery `tabs` page is the visual proof for segmented
+//! controls, tab bars, panel headers, cards, empty states and status items.
+//! Keyboard stories drive the real widgets through the shared test helpers.
+//!
+//! # Rules
+//! - Stories render the gallery page headlessly; no full app harness.
+//!
+//! # Dependencies
+//! - crates/ui-egui/src/ui_kit/gallery.rs
+//! - crates/ui-egui/src/ui_kit/segmented.rs
+//! - crates/ui-egui/src/ui_kit/tab_bar.rs
+//! - crates/ui-egui/src/ui_kit/testing.rs
+//!
+//! # Do not
+//! - Open the desktop shell for these proofs.
+
+#![cfg(test)]
+
+use crate::theme::Tokens;
+use crate::ui_kit::gallery::{GalleryState, Page, tabs};
+use crate::ui_kit::segmented::{Segment, group_id, segmented};
+use crate::ui_kit::tab_bar::{TabItem, TabSize, tab_bar, tab_id};
+use crate::ui_kit::testing::{context, frame, key};
+use egui::{Color32, Key};
+
+fn renders_tabs_page(dark: bool) -> egui::FullOutput {
+    let ctx = context(dark);
+    let mut state = GalleryState::new(dark);
+    state.page = Page::Tabs;
+    let mut out = egui::FullOutput::default();
+    for _ in 0..2 {
+        out = frame(&ctx, vec![], |ui| tabs(ui, &mut state));
+    }
+    out
+}
+
+fn paints_text(out: &egui::FullOutput, needle: &str) -> bool {
+    out.shapes.iter().any(|s| {
+        matches!(
+            &s.shape,
+            egui::Shape::Text(t) if t.galley.text().contains(needle)
+        )
+    })
+}
+
+fn rect_fills(out: &egui::FullOutput) -> Vec<Color32> {
+    out.shapes
+        .iter()
+        .filter_map(|s| match &s.shape {
+            egui::Shape::Rect(r) => Some(r.fill),
+            _ => None,
+        })
+        .collect()
+}
+
+fn has_copper_tab_bar(out: &egui::FullOutput, t: &Tokens) -> bool {
+    out.shapes.iter().any(|s| {
+        let egui::Shape::Rect(r) = &s.shape else {
+            return false;
+        };
+        r.fill == t.copper && (r.rect.height() - crate::theme::FOCUS_STROKE).abs() <= 0.6
+    })
+}
+
+fn has_raised_segment_track(out: &egui::FullOutput, t: &Tokens) -> bool {
+    let fills = rect_fills(out);
+    fills.contains(&t.raised) && fills.contains(&t.copper)
+}
+
+/// The tabs gallery page paints the segmented control demos in both themes.
+#[test]
+fn a_newcomer_sees_segmented_control_in_gallery() -> Result<(), String> {
+    for dark in [true, false] {
+        let t = Tokens::for_dark(dark);
+        let out = renders_tabs_page(dark);
+        assert!(
+            paints_text(&out, "Top") && paints_text(&out, "Bottom"),
+            "theme {:?} missing segmented labels",
+            t.theme
+        );
+        assert!(
+            has_raised_segment_track(&out, &t),
+            "theme {:?} missing raised track or copper selection",
+            t.theme
+        );
+    }
+    Ok(())
+}
+
+/// The tabs gallery page paints all three tab bar sizes in both themes.
+#[test]
+fn a_newcomer_sees_tab_bar_in_gallery() -> Result<(), String> {
+    for dark in [true, false] {
+        let t = Tokens::for_dark(dark);
+        let out = renders_tabs_page(dark);
+        for label in ["Files", "Schematic", "Findings", "Console"] {
+            assert!(
+                paints_text(&out, label),
+                "theme {:?} missing tab label {label}",
+                t.theme
+            );
+        }
+        assert!(
+            has_copper_tab_bar(&out, &t),
+            "theme {:?} missing the copper bar under the active tab",
+            t.theme
+        );
+    }
+    Ok(())
+}
+
+/// The tabs gallery page paints a panel header in both themes.
+#[test]
+fn a_newcomer_sees_panel_header_in_gallery() -> Result<(), String> {
+    for dark in [true, false] {
+        let t = Tokens::for_dark(dark);
+        let out = renders_tabs_page(dark);
+        assert!(
+            paints_text(&out, "Layers"),
+            "theme {:?} missing the panel header title",
+            t.theme
+        );
+        assert!(
+            paints_text(&out, "Panel header (36)"),
+            "theme {:?} missing the panel header caption",
+            t.theme
+        );
+    }
+    Ok(())
+}
+
+/// The tabs gallery page paints a card with a header and body in both themes.
+#[test]
+fn a_newcomer_sees_card_in_gallery() -> Result<(), String> {
+    for dark in [true, false] {
+        let t = Tokens::for_dark(dark);
+        let out = renders_tabs_page(dark);
+        assert!(
+            paints_text(&out, "Board outline") && paints_text(&out, "60 by 40 mm"),
+            "theme {:?} missing card header lines",
+            t.theme
+        );
+        assert!(
+            paints_text(&out, "Corners are cut at 45 degrees."),
+            "theme {:?} missing card body text",
+            t.theme
+        );
+    }
+    Ok(())
+}
+
+/// The tabs gallery page paints an empty state with its action button in both themes.
+#[test]
+fn a_newcomer_sees_empty_state_in_gallery() -> Result<(), String> {
+    for dark in [true, false] {
+        let t = Tokens::for_dark(dark);
+        let out = renders_tabs_page(dark);
+        assert!(
+            paints_text(&out, "No fabrication files yet"),
+            "theme {:?} missing empty state title",
+            t.theme
+        );
+        assert!(
+            paints_text(&out, "Go to Plot files"),
+            "theme {:?} missing empty state button",
+            t.theme
+        );
+    }
+    Ok(())
+}
+
+/// The tabs gallery page paints status items in both themes.
+#[test]
+fn a_newcomer_sees_status_item_in_gallery() -> Result<(), String> {
+    for dark in [true, false] {
+        let t = Tokens::for_dark(dark);
+        let out = renders_tabs_page(dark);
+        for label in ["Ready", "0 errors", "3 warnings"] {
+            assert!(
+                paints_text(&out, label),
+                "theme {:?} missing status label {label}",
+                t.theme
+            );
+        }
+    }
+    Ok(())
+}
+
+const SEGMENTS: [Segment<'static>; 3] = [
+    Segment::text("45", "Cut corners at 45 degrees"),
+    Segment::text("90", "Square corners"),
+    Segment::text("Free", "Any angle"),
+];
+
+fn tab_items() -> Vec<TabItem<'static>> {
+    vec![
+        TabItem::new("Layers", "Layers of the board"),
+        TabItem::new("Library", "Parts library"),
+        TabItem::new("Nets", "Nets of the board"),
+    ]
+}
+
+/// Arrow keys move the active tab while the bar has focus.
+#[test]
+fn a_newcomer_navigates_tabs_with_arrow_keys() -> Result<(), String> {
+    let ctx = context(true);
+    let mut current = 0usize;
+    let first = std::cell::Cell::new(None);
+    let draw = |ui: &mut egui::Ui, current: &mut usize| {
+        first.set(Some(tab_id(ui, "demo-tabs", 0)));
+        tab_bar(ui, "demo-tabs", current, &tab_items(), TabSize::Aside, None);
+    };
+    frame(&ctx, vec![], |ui| draw(ui, &mut current));
+    let id = first.get().ok_or("the story did not draw the tab bar")?;
+    ctx.memory_mut(|m| m.request_focus(id));
+    frame(&ctx, vec![], |ui| draw(ui, &mut current));
+    frame(&ctx, key(Key::ArrowRight), |ui| draw(ui, &mut current));
+    assert_eq!(current, 1, "ArrowRight should select the second tab");
+    frame(&ctx, key(Key::ArrowLeft), |ui| draw(ui, &mut current));
+    assert_eq!(current, 0, "ArrowLeft should return to the first tab");
+    Ok(())
+}
+
+/// Arrow keys move the segmented selection while the track has focus.
+#[test]
+fn a_newcomer_navigates_segments_with_arrow_keys() -> Result<(), String> {
+    let ctx = context(true);
+    let mut selected = 0usize;
+    let first = std::cell::Cell::new(None);
+    let draw = |ui: &mut egui::Ui, selected: &mut usize| {
+        first.set(Some(group_id(ui, "demo-seg")));
+        segmented(ui, "demo-seg", selected, &SEGMENTS);
+    };
+    frame(&ctx, vec![], |ui| draw(ui, &mut selected));
+    let id = first
+        .get()
+        .ok_or("the story did not draw the segmented control")?;
+    ctx.memory_mut(|m| m.request_focus(id));
+    frame(&ctx, vec![], |ui| draw(ui, &mut selected));
+    frame(&ctx, key(Key::ArrowRight), |ui| draw(ui, &mut selected));
+    assert_eq!(selected, 1, "ArrowRight should move to the middle segment");
+    frame(&ctx, key(Key::ArrowRight), |ui| draw(ui, &mut selected));
+    assert_eq!(selected, 2, "ArrowRight should move to the last segment");
+    Ok(())
+}
