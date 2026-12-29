@@ -201,8 +201,8 @@ fn place_generated(family: &str, params: LandPatternParams) -> Result<Session, S
     Ok(s)
 }
 
-/// Pads 1, 2 and 3 on the board follow the generator, not a mirror of it.
-fn assert_pins_count_counter_clockwise(s: &Session) -> T {
+/// Numbered pads in order on the board follow the generator, not a mirror of it.
+fn assert_pins_count_counter_clockwise(s: &Session, pin_count: u32) -> T {
     let component = s
         .project
         .components
@@ -218,9 +218,9 @@ fn assert_pins_count_counter_clockwise(s: &Session) -> T {
         .find(|fp| fp.component == component)
         .ok_or("R1 has no footprint")?;
     let mut at = Vec::new();
-    for number in ["1", "2", "3"] {
+    for number in 1..=pin_count {
         at.push(
-            f.pad_position(number)
+            f.pad_position(&number.to_string())
                 .ok_or_else(|| format!("pad {number} is missing"))?,
         );
     }
@@ -237,7 +237,7 @@ fn assert_pins_count_counter_clockwise(s: &Session) -> T {
         .sum();
     assert!(
         area > 0.0,
-        "pads 1 to 3 count counter clockwise on the board: {at:?}"
+        "pads 1 to {pin_count} count counter clockwise on the board: {at:?}"
     );
     Ok(())
 }
@@ -282,7 +282,8 @@ fn a_generated_footprint_is_not_mirrored_on_the_board() -> T {
     ];
     for (family, params) in families {
         let s = place_generated(family, params)?;
-        assert_pins_count_counter_clockwise(&s).map_err(|e| format!("{family}: {e}"))?;
+        assert_pins_count_counter_clockwise(&s, params.pin_count)
+            .map_err(|e| format!("{family}: {e}"))?;
     }
     Ok(())
 }
