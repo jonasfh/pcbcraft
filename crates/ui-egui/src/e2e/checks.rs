@@ -74,12 +74,22 @@ fn a_newcomer_quiets_a_check_that_nags() -> Result<(), String> {
         "the rules dock should also say how loud each check is: {}",
         app.message
     );
+    assert!(
+        scrolled_to_at(&ctx, &mut app, "missing footprint", 720.0)?,
+        "the last automatic check row is on screen: {}",
+        app.message
+    );
     authoring::tests::tap(&ctx, &mut app, "off")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     app.refresh();
     assert!(
         app.project.rule_disabled("missing_footprint"),
         "the bottom check is silenced by one click: {}",
+        app.message
+    );
+    assert!(
+        scrolled_to_at(&ctx, &mut app, "missing footprint", 720.0)?,
+        "the same row stays on screen for Auto: {}",
         app.message
     );
     authoring::tests::tap(&ctx, &mut app, "Auto")?;
