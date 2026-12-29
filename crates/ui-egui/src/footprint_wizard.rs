@@ -131,7 +131,7 @@ impl App {
             .inner_margin(egui::Margin::same(8))
             .show(ui, |ui| {
                 let w = &mut self.library.editor.wizard;
-                ui.heading("Generate footprint");
+                ui.label(crate::fonts::title("Generate footprint"));
                 ui.label("Type the numbers from the package drawing in the datasheet. Dimensions are millimetres.");
                 ui.horizontal(|ui| {
                     ui.label("Package");
@@ -149,7 +149,7 @@ impl App {
                                     .on_hover_text("Package family to build the pads for.");
                             }
                         })
-                        .response.named("Package family")
+                        .response.named(&t!("a11y.package_family"))
                         .on_hover_text("Package family to build the pads for.");
                 });
                 ui.horizontal(|ui| {
@@ -166,7 +166,7 @@ impl App {
                 ui.horizontal(|ui| {
                     ui.label("Name");
                     ui.add(crate::targets::text_field(&mut w.name))
-                        .named("Footprint name")
+                        .named(&t!("a11y.footprint_name"))
                         .on_hover_text("Name the footprint will have in the project library.");
                 });
                 if !matches!(w.family, "chip_2terminal" | "sod") {

@@ -24,7 +24,7 @@ Sources: W3C WCAG 2.2 Recommendation and the W3C WCAG2ICT 2.2 Note, retrieved
 - **Not applicable**: the app has no such content.
 - **Accepted limitation**: the criterion still applies but the toolkit cannot meet it; 1.4.12 only.
 
-`cargo xtask docs check` fails when a Gap row has no issue link or when 1.4.12 is not Accepted limitation.
+`cargo xtask docs check` fails when a Gap row has no issue link, when 1.4.12 is not Accepted limitation, or when any other SC uses Accepted limitation.
 
 The canvas cannot meet 1.1.1 or 2.1.1 in full until objects are exposed (#131)
 and keyboard editing lands (#132).

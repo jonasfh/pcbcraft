@@ -188,6 +188,23 @@ impl Controller {
         }
     }
 
+    /// True when scripted screenshot capture is active and unprompted tour cards must stay off.
+    pub fn shell_capture_suppresses_offers(capture: Option<&str>) -> bool {
+        capture.is_some()
+    }
+
+    /// Build the shell tour controller for a normal or `--capture` app start.
+    pub fn for_shell_with_capture(catalog: Vec<TourMeta>, capture: Option<&str>) -> Self {
+        Self::for_shell(catalog, Self::shell_capture_suppresses_offers(capture))
+    }
+
+    /// Tour controller wired from [`crate::App::create_with_recovery`].
+    pub fn for_shell_at_app_create(catalog: Vec<TourMeta>, capture: Option<&str>) -> Self {
+        let capturing =
+            Self::shell_capture_suppresses_offers(capture) || cfg!(test) && capture.is_none();
+        Self::for_shell(catalog, capturing)
+    }
+
     /// Allow or stop offers the controller makes on its own. Capture mode and the
     /// test harness turn this off so a first-launch card does not cover the canvas.
     #[cfg(test)]
@@ -645,10 +662,11 @@ mod tests {
             first_launch_done: false,
             tab_changed_at: None,
         };
-        let mut capturing = Controller::for_shell(catalog.clone(), true);
+        let mut capturing =
+            Controller::for_shell_with_capture(catalog.clone(), Some("showcase-analyze"));
         capturing.sync_triggers(view, pcbcraft_clock::instant_now());
         assert!(capturing.pending_offer().is_none());
-        let mut normal = Controller::for_shell(catalog, false);
+        let mut normal = Controller::for_shell_with_capture(catalog, None);
         normal.sync_triggers(view, pcbcraft_clock::instant_now());
         assert!(normal.pending_offer().is_some());
         Ok(())
