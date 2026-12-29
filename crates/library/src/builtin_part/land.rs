@@ -169,56 +169,63 @@ fn pads_for_package(pkg: &PackageVariant) -> Result<Vec<FootprintPad>, String> {
                 return wrong_count();
             }
             let off_x = off;
-            let off_y = if positive(land.span_along_mm) {
+            let col_half = if positive(land.span_along_mm) {
                 land.span_along_mm / 2.0
+            } else if left > 1 {
+                (left - 1) as f64 * pitch / 2.0
             } else {
-                off_x
+                0.0
             };
-            let row_y = if top > 0 || corners > 0 {
-                pkg.body_length_mm / 2.0 - wide / 2.0
+            let y_left_start = -col_half;
+            let row_y = if top > 0 {
+                off_x
+            } else if positive(land.module_bottom_row_y_mm) {
+                land.module_bottom_row_y_mm
             } else {
-                off_y
+                y_left_start + left as f64 * pitch
             };
             let mut number = 1_usize;
-            let y_top = -at(left.saturating_sub(1), left.max(1));
             for i in 0..left {
-                pads.push(smd(number, -off_x, y_top + i as f64 * pitch, long, wide));
+                pads.push(smd(
+                    number,
+                    -off_x,
+                    y_left_start + i as f64 * pitch,
+                    long,
+                    wide,
+                ));
                 number += 1;
             }
             if top > 0 {
-                let xt = at(0, top.max(1));
-                for j in 0..top {
-                    pads.push(smd(number, xt + j as f64 * pitch, -row_y, wide, long));
+                for j in 0..bottom {
+                    pads.push(smd(number, -col_half + j as f64 * pitch, row_y, wide, long));
                     number += 1;
                 }
-                let y0 = at(0, right.max(1));
                 for k in 0..right {
+                    pads.push(smd(number, off_x, col_half - k as f64 * pitch, long, wide));
+                    number += 1;
+                }
+                for j in 0..top {
+                    let slot = top - 1 - j;
                     pads.push(smd(
                         number,
-                        off_x,
-                        y0 + (right.saturating_sub(1) - k) as f64 * pitch,
-                        long,
+                        -col_half + slot as f64 * pitch,
+                        -row_y,
                         wide,
+                        long,
                     ));
                     number += 1;
                 }
-                let xb = at(0, bottom.max(1));
-                for j in 0..bottom {
-                    pads.push(smd(number, xb + j as f64 * pitch, row_y, wide, long));
-                    number += 1;
-                }
             } else {
-                let x0 = at(0, bottom.max(1));
                 for j in 0..bottom {
-                    pads.push(smd(number, x0 + j as f64 * pitch, row_y, wide, long));
+                    pads.push(smd(number, at(j, bottom.max(1)), row_y, wide, long));
                     number += 1;
                 }
-                let y0 = at(0, right.max(1));
+                let y_right_top = y_left_start + (left.saturating_sub(1)) as f64 * pitch;
                 for k in 0..right {
                     pads.push(smd(
                         number,
                         off_x,
-                        y0 + (right.saturating_sub(1) - k) as f64 * pitch,
+                        y_right_top - k as f64 * pitch,
                         long,
                         wide,
                     ));
@@ -231,8 +238,8 @@ fn pads_for_package(pkg: &PackageVariant) -> Result<Vec<FootprintPad>, String> {
                     number += 1;
                 }
                 let corner = land.corner_pad_mm;
-                let past_x = off_x + long / 2.0 + corner / 2.0;
-                let past_y = row_y + long / 2.0 + corner / 2.0;
+                let past_x = off_x;
+                let past_y = row_y;
                 let corner_slots: [(f64, f64); 4] = [
                     (-past_x, past_y),
                     (-past_x, -past_y),

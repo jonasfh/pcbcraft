@@ -61,6 +61,37 @@ fn esp32_s3_mini_1_pins_carry_the_datasheet_names() -> Result<(), String> {
     assert_pinout("esp32-s3-mini-1", "module", ESP32_S3_MINI_1_MODULE)
 }
 
+const PAD_EPS: f64 = 0.02;
+
+fn pad_center(
+    footprint: &pcbcraft_library::FootprintDefinition,
+    number: &str,
+) -> Result<Point, String> {
+    footprint
+        .pads
+        .iter()
+        .find(|pad| pad.number == number)
+        .map(|pad| pad.position)
+        .ok_or_else(|| format!("footprint is missing pad {number}"))
+}
+
+fn pad_center_matches(
+    footprint: &pcbcraft_library::FootprintDefinition,
+    number: &str,
+    want: Point,
+) -> Result<(), String> {
+    let got = pad_center(footprint, number)?;
+    let close = |a: f64, b: f64| (a - b).abs() <= PAD_EPS;
+    if close(got.x, want.x) && close(got.y, want.y) {
+        Ok(())
+    } else {
+        Err(format!(
+            "pad {number} centre was ({}, {}), want ({}, {})",
+            got.x, got.y, want.x, want.y
+        ))
+    }
+}
+
 fn antenna_keepout_matches(
     footprint: &pcbcraft_library::FootprintDefinition,
     start: Point,
@@ -91,8 +122,8 @@ fn esp32_s3_wroom_1_footprint_marks_the_antenna_keepout() -> Result<(), String> 
     let part = make("esp32-s3-wroom-1", "module")?;
     antenna_keepout_matches(
         &part.footprint,
-        Point::new(-9.0, -18.75),
-        Point::new(9.0, -12.75),
+        Point::new(-9.0, -15.75),
+        Point::new(9.0, -9.8),
     )
 }
 
@@ -101,9 +132,35 @@ fn esp32_s3_mini_1_footprint_marks_the_antenna_keepout() -> Result<(), String> {
     let part = make("esp32-s3-mini-1", "module")?;
     antenna_keepout_matches(
         &part.footprint,
-        Point::new(-7.7, -16.74),
-        Point::new(7.7, -10.25),
+        Point::new(-7.7, -12.8),
+        Point::new(7.7, -7.7),
     )
+}
+
+#[test]
+fn esp32_s3_wroom_1_module_pads_match_the_land_pattern_figure() -> Result<(), String> {
+    let part = make("esp32-s3-wroom-1", "module")?;
+    pad_center_matches(&part.footprint, "1", Point::new(-8.75, -8.26))?;
+    pad_center_matches(&part.footprint, "14", Point::new(-8.75, 8.25))?;
+    pad_center_matches(&part.footprint, "15", Point::new(-6.985, 9.5))?;
+    pad_center_matches(&part.footprint, "26", Point::new(6.985, 9.5))?;
+    pad_center_matches(&part.footprint, "27", Point::new(8.75, 8.25))?;
+    pad_center_matches(&part.footprint, "40", Point::new(8.75, -8.26))?;
+    Ok(())
+}
+
+#[test]
+fn esp32_s3_mini_1_module_pads_match_the_land_pattern_figure() -> Result<(), String> {
+    let part = make("esp32-s3-mini-1", "module")?;
+    pad_center_matches(&part.footprint, "1", Point::new(-7.0, -5.95))?;
+    pad_center_matches(&part.footprint, "15", Point::new(-7.0, 5.95))?;
+    pad_center_matches(&part.footprint, "16", Point::new(-5.95, 7.0))?;
+    pad_center_matches(&part.footprint, "30", Point::new(5.95, 7.0))?;
+    pad_center_matches(&part.footprint, "31", Point::new(7.0, 5.95))?;
+    pad_center_matches(&part.footprint, "45", Point::new(7.0, -5.95))?;
+    pad_center_matches(&part.footprint, "46", Point::new(5.95, -7.0))?;
+    pad_center_matches(&part.footprint, "60", Point::new(-5.95, -7.0))?;
+    Ok(())
 }
 
 #[test]

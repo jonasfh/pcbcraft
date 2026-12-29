@@ -219,6 +219,9 @@ pub struct LandPattern {
     /// Centre-to-centre span along the module length for side rows.
     #[serde(default)]
     pub span_along_mm: f64,
+    /// Bottom-row pad centre on `module_u` parts with no top row, when not one pitch below the left column.
+    #[serde(default)]
+    pub module_bottom_row_y_mm: f64,
     /// Square corner pad edge length when `module_corner` is set.
     #[serde(default)]
     pub corner_pad_mm: f64,

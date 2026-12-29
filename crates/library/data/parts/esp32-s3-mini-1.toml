@@ -43,8 +43,8 @@ basis = "maker"
 drawing = "Figure 11-1 ESP32-S3-MINI-1 Recommended PCB Land Pattern, page 45"
 x_min_mm = -7.7
 x_max_mm = 7.7
-y_min_mm = -16.74
-y_max_mm = -10.25
+y_min_mm = -12.8
+y_max_mm = -7.7
 
 [[package.pin]]
 number = "1"
