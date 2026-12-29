@@ -1068,6 +1068,7 @@ mod tests {
             name: "Build A".into(),
             note: None,
             dnp: vec![2],
+            omitted_parts: Default::default(),
             footprints: vec![],
         });
         p.validate()?;
