@@ -1,7 +1,7 @@
 //! Runs one catalog shot through the headless harness.
 //!
 //! # Rules
-//! - Steps are thin wrappers over `e2e::support` and `authoring::tests`.
+//! - Steps are thin wrappers over `e2e::support`.
 //! - Each shot gets a fresh app; targets resolve through audit ids, not pixels.
 //!
 //! # Dependencies

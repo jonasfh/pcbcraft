@@ -35,6 +35,7 @@ mod doc_check;
 mod doc_cosim_protocol;
 mod doc_hitl_serial_usb;
 mod doc_issue_refs;
+mod doc_simulation_decision;
 mod e2e;
 mod guide_check;
 mod i18n;

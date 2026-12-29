@@ -214,6 +214,11 @@ fn yiq_compare_uses_the_issue_thresholds() -> Result<(), String> {
     if images_match_yiq(a, b)? {
         return Err("large drift should fail".into());
     }
+    let black: image::RgbaImage = ImageBuffer::from_pixel(1, 1, Rgba([0, 0, 0, 255]));
+    let white: image::RgbaImage = ImageBuffer::from_pixel(1, 1, Rgba([255, 255, 255, 255]));
+    if images_match_yiq(black, white)? {
+        return Err("black and white must not match within the threshold".into());
+    }
     if DIFF_THRESHOLD != 0.6 || DIFF_MAX_FAILED != 10 {
         return Err("threshold constants moved".into());
     }
