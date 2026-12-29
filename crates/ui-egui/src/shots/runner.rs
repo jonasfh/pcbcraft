@@ -136,7 +136,7 @@ pub fn audit_id_for_key(
             continue;
         };
         if label == painted || audit::fold_label(label) == audit::fold_label(&painted) {
-            let screen = ctx.screen_rect();
+            let screen = ctx.content_rect();
             let rect = control.rect;
             if !screen.intersects(rect) || rect.width() <= 0.0 {
                 return Err(format!("{shot_id}: `{key}` is not on screen"));

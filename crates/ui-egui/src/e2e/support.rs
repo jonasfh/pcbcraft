@@ -1593,6 +1593,7 @@ pub(crate) fn tap_left(ctx: &egui::Context, app: &mut App, label: &str) -> Resul
     Ok(())
 }
 
+#[cfg(test)]
 pub(crate) use crate::e2e_session::{private_config, session_with};
 
 /// Draw frames until the collection browser has finished reading its folders

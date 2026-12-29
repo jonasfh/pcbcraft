@@ -15,8 +15,8 @@ use super::catalog::{Shot, parse_catalog};
 use super::gates::{guide_shot_cites, missing_en_keys, unknown_guide_cites, unused_shots};
 use super::hashes::{WriteDecision, load, render_hashes, write_png};
 use super::runner;
-use serde_json::{Value, json};
-use std::collections::{BTreeMap, BTreeSet};
+use serde_json::json;
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 /// Run every shot in the catalog and write outputs under `out`.
