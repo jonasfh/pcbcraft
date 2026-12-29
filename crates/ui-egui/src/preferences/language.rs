@@ -46,8 +46,15 @@ impl App {
 
     fn prefs_language_card(&mut self, ui: &mut egui::Ui) {
         #[cfg(not(target_arch = "wasm32"))]
-        if let Some(file) = crate::fonts::load_shipped_language_name_fonts(ui.ctx()) {
-            self.report_missing_font(file);
+        {
+            // Once per window: the files are large and this page repaints often.
+            let loaded = egui::Id::new("language-name-fonts-loaded");
+            let first = ui
+                .ctx()
+                .data_mut(|d| !std::mem::replace(d.get_temp_mut_or_default::<bool>(loaded), true));
+            if first && let Some(file) = crate::fonts::load_shipped_language_name_fonts(ui.ctx()) {
+                self.report_missing_font(file);
+            }
         }
         let languages = pcbcraft_text::shipped_languages();
         let system = t!("menu.settings.language.system");
