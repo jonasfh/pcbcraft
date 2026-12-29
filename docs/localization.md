@@ -29,6 +29,6 @@ count above the file fails, and a count below it fails until the file is lowered
 ## Reported only
 
 Plural rules beyond one and other, and number, unit and date formatting per locale have no check.
-Right-to-left shell layout (docks, menus and inspector rows, not the canvases) is covered by pseudo RTL stories in `crates/ui-egui/src/e2e/layout.rs`. A review screenshot is `docs/screenshots/issue-230/shell-pseudo-rtl.png` from the `shell-pseudo-rtl` row in `cargo xtask screenshots` (`--language qps-rtl`). Plural rules, locale number formatting and bidirectional text reordering are still unchecked.
+The right-to-left shell layout (docks, menus and inspector rows, not the canvases) is covered by the pseudo RTL stories in `crates/ui-egui/src/e2e/layout.rs`. Bidirectional text reordering is unchecked. Each gap has an open issue.
 
 Run it locally with `cargo xtask i18n`.

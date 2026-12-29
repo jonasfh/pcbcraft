@@ -61,7 +61,7 @@ fn first_bare_word(args: &[String]) -> Option<String> {
 /// # Do not
 /// - Add a flag that takes a value without adding it here. The first bare
 ///   path after it would be read as a file to open.
-const TAKES_A_VALUE: [&str; 17] = [
+const TAKES_A_VALUE: [&str; 16] = [
     "project",
     "control",
     "size",
@@ -78,7 +78,6 @@ const TAKES_A_VALUE: [&str; 17] = [
     "assistant",
     "sheet",
     "presence-roster",
-    "language",
 ];
 
 /// `--sheet` alone opens the findings bottom sheet. `--sheet PAGE` shows that
@@ -122,7 +121,7 @@ fn main() -> eframe::Result {
     let project = |key: &str| option(key).or_else(|| first_bare_word(&args));
     if args.iter().any(|a| a == "--help" || a == "-h") {
         println!(
-            "PCBCraft — one-window Rust EDA\n\n--sample | --project FILE\n--control 127.0.0.1:7991\n--size WxH\n--tab files|schematic|pcb|analyze|rules|settings|libraries|project-library|symbol-editor|footprint-editor|3d\n--light\n--language TAG\n--capture /absolute/path.png\n--select REFERENCE\n--search WORDS\n--place-first-online\n--left library|layers\n--context-menu\n--show file-export|export-dialog|export-documentation-package|export-flavour|settings-board|settings-rules|settings-classes|settings-electrical|settings-machines|settings-title\n--menu tree-layer|tree-part|tree-net|library-card|finding|page-tab\n--sheet | --sheet PAGE\n--target silk|edge\n--add-tool part|label|power|port|noconnect|pad|via|hole\n--view3d top|front|side|bottom\n--assistant run|run-done|run-open|review|applied|next\n--presence-roster id:Name,id:Name"
+            "PCBCraft — one-window Rust EDA\n\n--sample | --project FILE\n--control 127.0.0.1:7991\n--size WxH\n--tab files|schematic|pcb|analyze|rules|settings|libraries|project-library|symbol-editor|footprint-editor|3d\n--light\n--capture /absolute/path.png\n--select REFERENCE\n--search WORDS\n--place-first-online\n--left library|layers\n--context-menu\n--show file-export|export-dialog|export-documentation-package|export-flavour|settings-board|settings-rules|settings-classes|settings-electrical|settings-machines|settings-title\n--menu tree-layer|tree-part|tree-net|library-card|finding|page-tab\n--sheet | --sheet PAGE\n--target silk|edge\n--add-tool part|label|power|port|noconnect|pad|via|hole\n--view3d top|front|side|bottom\n--assistant run|run-done|run-open|review|applied|next\n--presence-roster id:Name,id:Name"
         );
         return Ok(());
     }
@@ -182,7 +181,6 @@ fn main() -> eframe::Result {
         std::process::exit(1);
     }
     let light = args.iter().any(|a| a == "--light");
-    let language = option("--language");
     let project_path = project("--project");
     let select = option("--select");
     let left = option("--left");
@@ -230,35 +228,28 @@ fn main() -> eframe::Result {
         "PCBCraft",
         options,
         Box::new(move |cc| {
-            let app = pcbcraft_ui_egui::App::new(
-                cc,
-                shared,
-                capture,
-                tab.as_deref(),
-                light,
-                language.as_deref(),
-            )
-            .with_project_path(project_path)
-            .with_capture_select(select)
-            .with_left_tab(left)
-            .with_capture_view(context_menu)
-            .with_capture_menu(menu_tag)
-            .with_capture_sheet(sheet)
-            .with_capture_schematic_page(schematic_sheet)
-            .with_capture_show(show)
-            .with_capture_target(target)
-            .with_capture_tool(add_tool)
-            .with_capture_search(search)
-            .with_capture_view3d(view3d)
-            .with_capture_place(place_first)
-            .with_capture_assistant(assistant)
-            .with_online_fetcher(
-                Box::new(online_http::HttpFetcher::new(
-                    online_http::Policy::default(),
-                    offline.clone(),
-                )),
-                offline,
-            );
+            let app = pcbcraft_ui_egui::App::new(cc, shared, capture, tab.as_deref(), light)
+                .with_project_path(project_path)
+                .with_capture_select(select)
+                .with_left_tab(left)
+                .with_capture_view(context_menu)
+                .with_capture_menu(menu_tag)
+                .with_capture_sheet(sheet)
+                .with_capture_schematic_page(schematic_sheet)
+                .with_capture_show(show)
+                .with_capture_target(target)
+                .with_capture_tool(add_tool)
+                .with_capture_search(search)
+                .with_capture_view3d(view3d)
+                .with_capture_place(place_first)
+                .with_capture_assistant(assistant)
+                .with_online_fetcher(
+                    Box::new(online_http::HttpFetcher::new(
+                        online_http::Policy::default(),
+                        offline.clone(),
+                    )),
+                    offline,
+                );
             // Distributor sources need a place to keep the person's key; with none, the dock shows no card.
             let mut app = match distributor_http::key_store(keys_file.clone()) {
                 Some(store) => app

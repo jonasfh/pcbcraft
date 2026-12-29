@@ -111,7 +111,7 @@ const CAPTURE_SIZE: &str = "1920x1240";
 
 /// Desktop views captured for review and for the site: (file stem, extra app arguments).
 /// The stems are what `site/scripts/make-screens.mjs` and `site/scripts/make-guide.mjs` read.
-const VIEWS: [(&str, &[&str]); 25] = [
+const VIEWS: [(&str, &[&str]); 24] = [
     ("schematic", &["--sample", "--tab", "schematic"]),
     (
         "schematic-tree",
@@ -244,10 +244,6 @@ const VIEWS: [(&str, &[&str]); 25] = [
             "--tab",
             "pcb",
         ],
-    ),
-    (
-        "shell-pseudo-rtl",
-        &["--sample", "--tab", "pcb", "--language", "qps-rtl"],
     ),
 ];
 

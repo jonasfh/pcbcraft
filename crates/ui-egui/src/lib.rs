@@ -2331,7 +2331,6 @@ impl App {
         capture: Option<String>,
         tab: Option<&str>,
         light: bool,
-        language: Option<&str>,
     ) -> Self {
         let mut preferences: Preferences = cc
             .storage
@@ -2342,9 +2341,6 @@ impl App {
         workspace::migrate_layouts(&mut preferences.layouts);
         if light {
             preferences.dark = false;
-        }
-        if let Some(tag) = language {
-            preferences.language = tag.to_string();
         }
         #[cfg(target_arch = "wasm32")]
         if let Some(text) = cc
@@ -4281,37 +4277,35 @@ impl App {
             .frame(Self::dock_frame(ui.style()))
             .show(ui, |ui| {
                 let rtl = self.shell_rtl;
-                let end_layout = shell_layout::end_aligned_layout(rtl);
-                ui.with_layout(
-                    if rtl {
-                        egui::Layout::right_to_left(egui::Align::Center)
-                    } else {
-                        egui::Layout::left_to_right(egui::Align::Center)
-                    },
-                    |ui| {
-                        let label = crate::fonts::strong(t!("app.name")).color(self.ink());
-                        let button = match brand::image(ui.ctx(), 20.0) {
-                            Some(mark) => egui::Button::image_and_text(mark, label),
-                            None => egui::Button::new(label),
-                        };
-                        let brand =
-                            ui.add(button.frame(false).min_size(Vec2::splat(Self::MIN_TARGET)));
-                        a11y::name_control(&brand, "PCBCraft start screen", None);
-                        if brand.on_hover_text(t!("app.brand.tip")).clicked() {
-                            self.home_open = true;
-                        }
-                        if self.library.editor.mode == 0 {
-                            ui.separator();
-                            self.file_menu(ui);
-                            self.edit_menu(ui);
-                            self.view_menu(ui);
-                            self.help_menu(ui);
-                        }
-                        ui.with_layout(end_layout, |ui| {
-                            self.cloud_title_bar(ui);
-                        });
-                    },
-                );
+                let bar = |ui: &mut egui::Ui| {
+                    let label = crate::fonts::strong(t!("app.name")).color(self.ink());
+
+                    let button = match brand::image(ui.ctx(), 20.0) {
+                        Some(mark) => egui::Button::image_and_text(mark, label),
+                        None => egui::Button::new(label),
+                    };
+                    let brand = ui.add(button.frame(false).min_size(Vec2::splat(Self::MIN_TARGET)));
+                    a11y::name_control(&brand, "PCBCraft start screen", None);
+                    if brand.on_hover_text(t!("app.brand.tip")).clicked() {
+                        self.home_open = true;
+                    }
+                    if self.library.editor.mode == 0 {
+                        ui.separator();
+                        self.file_menu(ui);
+                        self.edit_menu(ui);
+                        self.view_menu(ui);
+                        self.help_menu(ui);
+                    }
+                    // Inside the menu row: the bar is one row high, so anything below it is clipped.
+                    ui.with_layout(shell_layout::end_aligned_layout(rtl), |ui| {
+                        self.cloud_title_bar(ui);
+                    });
+                };
+                if rtl {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), bar);
+                } else {
+                    ui.horizontal_wrapped(bar);
+                }
             });
     }
     /// The tab row: Files, Schematic, Layout, Analyze, Manufacture and Library, left-aligned
