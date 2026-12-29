@@ -33,6 +33,9 @@ The design checks, as the Checks tab names them.
 | Pad notch too fine | `check.notch_feature` |
 | Min drill | `check.min_drill` |
 | Min unplated hole | `check.min_npth` |
+| Copper or parts under screw head | `check.mounting_hole_screw_head` |
+| Copper or parts under standoff | `check.mounting_hole_standoff` |
+| Copper or parts under washer | `check.mounting_hole_washer` |
 | Via hole to copper | `check.hole_to_copper_via` |
 | Plated hole to copper | `check.hole_to_copper_pth` |
 | Unplated hole to copper | `check.hole_to_copper_npth` |
