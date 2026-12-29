@@ -1176,14 +1176,14 @@ mod tests {
             })
         };
         for needle in [
-            "Footprint",
+            "Resistor 1206",
             "44.00",
-            "mm",
-            "Top copper",
+            "0.25",
+            "Pads",
+            "5V input",
+            "Green LED",
             "VCC is not fully routed",
             "Show",
-            "J1",
-            "R1",
             "Track width",
         ] {
             if !has_text(needle) {
