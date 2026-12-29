@@ -1637,23 +1637,25 @@ pub mod scan {
         keys
     }
 
-    /// Problems in the ui-egui sources, one line each: unknown keys, and
-    /// string literals inside converted functions. `english_json` is the
-    /// contents of `strings/en.json`. `files` is `(file name, source)`.
-    pub fn problems(english_json: &str, files: &[(String, String)]) -> Vec<String> {
-        let english: std::collections::BTreeSet<String> = super::parse_json(english_json)
-            .0
-            .into_iter()
-            .map(|(k, _)| k)
-            .collect();
+    /// `t!` keys in ui sources that `english_keys` does not list.
+    pub fn catalog_key_problems(
+        english_keys: &std::collections::BTreeSet<String>,
+        files: &[(String, String)],
+    ) -> Vec<String> {
         let mut out = Vec::new();
         for (file, source) in files {
             for key in referenced_keys(source) {
-                if !english.contains(&key) {
+                if !english_keys.contains(&key) {
                     out.push(format!("{file}: key `{key}` is not in en.json"));
                 }
             }
         }
+        out
+    }
+
+    /// String literals inside converted functions listed in converted-fns.txt.
+    pub fn converted_function_problems(files: &[(String, String)]) -> Vec<String> {
+        let mut out = Vec::new();
         for (file, function) in converted_fns() {
             let Some((_, source)) = files.iter().find(|(name, _)| *name == file) else {
                 out.push(format!("converted-fns.txt names missing file {file}"));
@@ -1672,6 +1674,21 @@ pub mod scan {
             }
         }
         out
+    }
+
+    /// Problems in the ui-egui sources, one line each: unknown keys, and
+    /// string literals inside converted functions. `english_json` is the
+    /// contents of `strings/en.json`. `files` is `(file name, source)`.
+    pub fn problems(english_json: &str, files: &[(String, String)]) -> Vec<String> {
+        let english: std::collections::BTreeSet<String> = super::parse_json(english_json)
+            .0
+            .into_iter()
+            .map(|(k, _)| k)
+            .collect();
+        catalog_key_problems(&english, files)
+            .into_iter()
+            .chain(converted_function_problems(files))
+            .collect()
     }
 }
 

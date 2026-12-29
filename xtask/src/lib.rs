@@ -1482,7 +1482,9 @@ fn check_strings_with(
     }
     let mut files = Vec::new();
     collect_rs(ui_src, ui_src, &mut files)?;
-    problems.extend(scan::problems(english_json, &files));
+    let english_keys: std::collections::BTreeSet<String> = seen.keys().cloned().collect();
+    problems.extend(scan::catalog_key_problems(&english_keys, &files));
+    problems.extend(scan::converted_function_problems(&files));
     if problems.is_empty() {
         Ok(english.len())
     } else {
