@@ -548,8 +548,8 @@ fn render_content(
         }
         "stencil_cut" => {
             let mut out = Vec::new();
-            for (file, text) in crate::stencil_cut_files(p, &crate::StencilOptions::default())? {
-                let side = if file.contains("top") {
+            for cut in crate::stencil_cut_files(p, &crate::StencilOptions::default())? {
+                let side = if cut.side == pcbcraft_doc::Layer::Front {
                     "top"
                 } else {
                     "bottom"
@@ -557,7 +557,7 @@ fn render_content(
                 out.push(text_entry(
                     name(Some(side), None, Some("svg"))?,
                     &c.kind,
-                    text,
+                    cut.text,
                 ));
             }
             Ok(out)
