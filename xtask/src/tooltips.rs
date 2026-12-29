@@ -3,7 +3,7 @@
 //! # Rules
 //! - Findings are `file:line`, rule name and text.
 //! - Exemptions need a reason in tooltip-exemptions.txt.
-//! - Doc link and quoted examples are checked on every [`run`].
+//! - Doc link, quoted examples, and example catalog keys are checked on every [`run`].
 //! - Scan and exit behaviour are on [`run`].
 //!
 //! # Dependencies
@@ -506,6 +506,66 @@ pub fn apply_exemptions(
     (kept, stale)
 }
 
+/// True when a backtick segment from the doc is a catalog key, not a file path.
+fn is_catalog_key(segment: &str) -> bool {
+    segment.contains('.')
+        && !segment.contains('/')
+        && segment
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '.')
+}
+
+/// Catalog keys named in the Examples section of `docs/tooltips.md`.
+fn doc_example_catalog_keys(doc: &str) -> Vec<String> {
+    let mut keys = Vec::new();
+    let mut in_examples = false;
+    for line in doc.lines() {
+        if line.starts_with("## Examples") {
+            in_examples = true;
+            continue;
+        }
+        if line.starts_with("## Checklist") {
+            break;
+        }
+        if !in_examples || !line.starts_with("**") {
+            continue;
+        }
+        let parts: Vec<&str> = line.split('`').collect();
+        for segment in parts.iter().skip(1).step_by(2) {
+            if is_catalog_key(segment) {
+                keys.push((*segment).to_string());
+            }
+        }
+    }
+    keys.sort();
+    keys.dedup();
+    keys
+}
+
+/// Load every catalog key from `en.json`.
+fn catalog_key_set(catalog_text: &str) -> Result<std::collections::HashSet<String>, String> {
+    let value: serde_json::Value =
+        serde_json::from_str(catalog_text).map_err(|e| format!("{CATALOG}: {e}"))?;
+    let object = value
+        .as_object()
+        .ok_or_else(|| format!("{CATALOG} must be a JSON object"))?;
+    Ok(object.keys().cloned().collect())
+}
+
+/// Concatenate scanned UI sources for substring checks.
+fn ui_source_haystack(root: &Path) -> Result<String, String> {
+    let mut hay = String::new();
+    let mut files = Vec::new();
+    collect_rs(&root.join(SOURCE_DIR), &mut files)?;
+    files.sort();
+    for path in files {
+        hay.push_str(
+            &std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?,
+        );
+    }
+    Ok(hay)
+}
+
 /// Read the catalog and every scanned UI source into one haystack.
 fn doc_example_haystack(root: &Path) -> Result<String, String> {
     let mut hay = String::new();
@@ -523,7 +583,7 @@ fn doc_example_haystack(root: &Path) -> Result<String, String> {
     Ok(hay)
 }
 
-/// `docs/tooltips.md` is linked from AGENTS.md and its quoted examples exist in the catalog or UI.
+/// `docs/tooltips.md` is linked from AGENTS.md; its examples exist in the catalog, UI, and `t!(...)`.
 pub fn check_tooltip_standard_doc(root: &Path) -> Result<(), String> {
     let agents =
         std::fs::read_to_string(root.join(AGENTS)).map_err(|e| format!("{AGENTS}: {e}"))?;
@@ -544,6 +604,26 @@ pub fn check_tooltip_standard_doc(root: &Path) -> Result<(), String> {
         if !hay.contains(snippet) {
             return Err(format!(
                 "quoted tooltip example missing from {CATALOG} or {SOURCE_DIR}: {snippet}"
+            ));
+        }
+    }
+    let catalog_text =
+        std::fs::read_to_string(root.join(CATALOG)).map_err(|e| format!("{CATALOG}: {e}"))?;
+    let catalog_keys = catalog_key_set(&catalog_text)?;
+    let named_keys = doc_example_catalog_keys(&doc);
+    for key in &named_keys {
+        if !catalog_keys.contains(key) {
+            return Err(format!(
+                "{TOOLTIP_DOC} names catalog key missing from {CATALOG}: {key}"
+            ));
+        }
+    }
+    let sources = ui_source_haystack(root)?;
+    for key in &named_keys {
+        let needle = format!(r#"t!("{key}")"#);
+        if !sources.contains(&needle) {
+            return Err(format!(
+                "{TOOLTIP_DOC} catalog key not used as t!(...) in {SOURCE_DIR}: {key}"
             ));
         }
     }
@@ -658,6 +738,27 @@ mod tests {
         let (kept, stale) = apply_exemptions(check(&[tip("Zoom out on the drawing.")]), &ex);
         assert!(kept.is_empty());
         assert_eq!(stale.len(), 1);
+    }
+
+    #[test]
+    fn doc_example_catalog_keys_ignore_paths_and_skip_outside_examples() {
+        let doc = "# Top\n## Examples\n\n**Save** (`menu.file.save.tip`, `crates/ui-egui/src/lib.rs`)\n\n## Checklist\n1. One\n";
+        assert_eq!(
+            doc_example_catalog_keys(doc),
+            vec!["menu.file.save.tip".to_string()]
+        );
+    }
+
+    #[test]
+    fn doc_example_catalog_keys_collect_two_keys_on_one_line() {
+        let doc = "## Examples\n\n**Undo** (`menu.edit.undo.tip` and `menu.edit.undo.none`, toolbar in `crates/ui-egui/src/lib.rs`)\n\n## Checklist\n";
+        assert_eq!(
+            doc_example_catalog_keys(doc),
+            vec![
+                "menu.edit.undo.none".to_string(),
+                "menu.edit.undo.tip".to_string(),
+            ]
+        );
     }
 
     #[test]
