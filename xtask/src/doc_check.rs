@@ -13,6 +13,8 @@
 //! - xtask/doc-ratchet.toml
 //! - xtask/src/doc_hitl_serial_usb.rs
 //! - xtask/src/doc_issue_refs.rs
+//! - xtask/src/wcag_doc.rs
+//! - xtask/src/lib.rs
 //! - xtask/src/main.rs
 //!
 //! # Do not
@@ -462,6 +464,7 @@ impl Ratchet {
         let mut section = String::new();
         let mut missing_docs = BTreeMap::new();
         let mut pending = BTreeSet::new();
+        let mut guide_unmentioned = false;
         for (i, line) in text.lines().enumerate() {
             let t = line.trim();
             if t.is_empty() || t.starts_with('#') {
@@ -487,8 +490,21 @@ impl Ratchet {
                         pending.insert(key);
                     }
                 }
+                "guide_coverage" => {
+                    if key == "unmentioned" {
+                        guide_unmentioned = true;
+                    }
+                    value
+                        .parse::<u64>()
+                        .map_err(|_| format!("{RATCHET_FILE}:{}: not a number: {value}", i + 1))?;
+                }
                 _ => return Err(format!("{RATCHET_FILE}:{}: unknown section", i + 1)),
             }
+        }
+        if !guide_unmentioned {
+            return Err(format!(
+                "{RATCHET_FILE}: [guide_coverage] needs unmentioned = <number>"
+            ));
         }
         Ok(Ratchet {
             lines: text.lines().map(str::to_string).collect(),
@@ -756,6 +772,9 @@ pub fn run(args: &[String]) -> Result<(), String> {
     }
     errors.extend(check_traits(&defs, &impls, &ratchet.pending));
     if let Err(message) = crate::doc_issue_refs::check(&root) {
+        errors.push(message);
+    }
+    if let Err(message) = crate::wcag_doc::check(&root) {
         errors.push(message);
     }
     if let Err(message) = crate::doc_hitl_serial_usb::check(&root) {
@@ -1187,7 +1206,7 @@ Contract layer example with crates/a/src/digikey.rs in a fenced block only.
 
     #[test]
     fn ratchet_file_round_trips() -> Result<(), String> {
-        let text = "# Missing-docs warnings per crate.\n[missing_docs]\npcbcraft-geom = 29\npcbcraft-doc = 169\n\n# Pending.\n[pending_traits]\nSecrets = true\n";
+        let text = "# Missing-docs warnings per crate.\n[missing_docs]\npcbcraft-geom = 29\npcbcraft-doc = 169\n\n[guide_coverage]\nunmentioned = 0\n\n# Pending.\n[pending_traits]\nSecrets = true\n";
         let mut ratchet = Ratchet::parse(text)?;
         assert_eq!(ratchet.render(), text);
         assert_eq!(ratchet.missing_docs.get("pcbcraft-doc"), Some(&169));

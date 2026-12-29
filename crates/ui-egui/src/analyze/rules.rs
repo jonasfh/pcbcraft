@@ -89,7 +89,7 @@ impl App {
                         }
                     })
                     .response
-                    .named("Custom check measure")
+                    .named(&t!("a11y.custom_check_measure"))
                     .on_hover_text(t!("rules.rules_tab.the_one_thing_this_check.tip"));
                 let unit = if CUSTOM_MEASURES[self.custom_measure.min(4)]
                     .1
@@ -106,7 +106,7 @@ impl App {
                         .suffix(unit),
                     3,
                 ))
-                .named("Custom check limit")
+                .named(&t!("a11y.custom_check_limit"))
                 .on_hover_text(t!("rules.rules_tab.the_limit_millimetres_for_wire.tip"));
                 if ui
                     .selectable_label(self.custom_loud, t!("rules.rules_tab.must_fix"))
@@ -238,7 +238,7 @@ impl App {
                         }
                     })
                     .response
-                    .named("First net of the pair")
+                    .named(&t!("a11y.first_net_of_the_pair"))
                     .on_hover_text(t!("rules.rules_tab.pair_first_net.tip"));
                 ui.label(t!("rules.rules_tab.away_from"));
                 egui::ComboBox::from_id_salt("pair_b")
@@ -250,7 +250,7 @@ impl App {
                         }
                     })
                     .response
-                    .named("Second net of the pair")
+                    .named(&t!("a11y.second_net_of_the_pair"))
                     .on_hover_text(t!("rules.rules_tab.choose_the_second_connection_of.tip"));
             });
             ui.horizontal(|ui| {
@@ -263,7 +263,7 @@ impl App {
                     3,
                 ))
                 .on_hover_text(t!("unit.mm12.tip"))
-                .named("Keep apart by");
+                .named(&t!("rules.rules_tab.keep_apart_by"));
             });
             if ui
                 .button(t!("rules.rules_tab.set_spacing"))
@@ -339,7 +339,7 @@ impl App {
                         .hint_text(t!("rules.rules_tab.usb"))
                         .desired_width(90.0),
                 )
-                .named("USB")
+                .named(&t!("rules.rules_tab.usb"))
                 .on_hover_text(t!("rules.rules_tab.usb.tip"));
             });
             ui.horizontal(|ui| {
@@ -352,7 +352,7 @@ impl App {
                         }
                     })
                     .response
-                    .named("Positive net")
+                    .named(&t!("a11y.positive_net"))
                     .on_hover_text(t!("rules.rules_tab.pair_positive_net.tip"));
                 ui.label(t!("rules.rules_tab.text3"));
                 egui::ComboBox::from_id_salt("dp_n")
@@ -366,7 +366,7 @@ impl App {
                         }
                     })
                     .response
-                    .named("Negative net")
+                    .named(&t!("a11y.negative_net"))
                     .on_hover_text(t!("rules.rules_tab.choose_the_connection_that_carries.tip"));
             });
             ui.horizontal(|ui| {
@@ -378,7 +378,7 @@ impl App {
                         .suffix(format!(" {}", t!("unit.mm"))),
                     3,
                 ))
-                .named("Run together gap")
+                .named(&t!("a11y.run_together_gap"))
                 .on_hover_text(t!("unit.mm13.tip"));
             });
             if ui
@@ -439,7 +439,7 @@ impl App {
                     .suffix(format!(" {}", t!("rules.rules_tab.mm_deep"))),
                 3,
             ))
-            .named("Teardrop depth")
+            .named(&t!("a11y.teardrop_depth"))
             .on_hover_text(t!("rules.rules_tab.mm_deep.tip"));
             if ui
                 .button(t!("rules.rules_tab.harden_junctions"))
@@ -514,7 +514,7 @@ impl App {
                     .suffix(format!(" {}", t!("unit.mm"))),
                 3,
             ))
-            .named("Area corner X")
+            .named(&t!("a11y.area_corner_x"))
             .on_hover_text(t!("rules.rules_tab.where_the_left_edge_of.tip"));
             ui.add(crate::number_entry::localized_active(
                 egui::DragValue::new(&mut self.area_y)
@@ -522,7 +522,7 @@ impl App {
                     .suffix(format!(" {}", t!("unit.mm"))),
                 3,
             ))
-            .named("Area corner Y")
+            .named(&t!("a11y.area_corner_y"))
             .on_hover_text(t!("rules.rules_tab.area_corner_y.tip"));
             ui.label(t!("rules.rules_tab.size"));
             ui.add(crate::number_entry::localized_active(
@@ -532,7 +532,7 @@ impl App {
                     .suffix(format!(" {}", t!("unit.mm"))),
                 3,
             ))
-            .named("Area width")
+            .named(&t!("a11y.area_width"))
             .on_hover_text(t!("rules.rules_tab.how_wide_the_stricter_area.tip"));
             ui.add(crate::number_entry::localized_active(
                 egui::DragValue::new(&mut self.area_h)
@@ -541,7 +541,7 @@ impl App {
                     .suffix(format!(" {}", t!("unit.mm"))),
                 3,
             ))
-            .named("Area height")
+            .named(&t!("a11y.area_height"))
             .on_hover_text(t!("rules.rules_tab.how_tall_the_stricter_area.tip"));
         });
         let keepout = self.keepout_checkbox(ui);
@@ -556,7 +556,7 @@ impl App {
                     3,
                 ))
                 .on_hover_text(t!("unit.mm14.tip"))
-                .named("Copper stays apart by");
+                .named(&t!("a11y.copper_stays_apart_by"));
             });
             ui.horizontal(|ui| {
                 ui.checkbox(
@@ -572,7 +572,7 @@ impl App {
                             .suffix(format!(" {}", t!("unit.mm"))),
                         3,
                     ))
-                    .named("Tallest part allowed");
+                    .named(&t!("a11y.tallest_part_allowed"));
                 }
             });
         }
