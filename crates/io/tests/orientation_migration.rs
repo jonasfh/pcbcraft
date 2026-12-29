@@ -9,9 +9,10 @@ use pcbcraft_doc::{
 use pcbcraft_engine::Session;
 use pcbcraft_geom::Point;
 use pcbcraft_io::{
-    OpenKind, SolidcraftAppearances, SolidcraftComponent, SolidcraftDesign, SolidcraftOccurrence,
-    archive_zip, attach_enclosure_file, load_text_for_open, open_document, read_board_interchange,
-    read_project, save_bytes, write_solidcraft_json,
+    MeshPart, OpenKind, SolidcraftAppearances, SolidcraftComponent, SolidcraftDesign,
+    SolidcraftOccurrence, append_enclosure_parts, archive_zip, attach_enclosure_file,
+    load_text_for_open, open_document, read_board_interchange, read_project, save_bytes,
+    write_solidcraft_json,
 };
 use pcbcraft_library::read_footprint;
 use serde_json::json;
@@ -182,7 +183,7 @@ fn tiny_enclosure_bytes() -> Result<Vec<u8>, String> {
             "file": "test",
             "meshes": [{
                 "name": "Body1",
-                "positions": [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+                "positions": [0.0, 0.0, 0.0, 8.0, 0.0, 0.0, 0.0, 10.0, 0.0],
                 "triangles": [0, 1, 2]
             }]
         })],
@@ -234,8 +235,18 @@ fn user_enclosure(offset: [f64; 3], rotate: [f64; 3]) -> BoardEnclosure {
     }
 }
 
-fn norm_deg(degrees: f64) -> f64 {
-    degrees.rem_euclid(360.0)
+fn enclosure_vertices(project: &Project) -> Result<Vec<[f64; 3]>, String> {
+    let enc = project
+        .board
+        .enclosure
+        .as_ref()
+        .ok_or("no enclosure")?;
+    let mut parts: Vec<MeshPart> = Vec::new();
+    append_enclosure_parts(&mut parts, project, enc)?;
+    Ok(parts
+        .into_iter()
+        .flat_map(|p| p.positions)
+        .collect())
 }
 
 #[test]
@@ -243,33 +254,28 @@ fn an_imported_board_with_a_placed_enclosure_keeps_its_enclosure_transform() -> 
     let stored_offset = [4.0, 9.0, 2.0];
     let stored_rotate = [12.0, 25.0, 40.0];
     let bytes = tiny_enclosure_bytes()?;
-    let mut old = read_board_interchange(BOARD)?;
-    attach_enclosure_file(&mut old, &bytes)?;
-    old.board.enclosure = Some(user_enclosure(stored_offset, stored_rotate));
-    let height = old.board.height;
+    let mut target = read_board_interchange(BOARD)?;
+    attach_enclosure_file(&mut target, &bytes)?;
+    target.board.enclosure = Some(user_enclosure(stored_offset, stored_rotate));
+    let want_pads = new_pads(&target)?;
+    let want_mesh = enclosure_vertices(&target)?;
+
+    let mut old = target.clone();
+    old.version = 2;
     flip_board_y_to_format_2(&mut old);
     let opened = read_project(&as_format_2(old)?)?;
-    let enc = opened
-        .board
-        .enclosure
-        .as_ref()
-        .ok_or("enclosure missing after upgrade")?;
-    let want_offset = [
-        stored_offset[0],
-        height - stored_offset[1],
-        stored_offset[2],
-    ];
-    let want_rotate = [
-        norm_deg(-stored_rotate[0]),
-        norm_deg(-stored_rotate[1]),
-        norm_deg(-stored_rotate[2]),
-    ];
-    assert_eq!(enc.offset, want_offset);
-    assert_eq!(enc.rotate, want_rotate);
-
-    let mut correct = read_board_interchange(BOARD)?;
-    attach_enclosure_file(&mut correct, &bytes)?;
-    correct.board.enclosure = Some(user_enclosure(want_offset, want_rotate));
-    assert_eq!(opened.board.enclosure, correct.board.enclosure);
+    for (a, b) in new_pads(&opened)?.into_iter().zip(&want_pads) {
+        assert!(near(a, *b), "pad {a:?} moved from {b:?}");
+    }
+    let got_mesh = enclosure_vertices(&opened)?;
+    assert_eq!(got_mesh.len(), want_mesh.len(), "enclosure vertex count");
+    for (a, b) in got_mesh.into_iter().zip(&want_mesh) {
+        let da = Point::new(a[0], a[1]);
+        let db = Point::new(b[0], b[1]);
+        assert!(
+            da.distance(db) < 1e-5 && (a[2] - b[2]).abs() < 1e-5,
+            "enclosure vertex {a:?} moved from {b:?}"
+        );
+    }
     Ok(())
 }

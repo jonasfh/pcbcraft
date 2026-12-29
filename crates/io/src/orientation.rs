@@ -15,6 +15,8 @@
 //! # Dependencies
 //! - crates/doc/src/lib.rs (`place_local`)
 //! - crates/io/src/migrate.rs (calls this once)
+use crate::board_mesh::{apply_matrix, diag, mul, rot_x, rot_y, rot_z};
+use crate::solidcraft_enclosure::{enclosure_bytes, solidcraft_scene};
 use pcbcraft_doc::{ArtShape, BoardEnclosure, CutoutShape, Footprint, Id, Project};
 use pcbcraft_geom::Point;
 
@@ -184,17 +186,73 @@ fn mirror_board(project: &mut Project) {
         }
     }
     if let Some(enc) = project.board.enclosure.as_mut() {
-        mirror_enclosure(enc, height);
+        mirror_enclosure(project, enc, height);
     }
 }
 
+fn user_rotation_scale(rotate: [f64; 3], scale: [f64; 3]) -> [f64; 16] {
+    let scale_m = diag(scale[0], scale[1], scale[2]);
+    let turn = mul(
+        &rot_z(-rotate[2]),
+        &mul(&rot_y(-rotate[1]), &rot_x(-rotate[0])),
+    );
+    mul(&turn, &scale_m)
+}
+
+/// Centroid of enclosure mesh vertices after occurrence transforms, before user placement.
+fn enclosure_mesh_centre(bytes: &[u8]) -> Result<[f64; 3], String> {
+    let bodies = solidcraft_scene(bytes)?;
+    let mut sum = [0.0, 0.0, 0.0];
+    let mut count = 0u64;
+    for body in bodies {
+        for p in &body.positions {
+            sum[0] += p[0];
+            sum[1] += p[1];
+            sum[2] += p[2];
+            count += 1;
+        }
+    }
+    if count == 0 {
+        return Err("The enclosure file has no vertices.".into());
+    }
+    let n = count as f64;
+    Ok([sum[0] / n, sum[1] / n, sum[2] / n])
+}
+
 /// User-placed enclosure offset and rotation follow the same y mirror as board geometry.
-fn mirror_enclosure(enc: &mut BoardEnclosure, height: f64) {
+fn mirror_enclosure(project: &Project, enc: &mut BoardEnclosure, height: f64) {
     if enc.auto_aligned {
         return;
     }
-    enc.offset[1] = height - enc.offset[1];
-    for angle in &mut enc.rotate {
-        *angle = normal(-*angle);
-    }
+    let offset = enc.offset;
+    let rotate = enc.rotate;
+    let scale = enc.scale;
+    enc.rotate = [
+        normal(-rotate[0]),
+        normal(rotate[1]),
+        normal(-rotate[2]),
+    ];
+    let Ok(bytes) = enclosure_bytes(project, enc) else {
+        enc.offset[1] = height - offset[1];
+        return;
+    };
+    let Ok(centre) = enclosure_mesh_centre(&bytes) else {
+        enc.offset[1] = height - offset[1];
+        return;
+    };
+    let rs_old = user_rotation_scale(rotate, scale);
+    let world = apply_matrix(&rs_old, centre);
+    let world = [
+        offset[0] + world[0],
+        offset[1] + world[1],
+        offset[2] + world[2],
+    ];
+    let mirrored = [world[0], height - world[1], world[2]];
+    let rs_new = user_rotation_scale(enc.rotate, scale);
+    let turned = apply_matrix(&rs_new, centre);
+    enc.offset = [
+        mirrored[0] - turned[0],
+        mirrored[1] - turned[1],
+        mirrored[2] - turned[2],
+    ];
 }
