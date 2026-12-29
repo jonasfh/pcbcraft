@@ -8,6 +8,8 @@
 //!
 //! # Dependencies
 //! - crates/ui-egui/src/e2e/support.rs
+use std::collections::BTreeSet;
+
 use super::super::*;
 use super::support::*;
 use crate::file_dialogs::Mode;
@@ -320,7 +322,6 @@ fn spill_line(text: &str, end: f32) -> String {
 /// new spill and on a listed one that no longer happens, so the list shrinks as layouts are fixed.
 const KNOWN_REFLOW_DEFECTS: &[&str] = &[
     "Findings sheet: \"40\" ends at 327",
-    "Analyze dock: \"Cursors\" ends at 352",
     "Rules and checks dialog: \"Show\" ends at 346",
     "Preferences, Libraries: \"Searches look in every source \" ends at 370",
     "Preferences, Keys: \"Reset all\" ends at 357",
@@ -918,14 +919,19 @@ fn a_newcomer_polishes_a_layout_without_breaking_any_rule() -> Result<(), String
             .map(|f| (f.id, f.position.x, f.position.y, f.rotation))
             .collect()
     };
-    let errors = |app: &App| -> usize {
+    let error_set = |app: &App| -> BTreeSet<(String, Vec<u64>)> {
         pcbcraft_rules::drc(&app.project)
-            .iter()
+            .into_iter()
             .filter(|f| f.severity == "error")
-            .count()
+            .map(|f| {
+                let mut o = f.objects;
+                o.sort_unstable();
+                (f.code.to_string(), o)
+            })
+            .collect()
     };
     let at = |list: &[(u64, f64, f64, f64)], id: u64| list.iter().copied().find(|p| p.0 == id);
-    let (before, errors_before) = (places(&app), errors(&app));
+    let (before, errors_before) = (places(&app), error_set(&app));
     tap_strip(&ctx, &mut app, "icon:tool-arrange")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     app.refresh();
@@ -935,11 +941,12 @@ fn a_newcomer_polishes_a_layout_without_breaking_any_rule() -> Result<(), String
         "Arrange moved at least one resistor: {}",
         app.message
     );
+    let after_errors = error_set(&app);
     assert!(
-        errors(&app) <= errors_before,
-        "polishing must not add a new error: {} -> {}",
-        errors_before,
-        errors(&app)
+        after_errors.is_subset(&errors_before),
+        "polishing must not add a new error code or object: {:?} not subset of {:?}",
+        after_errors,
+        errors_before
     );
     assert_eq!(
         at(&before, ids[2]),
