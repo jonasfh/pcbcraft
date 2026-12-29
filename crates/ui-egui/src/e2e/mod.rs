@@ -27,6 +27,8 @@ mod board;
 #[cfg(test)]
 mod board3d;
 #[cfg(test)]
+mod board_labels;
+#[cfg(test)]
 mod board_shape;
 #[cfg(test)]
 mod board_side;
@@ -67,6 +69,8 @@ mod datasheet_browser;
 #[cfg(not(target_arch = "wasm32"))]
 #[cfg(test)]
 mod digikey;
+#[cfg(test)]
+mod distributor_place;
 #[cfg(test)]
 mod drag_items;
 #[cfg(test)]
