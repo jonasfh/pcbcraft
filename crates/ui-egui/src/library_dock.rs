@@ -425,7 +425,7 @@ fn ranked(query: &str, cards: Vec<Entry>) -> Vec<Entry> {
                 None,
             ),
             Entry::LedTvsGenerator(kind) => {
-                let (name, ..) = led_tvs_words(*kind);
+                let (name, _, summary, _) = led_tvs_words(*kind);
                 found_for(
                     &CardFacts {
                         source: ListingSource::Generated,
