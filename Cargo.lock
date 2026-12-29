@@ -4118,6 +4118,7 @@ dependencies = [
  "egui_extras",
  "image",
  "pcbcraft-assistant",
+ "pcbcraft-calc",
  "pcbcraft-clock",
  "pcbcraft-datasheet",
  "pcbcraft-doc",
