@@ -119,8 +119,6 @@ pub(crate) fn waits_for_control(
     }
 }
 
-/// True when the named words appear anywhere on screen this frame or the
-/// next two, so tests can assert what a person actually sees.
 /// True when `needle` appears on the same library card as the title line `title`.
 pub(crate) fn card_with_title_paints(
     ctx: &egui::Context,
@@ -145,9 +143,7 @@ pub(crate) fn card_with_title_paints(
             continue;
         };
         let in_card = |pos: egui::Pos2| {
-            (pos.x - anchor.x).abs() <= X_SLACK
-                && pos.y >= anchor.y
-                && pos.y <= anchor.y + BAND
+            (pos.x - anchor.x).abs() <= X_SLACK && pos.y >= anchor.y && pos.y <= anchor.y + BAND
         };
         for shape in &output.shapes {
             if let egui::Shape::Text(text) = &shape.shape
@@ -161,6 +157,8 @@ pub(crate) fn card_with_title_paints(
     Ok(false)
 }
 
+/// True when the named words appear anywhere on screen this frame or the
+/// next two, so tests can assert what a person actually sees.
 pub(crate) fn paints_text(
     ctx: &egui::Context,
     app: &mut App,

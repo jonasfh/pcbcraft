@@ -287,13 +287,7 @@ impl App {
             match open_cards {
                 None => Vec::new(),
                 Some(unjoined) => {
-                    let parts = self.poll_open_library_join(
-                        ui,
-                        &query,
-                        scope,
-                        &unjoined,
-                        offline,
-                    );
+                    let parts = self.poll_open_library_join(ui, &query, scope, &unjoined, offline);
                     parts.iter().map(|p| (p.clone(), credit.clone())).collect()
                 }
             }
@@ -315,18 +309,14 @@ impl App {
             .collect();
         if let Some(join) = self.part_sources.join.take() {
             match join.rx.try_recv() {
-                Ok(Ok(parts)) if join.query == query
-                    && join.scope == scope
-                    && join.mpns == mpns
-                    && join.offline == offline =>
+                Ok(Ok(parts))
+                    if join.query == query
+                        && join.scope == scope
+                        && join.mpns == mpns
+                        && join.offline == offline =>
                 {
-                    self.part_sources.join_answer = Some((
-                        query.to_owned(),
-                        scope,
-                        mpns.clone(),
-                        offline,
-                        parts,
-                    ));
+                    self.part_sources.join_answer =
+                        Some((query.to_owned(), scope, mpns.clone(), offline, parts));
                 }
                 Ok(Ok(_)) => {}
                 Ok(Err(_))
@@ -358,17 +348,26 @@ impl App {
         if stale {
             self.part_sources.join = None;
         }
-        if self.part_sources.join_answer.as_ref().is_some_and(|(q, s, m, off, _)| {
-            q == query && *s == scope && *m == mpns && *off == offline
-        }) && let Some((_, _, _, _, parts)) = self.part_sources.join_answer.clone()
+        if self
+            .part_sources
+            .join_answer
+            .as_ref()
+            .is_some_and(|(q, s, m, off, _)| {
+                q == query && *s == scope && *m == mpns && *off == offline
+            })
+            && let Some((_, _, _, _, parts)) = self.part_sources.join_answer.clone()
         {
             return parts;
         }
         if self.has_distributor_key()
             && self.part_sources.join.is_none()
-            && self.part_sources.join_answer.as_ref().is_none_or(
-                |(q, s, m, off, _)| q != query || *s != scope || *m != mpns || *off != offline,
-            )
+            && self
+                .part_sources
+                .join_answer
+                .as_ref()
+                .is_none_or(|(q, s, m, off, _)| {
+                    q != query || *s != scope || *m != mpns || *off != offline
+                })
         {
             let Some(source) = self.distributors.sources.first().cloned() else {
                 return unjoined.to_vec();

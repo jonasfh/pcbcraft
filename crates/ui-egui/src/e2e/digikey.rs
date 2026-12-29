@@ -740,6 +740,7 @@ fn a_newcomer_turns_on_an_optional_part_source_from_its_setup_card() -> Result<(
 }
 
 const JOIN_PART: &str = "RC0603FR-0710KL";
+const OPEN_LIBRARY_CREDIT: &str = "Open library \u{b7} CC-BY-SA 4.0";
 
 fn open_library_cad_card() -> PartResult {
     PartResult {
@@ -771,9 +772,8 @@ fn a_newcomer_sees_stock_next_to_an_open_library_part() -> Result<(), String> {
     search_for(&ctx, &mut app, JOIN_PART)?;
     assert!(
         waits_until(&ctx, &mut app, |app| {
-            card_with_title_paints(&ctx, app, JOIN_PART, "Open library \u{b7} CC-BY-SA 4.0")
-                .unwrap_or(false)
-                && card_with_title_paints(&ctx, app, JOIN_PART, "450000 in stock")
+            card_with_title_paints(&ctx, app, JOIN_PART, OPEN_LIBRARY_CREDIT).unwrap_or(false)
+                && card_with_title_paints(&ctx, app, OPEN_LIBRARY_CREDIT, "450000 in stock")
                     .unwrap_or(false)
         }),
         "one open-library card shows licence and stock: {}",
@@ -805,18 +805,19 @@ fn a_newcomer_turns_offline_on_before_open_library_join_and_nothing_is_asked() -
         "offline sends no distributor requests for the join"
     );
     assert!(
-        card_with_title_paints(&ctx, &mut app, JOIN_PART, "Open library \u{b7} CC-BY-SA 4.0")?,
+        card_with_title_paints(&ctx, &mut app, JOIN_PART, OPEN_LIBRARY_CREDIT)?,
         "the open-library card still names the licence"
     );
     assert!(
-        !card_with_title_paints(&ctx, &mut app, JOIN_PART, "450000 in stock")?,
+        !card_with_title_paints(&ctx, &mut app, OPEN_LIBRARY_CREDIT, "450000 in stock")?,
         "offline leaves the open-library card without distributor stock"
     );
     flag.store(false, Ordering::SeqCst);
     app.part_sources_clear_join_for_test();
     assert!(
         waits_until(&ctx, &mut app, |app| {
-            card_with_title_paints(&ctx, app, JOIN_PART, "450000 in stock").unwrap_or(false)
+            card_with_title_paints(&ctx, app, OPEN_LIBRARY_CREDIT, "450000 in stock")
+                .unwrap_or(false)
         }),
         "online again the open-library card gains stock: {}",
         app.part_sources_state()
