@@ -479,7 +479,9 @@ fn protocol_name(p: Protocol) -> String {
 /// - Every row writes the preference the moment it changes.
 ///
 /// # Dependencies
-/// - crates/ui-egui/src/ui_kit/form_row.rs, segmented.rs, number_field.rs
+/// - crates/ui-egui/src/ui_kit/form_row.rs
+/// - crates/ui-egui/src/ui_kit/segmented.rs
+/// - crates/ui-egui/src/ui_kit/number_field.rs
 ///
 /// # Do not
 /// - Hide a row when the tab is off; the rest of the card stays reachable.
@@ -522,6 +524,7 @@ pub(crate) fn behaviour_card(app: &mut App, ui: &mut egui::Ui) {
                 text::mode_all_tip(),
             );
             let group = text::permissions();
+            let mode_labels = [ask.as_str(), edits.as_str(), all.as_str()];
             form_row(
                 ui,
                 FormWidth::Page,
@@ -529,21 +532,33 @@ pub(crate) fn behaviour_card(app: &mut App, ui: &mut egui::Ui) {
                 Some(&t!("prefs.assistant.permissions.hint")),
                 None,
                 |ui| {
-                    segmented_styled(
-                        ui,
-                        "prefs-assistant-mode",
-                        &mut at,
-                        &[
-                            Segment::text(&ask, &ask_tip),
-                            Segment::text(&edits, &edits_tip),
-                            Segment::text(&all, &all_tip),
-                        ],
-                        SegmentedStyle {
-                            full_width: false,
-                            group_name: Some(&group),
-                            ..Default::default()
-                        },
-                    );
+                    if ui.available_width() < 400.0 {
+                        let w = ui.available_width();
+                        select(
+                            ui,
+                            "prefs-assistant-mode",
+                            &mut at,
+                            &mode_labels,
+                            &group,
+                            &t!("prefs.assistant.permissions.hint"),
+                            w,
+                        );
+                    } else {
+                        segmented_styled(
+                            ui,
+                            "prefs-assistant-mode",
+                            &mut at,
+                            &[
+                                Segment::text(&ask, &ask_tip),
+                                Segment::text(&edits, &edits_tip),
+                                Segment::text(&all, &all_tip),
+                            ],
+                            SegmentedStyle {
+                                full_width: true,
+                                group_name: Some(&group),
+                            },
+                        );
+                    }
                 },
             );
             if at != before
@@ -625,7 +640,8 @@ pub(crate) fn behaviour_card(app: &mut App, ui: &mut egui::Ui) {
 /// - The chosen preset's note sits under the preset list when it is not empty.
 ///
 /// # Dependencies
-/// - crates/ui-egui/src/ui_kit/form_row.rs, select.rs
+/// - crates/ui-egui/src/ui_kit/form_row.rs
+/// - crates/ui-egui/src/ui_kit/select.rs
 ///
 /// # Do not
 /// - Show a typed key in clear text.
