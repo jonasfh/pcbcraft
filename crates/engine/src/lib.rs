@@ -3852,16 +3852,13 @@ fn help_command_description<'a>(specs: &'a [CommandSpec], id: &str) -> &'a str {
         .unwrap_or("")
 }
 
-/// Search the glossary and command list, returning ranked JSON hits.
+/// Browse glossary hits for an empty query (terms only, no command rows).
 ///
 /// # Rules
-/// - Combines glossary term matches and command id/description matches.
-/// - Results are deduplicated by kind and id.
 /// - Returns at most `limit` hits.
 ///
 /// # Dependencies
-/// - crates/calc/src/lib.rs (search_glossary)
-/// Browse hits for an empty glossary query (terms only, no command rows).
+/// - crates/calc/src/lib.rs (list_glossary)
 fn help_glossary_browse_json(limit: usize) -> Value {
     let mut hits: Vec<Value> = Vec::new();
     for hit in pcbcraft_calc::list_glossary(limit) {
@@ -3885,6 +3882,15 @@ fn help_glossary_browse_json(limit: usize) -> Value {
     json!({"hits": hits, "count": hits.len()})
 }
 
+/// Search the glossary and command list, returning ranked JSON hits.
+///
+/// # Rules
+/// - Combines glossary term matches and command id/description matches.
+/// - Results are deduplicated by kind and id.
+/// - Returns at most `limit` hits.
+///
+/// # Dependencies
+/// - crates/calc/src/lib.rs (search_glossary)
 fn help_glossary_json(query: &str, limit: usize) -> Value {
     let specs = commands();
     let mut rows: Vec<(u8, Value)> = Vec::new();
