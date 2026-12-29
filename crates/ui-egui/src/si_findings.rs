@@ -750,7 +750,18 @@ mod tests {
         let mut app = App::create(shared, Preferences::default(), None, None);
         app.refresh();
         app.run("project.set_auto_sync", json!({"auto_sync": false}));
-        let net = app.project.nets.first().ok_or("a net")?.id;
+        for (reference, x) in [("R1", 40.0), ("R2", 50.0)] {
+            app.run(
+                "component.add",
+                json!({"kind":"resistor","reference":reference,"value":"1k","position":{"x":x,"y":40.0}}),
+            );
+        }
+        app.run(
+            "wire.connect",
+            json!({"from":{"component":1,"pin":"1"},"to":{"component":2,"pin":"1"}}),
+        );
+        app.refresh();
+        let net = app.project.nets.first().ok_or("the wire makes a net")?.id;
         app.run(
             "track.add",
             json!({"net":net,"start":{"x":1.0,"y":2.0},"end":{"x":9.0,"y":2.0},"width":0.2,"layer":"F.Cu"}),
