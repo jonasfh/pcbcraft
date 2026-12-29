@@ -264,7 +264,7 @@ mod tests {
         let rows = builtin_part_rows("pic");
         let mpns: Vec<_> = rows.iter().map(|r| r.mpn.as_str()).collect();
         for want in ["PIC12F675", "PIC16F628A", "PIC18F2550"] {
-            assert!(mpns.iter().any(|mpn| *mpn == want), "pic search lists {want}");
+            assert!(mpns.contains(&want), "pic search lists {want}");
         }
         Ok(())
     }
