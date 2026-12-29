@@ -14,6 +14,20 @@ const PDF_MAX_OPS: usize = 20_000;
 const LEGEND_COLS: usize = 4;
 const LEGEND_ROW_H: f64 = 1.75;
 const MAX_DRILL_MARKS: usize = 50_000;
+/// Left edge of the outline panel. The space beside it holds the height
+/// dimension line and its value, so both stay on the page and off the board.
+const PANEL_X: f64 = 34.0;
+/// Foot of the outline panel. The space below it holds the width dimension
+/// line and its value, clear of the drill legend heading.
+const PANEL_Y: f64 = 72.0;
+/// Panel width, which ends left of the text sections that start at 118 mm.
+const PANEL_W: f64 = 81.0;
+const PANEL_H: f64 = 95.0;
+/// Distance from the outline to the height line, wide enough for the value
+/// text to sit between the two.
+const HEIGHT_DIM_GAP: f64 = 22.0;
+/// Distance from the outline to the width line, which carries its value above.
+const WIDTH_DIM_GAP: f64 = 10.0;
 const INK: [f64; 3] = [0.05, 0.05, 0.05];
 const MUTED: [f64; 3] = [0.35, 0.35, 0.35];
 
@@ -31,7 +45,7 @@ fn configure_fab_pdf(page: &mut PdfPage, page_w_pt: f64, page_h_pt: f64) {
 }
 
 /// Maps sheet coordinates (y up from the foot of the page) into the y-down
-/// space [`PdfPage`] and [`Hpgl`] expect.
+/// space [`PdfPage`] expects.
 struct FabYDown<'a, P: DrawPage + ?Sized> {
     inner: &'a mut P,
     page_h_mm: f64,
@@ -171,15 +185,11 @@ impl OutlinePanel {
         );
         let design_w = (max_x - min_x).max(0.001);
         let design_h = (max_y - min_y).max(0.001);
-        let x0 = 10.0;
-        let y0 = 58.0;
-        let w = 95.0;
-        let h = 95.0;
-        let scale = (w / design_w).min(h / design_h);
+        let scale = (PANEL_W / design_w).min(PANEL_H / design_h);
         Self {
-            x0,
-            y0,
-            h,
+            x0: PANEL_X,
+            y0: PANEL_Y,
+            h: PANEL_H,
             min_x,
             max_y,
             scale,
@@ -290,8 +300,8 @@ fn draw_outline_panel(page: &mut impl DrawPage, p: &Project) -> Result<(), Strin
     let top = panel.y0 + panel.drawn_h(p);
     let width_mm = panel.design_w(p);
     let height_mm = panel.design_h(p);
-    draw_horizontal_dimension(page, left, right, bottom - 12.0, width_mm)?;
-    draw_vertical_dimension(page, left - 12.0, bottom, top, height_mm)?;
+    draw_horizontal_dimension(page, left, right, bottom - WIDTH_DIM_GAP, width_mm)?;
+    draw_vertical_dimension(page, left - HEIGHT_DIM_GAP, bottom, top, height_mm)?;
     Ok(())
 }
 
@@ -915,34 +925,47 @@ mod tests {
         found.then_some(max_y)
     }
 
-    fn svg_polyline_span_y(svg: &str, x_mm: f64) -> Option<(f64, f64)> {
-        let x = svg_num(x_mm);
-        let mut best: Option<(f64, f64)> = None;
-        for chunk in svg.split("<polyline") {
-            let Some(rest) = chunk.split_once("points=\"") else {
-                continue;
-            };
-            let points = rest.1.split('"').next()?;
-            let mut ys = Vec::new();
-            for pair in points.split_whitespace() {
-                let mut parts = pair.split(',');
-                let px = parts.next()?;
-                let py = parts.next()?;
-                if px == x
-                    && let Ok(y) = py.parse::<f64>()
-                {
-                    ys.push(y);
-                }
+    /// Reads one quoted attribute from the text of an SVG element.
+    fn svg_attr<'a>(element: &'a str, name: &str) -> Option<&'a str> {
+        element
+            .split_once(&format!(" {name}=\""))?
+            .1
+            .split('"')
+            .next()
+    }
+
+    /// Every polyline of the sheet in drawing order, with y up from the foot.
+    fn svg_lines(svg: &str) -> Vec<Vec<Point>> {
+        svg.split("<polyline")
+            .skip(1)
+            .filter_map(|element| svg_attr(element, "points"))
+            .map(|points| {
+                points
+                    .split_whitespace()
+                    .filter_map(|pair| {
+                        let (x, y) = pair.split_once(',')?;
+                        Some(Point::new(
+                            x.parse().ok()?,
+                            FAB_PAGE_H - y.parse::<f64>().ok()?,
+                        ))
+                    })
+                    .collect()
+            })
+            .collect()
+    }
+
+    /// Start point (y up from the foot) and font size of the text `value`.
+    fn svg_text_at(svg: &str, value: &str) -> Option<(Point, f64)> {
+        svg.split("<text").skip(1).find_map(|element| {
+            let shown = element.split_once('>')?.1.split('<').next()?;
+            if shown != value {
+                return None;
             }
-            if ys.len() >= 2 {
-                let min = ys.iter().copied().fold(f64::INFINITY, f64::min);
-                let max = ys.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-                if max - min > 1.0 {
-                    best = Some((min, max));
-                }
-            }
-        }
-        best
+            let x = svg_attr(element, "x")?.parse().ok()?;
+            let y: f64 = svg_attr(element, "y")?.parse().ok()?;
+            let size = svg_attr(element, "font-size")?.parse().ok()?;
+            Some((Point::new(x, FAB_PAGE_H - y), size))
+        })
     }
 
     fn drill_groups_from_tools(
@@ -1155,33 +1178,97 @@ mod tests {
 
     #[test]
     fn fab_drawing_dimensions_the_outline() -> Result<(), String> {
-        let mut project = Project::default();
-        project.board.width = 80.0;
-        project.board.height = 30.0;
-        project.validate()?;
-        let svg = fab_drawing_svg(&project)?;
-        assert!(
-            svg.contains("80.000 mm"),
-            "horizontal dimension value is drawn"
-        );
-        assert!(
-            svg.contains("30.000 mm"),
-            "vertical dimension value is drawn"
-        );
-        let scale = f64::min(95.0 / 80.0, 95.0 / 30.0);
-        let drawn_h_mm = 30.0 * scale;
-        let bottom_mm = 58.0;
-        let top_mm = bottom_mm + drawn_h_mm;
-        let span = svg_polyline_span_y(&svg, -2.0)
-            .ok_or("vertical dimension line beside the outline is missing")?;
-        let expected_top_svg = FAB_PAGE_H - top_mm;
-        let expected_bottom_svg = FAB_PAGE_H - bottom_mm;
-        assert!(
-            (span.0 - expected_bottom_svg).abs() < 0.2 && (span.1 - expected_top_svg).abs() < 0.2
-                || (span.1 - expected_bottom_svg).abs() < 0.2
-                    && (span.0 - expected_top_svg).abs() < 0.2,
-            "vertical dimension spans the drawn outline height, not the 95 mm panel ({span:?} vs {expected_bottom_svg}..{expected_top_svg})"
-        );
+        let near = |a: f64, b: f64| (a - b).abs() < 0.01;
+        // A wide board, a narrow one and one in between.
+        for (width, height) in [(80.0, 30.0), (20.0, 100.0), (60.0, 120.0)] {
+            let mut project = Project::default();
+            project.board.width = width;
+            project.board.height = height;
+            // Four tools, so the legend has rows for a stray line to cross.
+            for (id, diameter) in [(1, 0.5), (2, 0.6), (3, 0.7), (4, 0.8)] {
+                project.board.holes.push(pcbcraft_doc::Hole {
+                    id,
+                    position: Point::new(3.0 * id as f64, 5.0),
+                    diameter,
+                    end: None,
+                });
+            }
+            project.validate()?;
+            let svg = fab_drawing_svg(&project)?;
+            let lines = svg_lines(&svg);
+            assert!(
+                lines.iter().flatten().all(|pt| {
+                    (0.0..=FAB_PAGE_W).contains(&pt.x) && (0.0..=FAB_PAGE_H).contains(&pt.y)
+                }),
+                "every line of the {width} x {height} board stays on the page"
+            );
+
+            // The outline is the first line drawn on the sheet.
+            let outline = lines.first().ok_or("the outline is missing")?;
+            let left = outline.iter().map(|pt| pt.x).fold(f64::INFINITY, f64::min);
+            let right = outline
+                .iter()
+                .map(|pt| pt.x)
+                .fold(f64::NEG_INFINITY, f64::max);
+            let bottom = outline.iter().map(|pt| pt.y).fold(f64::INFINITY, f64::min);
+            let top = outline
+                .iter()
+                .map(|pt| pt.y)
+                .fold(f64::NEG_INFINITY, f64::max);
+
+            let height_line_x = lines
+                .iter()
+                .find_map(|line| match line.as_slice() {
+                    [a, b]
+                        if near(a.x, b.x)
+                            && a.x < left - 1.0
+                            && near(a.y.min(b.y), bottom)
+                            && near(a.y.max(b.y), top) =>
+                    {
+                        Some(a.x)
+                    }
+                    _ => None,
+                })
+                .ok_or("no line beside the outline spans its drawn height")?;
+            let width_line_y = lines
+                .iter()
+                .find_map(|line| match line.as_slice() {
+                    [a, b]
+                        if near(a.y, b.y)
+                            && a.y < bottom - 1.0
+                            && near(a.x.min(b.x), left)
+                            && near(a.x.max(b.x), right) =>
+                    {
+                        Some(a.y)
+                    }
+                    _ => None,
+                })
+                .ok_or("no line below the outline spans its drawn width")?;
+
+            let height_label = format!("{height:.3} mm");
+            let (at, size) =
+                svg_text_at(&svg, &height_label).ok_or("the height value is missing")?;
+            // The HP-GL writer reserves 0.62 of the size for each character.
+            let label_right = at.x + 0.62 * size * height_label.len() as f64;
+            assert!(
+                at.x > height_line_x && label_right < left,
+                "the height value sits between its line and the board ({}..{label_right}, board at {left})",
+                at.x
+            );
+
+            let (heading, heading_size) =
+                svg_text_at(&svg, "Drill symbols").ok_or("the legend heading is missing")?;
+            assert!(
+                width_line_y > heading.y + heading_size,
+                "the width line at {width_line_y} runs clear above the drill legend"
+            );
+            let (at, size) =
+                svg_text_at(&svg, &format!("{width:.3} mm")).ok_or("the width value is missing")?;
+            assert!(
+                at.y > width_line_y && at.y + size < bottom,
+                "the width value sits between its line and the board"
+            );
+        }
         Ok(())
     }
 
