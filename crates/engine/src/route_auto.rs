@@ -338,8 +338,8 @@ fn copper_to_rip_for_improve_selection(
             }
         }
         let mut rip_roots = BTreeSet::new();
-        for i in 0..n_tracks {
-            let id = p.board.tracks[track_board_idx[i]].id;
+        for (i, &board_idx) in track_board_idx.iter().enumerate() {
+            let id = p.board.tracks[board_idx].id;
             if selected.contains(&id) {
                 rip_roots.insert(improve_copper_component_root(&mut parent, i));
             }
