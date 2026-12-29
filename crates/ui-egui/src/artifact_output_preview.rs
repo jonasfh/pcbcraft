@@ -10,6 +10,7 @@
 //! # Dependencies
 //! - crates/engine/src/lib.rs (`artifact.generate`)
 //! - crates/io/src/plot_read.rs (`parse_gerber_layer`)
+//! - crates/text/strings/en.json (`artifact.preview.*`)
 //! - crates/ui-egui/src/plot_viewer.rs
 //!
 //! # Do not
@@ -124,11 +125,7 @@ impl App {
         let Some(layer) = self.artifact_preview_layer.clone() else {
             return;
         };
-        self.plot_viewer.hidden_layers.clear();
-        self.plot_viewer.measure_pts.clear();
-        self.plot_viewer.needs_fit = true;
-        self.plot_viewer.hint_banner = None;
-        self.plot_viewer.package = Some(PlotPackage {
+        self.plot_viewer.load_package(PlotPackage {
             layers: vec![layer],
             drill_tools: Vec::new(),
             drill_hits: Vec::new(),
@@ -141,9 +138,9 @@ impl App {
         let Selection::Artifact(rest) = &self.subject else {
             return;
         };
-        let Some(artifact) = record(self, rest).cloned() else {
+        if record(self, rest).is_none() {
             return;
-        };
+        }
         self.refresh_artifact_preview();
         let Some(text) = self.artifact_preview_text.as_ref() else {
             ui.label(t!("artifact.preview.failed"));
@@ -179,9 +176,9 @@ impl App {
         let Selection::Artifact(rest) = &self.subject else {
             return;
         };
-        let Some(artifact) = record(self, rest) else {
+        if record(self, rest).is_none() {
             return;
-        };
+        }
         let Some(layer) = self.artifact_preview_layer.as_ref() else {
             return;
         };

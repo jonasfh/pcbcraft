@@ -331,13 +331,13 @@ fn add_bom(app: &mut App) -> Result<Id, String> {
         .iter()
         .find(|a| a.kind == "bom")
         .map(|a| a.id)
-        .ok_or("the bill of materials record should exist")
+        .ok_or_else(|| "the bill of materials record should exist".to_owned())
 }
 
 #[test]
 fn a_newcomer_previews_the_copper_before_sending_it() -> Result<(), String> {
     let (ctx, mut app) = pcb_app();
-    let (copper, _) = add_plots(&mut app)?;
+    let (_copper, _) = add_plots(&mut app)?;
     let bom = add_bom(&mut app)?;
     tap_id(&ctx, &mut app, "tab:Manufacture")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);

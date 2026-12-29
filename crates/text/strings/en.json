@@ -4469,6 +4469,7 @@
   "artifact.outputs.details.tip": "Kind, layers, machine and path for this output.",
   "artifact.preview.title": "Output preview",
   "artifact.preview.title.tip": "What this file would contain if you made it now.",
+  "artifact.preview.body": "Output text preview",
   "artifact.preview.body.tip": "Read only preview of the text file.",
   "artifact.preview.failed": "This output could not be previewed.",
   "artifact.kind.picker.fallback": "A {kind} output file for fabrication or assembly.",

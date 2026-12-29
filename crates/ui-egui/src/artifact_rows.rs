@@ -761,14 +761,16 @@ impl App {
                             .on_hover_text(t!("artifact.state.tip"));
                         });
                         ui.horizontal_wrapped(|ui| {
-                            ui.label(crate::fonts::caption(format!(
-                                "{} · {} · {} · {}",
-                                kind_label(&a.kind),
-                                layers,
-                                machine,
-                                a.path
-                            )))
-                            .color(muted)
+                            ui.label(
+                                crate::fonts::caption(format!(
+                                    "{} · {} · {} · {}",
+                                    kind_label(&a.kind),
+                                    layers,
+                                    machine,
+                                    a.path
+                                ))
+                                .color(muted),
+                            )
                             .on_hover_text(t!("artifact.outputs.details.tip"));
                         });
                         ui.horizontal_wrapped(|ui| {
