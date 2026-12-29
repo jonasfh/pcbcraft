@@ -62,6 +62,8 @@ struct Form {
     layer: Option<Id>,
     /// Pending opacity, scale, x and y per picture, held while being edited.
     edits: BTreeMap<Id, [f64; 4]>,
+    /// Picture scrubs cancelled with Escape until the drag ends.
+    scrub_cancelled: std::collections::BTreeSet<Id>,
 }
 impl Default for Form {
     fn default() -> Self {
@@ -74,6 +76,7 @@ impl Default for Form {
             net: None,
             layer: None,
             edits: BTreeMap::new(),
+            scrub_cancelled: std::collections::BTreeSet::new(),
         }
     }
 }
@@ -180,10 +183,11 @@ impl App {
             if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
                 edit = [r.opacity, r.scale, r.x, r.y];
                 form.edits.remove(&r.id);
-            } else {
+                form.scrub_cancelled.insert(r.id);
+            } else if !form.scrub_cancelled.contains(&r.id) {
                 form.edits.insert(r.id, edit);
             }
-            if commit && form.edits.contains_key(&r.id) {
+            if commit && !form.scrub_cancelled.remove(&r.id) && form.edits.contains_key(&r.id) {
                 form.edits.remove(&r.id);
                 self.run(
                     "reference_image.set",

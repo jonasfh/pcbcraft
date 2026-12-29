@@ -107,8 +107,18 @@ fn escape_during_a_drag_leaves_the_design_and_the_history_unchanged() -> Result<
         (s.revision, s.can_undo())
     };
     let from = screen_of(&app, end_before);
-    let to = from + vec2(40.0, -50.0);
-    drag_then_escape(&ctx, &mut app, from, to);
+    hover(&ctx, &mut app, from, Modifiers::NONE);
+    press(&ctx, &mut app, from, true, Modifiers::NONE);
+    let nudge = from + vec2(6.0, 0.0);
+    hover(&ctx, &mut app, nudge, Modifiers::NONE);
+    assert!(
+        app.route_drag.active(),
+        "the track end handle drag must start before Escape"
+    );
+    key(&ctx, &mut app, egui::Key::Escape);
+    frame(&ctx, &mut app, vec![], Modifiers::NONE);
+    press(&ctx, &mut app, nudge, false, Modifiers::NONE);
+    frame(&ctx, &mut app, vec![], Modifiers::NONE);
     let track = app
         .project
         .board
