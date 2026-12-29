@@ -436,26 +436,33 @@ fn a_newcomer_changes_the_decoupling_limit_and_sees_the_findings_change() -> Res
     {
         let mut s = shared.lock().map_err(|e| e.to_string())?;
         s.project.auto_sync = false;
-        let cmd = |command: &str, params: Value| -> Result<Value, String> {
+        fn exec(
+            s: &mut pcbcraft_engine::Session,
+            command: &str,
+            params: Value,
+        ) -> Result<Value, String> {
             s.execute(command, params, None).map_err(|e| e.to_string())
-        };
+        }
         let id = |v: &Value| -> Result<u64, String> {
             v["result"]["id"]
                 .as_u64()
                 .ok_or_else(|| "command returned no id".into())
         };
-        let u1 = id(&cmd(
+        let u1 = id(&exec(
+            &mut s,
             "component.add",
             json!({"kind":"resistor","reference":"U1","value":"MCU","position":{"x":10,"y":10}}),
         )?)?;
-        let c1 = id(&cmd(
+        let c1 = id(&exec(
+            &mut s,
             "component.add",
             json!({"kind":"capacitor","reference":"C1","value":"100n","position":{"x":40,"y":10}}),
         )?)?;
-        let vcc = id(&cmd("net.create", json!({"name":"VCC"}))?)?;
-        let gnd = id(&cmd("net.create", json!({"name":"GND"}))?)?;
+        let vcc = id(&exec(&mut s, "net.create", json!({"name":"VCC"}))?)?;
+        let gnd = id(&exec(&mut s, "net.create", json!({"name":"GND"}))?)?;
         for (net, a, ap, b, bp) in [(vcc, u1, "1", c1, "1"), (gnd, c1, "2", u1, "2")] {
-            cmd(
+            exec(
+                &mut s,
                 "wire.connect",
                 json!({"net":net,"from":{"component":a,"pin":ap},"to":{"component":b,"pin":bp}}),
             )?;
@@ -465,8 +472,12 @@ fn a_newcomer_changes_the_decoupling_limit_and_sees_the_findings_change() -> Res
                 p.electrical_type = "power_in".into();
             }
         }
-        cmd("board.sync", json!({}))?;
-        cmd("rules.decoupling_set", json!({"max_distance_mm": 50.0}))?;
+        exec(&mut s, "board.sync", json!({}))?;
+        exec(
+            &mut s,
+            "rules.decoupling_set",
+            json!({"max_distance_mm": 50.0}),
+        )?;
         let fp_u1 = s
             .project
             .board
@@ -483,7 +494,8 @@ fn a_newcomer_changes_the_decoupling_limit_and_sees_the_findings_change() -> Res
             .find(|f| f.component == c1)
             .map(|f| f.id)
             .ok_or("C1 has no footprint")?;
-        cmd(
+        exec(
+            &mut s,
             "footprint.move",
             json!({"id":fp_u1,"position":{"x":40.0,"y":40.0}}),
         )?;
@@ -495,7 +507,8 @@ fn a_newcomer_changes_the_decoupling_limit_and_sees_the_findings_change() -> Res
         let c1_fp = s.project.footprint(fp_c1).ok_or("C1 footprint")?;
         let c1_pad = c1_fp.pad_position("1").ok_or("C1 supply pad")?;
         let target_y = u1_at.y - 5.0;
-        cmd(
+        exec(
+            &mut s,
             "footprint.move",
             json!({
                 "id":fp_c1,
@@ -505,7 +518,8 @@ fn a_newcomer_changes_the_decoupling_limit_and_sees_the_findings_change() -> Res
                 }
             }),
         )?;
-        cmd(
+        exec(
+            &mut s,
             "track.add",
             json!({
                 "net":vcc,
@@ -514,11 +528,12 @@ fn a_newcomer_changes_the_decoupling_limit_and_sees_the_findings_change() -> Res
                 "width":0.2
             }),
         )?;
-        let class = id(&cmd(
+        let class = id(&exec(
+            &mut s,
             "netclass.add",
             json!({"name":"Supply","clearance":0.2,"width":0.3}),
         )?)?;
-        cmd("netclass.assign", json!({"net":vcc,"class":class}))?;
+        exec(&mut s, "netclass.assign", json!({"net":vcc,"class":class}))?;
     }
     let mut app = App::create(shared.clone(), Preferences::default(), None, None);
     app.refresh();
