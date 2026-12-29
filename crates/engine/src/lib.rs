@@ -17990,6 +17990,9 @@ fn run_command_part_9(
                 .iter()
                 .position(|o| o.id == a.id)
                 .ok_or_else(missing)?;
+            if p.is_locked(a.id) {
+                return Err(Error::Invalid("the object is locked".into()));
+            }
             let sheet = a.sheet.unwrap_or_else(|| p.ports[index].sheet);
             if sheet != 0 && !p.sheets.iter().any(|s| s.id == sheet) {
                 return Err(Error::Invalid("the page does not exist".into()));
@@ -31180,6 +31183,31 @@ mod tests {
             }
             s.execute("object.set_locked", json!({"id":id,"locked":false}), None)?;
         }
+        Ok(())
+    }
+    #[test]
+    fn schematic_move_port_refuses_a_locked_port() -> Result<(), Error> {
+        let mut s = Session::default();
+        let net = s.execute("net.create", json!({"name":"CLK"}), None)?["result"]["id"]
+            .as_u64()
+            .ok_or_else(missing)?;
+        let port = s.execute(
+            "schematic.place_port",
+            json!({"name":"CLK","net":net,"sheet":0,"position":[20.0,15.0]}),
+            None,
+        )?["result"]["id"]
+            .as_u64()
+            .ok_or_else(missing)?;
+        s.execute("object.set_locked", json!({"id":port,"locked":true}), None)?;
+        assert!(
+            s.execute(
+                "schematic.move_port",
+                json!({"id":port,"position":[21.0,15.0]}),
+                None
+            )
+            .is_err(),
+            "schematic.move_port refuses a locked port"
+        );
         Ok(())
     }
     #[test]

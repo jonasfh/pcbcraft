@@ -453,9 +453,6 @@ impl App {
             return (vec![], None);
         };
         let ids = self.with_group_members(self.selection());
-        // A part checked alone does not settle schematic wiring, so it may be
-        // refused although it only moves with the rest of the selection.
-        let schematic_group = ids.len() > 1 && self.tab == Tab::Schematic;
         let mut commands = Vec::new();
         let mut refused: Option<String> = None;
         for id in ids {
@@ -463,19 +460,20 @@ impl App {
                 continue;
             }
             let (command, params) = self.move_by_delta(id, dx, dy);
-            let locked = self.project.is_lockable(id) && self.project.is_locked(id);
-            if !locked && schematic_group && self.project.component(id).is_some() {
-                commands.push(pcbcraft_engine::Command {
-                    command: command.into(),
-                    params,
-                });
+            if self.project.is_lockable(id) && self.project.is_locked(id) {
+                if refused.is_none() {
+                    refused = Some("the object is locked".into());
+                }
                 continue;
             }
-            match session.peek(command, params.clone()) {
-                Ok(_) => commands.push(pcbcraft_engine::Command {
-                    command: command.into(),
-                    params,
-                }),
+            let candidate = pcbcraft_engine::Command {
+                command: command.into(),
+                params,
+            };
+            let mut trial = commands.clone();
+            trial.push(candidate.clone());
+            match session.preview(&trial) {
+                Ok(_) => commands.push(candidate),
                 Err(err) if refused.is_none() => refused = Some(err.to_string()),
                 Err(_) => {}
             }
