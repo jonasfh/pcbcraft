@@ -1071,7 +1071,7 @@ impl App {
                 cards.push(Entry::Part(Card::Installed(item.clone())));
             }
         }
-        if !self.dock.hide_online && self.dock.tag.is_none() {
+        if self.dock.tag.is_none() {
             for (part, credit) in self.online_parts(ui) {
                 cards.push(Entry::Part(Card::Online(Box::new(part), credit)));
             }
