@@ -3,7 +3,7 @@
 use super::super::bottom_sheet::SeverityFilter;
 use super::super::*;
 use super::support::*;
-use pcbcraft_doc::FIELD_ILOAD;
+use pcbcraft_doc::{FIELD_ILOAD, FIELD_VIN};
 
 #[test]
 fn a_newcomer_enters_regulator_values_and_sees_the_warning_clear() -> Result<(), String> {
@@ -19,6 +19,7 @@ fn a_newcomer_enters_regulator_values_and_sees_the_warning_clear() -> Result<(),
             "position": {"x": 30.0, "y": 30.0}
         }),
     );
+    app.refresh();
     let id = app
         .project
         .components
@@ -31,6 +32,10 @@ fn a_newcomer_enters_regulator_values_and_sees_the_warning_clear() -> Result<(),
     for _ in 0..3 {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
+    assert!(
+        scrolled_to(&ctx, &mut app, "Regulator")?,
+        "the Regulator section is visible in Properties"
+    );
 
     for (field, value) in [
         ("Regulator input voltage", "12"),
@@ -46,11 +51,24 @@ fn a_newcomer_enters_regulator_values_and_sees_the_warning_clear() -> Result<(),
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
     app.refresh();
-    let set = app.findings();
-    let hot = set
-        .visible(SeverityFilter::All)
-        .find(|r| r.code == "regulator_overheat")
-        .ok_or("a heavy load shows junction temperature in findings")?;
+    assert_eq!(
+        app.project.component(id).and_then(|c| c.field(FIELD_VIN)),
+        Some("12"),
+        "the input voltage field saved from Properties"
+    );
+    let hot = if waits_until(&ctx, &mut app, |app| {
+        app.refresh();
+        app.findings()
+            .visible(SeverityFilter::All)
+            .any(|r| r.code == "regulator_overheat")
+    }) {
+        app.findings()
+            .visible(SeverityFilter::All)
+            .find(|r| r.code == "regulator_overheat")
+    } else {
+        None
+    }
+    .ok_or("a heavy load shows junction temperature in findings")?;
     assert!(
         hot.message.contains("junction temperature"),
         "the finding names junction temperature: {}",

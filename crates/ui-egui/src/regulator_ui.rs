@@ -157,7 +157,9 @@ impl App {
                     .add(crate::targets::text_field(&mut value).desired_width(VALUE_WIDTH))
                     .named(row.a11y_value)
                     .on_hover_text(&row.value_tip);
-                if response.lost_focus() && value != before {
+                let submit = response.lost_focus()
+                    || (response.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
+                if submit && value != before {
                     self.run(
                         "component.field",
                         json!({"id": id, "key": row.value_key, "value": value}),
