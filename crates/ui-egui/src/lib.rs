@@ -79,6 +79,7 @@ mod library_dock_part;
 mod library_dock_passive;
 mod library_dock_polar_cap;
 mod library_dock_series;
+mod library_dock_test_point;
 mod library_dock_timing;
 mod library_drop;
 mod library_online;
@@ -4284,13 +4285,11 @@ impl App {
                     if brand.on_hover_text(t!("app.brand.tip")).clicked() {
                         self.home_open = true;
                     }
-                    if self.library.editor.mode == 0 {
-                        ui.separator();
-                        self.file_menu(ui);
-                        self.edit_menu(ui);
-                        self.view_menu(ui);
-                        self.help_menu(ui);
-                    }
+                    ui.separator();
+                    self.file_menu(ui);
+                    self.edit_menu(ui);
+                    self.view_menu(ui);
+                    self.help_menu(ui);
                     // Inside the menu row: the bar is one row high, so anything below it is clipped.
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         self.cloud_title_bar(ui);
@@ -7777,19 +7776,6 @@ impl App {
                                     );
                                 }
                             }
-                            if self.tab == Tab::Pcb {
-                                ui.add_space(8.0);
-                                ui.label(crate::fonts::strong(t!(
-                                    "board.footer.keyboard_on_board_heading"
-                                )))
-                                .on_hover_text(t!("board.footer.keyboard_on_board_heading.tip"));
-                                ui.label(
-                                    crate::fonts::caption(t!(
-                                        "board.footer.keyboard_on_board_line"
-                                    ))
-                                    .color(self.muted()),
-                                );
-                            }
                             for (cmd, list_key) in self.tour.command_entries() {
                                 let label = pcbcraft_text::lookup(&list_key, &[]);
                                 if !query.is_empty()
@@ -8450,7 +8436,7 @@ impl eframe::App for App {
         }
         if self.browser {
             let skip_rev = self.browser_recovery_skip_store_at_revision;
-            let (outcome, clear_skip) = {
+            let (store_result, clear_skip) = {
                 let Ok(session) = self.session.lock() else {
                     return;
                 };
@@ -8465,18 +8451,22 @@ impl eframe::App for App {
                 } else {
                     false
                 };
-                let outcome = if store {
+                let result = if store {
                     Some(browser_recovery::store_recovery(storage, &session.project))
                 } else {
                     None
                 };
-                (outcome, clear_skip)
+                (result, clear_skip)
             };
             if clear_skip {
                 self.browser_recovery_skip_store_at_revision = None;
             }
-            if let Some(outcome) = outcome {
-                browser_recovery::note_recovery_store_outcome(self, outcome);
+            if let Some(result) = store_result {
+                browser_recovery::note_recovery_store_outcome(self, result.outcome);
+                browser_recovery::notify_datasheet_cache_cleared_for_recovery(
+                    self,
+                    result.datasheet_cache_cleared,
+                );
             }
         }
     }
