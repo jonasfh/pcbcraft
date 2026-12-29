@@ -705,6 +705,19 @@ fn category_name(source: &str, text: &str) -> String {
         .unwrap_or_default()
 }
 
+/// How many schematic parts already carry this library symbol by name.
+fn symbol_use_count(project: &pcbcraft_doc::Project, name: &str) -> usize {
+    project
+        .components
+        .iter()
+        .filter(|c| {
+            c.library_symbol
+                .as_ref()
+                .is_some_and(|s| s.definition.name == name)
+        })
+        .count()
+}
+
 impl App {
     /// The whole left-dock browser body: search, chips, sets, cards, sources.
     ///
@@ -1683,6 +1696,21 @@ impl App {
         thumb
     }
 
+    /// Times this card's symbol or built-in kind is already on the schematic.
+    fn card_used_count(&self, card: &Card) -> usize {
+        match card {
+            Card::BuiltIn(kind, _) => self
+                .project
+                .components
+                .iter()
+                .filter(|c| c.kind == *kind)
+                .count(),
+            Card::Project(d) => symbol_use_count(&self.project, &d.name),
+            Card::Installed(i) => symbol_use_count(&self.project, &i.name),
+            Card::Online(p, _) => symbol_use_count(&self.project, &p.mpn),
+        }
+    }
+
     /// Facts a card shows, gathered before it is drawn.
     fn card_facts(&mut self, ui: &egui::Ui, card: &Card) -> CardFacts {
         match card {
@@ -2256,6 +2284,7 @@ impl App {
             let mut child = ui.new_child(egui::UiBuilder::new().max_rect(spot));
             child.add(egui::Spinner::new().size(12.0).color(self.muted()));
         }
+        let used = t!("library.dock.used", count = self.card_used_count(card));
         self.paint_card_text(
             ui,
             rect,
@@ -2265,7 +2294,7 @@ impl App {
             &facts.source,
             facts.outside,
             update_badge.as_deref(),
-            [facts.meta.clone()]
+            [facts.meta.clone(), used]
                 .into_iter()
                 .chain(facts.licence.clone()),
         );
