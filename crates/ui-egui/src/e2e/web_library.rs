@@ -112,24 +112,7 @@ impl Web {
     fn shows(&mut self, needle: &str) -> Result<bool, String> {
         let started = pcbcraft_clock::instant_now();
         loop {
-            let asked: Vec<HttpRequest> = self
-                .asked
-                .lock()
-                .map(|mut a| std::mem::take(&mut *a))
-                .unwrap_or_default();
-            for request in asked {
-                let body = if request.url.ends_with("/oauth2/token") {
-                    include_str!("../../../library/tests/fixtures/sources/digikey_token.json")
-                } else if request.url.ends_with("/search/keyword") {
-                    include_str!("../../../library/tests/fixtures/sources/digikey_search.json")
-                } else if request.url.starts_with("https://api.mouser.com/") {
-                    self.mouser
-                } else {
-                    return Err(format!("not recorded: {}", request.url));
-                };
-                self.sent.push(request.url.clone());
-                self.route.answer(&request, Ok(response(200, body)));
-            }
+            self.answer_pending()?;
             if paints_text_tall(&self.ctx, &mut self.app, needle)? {
                 return Ok(true);
             }
