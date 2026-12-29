@@ -136,7 +136,13 @@ impl App {
 
     /// Writes the next artifact file or finishes the batch started by
     /// [`begin_sheet_output_run`].
+    ///
+    /// # Rules
+    /// - Runs on the first layout pass only: a frame that is laid out again still writes one file.
     pub(crate) fn tick_sheet_output_run(&mut self, ctx: &egui::Context) {
+        if ctx.current_pass_index() > 0 {
+            return;
+        }
         if matches!(
             self.sheet.output_run.as_ref(),
             Some(run) if run.cancelled
