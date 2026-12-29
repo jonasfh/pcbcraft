@@ -127,6 +127,23 @@ pub(crate) fn file_export(ctx: &egui::Context, app: &mut App, entry: &str) -> Re
     authoring::tests::tap(ctx, app, entry)
 }
 
+/// When fabrication export is blocked on the sample board, press Export anyway.
+pub(crate) fn confirm_fabrication_export_if_blocked(
+    ctx: &egui::Context,
+    app: &mut App,
+) -> Result<(), String> {
+    for _ in 0..4 {
+        frame(ctx, app, vec![], egui::Modifiers::NONE);
+    }
+    if app.fabrication_export_confirm.open {
+        tap_label(ctx, app, "Export anyway")?;
+        for _ in 0..4 {
+            frame(ctx, app, vec![], egui::Modifiers::NONE);
+        }
+    }
+    Ok(())
+}
+
 #[test]
 fn a_newcomer_exports_a_bom_from_the_file_menu() -> Result<(), String> {
     let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
@@ -335,6 +352,7 @@ fn a_newcomer_exports_from_a_common_item_with_the_dialog_preconfigured() -> Resu
         "the dialog opens on that format"
     );
     authoring::tests::tap(&ctx, &mut app, "Export")?;
+    confirm_fabrication_export_if_blocked(&ctx, &mut app)?;
     assert!(
         std::fs::read_dir(dir.path())
             .map_err(|e| e.to_string())?
@@ -375,6 +393,7 @@ fn a_newcomer_exports_the_placement_file_with_a_bottom_part() -> Result<(), Stri
     authoring::tests::tap(&ctx, &mut app, "Export")?;
     authoring::tests::tap(&ctx, &mut app, "Pick and place")?;
     authoring::tests::tap(&ctx, &mut app, "Export")?;
+    confirm_fabrication_export_if_blocked(&ctx, &mut app)?;
     let files: Vec<_> = std::fs::read_dir(dir.path())
         .map_err(|e| e.to_string())?
         .filter_map(|e| e.ok())
@@ -726,6 +745,7 @@ fn a_newcomer_picks_a_naming_style_and_sees_the_file_names() -> Result<(), Strin
     );
     authoring::tests::tap(&ctx, &mut app, "One file")?;
     authoring::tests::tap(&ctx, &mut app, "Export")?;
+    confirm_fabrication_export_if_blocked(&ctx, &mut app)?;
     for name in [format!("{stem}.GTL"), format!("{stem}.GBL")] {
         assert!(
             dir.path().join(&name).is_file(),
@@ -754,9 +774,7 @@ fn a_newcomer_exports_a_fab_package_from_export() -> Result<(), String> {
     }
     // The package is now picked but not exported; tap the Export button.
     authoring::tests::tap(&ctx, &mut app, "Export package")?;
-    for _ in 0..4 {
-        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    }
+    confirm_fabrication_export_if_blocked(&ctx, &mut app)?;
     let zip = std::fs::read_dir(dir.path())
         .map_err(|e| e.to_string())?
         .filter_map(Result::ok)
@@ -807,9 +825,7 @@ fn a_newcomer_sees_package_preview_in_dialog() -> Result<(), String> {
     assert!(zips.is_empty(), "no fab zip exists before exporting");
     // Now tap Export to actually write the package.
     authoring::tests::tap(&ctx, &mut app, "Export package")?;
-    for _ in 0..4 {
-        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    }
+    confirm_fabrication_export_if_blocked(&ctx, &mut app)?;
     let zip = std::fs::read_dir(dir.path())
         .map_err(|e| e.to_string())?
         .filter_map(Result::ok)
@@ -836,9 +852,7 @@ fn a_newcomer_exports_an_assembly_package() -> Result<(), String> {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
     authoring::tests::tap(&ctx, &mut app, "Export package")?;
-    for _ in 0..4 {
-        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    }
+    confirm_fabrication_export_if_blocked(&ctx, &mut app)?;
     let entries: Vec<_> = std::fs::read_dir(dir.path())
         .map_err(|e| e.to_string())?
         .filter_map(Result::ok)
@@ -864,9 +878,7 @@ fn a_newcomer_exports_the_bill_of_materials_as_a_spreadsheet() -> Result<(), Str
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
     authoring::tests::tap(&ctx, &mut app, "Export package")?;
-    for _ in 0..4 {
-        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    }
+    confirm_fabrication_export_if_blocked(&ctx, &mut app)?;
     let names: Vec<String> = std::fs::read_dir(dir.path())
         .map_err(|e| e.to_string())?
         .filter_map(Result::ok)
@@ -907,9 +919,7 @@ fn a_newcomer_exports_a_solder_paste_stencil_package() -> Result<(), String> {
         "the stencil package is picked"
     );
     authoring::tests::tap(&ctx, &mut app, "Export package")?;
-    for _ in 0..4 {
-        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    }
+    confirm_fabrication_export_if_blocked(&ctx, &mut app)?;
     let names: Vec<String> = std::fs::read_dir(dir.path())
         .map_err(|e| e.to_string())?
         .filter_map(Result::ok)
@@ -1104,9 +1114,7 @@ fn a_newcomer_exports_a_complete_fab_package() -> Result<(), String> {
     }
     // The package is now picked but not exported; tap the Export button.
     authoring::tests::tap(&ctx, &mut app, "Export package")?;
-    for _ in 0..4 {
-        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    }
+    confirm_fabrication_export_if_blocked(&ctx, &mut app)?;
     let zip = std::fs::read_dir(dir.path())
         .map_err(|e| e.to_string())?
         .filter_map(Result::ok)
@@ -1139,9 +1147,7 @@ fn a_newcomer_exports_a_complete_fab_package() -> Result<(), String> {
 fn export_complete_fab_package(ctx: &egui::Context, app: &mut App) -> Result<(), String> {
     pick_complete_fab_package(ctx, app)?;
     authoring::tests::tap(ctx, app, "Export package")?;
-    for _ in 0..4 {
-        frame(ctx, app, vec![], egui::Modifiers::NONE);
-    }
+    confirm_fabrication_export_if_blocked(ctx, app)?;
     Ok(())
 }
 
@@ -1221,9 +1227,7 @@ fn a_newcomer_exports_twice_picks_the_first_package_and_finds_the_changed_part_i
     tap_id(&ctx, &mut app, "button:Use this package")?;
 
     authoring::tests::tap(&ctx, &mut app, "Export package")?;
-    for _ in 0..4 {
-        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    }
+    confirm_fabrication_export_if_blocked(&ctx, &mut app)?;
     let second = std::fs::read_dir(dir.path())
         .map_err(|e| e.to_string())?
         .filter_map(Result::ok)
@@ -1318,9 +1322,7 @@ fn a_newcomer_exports_the_board_to_solidcraft() -> Result<(), String> {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
     authoring::tests::tap(&ctx, &mut app, "Export")?;
-    for _ in 0..4 {
-        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    }
+    confirm_fabrication_export_if_blocked(&ctx, &mut app)?;
     let scraft = dir.path().join("board.solidcraft");
     assert!(
         scraft.exists(),
@@ -1390,7 +1392,7 @@ fn a_newcomer_scrolls_a_package_export_in_a_short_window() -> Result<(), String>
             "the right column scrolls until the package export button is reachable"
         );
         authoring::tests::tap(&ctx, &mut app, "Export package")?;
-        settle_short(&ctx, &mut app);
+        confirm_fabrication_export_if_blocked(&ctx, &mut app)?;
         let found: Vec<String> = std::fs::read_dir(dir.path())
             .map_err(|e| e.to_string())?
             .filter_map(Result::ok)
@@ -1415,11 +1417,9 @@ fn make_folder_entries(dir: &std::path::Path) -> Result<Vec<String>, String> {
         .collect())
 }
 
-fn export_confirm_is_open(ctx: &egui::Context) -> bool {
-    ctx.memory(|m| {
-        m.area_rect(egui::Id::new("fabrication-export-confirm"))
-            .is_some()
-    })
+fn export_confirm_painted(ctx: &egui::Context, app: &mut App) -> Result<bool, String> {
+    Ok(app.fabrication_export_confirm.open
+        && paints_text(ctx, app, "Check findings before export")?)
 }
 
 #[test]
@@ -1434,14 +1434,13 @@ fn a_newcomer_sees_fabrication_confirm_over_the_export_dialog() -> Result<(), St
         "the export dialog stays open while the confirm step shows"
     );
     assert!(
-        export_confirm_is_open(&ctx)
-            && paints_text(&ctx, &mut app, "Check findings before export")?,
+        export_confirm_painted(&ctx, &mut app)?,
         "the confirm step paints above the export dialog"
     );
-    tap_left(&ctx, &mut app, "Go back")?;
+    tap_label(&ctx, &mut app, "Go back")?;
     settle_short(&ctx, &mut app);
     assert!(
-        app.edit.dialog.open && !export_confirm_is_open(&ctx),
+        app.edit.dialog.open && !export_confirm_painted(&ctx, &mut app)?,
         "go back closes the confirm step but keeps the export dialog"
     );
     assert!(
@@ -1451,10 +1450,10 @@ fn a_newcomer_sees_fabrication_confirm_over_the_export_dialog() -> Result<(), St
     authoring::tests::tap(&ctx, &mut app, "Export")?;
     settle_short(&ctx, &mut app);
     assert!(
-        export_confirm_is_open(&ctx),
+        export_confirm_painted(&ctx, &mut app)?,
         "export can be offered again after go back"
     );
-    tap_left(&ctx, &mut app, "Export anyway")?;
+    tap_label(&ctx, &mut app, "Export anyway")?;
     settle_short(&ctx, &mut app);
     let names = make_folder_entries(dir.path())?;
     assert!(
@@ -1463,6 +1462,10 @@ fn a_newcomer_sees_fabrication_confirm_over_the_export_dialog() -> Result<(), St
             .any(|n| n.ends_with(".gbr") || n.ends_with(".GTL") || n.ends_with(".drl")),
         "export anyway from the dialog writes fabrication files: {names:?} / {}",
         app.message
+    );
+    assert!(
+        !app.edit.dialog.open,
+        "a successful export anyway from the dialog closes it"
     );
     Ok(())
 }
@@ -1481,14 +1484,13 @@ fn a_newcomer_can_back_out_of_package_export_confirm_in_the_dialog() -> Result<(
     authoring::tests::tap(&ctx, &mut app, "Export package")?;
     settle_short(&ctx, &mut app);
     assert!(
-        export_confirm_is_open(&ctx)
-            && paints_text(&ctx, &mut app, "Check findings before export")?,
+        export_confirm_painted(&ctx, &mut app)?,
         "package export waits on the confirm step"
     );
-    tap_left(&ctx, &mut app, "Go back")?;
+    tap_label(&ctx, &mut app, "Go back")?;
     settle_short(&ctx, &mut app);
     assert!(
-        !export_confirm_is_open(&ctx)
+        !export_confirm_painted(&ctx, &mut app)?
             && app.edit.dialog.open
             && make_folder_entries(dir.path())?
                 .iter()
@@ -1497,7 +1499,7 @@ fn a_newcomer_can_back_out_of_package_export_confirm_in_the_dialog() -> Result<(
     );
     authoring::tests::tap(&ctx, &mut app, "Export package")?;
     settle_short(&ctx, &mut app);
-    tap_left(&ctx, &mut app, "Export anyway")?;
+    tap_label(&ctx, &mut app, "Export anyway")?;
     settle_short(&ctx, &mut app);
     let zips: Vec<String> = make_folder_entries(dir.path())?
         .into_iter()
@@ -1523,7 +1525,7 @@ fn a_newcomer_exports_copper_after_confirm_when_the_make_folder_is_missing() -> 
     settle_short(&ctx, &mut app);
     tap_left(&ctx, &mut app, "Copper & drill files")?;
     settle_short(&ctx, &mut app);
-    tap_left(&ctx, &mut app, "Export anyway")?;
+    tap_label(&ctx, &mut app, "Export anyway")?;
     settle_short(&ctx, &mut app);
     assert!(make.is_dir(), "export anyway creates the make folder");
     let names = make_folder_entries(&make)?;
@@ -1555,15 +1557,15 @@ fn a_newcomer_is_told_about_an_unrouted_net_before_export() -> Result<(), String
             .is_empty(),
         "going no further yet writes nothing"
     );
-    tap_left(&ctx, &mut app, "Go back")?;
+    tap_label(&ctx, &mut app, "Go back")?;
     settle_short(&ctx, &mut app);
     assert!(
-        !paints_text(&ctx, &mut app, "Unrouted nets:")?,
+        !export_confirm_painted(&ctx, &mut app)?,
         "go back closes the confirm step"
     );
     tap_left(&ctx, &mut app, "Copper & drill files")?;
     settle_short(&ctx, &mut app);
-    tap_left(&ctx, &mut app, "Export anyway")?;
+    tap_label(&ctx, &mut app, "Export anyway")?;
     settle_short(&ctx, &mut app);
     let names = make_folder_entries(dir.path())?;
     assert!(

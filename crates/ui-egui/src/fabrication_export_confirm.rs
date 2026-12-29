@@ -124,12 +124,16 @@ impl App {
                 self.write_fab_complete_confirmed();
             }
             PendingFabricationExport::ExportPackage { params } => {
-                let _ = self.tool_call("package.export", params);
+                if self.tool_call("package.export", params) {
+                    self.edit.dialog.open = false;
+                }
             }
             PendingFabricationExport::DialogGo => {
                 self.fabrication_export_skip_confirm = true;
                 let dialog = self.edit.dialog.clone();
-                let _ = self.run_dialog_export_confirmed(ctx, &dialog);
+                if self.run_dialog_export_confirmed(ctx, &dialog) {
+                    self.edit.dialog.open = false;
+                }
                 self.fabrication_export_skip_confirm = false;
             }
         }

@@ -9,6 +9,7 @@
 //! # Dependencies
 //! - crates/ui-egui/src/e2e/support.rs
 use super::super::*;
+use super::export::confirm_fabrication_export_if_blocked;
 use super::support::*;
 
 #[test]
@@ -419,7 +420,7 @@ fn a_newcomer_opens_their_factory_zip_and_hides_a_layer() -> Result<(), String> 
         "the make files section offers the copper and drill files"
     );
     authoring::tests::tap(&ctx, &mut app, "Copper & drill files")?;
-    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    confirm_fabrication_export_if_blocked(&ctx, &mut app)?;
     tap_id(&ctx, &mut app, "tab:Manufacture")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     app.plot_viewer.folder_path = directory.to_string_lossy().into_owned();
@@ -469,7 +470,7 @@ fn a_newcomer_makes_print_art_for_the_silkscreen() -> Result<(), String> {
         app.message
     );
     authoring::tests::tap(&ctx, &mut app, "Print art, top silkscreen")?;
-    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    confirm_fabrication_export_if_blocked(&ctx, &mut app)?;
     assert!(
         folder.join("top-colour.png").is_file(),
         "one click leaves the colour picture on disk: {}",
@@ -654,7 +655,7 @@ fn a_newcomer_exports_silkscreen_layers_with_the_fabrication_files() -> Result<(
         "the make files section offers the copper and drill files"
     );
     authoring::tests::tap(&ctx, &mut app, "Copper & drill files")?;
-    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    confirm_fabrication_export_if_blocked(&ctx, &mut app)?;
     tap_id(&ctx, &mut app, "tab:Manufacture")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     app.plot_viewer.folder_path = directory.to_string_lossy().into_owned();
