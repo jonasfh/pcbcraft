@@ -1185,6 +1185,7 @@ mod generate_tests {
             name: "Build A".into(),
             note: None,
             dnp: vec![3],
+            omitted_parts: Default::default(),
             footprints: vec![],
         });
         project.validate()?;
