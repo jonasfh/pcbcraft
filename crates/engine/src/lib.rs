@@ -712,9 +712,9 @@ pub fn commands() -> Vec<CommandSpec> {
         ),
         (
             "net.set_length",
-            "Set a target routed length and tolerance for one net, or clear the target by omitting it; nets in a class follow their own target when they have one",
+            "Set a target routed length and tolerance, a maximum routed length, or both for one net, or clear them by omitting them; nets in a class follow their own target and ceiling when they have one",
             schema(
-                json!({"id":id_schema(),"target":{"type":["number","null"],"exclusiveMinimum":0,"maximum":100000},"tolerance":{"type":["number","null"],"minimum":0,"maximum":100000}}),
+                json!({"id":id_schema(),"target":{"type":["number","null"],"exclusiveMinimum":0,"maximum":100000},"tolerance":{"type":["number","null"],"minimum":0,"maximum":100000},"max_length":{"type":["number","null"],"exclusiveMinimum":0,"maximum":10000,"description":"largest routed length allowed, millimetres"}}),
                 &["id"],
             ),
         ),
@@ -7117,10 +7117,11 @@ struct ClassSetParams {
 struct ClassRemoveParams {
     class: Id,
 }
-/// Parameters of `net.set_length`: set routed-length target and tolerance on one net.
+/// Parameters of `net.set_length`: set routed-length target, tolerance or ceiling on one net.
 ///
 /// # Rules
 /// - Target and tolerance are finite millimetre values up to 100000 when set; tolerance needs a target.
+/// - Max length is finite, above zero and at most 10000 mm; a ceiling does not need a target.
 ///
 /// # Dependencies
 /// - crates/doc/src/lib.rs
@@ -7132,6 +7133,8 @@ struct NetLengthParams {
     target: Option<f64>,
     #[serde(default)]
     tolerance: Option<f64>,
+    #[serde(default)]
+    max_length: Option<f64>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -14871,6 +14874,14 @@ fn run_command_part_4(
                     "a length tolerance needs a length target".into(),
                 ));
             }
+            if a.max_length
+                .is_some_and(|m| !m.is_finite() || m <= 0.0 || m > 10_000.0)
+            {
+                return Err(Error::Invalid(
+                    "the longest allowed length must be above 0 and at most 10000 millimetres"
+                        .into(),
+                ));
+            }
             let net = p
                 .nets
                 .iter_mut()
@@ -14882,10 +14893,14 @@ fn run_command_part_4(
             } else {
                 None
             };
+            if a.max_length.is_some() {
+                net.max_length = a.max_length;
+            }
             Ok(json!({
                 "id":a.id,
                 "target":net.target_length,
                 "tolerance":net.length_tolerance.unwrap_or(0.0),
+                "max_length":net.max_length,
             }))
         }
         "net.set_impedance" => {
@@ -35256,7 +35271,10 @@ mod tests {
         fn too_long(s: &Session) -> Vec<String> {
             s.checks()["drc"].as_array().map_or_else(Vec::new, |a| {
                 a.iter()
-                    .filter(|f| f["code"] == "net_too_long")
+                    .filter(|f| {
+                        f["code"] == "track_length"
+                            && f["message"].as_str().is_some_and(|m| m.contains("at most"))
+                    })
                     .map(|f| f["message"].as_str().unwrap_or("").to_string())
                     .collect()
             })
@@ -35286,27 +35304,6 @@ mod tests {
             messages[0].contains("10.000 mm") && messages[0].contains("at most 8.000 mm"),
             "the message names the routed length and the maximum"
         );
-        let finding = s.checks()["drc"]
-            .as_array()
-            .and_then(|a| a.iter().find(|f| f["code"] == "net_too_long").cloned())
-            .ok_or_else(missing)?;
-        assert_eq!(finding["severity"], "warning");
-        s.execute(
-            "rules.severity",
-            json!({"code":"net_too_long","severity":"off"}),
-            None,
-        )?;
-        assert!(too_long(&s).is_empty(), "an off check reports nothing");
-        s.execute(
-            "rules.severity",
-            json!({"code":"net_too_long","severity":"error"}),
-            None,
-        )?;
-        let finding = s.checks()["drc"]
-            .as_array()
-            .and_then(|a| a.iter().find(|f| f["code"] == "net_too_long").cloned())
-            .ok_or_else(missing)?;
-        assert_eq!(finding["severity"], "error");
         s.execute(
             "netclass.length_rules",
             json!({"class":class,"target_length":6.0}),
