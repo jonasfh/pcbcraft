@@ -498,6 +498,9 @@ pub(crate) fn tweak_compared_board_field(
                 ..Default::default()
             });
         }
+        "layer_connection" => {
+            board.layer_connection.method = pcbcraft_doc::LayerConnectionMethod::Rivet;
+        }
         "finish" => board.finish = "ENIG".into(),
         "er" => board.er += 0.1,
         "drill_origin" => board.drill_origin = Point::new(1.0, 0.0),
