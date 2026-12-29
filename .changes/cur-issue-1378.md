@@ -1,8 +1,8 @@
 ---
-type: test
+type: fix
 area: library
 issues: [1378]
-user_visible: false
-docs: n/a: end to end story only, behaviour unchanged
-summary: Library Compare now has a story that loads a folder relative companion export in 3D.
+user_visible: true
+docs: n/a: same Compare preview behaviour as the Model page
+summary: Compare 3D preview uses the project library footprint when one exists, matching the Model page; story guards folder-relative companion export.
 ---
