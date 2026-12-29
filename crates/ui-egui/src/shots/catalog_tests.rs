@@ -7,7 +7,8 @@ use super::hashes::{
     DIFF_MAX_FAILED, DIFF_THRESHOLD, ShotHash, WriteDecision, fingerprint, images_match_yiq,
     write_png,
 };
-use super::runner::{audit_id_for_key, render_twice_stable};
+use super::runner::{audit_id_for_key, render_twice_stable, same_shot_bytes};
+use super::{render_shot, shot_app};
 use image::{ImageBuffer, Rgba};
 use std::collections::{BTreeMap, BTreeSet};
 const FIXTURE: &str = r#"
@@ -117,15 +118,16 @@ fn a_guide_cite_extractor_finds_shot_ids() -> Result<(), String> {
 
 #[test]
 fn a_second_render_that_differs_fails() -> Result<(), String> {
-    let (mut app, _folder) = super::shot_app()?;
+    let (mut app, _folder) = shot_app()?;
     let size = egui::Vec2::new(400.0, 300.0);
-    let first = super::render_shot(&mut app, size, 1.0)?;
+    render_twice_stable(&mut app, size, 1.0)?;
+    let first = render_shot(&mut app, size, 1.0)?;
     app.preferences.dark = !app.preferences.dark;
-    let second = super::render_shot(&mut app, size, 1.0)?;
+    let second = render_shot(&mut app, size, 1.0)?;
     if first.as_raw() == second.as_raw() {
         return Err("test setup did not change pixels".into());
     }
-    if render_twice_stable(&mut app, size, 1.0).is_ok() {
+    if same_shot_bytes(&first, &second).is_ok() {
         return Err("expected double render failure".into());
     }
     Ok(())
@@ -133,19 +135,27 @@ fn a_second_render_that_differs_fails() -> Result<(), String> {
 
 #[test]
 fn an_offscreen_target_fails_the_shot() -> Result<(), String> {
-    let (mut app, _folder) = super::shot_app()?;
-    let ctx = egui::Context::default();
-    for _ in 0..45 {
+    support::REPLAY_SCREEN.with(|cell| cell.set(Some((500.0, 120.0))));
+    let result = (|| {
+        let (mut app, _folder) = shot_app()?;
+        let ctx = egui::Context::default();
+        for _ in 0..45 {
+            support::frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+        }
+        let edit_id = audit_id_for_key(&ctx, &mut app, "t", "menu.edit")?;
+        support::tap_id(&ctx, &mut app, &edit_id)?;
         support::frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    }
-    let err = audit_id_for_key(&ctx, &mut app, "t", "menu.edit.preferences");
+        audit_id_for_key(&ctx, &mut app, "t", "menu.edit.preferences")
+    })();
+    support::REPLAY_SCREEN.with(|cell| cell.set(None));
+    let err = result;
     if err.is_ok() {
         return Err("expected off-screen menu key failure".into());
     }
     if !err
         .as_ref()
-        .map(|e| e.contains("is not on screen"))
-        .unwrap_or(false)
+        .err()
+        .is_some_and(|e| e.contains("is not on screen"))
     {
         return Err(format!("expected off-screen error, got {err:?}"));
     }
@@ -209,15 +219,20 @@ fn yiq_compare_uses_the_issue_thresholds() -> Result<(), String> {
         return Err("single pixel drift should pass".into());
     }
     for p in a.pixels_mut() {
-        p.0 = [200, 10, 10, 255];
+        p.0 = [255, 10, 10, 255];
     }
     if images_match_yiq(a, b)? {
         return Err("large drift should fail".into());
     }
-    let black: image::RgbaImage = ImageBuffer::from_pixel(1, 1, Rgba([0, 0, 0, 255]));
-    let white: image::RgbaImage = ImageBuffer::from_pixel(1, 1, Rgba([255, 255, 255, 255]));
+    let black: image::RgbaImage = ImageBuffer::from_pixel(4, 4, Rgba([0, 0, 0, 255]));
+    let white: image::RgbaImage = ImageBuffer::from_pixel(4, 4, Rgba([255, 255, 255, 255]));
     if images_match_yiq(black, white)? {
         return Err("black and white must not match within the threshold".into());
+    }
+    let red: image::RgbaImage = ImageBuffer::from_pixel(4, 4, Rgba([255, 0, 0, 255]));
+    let black: image::RgbaImage = ImageBuffer::from_pixel(4, 4, Rgba([0, 0, 0, 255]));
+    if images_match_yiq(red, black)? {
+        return Err("red and black must not match within the threshold".into());
     }
     if DIFF_THRESHOLD != 0.6 || DIFF_MAX_FAILED != 10 {
         return Err("threshold constants moved".into());

@@ -170,7 +170,9 @@ pub fn write_png(
             hashes.insert(shot_id.to_owned(), record);
             return Ok(WriteDecision::Unchanged);
         }
-        if images_match_yiq(load_rgba(png_path)?, image.clone())? {
+        let same_pixels =
+            png_path.is_file() && images_match_yiq(load_rgba(png_path)?, image.clone())?;
+        if same_pixels {
             hashes.insert(shot_id.to_owned(), record);
             return Ok(WriteDecision::Unchanged);
         }
@@ -277,7 +279,7 @@ fn yiq_distance(a: [u8; 4], b: [u8; 4]) -> f32 {
     let dy = ya[0] - yb[0];
     let di = ya[1] - yb[1];
     let dq = ya[2] - yb[2];
-    (0.5053 * dy * dy + 0.299 * di * di + 0.1957 * dq * dq).sqrt()
+    (dy * dy + di * di + dq * dq).sqrt()
 }
 
 fn rgb_to_yiq(rgb: [u8; 4]) -> [f32; 3] {

@@ -305,6 +305,14 @@ fn parse_tab(name: &str) -> Result<Tab, String> {
     }
 }
 
+/// Fails when two settled images are not byte-identical.
+pub(crate) fn same_shot_bytes(first: &RgbaImage, second: &RgbaImage) -> Result<(), String> {
+    if first.as_raw() != second.as_raw() {
+        return Err("two renders of the same shot differ".into());
+    }
+    Ok(())
+}
+
 /// Render twice; fails when the settled frames differ.
 pub fn render_twice_stable(
     app: &mut crate::App,
@@ -313,9 +321,7 @@ pub fn render_twice_stable(
 ) -> Result<RgbaImage, String> {
     let first = render_shot(app, size, scale)?;
     let second = render_shot(app, size, scale)?;
-    if first.as_raw() != second.as_raw() {
-        return Err("two renders of the same shot differ".into());
-    }
+    same_shot_bytes(&first, &second)?;
     Ok(first)
 }
 
