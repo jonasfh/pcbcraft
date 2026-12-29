@@ -2,8 +2,8 @@ schema = 1
 
 [datasheet]
 url = "https://datasheets.raspberrypi.com/rp2040/rp2040-datasheet.pdf"
-revision = "1.4"
-retrieved = "2026-12-26"
+revision = "Release 14, build 17 December 2026"
+retrieved = "2026-12-29"
 
 [part]
 id = "rp2040"
@@ -21,8 +21,8 @@ label = "QFN-56 7x7mm"
 pin_count = 57
 body_length_mm = 7.0
 body_width_mm = 7.0
-pinout = "QFN-56 pinout table, datasheet page 612"
-drawing = "Figure 165 recommended PCB footprint, page 607"
+pinout = "Figure 171 and tables 636 to 639, datasheet pages 587 to 589"
+drawing = "Figure 168 recommended PCB footprint, datasheet page 584"
 
 [package.land]
 style = "quad"

@@ -48,25 +48,41 @@ fn embedded_rp2040_loads_with_pins_and_package() -> Result<(), String> {
     Ok(())
 }
 
-/// Maker recommended land pattern from Figure 165, datasheet page 607.
+/// Figure 168, datasheet page 584: rows 6.00 apart inside and 7.75 outside, 14 pads of
+/// 0.20 width on a 0.40 pitch per side, and a 3.20 square exposed pad. Pin 1 is at the top of the
+/// left side and the numbers run counterclockwise (Figure 171). Footprint y points down.
 #[test]
 fn rp2040_qfn56_matches_the_maker_land_pattern() -> Result<(), String> {
     let part = generate_builtin_part(&load_builtin("rp2040")?, "qfn56")?;
     let fp = &part.footprint;
     assert_eq!(fp.pads.len(), 57);
-    let p1 = pad(fp, "1")?;
-    assert!(near(p1.position.x, -3.4375));
-    assert!(near(p1.position.y, -2.6));
-    assert!(near(p1.size.x, 0.875));
-    assert!(near(p1.size.y, 0.2));
-    let p14 = pad(fp, "14")?;
-    assert!(near(p14.position.y, 2.6));
-    let p15 = pad(fp, "15")?;
-    assert!(near(p15.position.x, -2.6));
-    assert!(near(p15.position.y, 3.4375));
+    let centre = (6.00 + 7.75) / 4.0;
+    let length = (7.75 - 6.00) / 2.0;
+    for i in 0..14u32 {
+        let along = -2.6 + 0.4 * f64::from(i);
+        let sides = [
+            (i + 1, (-centre, along), (length, 0.2)),
+            (i + 15, (along, centre), (0.2, length)),
+            (i + 29, (centre, -along), (length, 0.2)),
+            (i + 43, (-along, -centre), (0.2, length)),
+        ];
+        for (number, at, size) in sides {
+            let found = pad(fp, &number.to_string())?;
+            assert!(
+                near(found.position.x, at.0) && near(found.position.y, at.1),
+                "pad {number} is at {:?}, expected {at:?}",
+                found.position
+            );
+            assert!(
+                near(found.size.x, size.0) && near(found.size.y, size.1),
+                "pad {number} measures {:?}, expected {size:?}",
+                found.size
+            );
+        }
+    }
     let ep = pad(fp, "EP")?;
-    assert!(near(ep.size.x, 3.2));
-    assert!(near(ep.size.y, 3.2));
+    assert!(near(ep.position.x, 0.0) && near(ep.position.y, 0.0));
+    assert!(near(ep.size.x, 3.2) && near(ep.size.y, 3.2));
     Ok(())
 }
 

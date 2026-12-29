@@ -1,55 +1,48 @@
-//! Cited part land styles that no embedded part uses yet must still face up in fabrication.
-use pcbcraft_doc::{Footprint, Pad, Project};
+//! Cited part land styles that no embedded part uses yet must still face up on the board.
+use pcbcraft_engine::Session;
 use pcbcraft_geom::Point;
-use pcbcraft_io::fabrication_point;
 use pcbcraft_library::{generate_builtin_part, parse_part_file};
+use serde_json::json;
 
-fn ccw_twice_area(points: &[Point]) -> f64 {
-    points
-        .iter()
-        .zip(points.iter().cycle().skip(1))
-        .map(|(a, b)| a.x * b.y - b.x * a.y)
-        .sum()
-}
-
-fn fab_ccw_for_land_text(text: &str, package_id: &str) -> Result<(), String> {
+/// Place the part on a board and check, in board coordinates (y up, as the copper files are),
+/// that pin 1 is top left and the pins count counter clockwise.
+fn board_ccw_for_land_text(text: &str, package_id: &str) -> Result<(), String> {
     let file = parse_part_file(text)?;
     let part = generate_builtin_part(&file, package_id)?;
-    let mut project = Project::default();
-    project.board.height = 80.0;
-    project.board.drill_origin = Point::new(5.0, 10.0);
-    let at = Point::new(30.0, 25.0);
-    let pads: Vec<Pad> = part
-        .footprint
-        .pads
+    let mut session = Session::default();
+    session
+        .execute(
+            "part.place",
+            json!({
+                "target": "board",
+                "position": {"x": 30.0, "y": 25.0},
+                "symbol": part.symbol,
+                "footprint": part.footprint,
+            }),
+            None,
+        )
+        .map_err(|e| format!("{package_id}: {e}"))?;
+    let footprint = session
+        .project
+        .board
+        .footprints
+        .first()
+        .ok_or_else(|| format!("{package_id}: nothing on the board"))?;
+    let pads = (1..=part.footprint.pads.len())
+        .map(|n| footprint.pad_position(&n.to_string()))
+        .collect::<Option<Vec<Point>>>()
+        .ok_or_else(|| format!("{package_id}: a pad is missing"))?;
+    let one = pads[0];
+    if one.x >= footprint.position.x || one.y <= footprint.position.y {
+        return Err(format!("{package_id}: pin 1 is not top left: {one:?}"));
+    }
+    let twice_area: f64 = pads
         .iter()
-        .map(|pad| Pad {
-            number: pad.number.clone(),
-            offset: pad.position,
-            diameter: pad.size.x.min(pad.size.y),
-            net: None,
-            castellated: None,
-            geometry: Some(pad.clone()),
-        })
-        .collect();
-    let footprint = Footprint {
-        id: 1,
-        component: 1,
-        position: at,
-        rotation: 0.0,
-        locked: None,
-        side: None,
-        pads,
-        preserved: Default::default(),
-    };
-    let fab: Vec<Point> = footprint
-        .pads
-        .iter()
-        .map(|pad| fabrication_point(&project, footprint.pad_world_position(pad)))
-        .collect();
-    let twice_area = ccw_twice_area(&fab);
+        .zip(pads.iter().cycle().skip(1))
+        .map(|(a, b)| a.x * b.y - b.x * a.y)
+        .sum();
     if twice_area <= 0.0 {
-        return Err(format!("{package_id} land style is mirrored in fab space"));
+        return Err(format!("{package_id} land style is mirrored: {pads:?}"));
     }
     Ok(())
 }
@@ -106,7 +99,7 @@ pad_length_mm = 1.5
 basis = \"maker\"
 {DUAL_PINS}"
     );
-    fab_ccw_for_land_text(&text, "soic4")
+    board_ccw_for_land_text(&text, "soic4")
 }
 
 #[test]
@@ -130,7 +123,7 @@ drill_mm = 0.8
 basis = \"maker\"
 {DUAL_PINS}"
     );
-    fab_ccw_for_land_text(&text, "dip4")
+    board_ccw_for_land_text(&text, "dip4")
 }
 
 const SOT223_PINS: &str = r#"
@@ -175,7 +168,7 @@ tab_length_mm = 1.5
 basis = \"maker\"
 {SOT223_PINS}"
     );
-    fab_ccw_for_land_text(&text, "sot223")
+    board_ccw_for_land_text(&text, "sot223")
 }
 
 const SOT25_PINS: &str = r#"
@@ -222,5 +215,5 @@ pad_length_mm = 1.0
 basis = \"maker\"
 {SOT25_PINS}"
     );
-    fab_ccw_for_land_text(&text, "sot25")
+    board_ccw_for_land_text(&text, "sot25")
 }

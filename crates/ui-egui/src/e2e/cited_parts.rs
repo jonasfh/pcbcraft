@@ -27,7 +27,7 @@ fn a_newcomer_places_rp2040_from_its_cited_card_on_the_schematic() -> Result<(),
     let (ctx, mut app) = library_open();
     tap_id(&ctx, &mut app, IC_CHIP)?;
     settle(&ctx, &mut app);
-    tap_id(&ctx, &mut app, "button:RP2040, Raspberry Pi")?;
+    tap_id(&ctx, &mut app, "button:RP#, Raspberry Pi")?;
     settle(&ctx, &mut app);
     assert!(
         paints_text(&ctx, &mut app, "RP2040 as QFN-56 7x7mm")?,
@@ -44,6 +44,11 @@ fn a_newcomer_places_rp2040_from_its_cited_card_on_the_schematic() -> Result<(),
     );
     let placed = app.project.components.last().ok_or("a part was placed")?;
     assert_eq!(placed.value, "RP2040");
+    let assigned = placed
+        .library_footprint
+        .as_ref()
+        .ok_or("the placed part has its footprint")?;
+    assert_eq!(assigned.definition.pads.len(), 57);
     assert!(
         app.project
             .library
