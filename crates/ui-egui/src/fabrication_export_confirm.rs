@@ -26,10 +26,6 @@ pub(crate) enum PendingFabricationExport {
         name: String,
         args: Value,
     },
-    Run {
-        command: String,
-        params: Value,
-    },
     GenerateStaleArtifacts,
     ExportArtifact {
         id: Id,
@@ -54,12 +50,15 @@ pub(crate) enum PendingFabricationExport {
 /// Dialog state for a blocked fabrication export.
 #[derive(Clone, Default)]
 pub(crate) struct State {
+    /// Whether the confirm window is visible.
     pub open: bool,
+    /// Counts shown in the window.
     pub counts: FabricationFindingCounts,
     pending: Option<PendingFabricationExport>,
 }
 
 impl State {
+    /// Close the window and forget any pending export.
     pub fn clear(&mut self) {
         self.open = false;
         self.pending = None;
@@ -67,6 +66,7 @@ impl State {
 }
 
 impl App {
+    /// Live counts from the open session for export gating.
     pub(crate) fn fabrication_finding_counts(&self) -> FabricationFindingCounts {
         match self.session.lock() {
             Ok(session) => session.fabrication_finding_counts(),
@@ -98,9 +98,6 @@ impl App {
             PendingFabricationExport::ToolCall { name, args } => {
                 let _ = self.tool_call(&name, args);
             }
-            PendingFabricationExport::Run { command, params } => {
-                self.run(&command, params);
-            }
             PendingFabricationExport::GenerateStaleArtifacts => {
                 self.generate_fabrication_files_confirmed();
             }
@@ -131,12 +128,15 @@ impl App {
         }
     }
 
+    /// Paints the confirm window when fabrication export is blocked.
     pub(super) fn fabrication_export_confirm_window(&mut self, ctx: &egui::Context) {
         if !self.fabrication_export_confirm.open {
             return;
         }
         let counts = self.fabrication_export_confirm.counts;
         let mut open = true;
+        let mut go_back = false;
+        let mut export_anyway = false;
         egui::Window::new(t!("export.confirm.title"))
             .id(egui::Id::new("fabrication-export-confirm"))
             .open(&mut open)
@@ -153,7 +153,7 @@ impl App {
                 ui.horizontal(|ui| {
                     let show = ui
                         .button(t!("export.confirm.show_list"))
-                        .named(t!("export.confirm.show_list"))
+                        .named(&t!("export.confirm.show_list"))
                         .on_hover_text(t!("export.confirm.show_list.tip"));
                     if show.clicked() {
                         self.change_tab(Tab::Analyze);
@@ -161,28 +161,27 @@ impl App {
                     }
                     if ui
                         .button(t!("export.confirm.go_back"))
-                        .named(t!("export.confirm.go_back"))
+                        .named(&t!("export.confirm.go_back"))
                         .on_hover_text(t!("export.confirm.go_back.tip"))
                         .clicked()
                     {
-                        self.fabrication_export_confirm.clear();
-                        open = false;
+                        go_back = true;
                     }
                     if ui
                         .button(t!("export.confirm.export_anyway"))
-                        .named(t!("export.confirm.export_anyway"))
+                        .named(&t!("export.confirm.export_anyway"))
                         .on_hover_text(t!("export.confirm.export_anyway.tip"))
                         .clicked()
                     {
-                        if let Some(pending) = self.fabrication_export_confirm.pending.take() {
-                            self.fabrication_export_confirm.open = false;
-                            self.run_pending_fabrication_export(ctx, pending);
-                        }
-                        open = false;
+                        export_anyway = true;
                     }
                 });
             });
-        if !open {
+        if export_anyway && let Some(pending) = self.fabrication_export_confirm.pending.take() {
+            self.fabrication_export_confirm.open = false;
+            self.run_pending_fabrication_export(ctx, pending);
+        }
+        if !open || go_back || export_anyway {
             self.fabrication_export_confirm.clear();
         }
     }

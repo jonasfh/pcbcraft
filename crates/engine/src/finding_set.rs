@@ -11,8 +11,11 @@ use std::collections::BTreeSet;
 /// Errors, warnings and distinct nets still open, shown before fabrication export.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct FabricationFindingCounts {
+    /// Board and library findings at error severity.
     pub errors: usize,
+    /// Board and library findings at warning severity.
     pub warnings: usize,
+    /// Distinct nets that still have an airwire.
     pub unrouted_nets: usize,
 }
 

@@ -211,7 +211,7 @@ pub(crate) fn packages(project: &Project) -> Vec<Package> {
 }
 
 /// What the open dialog remembers between frames.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct DialogState {
     pub open: bool,
     pub mode: Mode,
@@ -252,7 +252,7 @@ pub(crate) struct DialogState {
 
 /// What a `--show` capture does before it takes the picture: opens a dialog, or clicks
 /// through File and Export to show the submenu.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct CaptureScript {
     /// The scene asked for: `file-export`, `export-dialog` or `export-flavour`.
     pub show: Option<String>,

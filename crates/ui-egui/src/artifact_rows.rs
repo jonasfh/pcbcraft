@@ -500,7 +500,7 @@ impl App {
         self.generate_fabrication_files_confirmed();
     }
 
-    pub(super) fn generate_fabrication_files_confirmed(&mut self) {
+    pub(crate) fn generate_fabrication_files_confirmed(&mut self) {
         if self.project.artifacts.is_empty() {
             self.message = t!("menu.file.generate_fabrication.none");
             return;
@@ -537,7 +537,7 @@ impl App {
         self.message = t!("menu.file.generate_fabrication.done", count = made);
     }
 
-    pub(super) fn export_artifact_confirmed(&mut self, id: Id) {
+    pub(crate) fn export_artifact_confirmed(&mut self, id: Id) {
         let directory = self.make_directory();
         if std::fs::create_dir_all(&directory).is_err() {
             self.message = t!("status.write_make_files.that_folder_could_not_be");

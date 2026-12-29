@@ -37,8 +37,11 @@ pub const PACKAGE_CREATION_DATE: &str = "1980-01-01T00:00:00+00:00";
 /// Errors, warnings and unrouted nets recorded when a package was built.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ExportFindingCounts {
+    /// Board and library findings at error severity when the package was built.
     pub errors: usize,
+    /// Board and library findings at warning severity when the package was built.
     pub warnings: usize,
+    /// Distinct nets that still had an airwire when the package was built.
     pub unrouted_nets: usize,
 }
 
@@ -139,10 +142,8 @@ pub fn package_manifest(
         "files": files,
         "total_bytes": total,
     });
-    if let Some(counts) = finding_counts {
-        if let Some(map) = manifest.as_object_mut() {
-            map.insert("finding_counts".into(), counts.as_json());
-        }
+    if let (Some(counts), Some(map)) = (finding_counts, manifest.as_object_mut()) {
+        map.insert("finding_counts".into(), counts.as_json());
     }
     serde_json::to_string_pretty(&manifest).map_err(|e| e.to_string())
 }
