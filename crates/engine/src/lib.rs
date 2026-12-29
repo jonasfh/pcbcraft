@@ -4104,7 +4104,10 @@ fn render_kind(
             }
             out.push(("board.step".into(), export.text.into_bytes()));
         }
-        "pdf" => out.push(("board.pdf".into(), pcbcraft_io::pdf_document(p, "pcb")?)),
+        "pdf" => out.push((
+            "board.pdf".into(),
+            pcbcraft_io::pdf_document(p, "pcb").map_err(Error::Invalid)?,
+        )),
         "svg" => out.push(("board.svg".into(), pcbcraft_io::svg(p, "pcb")?.into_bytes())),
         "ipc2581" => out.push((
             "board.xml".into(),
@@ -6137,7 +6140,7 @@ struct OutputJobAddParams {
 /// # Rules
 /// - The command cannot run as a read-only call; the job name must exist; the directory path is 1 to 4096 bytes.
 /// - Every linked artifact record exports; job kinds that no record covers render directly.
-/// - A kind that fails is listed in `failed` with a plain reason; the command fails only when nothing was written.
+/// - A kind that fails is listed in `failed` with a plain reason; the command fails only when nothing was written, and the error is JSON with every `failed` entry.
 ///
 /// # Dependencies
 /// - crates/engine/src/artifacts.rs
@@ -23595,12 +23598,9 @@ fn run_command_part_19(
             written.sort();
             written.dedup();
             if written.is_empty() && !failed.is_empty() {
-                let reason = failed
-                    .first()
-                    .and_then(|entry| entry.get("reason"))
-                    .and_then(Value::as_str)
-                    .unwrap_or("output job produced no files");
-                return Err(Error::Invalid(reason.into()));
+                let detail = serde_json::to_string(&json!({"failed": failed}))
+                    .map_err(|e| Error::Invalid(e.to_string()))?;
+                return Err(Error::Invalid(detail));
             }
             let mut body = json!({"job":a.name,"directory":a.directory,"files":written});
             if !skipped.is_empty() {
@@ -26012,6 +26012,14 @@ mod tests {
 
     fn disable_auto_sync(s: &mut Session) {
         s.project.auto_sync = false;
+    }
+
+    /// Output job tests hold this until the test ends so temp paths clean up on failure.
+    fn output_job_temp(label: &str) -> Result<tempfile::TempDir, Error> {
+        tempfile::Builder::new()
+            .prefix(&format!("pcbcraft-{label}-"))
+            .tempdir()
+            .map_err(|e| Error::Invalid(e.to_string()))
     }
 
     fn move_footprint_to_component(s: &mut Session, component: Id) -> Result<(), Error> {
@@ -43423,13 +43431,12 @@ mod tests {
         )?;
         let mut project = s.project.clone();
         project.artifacts.clear();
-        let path =
-            std::env::temp_dir().join(format!("pcbcraft-legacy-jobs-{}.json", std::process::id()));
+        let tmp = output_job_temp("legacy-jobs")?;
+        let path = tmp.path().join("project.json");
         pcbcraft_io::save(&project, &path).map_err(Error::Invalid)?;
         let loaded = pcbcraft_io::load(&path).map_err(Error::Invalid)?;
         assert_eq!(loaded.artifacts.len(), 2);
-        let directory =
-            std::env::temp_dir().join(format!("pcbcraft-legacy-export-{}", std::process::id()));
+        let directory = tmp.path().join("export");
         std::fs::create_dir_all(&directory).map_err(|e| Error::Invalid(e.to_string()))?;
         let mut session = Session {
             project: loaded,
@@ -43452,12 +43459,23 @@ mod tests {
         assert_eq!(out["files"], json!(expected));
         assert!(directory.join("gerber/pcb-F.Cu.gbr").exists());
         assert!(directory.join("pcb.dxf").exists());
-        let _ = std::fs::remove_file(path);
-        let _ = std::fs::remove_dir_all(&directory);
         Ok(())
     }
 
-    fn project_where_fab_drawing_pdf_refuses(project: &mut Project) -> Result<(), Error> {
+    #[test]
+    fn pdf_output_job_writes_pcb_board_pdf_not_fabrication_drawing() -> Result<(), Error> {
+        let s = Session::sample()?;
+        let expected = pcbcraft_io::pdf_document(&s.project, "pcb").map_err(Error::Invalid)?;
+        let mut skipped = Vec::new();
+        let files = super::render_kind(&s.project, "pdf", None, None, &mut skipped, None)?;
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0].0, "board.pdf");
+        assert_eq!(files[0].1, expected);
+        Ok(())
+    }
+
+    fn project_where_fab_drawing_pdf_refuses(session: &mut Session) -> Result<(), Error> {
+        let project = &mut session.project;
         project.board.layer_records.clear();
         for i in 0u32..32 {
             project.board.layer_records.push(LayerRecord {
@@ -43498,6 +43516,7 @@ mod tests {
                 "test setup should refuse fabrication drawing pdf".into(),
             ));
         }
+        session.next_id = next_id;
         Ok(())
     }
 
@@ -43511,10 +43530,8 @@ mod tests {
         )?;
         let mut project = s.project.clone();
         project.artifacts.clear();
-        let path = std::env::temp_dir().join(format!(
-            "pcbcraft-migrated-job-remove-{}.json",
-            std::process::id()
-        ));
+        let tmp = output_job_temp("migrated-job-remove")?;
+        let path = tmp.path().join("project.json");
         pcbcraft_io::save(&project, &path).map_err(Error::Invalid)?;
         let loaded = pcbcraft_io::load(&path).map_err(Error::Invalid)?;
         let mut session = Session {
@@ -43536,31 +43553,25 @@ mod tests {
             "removing the job clears artifact job labels"
         );
         session.project.validate().map_err(Error::Invalid)?;
-        let _ = std::fs::remove_file(path);
         Ok(())
     }
 
     #[test]
     fn one_failing_kind_does_not_stop_the_other_files() -> Result<(), Error> {
         let mut s = Session::sample()?;
-        project_where_fab_drawing_pdf_refuses(&mut s.project)?;
+        project_where_fab_drawing_pdf_refuses(&mut s)?;
         s.execute(
             "output_job.add",
-            json!({"name":"look","kinds":["pdf","svg","raster"]}),
+            json!({"name":"look","kinds":["fab_drawing","svg","raster"]}),
             None,
         )?;
         let mut project = s.project.clone();
         project.artifacts.clear();
-        let path = std::env::temp_dir().join(format!(
-            "pcbcraft-output-job-partial-{}.json",
-            std::process::id()
-        ));
+        let tmp = output_job_temp("output-job-partial")?;
+        let path = tmp.path().join("project.json");
         pcbcraft_io::save(&project, &path).map_err(Error::Invalid)?;
         let loaded = pcbcraft_io::load(&path).map_err(Error::Invalid)?;
-        let directory = std::env::temp_dir().join(format!(
-            "pcbcraft-output-job-partial-export-{}",
-            std::process::id()
-        ));
+        let directory = tmp.path().join("export");
         std::fs::create_dir_all(&directory).map_err(|e| Error::Invalid(e.to_string()))?;
         let mut session = Session {
             project: loaded,
@@ -43585,8 +43596,8 @@ mod tests {
         assert!(
             failed
                 .iter()
-                .any(|entry| entry.get("kind") == Some(&json!("pdf"))),
-            "pdf should fail when the fabrication drawing does not fit"
+                .any(|entry| entry.get("kind") == Some(&json!("fab_drawing"))),
+            "fab_drawing should fail when the fabrication drawing does not fit"
         );
         assert!(
             failed.iter().any(|entry| {
@@ -43607,8 +43618,75 @@ mod tests {
         );
         session.execute("output_job.remove", json!({"name":"look"}), None)?;
         session.project.validate().map_err(Error::Invalid)?;
-        let _ = std::fs::remove_file(path);
-        let _ = std::fs::remove_dir_all(&directory);
+        Ok(())
+    }
+
+    #[test]
+    fn output_job_run_lists_every_failure_when_nothing_is_written() -> Result<(), Error> {
+        let mut s = Session::sample()?;
+        project_where_fab_drawing_pdf_refuses(&mut s)?;
+        s.execute(
+            "output_job.add",
+            json!({"name":"look","kinds":["fab_drawing","placement"]}),
+            None,
+        )?;
+        s.execute(
+            "artifact.add",
+            json!({
+                "name":"bad placement",
+                "kind":"placement",
+                "path":"parts/place.txt",
+                "settings":{"flavour":"no-such-flavour"},
+                "job":"look",
+            }),
+            None,
+        )?;
+        let tmp = output_job_temp("output-job-all-fail")?;
+        let directory = tmp.path().to_path_buf();
+        let message = match s.execute(
+            "output_job.run",
+            json!({"name":"look","directory":directory.to_string_lossy()}),
+            None,
+        ) {
+            Err(error) => error.to_string(),
+            Ok(_) => {
+                return Err(Error::Invalid(
+                    "expected output_job.run to refuse when nothing was written".into(),
+                ));
+            }
+        };
+        let detail: Value = serde_json::from_str(&message).map_err(|_| {
+            Error::Invalid(format!(
+                "expected JSON failure detail listing every failure: {message}"
+            ))
+        })?;
+        let failed = detail
+            .get("failed")
+            .and_then(Value::as_array)
+            .ok_or_else(|| Error::Invalid("expected failed array in refusal".into()))?;
+        assert_eq!(
+            failed.len(),
+            2,
+            "fab_drawing and the linked placement record should both fail"
+        );
+        assert!(
+            failed
+                .iter()
+                .any(|entry| entry.get("kind") == Some(&json!("fab_drawing"))),
+            "each failure should name its kind"
+        );
+        assert!(
+            failed.iter().any(|entry| {
+                entry.get("artifact") == Some(&json!("bad placement"))
+                    && entry.get("kind") == Some(&json!("placement"))
+            }),
+            "artifact export failures should name the record and kind"
+        );
+        assert!(
+            !directory.join("fabrication-drawing.pdf").exists()
+                && !directory.join("parts/place.txt").exists(),
+            "nothing should be written when every kind fails"
+        );
         Ok(())
     }
 
@@ -43630,10 +43708,8 @@ mod tests {
         ] {
             s.execute("artifact.add", record, None)?;
         }
-        let directory =
-            std::env::temp_dir().join(format!("pcbcraft-output-job-linked-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&directory);
-        std::fs::create_dir_all(&directory).map_err(|e| Error::Invalid(e.to_string()))?;
+        let tmp = output_job_temp("output-job-linked")?;
+        let directory = tmp.path().to_path_buf();
         let out = s.execute(
             "output_job.run",
             json!({"name":"look","directory":directory.to_string_lossy()}),
@@ -43659,7 +43735,6 @@ mod tests {
         );
         assert_eq!(out["failed"][0]["artifact"], json!("bad placement"));
         assert_eq!(out["failed"].as_array().map(Vec::len), Some(1));
-        let _ = std::fs::remove_dir_all(&directory);
         Ok(())
     }
 
@@ -43687,9 +43762,8 @@ mod tests {
             .ok_or_else(|| Error::Invalid("missing id".into()))?;
         s.execute("board.sync", json!({}), None)?;
         s.execute("footprint.assign_custom", json!({"id":id,"name":"M"}), None)?;
-        let directory =
-            std::env::temp_dir().join(format!("pcbcraft-step-note-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&directory);
+        let tmp = output_job_temp("step-note")?;
+        let directory = tmp.path().to_path_buf();
         s.execute(
             "output_job.add",
             json!({"name":"step-only","kinds":["step"]}),
@@ -43711,16 +43785,14 @@ mod tests {
             "the export names the part and the missing model: {skipped:?}"
         );
         assert!(directory.join("board.step").exists());
-        let _ = std::fs::remove_dir_all(&directory);
         Ok(())
     }
 
     #[test]
     fn output_jobs_write_mechanical_and_drawing_kinds() -> Result<(), Error> {
         let mut s = Session::sample()?;
-        let directory =
-            std::env::temp_dir().join(format!("pcbcraft-job-mech-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&directory);
+        let tmp = output_job_temp("job-mech")?;
+        let directory = tmp.path().to_path_buf();
         s.execute(
             "output_job.add",
             json!({"name":"mech","kinds":["cmp","idf","vrml","step","pdf","svg","ipc2581","ps","odb","hpgl","stackup","drill_chart","stats","laser_job"]}),
@@ -43752,16 +43824,14 @@ mod tests {
                 "{name} should have been written"
             );
         }
-        let _ = std::fs::remove_dir_all(&directory);
         Ok(())
     }
 
     #[test]
     fn assembly_and_fabrication_kinds_run_as_output_jobs() -> Result<(), Error> {
         let mut s = Session::sample()?;
-        let directory =
-            std::env::temp_dir().join(format!("pcbcraft-job-drawings-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&directory);
+        let tmp = output_job_temp("job-drawings")?;
+        let directory = tmp.path().to_path_buf();
         s.execute(
             "output_job.add",
             json!({"name":"drawings","kinds":["assembly_drawing","fab_drawing"]}),
@@ -43785,16 +43855,14 @@ mod tests {
                 "{name} should have been written"
             );
         }
-        let _ = std::fs::remove_dir_all(&directory);
         Ok(())
     }
 
     #[test]
     fn output_jobs_write_test_router_and_report_kinds() -> Result<(), Error> {
         let mut s = Session::sample()?;
-        let directory =
-            std::env::temp_dir().join(format!("pcbcraft-job-test-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&directory);
+        let tmp = output_job_temp("job-test")?;
+        let directory = tmp.path().to_path_buf();
         s.execute(
             "output_job.add",
             json!({"name":"test","kinds":["dsn","ipc356","gencad","hyperlynx","plot","report"]}),
@@ -43819,16 +43887,14 @@ mod tests {
                 "{name} should have been written"
             );
         }
-        let _ = std::fs::remove_dir_all(&directory);
         Ok(())
     }
 
     #[test]
     fn a_newcomer_exports_the_per_net_signal_integrity_results() -> Result<(), Error> {
         let mut s = Session::sample()?;
-        let directory =
-            std::env::temp_dir().join(format!("pcbcraft-si-export-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&directory);
+        let tmp = output_job_temp("si-export")?;
+        let directory = tmp.path().to_path_buf();
         s.execute(
             "output_job.add",
             json!({"name":"si","kinds":["si_net_results","impedance_table"]}),
@@ -43853,16 +43919,14 @@ mod tests {
                 "impedance-table.csv should state its method".into(),
             ));
         }
-        let _ = std::fs::remove_dir_all(&directory);
         Ok(())
     }
 
     #[test]
     fn output_job_writes_bring_up_plan_files() -> Result<(), Error> {
         let mut s = Session::sample()?;
-        let directory =
-            std::env::temp_dir().join(format!("pcbcraft-bring-up-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&directory);
+        let tmp = output_job_temp("bring-up")?;
+        let directory = tmp.path().to_path_buf();
         s.execute(
             "output_job.add",
             json!({"name":"bringup","kinds":["bring_up"]}),
@@ -43878,7 +43942,6 @@ mod tests {
                 .map_err(|e| Error::Invalid(e.to_string()))?;
             assert!(!text.is_empty(), "{name} should not be empty");
         }
-        let _ = std::fs::remove_dir_all(&directory);
         Ok(())
     }
 
@@ -43913,9 +43976,8 @@ mod tests {
     #[test]
     fn uv_print_job_writes_png_svg_and_white_mask() -> Result<(), Error> {
         let mut s = Session::sample()?;
-        let directory =
-            std::env::temp_dir().join(format!("pcbcraft-job-uv-{}", std::process::id()));
-        std::fs::create_dir_all(&directory).map_err(|e| Error::Invalid(e.to_string()))?;
+        let tmp = output_job_temp("job-uv")?;
+        let directory = tmp.path().to_path_buf();
         s.execute(
             "output_job.add",
             json!({"name":"uv","kinds":["uv_print"]}),
@@ -43936,16 +43998,14 @@ mod tests {
                 "{name} should have been written"
             );
         }
-        let _ = std::fs::remove_dir_all(&directory);
         Ok(())
     }
 
     #[test]
     fn raster_job_writes_six_pngs_into_the_folder() -> Result<(), Error> {
         let mut s = Session::sample()?;
-        let directory =
-            std::env::temp_dir().join(format!("pcbcraft-job-raster-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&directory);
+        let tmp = output_job_temp("job-raster")?;
+        let directory = tmp.path().to_path_buf();
         s.execute(
             "output_job.add",
             json!({"name":"layers","kinds":["raster"]}),
@@ -43969,7 +44029,6 @@ mod tests {
                 "{name} should have been written"
             );
         }
-        let _ = std::fs::remove_dir_all(&directory);
         Ok(())
     }
 
@@ -44161,9 +44220,8 @@ mod tests {
         );
         assert_eq!(s.project.output_jobs.len(), 2);
         assert_eq!(s.project.output_jobs[0].kinds, ["dxf", "gerbers"]);
-        let directory =
-            std::env::temp_dir().join(format!("pcbcraft-output-jobs-{}", std::process::id()));
-        std::fs::create_dir_all(&directory).map_err(|e| Error::Invalid(e.to_string()))?;
+        let tmp = output_job_temp("output-jobs")?;
+        let directory = tmp.path().to_path_buf();
         let out = s.execute(
             "output_job.run",
             json!({"name":"fab","directory":directory.to_string_lossy()}),
@@ -44250,20 +44308,6 @@ mod tests {
         assert_eq!(s.project.output_jobs.len(), 1);
         s.undo()?;
         assert_eq!(s.project.output_jobs.len(), 2);
-        for name in [
-            "pcb-F.Cu.gbr",
-            "pcb-B.Cu.gbr",
-            "pcb-Plated.drl",
-            "pcb-Edge.gbr",
-            "pcb-NPTH.drl",
-            "pcb-Plated.drl",
-            "pcb.dxf",
-            "bom.csv",
-            "pcb-netlist.net",
-            "placement.txt",
-        ] {
-            let _ = std::fs::remove_file(directory.join(name));
-        }
         Ok(())
     }
 
@@ -48911,10 +48955,8 @@ mod tests {
             json!({"name":"laser","kinds":["layer_plots"]}),
             None,
         )?;
-        let directory =
-            std::env::temp_dir().join(format!("pcbcraft-layer-plots-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&directory);
-        std::fs::create_dir_all(&directory).map_err(|e| Error::Invalid(e.to_string()))?;
+        let tmp = output_job_temp("layer-plots")?;
+        let directory = tmp.path().to_path_buf();
         let out = s.execute(
             "output_job.run",
             json!({"name":"laser","directory":directory.to_string_lossy()}),
@@ -48959,7 +49001,6 @@ mod tests {
             2,
             "the outline and the label read back from the mill path"
         );
-        let _ = std::fs::remove_dir_all(&directory);
         Ok(())
     }
 
@@ -48993,10 +49034,8 @@ mod tests {
             json!({"name":"coat","kinds":["conformal_coat"]}),
             None,
         )?;
-        let directory =
-            std::env::temp_dir().join(format!("pcbcraft-conformal-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&directory);
-        std::fs::create_dir_all(&directory).map_err(|e| Error::Invalid(e.to_string()))?;
+        let tmp = output_job_temp("conformal")?;
+        let directory = tmp.path().to_path_buf();
         s.execute(
             "output_job.run",
             json!({"name":"coat","directory":directory.to_string_lossy()}),
@@ -49027,7 +49066,6 @@ mod tests {
             generated.contains("%TF.FilePolarity,Positive*%"),
             "artifact generate matches the configured polarity"
         );
-        let _ = std::fs::remove_dir_all(&directory);
         Ok(())
     }
 
@@ -49791,9 +49829,8 @@ mod tests {
     fn datums_write_into_the_mechanical_outputs_of_a_job() -> Result<(), Error> {
         let mut s = Session::sample()?;
         datum_id(&mut s, json!({"name":"DA","position":{"x":3.0,"y":3.0}}))?;
-        let directory =
-            std::env::temp_dir().join(format!("pcbcraft-job-datum-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&directory);
+        let tmp = output_job_temp("job-datum")?;
+        let directory = tmp.path().to_path_buf();
         s.execute(
             "output_job.add",
             json!({"name":"mech","kinds":["step","svg","dxf"]}),
@@ -49810,7 +49847,6 @@ mod tests {
         let svg = std::fs::read_to_string(directory.join("board.svg"))
             .map_err(|e| Error::Invalid(e.to_string()))?;
         assert!(svg.contains(">DA</text>"));
-        let _ = std::fs::remove_dir_all(&directory);
         Ok(())
     }
     #[test]

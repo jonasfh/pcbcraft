@@ -500,11 +500,12 @@ thread_local! {
 }
 
 /// Remember the locale the `system` tag should follow. The browser entry point
-/// sets this from the navigator; stories may set it instead of environment
-/// variables. Stored per thread so parallel stories do not share a hint.
+/// sets this from the navigator; the desktop entry point sets it from the
+/// display language on Windows and macOS. Stories may set it instead of
+/// environment variables. Stored per thread so parallel stories do not share a hint.
 ///
 /// # Do not
-/// Call from production code except the browser entry point and tests.
+/// Call from production code except those entry points and tests.
 pub fn set_system_language_hint(locale: impl Into<String>) {
     SYSTEM_LANGUAGE_HINT.with(|slot| {
         *slot.borrow_mut() = Some(locale.into());
@@ -535,6 +536,16 @@ impl Drop for SystemLanguageHintGuard {
             *slot.borrow_mut() = self.previous.take();
         });
     }
+}
+
+/// Turn a platform locale answer into a hint for [`set_system_language_hint`].
+/// Empty and whitespace answers become `None` so callers can keep environment
+/// variables first when no display language is known.
+pub fn system_language_hint_from_platform(locale: Option<&str>) -> Option<String> {
+    locale
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+        .map(ToString::to_string)
 }
 
 /// Map a system locale such as `de_DE.UTF-8` or `de-DE` to a shipped tag, or `en`.
@@ -1769,6 +1780,36 @@ mod area_tests {
             ("lib.rs", "shortcut_rows"),
             ("lib.rs", "command_tip"),
         ])
+    }
+
+    #[test]
+    fn build_report_docs_name_en_json_not_en_txt() -> Result<(), String> {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../CONTRIBUTING.md");
+        let text =
+            std::fs::read_to_string(&path).map_err(|e| format!("read CONTRIBUTING.md: {e}"))?;
+        if !text.contains("crates/text/strings/en.json") || !text.contains("not `en.txt`") {
+            return Err(
+                "CONTRIBUTING build report should name en.json and warn against en.txt".to_string(),
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn review_follow_ups_name_about_and_rules_done_destinations() -> Result<(), String> {
+        let about = lookup("about.close.tip", &[]);
+        if !about.contains("About window") || !about.contains("design") {
+            return Err(format!(
+                "about.close.tip should name the About window and the design: {about}"
+            ));
+        }
+        let done = lookup("rules.dialog.done.tip", &[]);
+        if !done.contains("design") {
+            return Err(format!(
+                "rules.dialog.done.tip should say where return goes: {done}"
+            ));
+        }
+        Ok(())
     }
 
     #[test]
