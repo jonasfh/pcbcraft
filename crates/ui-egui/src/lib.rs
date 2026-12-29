@@ -9260,19 +9260,33 @@ impl eframe::App for App {
             self.browser_recovery_forget = false;
         }
         if self.browser {
-            let Ok(session) = self.session.lock() else {
-                return;
-            };
-            let mut store = true;
-            if let Some(skip_rev) = self.browser_recovery_skip_store_at_revision {
-                if session.revision == skip_rev {
-                    store = false;
+            let skip_rev = self.browser_recovery_skip_store_at_revision;
+            let (outcome, clear_skip) = {
+                let Ok(session) = self.session.lock() else {
+                    return;
+                };
+                let mut store = true;
+                let clear_skip = if let Some(skip_rev) = skip_rev {
+                    if session.revision == skip_rev {
+                        store = false;
+                        false
+                    } else {
+                        true
+                    }
                 } else {
-                    self.browser_recovery_skip_store_at_revision = None;
-                }
+                    false
+                };
+                let outcome = if store {
+                    Some(browser_recovery::store_recovery(storage, &session.project))
+                } else {
+                    None
+                };
+                (outcome, clear_skip)
+            };
+            if clear_skip {
+                self.browser_recovery_skip_store_at_revision = None;
             }
-            if store {
-                let outcome = browser_recovery::store_recovery(storage, &session.project);
+            if let Some(outcome) = outcome {
                 browser_recovery::note_recovery_store_outcome(self, outcome);
             }
         }
