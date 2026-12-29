@@ -2827,7 +2827,7 @@ fn a_newcomer_places_a_part_with_the_keyboard_only() -> Result<(), String> {
     };
     frame(&ctx, &mut app, vec![key_event(egui::Key::K, ctrl)], ctrl);
     assert!(app.command_open, "Ctrl+K opens the command console");
-    send_text(&ctx, &mut app, "component.add");
+    send_text(&ctx, &mut app, "led or connector");
     frame(
         &ctx,
         &mut app,
@@ -2910,6 +2910,17 @@ fn layer_and_net_colours_carry_a_second_cue_on_canvas_and_in_the_tree() -> Resul
         .find(|n| n.name == "GND")
         .ok_or("the sample board names a GND net")?;
     let net_cue = theme::colour_digit_cue(gnd.id);
+    app.run(
+        "track.add",
+        json!({
+            "net": gnd.id,
+            "start": {"x": 15.0, "y": 25.0},
+            "end": {"x": 45.0, "y": 25.0},
+            "width": 0.25,
+            "layer": "B.Cu"
+        }),
+    );
+    app.refresh();
     assert!(
         tree_swatch_cue_painted(&ctx, &mut app, "GND", &net_cue)?,
         "the GND net row shows its digit on the swatch"

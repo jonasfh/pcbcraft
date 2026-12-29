@@ -2988,31 +2988,41 @@ impl App {
                 colour,
             );
             let cue = crate::theme::colour_digit_cue(*net);
-            let ink = if colour.g() > 128 {
-                Color32::BLACK
-            } else {
-                Color32::WHITE
-            };
-            let mut net_cue = false;
+            let font = crate::fonts::Role::Caption.font();
+            let mut cue_at: Option<Pos2> = None;
             for run in crate::track_runs::assemble(segs) {
                 let points: Vec<Pos2> = run.iter().map(|q| camera.screen(*q, rect)).collect();
-                if !net_cue && let Some(&first) = points.first() {
-                    painter.text(
-                        first,
-                        egui::Align2::CENTER_CENTER,
-                        &cue,
-                        crate::fonts::Role::Caption.font(),
-                        ink,
-                    );
-                    net_cue = true;
+                if cue_at.is_none() {
+                    cue_at = points.first().copied();
                 }
-                if *layer == Layer::Back {
+                if *layer == Layer::Front {
+                    painter.add(egui::Shape::line(points, stroke));
+                } else if p.is_bottom(*layer) {
                     for shape in egui::Shape::dashed_line(&points, stroke, 4.0, 3.0) {
                         painter.add(shape);
                     }
                 } else {
-                    painter.add(egui::Shape::line(points, stroke));
+                    for shape in egui::Shape::dashed_line(&points, stroke, 2.0, 5.0) {
+                        painter.add(shape);
+                    }
                 }
+            }
+            if let Some(at) = cue_at {
+                let ink = self.ink();
+                let galley = painter.layout_no_wrap(cue, font, ink);
+                let pad = 2.0;
+                let bg = egui::Rect::from_center_size(
+                    at,
+                    galley.size() + egui::vec2(pad * 2.0, pad * 2.0),
+                );
+                painter.rect_filled(bg, 2.0, self.surface());
+                painter.galley(
+                    egui::Align2::CENTER_CENTER
+                        .anchor_size(at, galley.size())
+                        .min,
+                    galley,
+                    ink,
+                );
             }
         }
         for t in &ordered {

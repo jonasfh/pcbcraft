@@ -1639,7 +1639,7 @@ pub(crate) fn board_line_segment_count(
 
 /// Alpha of every line, outline or text painted inside the board on the Layout canvas in one
 /// colour (red, green and blue within three steps of `rgb`). Each entry is one
-/// painted mark, so a story can count what a person would see and how powerfully.
+/// painted mark, so a story can count what a person would see and how strongly.
 pub(crate) fn canvas_marks_of(app: &App, output: &egui::FullOutput, rgb: [u8; 3]) -> Vec<u8> {
     fn near(c: egui::Color32, rgb: [u8; 3]) -> Option<u8> {
         let [r, g, b, a] = c.to_srgba_unmultiplied();
