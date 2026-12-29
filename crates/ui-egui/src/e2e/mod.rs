@@ -138,6 +138,7 @@ mod track_follow;
 mod track_round_corners;
 mod tree_rows;
 mod type_scale_audit;
+mod ui_kit_buttons;
 mod ui_kit_rows;
 mod via_backdrill;
 mod via_covering;

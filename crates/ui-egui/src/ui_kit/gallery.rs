@@ -1139,4 +1139,70 @@ mod tests {
             }
         }
     }
+
+    /// The buttons gallery page paints every state column in light and dark themes.
+    ///
+    /// Why: issue #305 acceptance needs visual proof of every widget state without a
+    /// hand-run screenshot; headless text and fill checks stand in for the PNG capture.
+    #[test]
+    fn the_buttons_gallery_paints_every_state_in_both_themes() -> Result<(), String> {
+        let need = [
+            "Rest",
+            "Hover",
+            "Active",
+            "Disabled",
+            "Focus",
+            "Primary",
+            "Secondary",
+            "Ghost",
+            "Chips and badges",
+        ];
+        for dark in [true, false] {
+            let ctx = egui::Context::default();
+            let mut state = GalleryState::new(dark);
+            theme::apply(&ctx, &state.tokens);
+            crate::fonts::install(&ctx);
+            state.page = Page::Buttons;
+            let mut out = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        Vec2::new(1280.0, 900.0),
+                    )),
+                    ..Default::default()
+                },
+                |ui| buttons(ui, &state),
+            );
+            out.textures_delta.clear();
+            let joined = out
+                .shapes
+                .iter()
+                .filter_map(|s| match &s.shape {
+                    egui::Shape::Text(t) => Some(t.galley.text().as_str()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
+            for word in need {
+                if !joined.contains(word) {
+                    return Err(format!("buttons gallery dark={dark} missing label {word}"));
+                }
+            }
+            let copper = state.tokens.copper;
+            let fills: Vec<_> = out
+                .shapes
+                .iter()
+                .filter_map(|s| match &s.shape {
+                    egui::Shape::Rect(r) if r.fill.is_opaque() => Some(r.fill),
+                    _ => None,
+                })
+                .collect();
+            if !fills.contains(&copper) {
+                return Err(format!(
+                    "buttons gallery dark={dark} should paint at least one primary copper fill"
+                ));
+            }
+        }
+        Ok(())
+    }
 }
