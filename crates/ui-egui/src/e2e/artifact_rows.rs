@@ -383,10 +383,19 @@ fn a_newcomer_previews_the_copper_before_sending_it() -> Result<(), String> {
         "the text pane titles the preview: {}",
         app.message
     );
+    // The practice design's connector: J1, value "5V input".
+    let line = app
+        .artifact_preview_text
+        .as_deref()
+        .and_then(|csv| {
+            csv.lines()
+                .find(|l| l.contains("J1") && l.contains("5V input"))
+        })
+        .map(str::to_owned)
+        .ok_or("the bill of materials should have a line for connector J1")?;
     assert!(
-        scrolled_to(&ctx, &mut app, "MP-Flash")?,
-        "the bill of materials preview lists a sample part: {}",
-        app.message
+        scrolled_to(&ctx, &mut app, &line)?,
+        "the preview shows the connector's line of the bill of materials: {line}"
     );
     Ok(())
 }
