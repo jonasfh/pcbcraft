@@ -495,7 +495,7 @@ impl App {
                 .dialog
                 .script
                 .rects
-                .insert(&label, button.response.rect.center());
+                .insert(mode.title(), button.response.rect.center());
         }
         button.response.on_hover_text(tip);
         if let Some((format, values)) = picked {
