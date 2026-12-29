@@ -960,12 +960,14 @@ fn place_refuses_when_no_candidate_clears_other_parts() -> Result<(), Error> {
     let (mut s, u1, c1, _) = board()?;
     place(&mut s, u1, 50.0, 40.0)?;
     place(&mut s, c1, 90.0, 40.0)?;
-    for (i, (radius, degrees)) in [3.0, 4.0]
+    for (i, (radius, degrees)) in [3.0_f64, 4.0_f64]
         .into_iter()
         .flat_map(|radius| {
-            [0.0, 45.0, 90.0, 135.0, 180.0, 225.0, 270.0, 315.0]
-                .into_iter()
-                .map(move |deg| (radius, deg))
+            [
+                0.0_f64, 45.0_f64, 90.0_f64, 135.0_f64, 180.0_f64, 225.0_f64, 270.0_f64, 315.0_f64,
+            ]
+            .into_iter()
+            .map(move |deg| (radius, deg))
         })
         .enumerate()
     {
