@@ -23,7 +23,7 @@ pub fn proposed_changes_to_commands(changes: &[ProposedChange]) -> Result<Vec<Co
     }
     let mut commands = Vec::with_capacity(changes.len());
     for change in changes {
-        change.check().map_err(|message| Error::Invalid(message))?;
+        change.check().map_err(Error::Invalid)?;
         if !ALLOWED_COMMANDS.contains(&change.command.as_str()) {
             return Err(Error::Invalid(format!(
                 "plugin import command {} is not allowed",
