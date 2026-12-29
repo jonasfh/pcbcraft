@@ -112,7 +112,15 @@ fn parameters_map(ratings: &NetworkRatings) -> BTreeMap<String, String> {
 
 fn trim_num(v: f64) -> String {
     let text = format!("{v}");
-    text.trim_end_matches('0').trim_end_matches('.').to_owned()
+    let Some((int_part, frac_part)) = text.split_once('.') else {
+        return text;
+    };
+    let frac = frac_part.trim_end_matches('0');
+    if frac.is_empty() {
+        int_part.to_owned()
+    } else {
+        format!("{int_part}.{frac}")
+    }
 }
 
 /// Value text for the schematic.
