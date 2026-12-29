@@ -8,6 +8,8 @@
 //!   every file read is reported so the notices name all of them.
 //! - The text handed to the reader is the parent file plus the child symbol; nothing
 //!   is rewritten, so the reader's own checks and limits still apply.
+//! - When a file holds one symbol, the name on the card may differ from the name in
+//!   the file; the reader follows the definition in the file.
 //!
 //! # Dependencies
 //! - crates/library/src/cad.rs (the source and its file type)
@@ -53,6 +55,25 @@ fn symbol_text<'a>(text: &'a str, name: &str) -> Result<&'a str, SourceError> {
         .ok_or_else(|| invalid("the symbol file could not be sliced".into()))
 }
 
+/// The symbol name to follow inside `text` when the requested name is not spelled there.
+fn resolve_symbol_name(text: &str, requested: &str) -> Result<String, SourceError> {
+    let root =
+        sexpr::parse(text).map_err(|e| invalid(format!("the symbol file is not valid: {e}")))?;
+    if root
+        .children
+        .iter()
+        .any(|c| c.name() == "symbol" && c.value(1) == requested)
+    {
+        return Ok(requested.to_owned());
+    }
+    let defs = read_symbols(text)
+        .map_err(|e| invalid(format!("the symbol file could not be read: {e}")))?;
+    if defs.len() == 1 {
+        return Ok(defs[0].name.clone());
+    }
+    Err(SourceError::NotFound(requested.to_owned()))
+}
+
 /// Fetch a symbol and, when it extends another, the files that hold its parents.
 ///
 /// # Rules
@@ -73,8 +94,8 @@ pub fn read_symbol_with_parents(
     let mut provenance = vec![first.provenance.clone()];
     let mut outermost = first.text()?.to_owned();
     let mut pieces: Vec<String> = Vec::new();
-    let mut name = symbol.name.clone();
     let mut text = outermost.clone();
+    let mut name = resolve_symbol_name(&text, &symbol.name)?;
     let mut depth = 0;
     while let Some(parent) = parent_of(&text, &name)? {
         depth += 1;
@@ -101,7 +122,8 @@ pub fn read_symbol_with_parents(
         .map_err(|e| invalid(format!("the symbol file could not be read: {e}")))?;
     let def = defs
         .iter()
-        .find(|d| d.name == symbol.name)
+        .find(|d| d.name == name)
+        .or_else(|| defs.iter().find(|d| d.name == symbol.name))
         .or_else(|| defs.iter().find(|_| defs.len() == 1))
         .ok_or_else(|| SourceError::NotFound(format!("{} {}", symbol.library, symbol.name)))?
         .clone();

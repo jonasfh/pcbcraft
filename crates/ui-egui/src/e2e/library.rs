@@ -2157,7 +2157,7 @@ fn search_open_library(ctx: &egui::Context, app: &mut App, query: &str) -> Resul
 
 #[test]
 fn a_newcomer_finds_a_resistor_online_and_places_it_on_the_layout() -> Result<(), String> {
-    let (shared, mut app, ctx) = open_online_library("layout-resistor", true)?;
+    let (shared, mut app, ctx) = open_online_library("layout-resistor", false)?;
     let none = egui::Modifiers::NONE;
     app.change_tab(Tab::Pcb);
     app.region().left_tab = "library".to_owned();
@@ -2466,7 +2466,7 @@ fn a_newcomer_cancels_import_when_a_part_name_is_taken() -> Result<(), String> {
     import_open_library_card(&ctx, &mut app, R_SMALL_CARD)?;
     wait_online_worker(&ctx, &mut app);
     assert!(
-        waits_until(&ctx, &mut app, |app| app.dock_import_conflict_open()),
+        app.dock_import_conflict_open(),
         "a taken name opens the choice window: {}",
         app.message
     );
