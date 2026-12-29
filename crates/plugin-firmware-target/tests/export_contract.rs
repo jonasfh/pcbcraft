@@ -3,8 +3,7 @@ use pcbcraft_doc::{Component, EmbeddedFile, Project};
 use pcbcraft_geom::Point;
 use pcbcraft_plugin_firmware_target::FirmwareTargetPlugin;
 use pcbcraft_plugin_sdk::{
-    ExportPlugin, check_export_plugin, export_kinds_are_stable_and_unique,
-    unknown_export_kinds_are_refused,
+    check_export_plugin, export_kinds_are_stable_and_unique, unknown_export_kinds_are_refused,
 };
 
 fn firmware_fixture_project() -> Project {
@@ -46,7 +45,7 @@ fn firmware_fixture_project() -> Project {
 }
 
 #[test]
-fn export_kinds_are_stable_and_unique() -> Result<(), String> {
+fn export_kinds_stay_stable_and_unique() -> Result<(), String> {
     export_kinds_are_stable_and_unique(&FirmwareTargetPlugin)
 }
 
