@@ -152,35 +152,35 @@
       "origin": "capture",
       "source": "showcase-analyze",
       "crop": [
-        260,
-        180,
-        1380,
-        900
+        390,
+        120,
+        1160,
+        610
       ],
       "mobile": [
-        320,
-        200,
-        1180,
-        800
+        409,
+        134,
+        1123,
+        574
       ],
-      "alt": "The Analyze tab on the showcase board with Scope selected: the Probes card lists six saved probes with their simulated DC voltages, expected ranges and In range status. The waveform area is empty."
+      "alt": "The Analyze tab on the showcase board with Scope selected: the Probes card lists six saved probes with their simulated DC voltages, expected ranges and In range status. The waveform area below it is empty."
     },
     "showcase-schematic-probes": {
       "origin": "capture",
       "source": "showcase-schematic-probes",
       "crop": [
-        400,
-        235,
-        1160,
-        790
+        600,
+        450,
+        620,
+        390
       ],
       "mobile": [
-        480,
-        290,
-        1020,
-        765
+        765,
+        500,
+        450,
+        320
       ],
-      "alt": "The Power schematic with probe badges on the USB supply, battery, 3.3 V rail and sensor rail, each naming the probe and its DC voltage."
+      "alt": "Part of the Power page of the showcase schematic with simulated DC probe badges over the circuit, among them I2C clock idle and 3V3 rail at 3.300 V. The USB supply and battery badges are partly overlapped."
     }
   },
   "slots": {
