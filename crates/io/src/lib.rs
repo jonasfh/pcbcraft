@@ -2115,7 +2115,7 @@ pub fn odb_package(p: &Project) -> Result<Vec<u8>, String> {
                 )?,
             };
             for layer in &copper_layers {
-                if !fab_layers::pad_on_copper_layer(p, pad, *layer) {
+                if !fab_layers::pad_on_copper_layer(p, f, pad, *layer) {
                     continue;
                 }
                 let flip = fab_layers::copper_mirror_for_fabrication(p, *layer);
