@@ -1,6 +1,7 @@
 //! Stories for the test point generator cards in the Library dock (issue #985).
 use super::super::*;
 use super::support::*;
+use crate::library_dock_test_point::pin_map_line;
 use pcbcraft_library::{TestPointPinout, TestPointStyle, generate_test_point};
 
 fn dock() -> (egui::Context, App) {
@@ -21,8 +22,17 @@ fn settle(ctx: &egui::Context, app: &mut App) {
     }
 }
 
-fn press_pin(ctx: &egui::Context, app: &mut App, name: &str) -> Result<(), String> {
-    tap_named_holding(ctx, app, name, egui::Modifiers::NONE)?;
+fn press_pin(
+    ctx: &egui::Context,
+    app: &mut App,
+    spoken: &str,
+    chip_label: &str,
+) -> Result<(), String> {
+    assert!(
+        scrolled_to_left(ctx, app, chip_label)?,
+        "the pinout chip is visible in the library dock"
+    );
+    tap_named_holding(ctx, app, spoken, egui::Modifiers::NONE)?;
     settle(ctx, app);
     Ok(())
 }
@@ -123,13 +133,13 @@ fn a_newcomer_picks_pin_a_for_a_round_test_pad_and_places_it_on_the_schematic() 
     let (ctx, mut app) = dock();
     tap_id(&ctx, &mut app, "button:Round test pad")?;
     settle(&ctx, &mut app);
-    press_pin(&ctx, &mut app, "Button Pin A")?;
+    press_pin(&ctx, &mut app, "Button Pin A", "Pin A")?;
     let made = generate_test_point(TestPointStyle::RoundSmd, 1.0, TestPointPinout::PinA)?;
     assert!(
-        paints_text(
+        paints_text_tall(
             &ctx,
             &mut app,
-            &format!("Makes {}. Pin A maps to pad A", made.id)
+            &format!("Makes {}. {}", made.id, pin_map_line(TestPointPinout::PinA))
         )?,
         "the form shows the generic id and pin map for Pin A"
     );
@@ -161,13 +171,17 @@ fn a_newcomer_picks_pin_tp_for_a_round_test_pad_and_places_it_on_the_schematic()
     let (ctx, mut app) = dock();
     tap_id(&ctx, &mut app, "button:Round test pad")?;
     settle(&ctx, &mut app);
-    press_pin(&ctx, &mut app, "Button Pin TP")?;
+    press_pin(&ctx, &mut app, "Button Pin TP", "Pin TP")?;
     let made = generate_test_point(TestPointStyle::RoundSmd, 1.0, TestPointPinout::PinTp)?;
     assert!(
-        paints_text(
+        paints_text_tall(
             &ctx,
             &mut app,
-            &format!("Makes {}. Pin TP maps to pad TP", made.id)
+            &format!(
+                "Makes {}. {}",
+                made.id,
+                pin_map_line(TestPointPinout::PinTp)
+            )
         )?,
         "the form shows the generic id and pin map for Pin TP"
     );
