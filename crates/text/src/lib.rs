@@ -1724,12 +1724,10 @@ mod area_tests {
     }
 
     #[test]
-    #[test]
     fn build_report_docs_name_en_json_not_en_txt() -> Result<(), String> {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../CONTRIBUTING.md");
-        let text = std::fs::read_to_string(&path)
-            .map_err(|e| format!("read CONTRIBUTING.md: {e}"))?;
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../CONTRIBUTING.md");
+        let text =
+            std::fs::read_to_string(&path).map_err(|e| format!("read CONTRIBUTING.md: {e}"))?;
         if !text.contains("crates/text/strings/en.json") || !text.contains("not `en.txt`") {
             return Err(
                 "CONTRIBUTING build report should name en.json and warn against en.txt".to_string(),
