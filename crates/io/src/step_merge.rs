@@ -211,26 +211,6 @@ pub fn compact_renumber(exchange: Exchange, start: u32) -> Exchange {
     }
 }
 
-/// Shift every entity id and in-body `#id` reference by `offset`.
-#[cfg(test)]
-fn renumber(exchange: Exchange, offset: u32) -> Exchange {
-    if offset == 0 {
-        return exchange;
-    }
-    let map: BTreeMap<u32, u32> = exchange
-        .entities
-        .iter()
-        .map(|(id, _)| (*id, id.saturating_add(offset)))
-        .collect();
-    Exchange {
-        entities: exchange
-            .entities
-            .into_iter()
-            .map(|(id, body)| (id + offset, rewrite_refs(&body, &map)))
-            .collect(),
-    }
-}
-
 fn rewrite_refs(body: &str, map: &BTreeMap<u32, u32>) -> String {
     let bytes = body.as_bytes();
     let mut out = String::with_capacity(body.len());
@@ -440,6 +420,27 @@ fn representation_entity(exchange: &Exchange) -> Option<(u32, &str)> {
     })
 }
 
+/// Returns the id when the linked representation can host placement items.
+fn placeable_linked_shape_representation(
+    exchange: &Exchange,
+    id: u32,
+) -> Result<Option<u32>, String> {
+    let body = exchange
+        .entities
+        .iter()
+        .find(|(entity, _)| *entity == id)
+        .map(|(_, body)| body.as_str())
+        .ok_or("vendor shape representation is missing")?;
+    let recognised = REPRESENTATION_TYPE_NAMES
+        .iter()
+        .any(|name| body_starts_with_type(body, name));
+    if !recognised {
+        return Ok(None);
+    }
+    shape_representation_items_span(body)?;
+    Ok(Some(id))
+}
+
 fn solid_id(exchange: &Exchange) -> Option<u32> {
     entity_named(exchange, "MANIFOLD_SOLID_BREP(")
         .map(|(id, _)| id)
@@ -460,20 +461,14 @@ pub fn append_body(
     let existing_product = entity_named(&renumbered, "PRODUCT(").map(|(id, _)| id);
     let existing_pd = entity_named(&renumbered, "PRODUCT_DEFINITION(").map(|(id, _)| id);
     let existing_pds = entity_named(&renumbered, "PRODUCT_DEFINITION_SHAPE(").map(|(id, _)| id);
-    let existing_shape = existing_pds
+    let linked_shape = existing_pds
         .and_then(|pds| shape_representation_for_definition(&renumbered, pds))
         .or_else(|| representation_entity(&renumbered).map(|(id, _)| id));
+    let existing_shape = match linked_shape {
+        Some(id) => placeable_linked_shape_representation(&renumbered, id)?,
+        None => None,
+    };
     let solid = solid_id(&renumbered);
-
-    if let Some(id) = existing_shape {
-        let body = renumbered
-            .entities
-            .iter()
-            .find(|(entity, _)| *entity == id)
-            .map(|(_, body)| body.as_str())
-            .ok_or("vendor shape representation is missing")?;
-        shape_representation_items_span(body)?;
-    }
 
     for (id, body) in &renumbered.entities {
         doc.push_entity(*id, body)?;
@@ -824,22 +819,30 @@ mod tests {
     #[test]
     fn step_merge_renumbers_without_clashing_ids() -> Result<(), String> {
         let exchange = parse_exchange(&read_fixture("box.step")?)?;
-        let high = exchange
+        let compact = compact_renumber(exchange, 1000);
+        let ids: Vec<u32> = compact.entities.iter().map(|(id, _)| *id).collect();
+        assert!(
+            ids.windows(2).all(|pair| pair[1] == pair[0] + 1),
+            "merged ids must be consecutive: {:?}",
+            ids
+        );
+        assert_eq!(*ids.first().ok_or("empty")?, 1000);
+        let shell_id = compact
             .entities
             .iter()
+            .find(|(_, body)| body.starts_with("CLOSED_SHELL("))
             .map(|(id, _)| *id)
-            .max()
-            .unwrap_or(0);
-        let shifted = renumber(exchange, 1000);
-        assert!(shifted.entities.iter().all(|(id, _)| *id > 1000));
-        assert!(shifted.entities.iter().any(|(id, _)| *id == high + 1000));
-        let body = shifted
+            .ok_or("closed shell missing")?;
+        let solid_body = compact
             .entities
             .iter()
-            .find(|(_, b)| b.contains("CLOSED_SHELL"))
-            .map(|(_, b)| b.clone())
-            .ok_or("shell")?;
-        assert!(body.contains("#"), "references stay valid");
+            .find(|(_, body)| body.starts_with("MANIFOLD_SOLID_BREP("))
+            .map(|(_, body)| body.as_str())
+            .ok_or("manifold solid missing")?;
+        assert!(
+            solid_body.contains(&format!("#{shell_id}")),
+            "solid must reference the renumbered shell: {solid_body}"
+        );
         Ok(())
     }
 
@@ -1110,6 +1113,68 @@ mod tests {
         assert!(
             items.contains(&transform_refs[1]),
             "the bare vendor representation must list its identity placement: {rep_after}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn append_body_creates_shape_representation_for_other_linked_rep_type() -> Result<(), String> {
+        let exchange = Exchange {
+            entities: vec![
+                (1, "PRODUCT('part','part','',(#2))".into()),
+                (2, "PRODUCT_CONTEXT('',#1,'mechanical')".into()),
+                (
+                    3,
+                    "PRODUCT_DEFINITION_FORMATION_WITH_SPECIFIED_SOURCE('','',#1,.NOT_KNOWN.)"
+                        .into(),
+                ),
+                (4, "PRODUCT_DEFINITION('design','',#3,#2)".into()),
+                (5, "PRODUCT_DEFINITION_SHAPE('','',#4)".into()),
+                (
+                    6,
+                    "GEOMETRICALLY_BOUNDED_SURFACE_SHAPE_REPRESENTATION('',(#8),#9)".into(),
+                ),
+                (7, "AXIS2_PLACEMENT_3D('',#9,#10,#11)".into()),
+                (8, "MANIFOLD_SOLID_BREP('surf',#12)".into()),
+                (9, "CARTESIAN_POINT('',(0.,0.,0.))".into()),
+                (10, "DIRECTION('',(0.,0.,1.))".into()),
+                (11, "DIRECTION('',(1.,0.,0.))".into()),
+                (12, "CLOSED_SHELL('',(#13))".into()),
+                (13, "ADVANCED_FACE('',(#14),#15,.T.)".into()),
+                (14, "FACE_OUTER_BOUND('',#16,.T.)".into()),
+                (15, "PLANE('',#17)".into()),
+                (16, "EDGE_LOOP('',(#18))".into()),
+                (17, "AXIS2_PLACEMENT_3D('',#9,#10,#11)".into()),
+                (18, "ORIENTED_EDGE('',*,*,#19,.T.)".into()),
+                (19, "EDGE_CURVE('',#20,#20,#21,.T.)".into()),
+                (20, "VERTEX_POINT('',#9)".into()),
+                (21, "LINE('',#9,#22)".into()),
+                (22, "VECTOR('',#10,1.)".into()),
+                (23, "SHAPE_DEFINITION_REPRESENTATION(#5,#6)".into()),
+            ],
+        };
+        let mut doc = RecordingWriter {
+            lines: Vec::new(),
+            next: 500,
+        };
+        let links = append_body(&mut doc, exchange, "R5")?;
+        let rep_body = doc
+            .entity_body(links.shape_representation)
+            .ok_or("vendor representation missing")?;
+        assert!(
+            rep_body.starts_with("SHAPE_REPRESENTATION("),
+            "placement must use a new shape representation: {rep_body}"
+        );
+        let items = shape_representation_item_ids(&rep_body)?;
+        assert_eq!(
+            items.len(),
+            1,
+            "the new representation must list the vendor solid once"
+        );
+        let solid_body = doc.entity_body(items[0]).ok_or("vendor solid missing")?;
+        assert!(
+            solid_body.starts_with("MANIFOLD_SOLID_BREP("),
+            "the listed item must be the vendor solid: {solid_body}"
         );
         Ok(())
     }
