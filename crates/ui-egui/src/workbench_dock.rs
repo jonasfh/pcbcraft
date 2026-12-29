@@ -248,15 +248,15 @@ impl App {
             .unwrap_or(0);
         let was = current;
         let mut close_ix = None;
-        let mut close_menu = |ui: &mut egui::Ui, i: usize| {
-            if ui
-                .button(t!("docks.workbench_tabs.close"))
-                .on_hover_text(t!("docks.workbench_tabs.close.tip"))
-                .clicked()
-            {
-                close_ix = Some(i);
-                ui.close();
-            }
+        let mut close_menu = |i: usize| -> Vec<crate::ui_kit::menu::Entry<usize>> {
+            vec![
+                crate::ui_kit::menu::Item::new(
+                    i,
+                    t!("docks.workbench_tabs.close"),
+                    t!("docks.workbench_tabs.close.tip"),
+                )
+                .into(),
+            ]
         };
         let tokens = crate::theme::tokens(ui.ctx());
         egui::Panel::top("tab-nav")
@@ -274,6 +274,7 @@ impl App {
                     &items,
                     TabSize::Nav,
                     Some(&anchors),
+                    &mut close_ix,
                     Some(&mut close_menu),
                 );
             });

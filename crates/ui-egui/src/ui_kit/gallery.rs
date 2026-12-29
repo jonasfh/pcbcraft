@@ -502,7 +502,17 @@ pub fn tabs(ui: &mut egui::Ui, state: &mut GalleryState) {
         TabItem::new("Manufacture", "Make fabrication files"),
     ];
     ui.allocate_ui(Vec2::new(520.0, 40.0), |ui| {
-        tab_bar::tab_bar(ui, "nav", &mut state.tab[0], &nav, TabSize::Nav, None, None);
+        let mut pick = None;
+        tab_bar::tab_bar(
+            ui,
+            "nav",
+            &mut state.tab[0],
+            &nav,
+            TabSize::Nav,
+            None,
+            &mut pick,
+            None,
+        );
     });
     let aside = [
         TabItem {
@@ -515,6 +525,7 @@ pub fn tabs(ui: &mut egui::Ui, state: &mut GalleryState) {
         },
     ];
     ui.allocate_ui(Vec2::new(320.0, 40.0), |ui| {
+        let mut pick = None;
         tab_bar::tab_bar(
             ui,
             "aside",
@@ -522,6 +533,7 @@ pub fn tabs(ui: &mut egui::Ui, state: &mut GalleryState) {
             &aside,
             TabSize::Aside,
             None,
+            &mut pick,
             None,
         );
     });
@@ -537,6 +549,7 @@ pub fn tabs(ui: &mut egui::Ui, state: &mut GalleryState) {
         },
     ];
     ui.allocate_ui(Vec2::new(420.0, 36.0), |ui| {
+        let mut pick = None;
         tab_bar::tab_bar(
             ui,
             "sheet",
@@ -544,6 +557,7 @@ pub fn tabs(ui: &mut egui::Ui, state: &mut GalleryState) {
             &sheet,
             TabSize::Sheet,
             None,
+            &mut pick,
             None,
         );
     });

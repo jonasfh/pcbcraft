@@ -656,6 +656,7 @@ impl App {
         };
         let was = current;
         ui.allocate_ui(egui::vec2(VIEW_TABS_WIDTH, TabSize::Aside.height()), |ui| {
+            let mut pick = None;
             tab_bar(
                 ui,
                 "library-view-tabs",
@@ -663,6 +664,7 @@ impl App {
                 &items,
                 TabSize::Aside,
                 None,
+                &mut pick,
                 None,
             );
         });
@@ -707,6 +709,7 @@ impl App {
             ui.add_space(8.0);
             let width = (ui.available_width() - 44.0).max(120.0);
             ui.allocate_ui(egui::vec2(width, TabSize::Aside.height()), |ui| {
+                let mut pick = None;
                 let r = tab_bar(
                     ui,
                     "library-part-tabs",
@@ -714,6 +717,7 @@ impl App {
                     &items,
                     TabSize::Aside,
                     None,
+                    &mut pick,
                     None,
                 );
                 let _ = r;
@@ -865,6 +869,7 @@ impl App {
             .position(|(p, ..)| *p == self.libws.page)
             .unwrap_or(0);
         let was = current;
+        let mut pick = None;
         tab_bar(
             ui,
             "library-page-tabs",
@@ -872,6 +877,7 @@ impl App {
             &items,
             TabSize::Aside,
             None,
+            &mut pick,
             None,
         );
         if current != was {

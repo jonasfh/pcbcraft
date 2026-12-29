@@ -5149,6 +5149,7 @@ impl App {
         let response = egui::Frame::NONE
             .inner_margin(egui::Margin::symmetric(8, 0))
             .show(ui, |ui| {
+                let mut pick = None;
                 ui_kit::tab_bar::tab_bar(
                     ui,
                     "left-aside-tabs",
@@ -5156,6 +5157,7 @@ impl App {
                     &items,
                     ui_kit::tab_bar::TabSize::Aside,
                     Some(&region_refs),
+                    &mut pick,
                     None,
                 )
             })
@@ -7844,6 +7846,7 @@ impl App {
                 items.push(ui_kit::tab_bar::TabItem::new(&assist, &assist_tip));
             }
             let mut index = usize::from(self.preferences.aside_lower_tab);
+            let mut pick = None;
             let response = ui_kit::tab_bar::tab_bar(
                 ui,
                 "right-aside-tabs",
@@ -7851,6 +7854,7 @@ impl App {
                 &items,
                 ui_kit::tab_bar::TabSize::Aside,
                 None,
+                &mut pick,
                 None,
             );
             if response.changed() {

@@ -193,6 +193,7 @@ impl App {
         let region_refs: Vec<&str> = region_ids.iter().map(String::as_str).collect();
         let mut paint_tabs = |ui: &mut egui::Ui| {
             ui.allocate_ui(egui::vec2(bar_w, TabSize::Sheet.height()), |ui| {
+                let mut pick = None;
                 tab_bar(
                     ui,
                     "bottom-sheet-tabs",
@@ -200,6 +201,7 @@ impl App {
                     &items,
                     TabSize::Sheet,
                     Some(&region_refs),
+                    &mut pick,
                     None,
                 )
             })

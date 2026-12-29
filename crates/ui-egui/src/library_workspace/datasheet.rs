@@ -970,6 +970,7 @@ impl App {
             .unwrap_or(0)
             .min(items.len().saturating_sub(1));
         let was = current;
+        let mut pick = None;
         crate::ui_kit::tab_bar::tab_bar(
             ui,
             "library-ds-reader-tabs",
@@ -977,6 +978,7 @@ impl App {
             &items,
             crate::ui_kit::tab_bar::TabSize::Aside,
             None,
+            &mut pick,
             None,
         );
         if current != was

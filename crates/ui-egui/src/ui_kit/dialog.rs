@@ -168,6 +168,7 @@ pub fn show_with_extra(
                         .max_rect(row.shrink2(Vec2::new(8.0, 0.0)))
                         .layout(Layout::top_down(egui::Align::Min)),
                 );
+                let mut pick = None;
                 tab_bar::tab_bar(
                     &mut tabs_ui,
                     ("dialog-tabs", dialog.id),
@@ -175,6 +176,7 @@ pub fn show_with_extra(
                     dialog.tabs,
                     TabSize::Aside,
                     None,
+                    &mut pick,
                     None,
                 );
                 ui.painter().hline(

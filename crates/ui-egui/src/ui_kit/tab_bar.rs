@@ -10,6 +10,7 @@
 //! - crates/ui-egui/src/theme.rs
 //! - crates/ui-egui/src/ui_kit/chip.rs
 //! - crates/ui-egui/src/ui_kit/icons.rs
+//! - crates/ui-egui/src/ui_kit/menu.rs (right-click menus)
 //!
 //! # Do not
 //! - Use `SelectableLabel` for tabs, or a tab bar for a setting (use `segmented`).
@@ -115,8 +116,9 @@ fn tab_width(ui: &Ui, item: &TabItem<'_>, size: TabSize) -> f32 {
     text + icon + badge + 2.0 * size.padding()
 }
 
-/// Optional hook that fills each tab's context menu; the `usize` is the tab index.
-pub type TabBarContextMenu<'a> = Option<&'a mut (dyn FnMut(&mut Ui, usize) + 'a)>;
+/// Optional hook that fills each tab's context menu; the `usize` is the tab index in `entries`.
+pub type TabBarContextMenu<'a> =
+    Option<&'a mut (dyn FnMut(usize) -> Vec<super::menu::Entry<usize>> + 'a)>;
 
 /// A bar of tabs; `current` is the index of the active one.
 ///
@@ -126,11 +128,12 @@ pub type TabBarContextMenu<'a> = Option<&'a mut (dyn FnMut(&mut Ui, usize) + 'a)
 /// - Returns the bar response; `changed()` is true when the active tab moves.
 /// - Arrow keys and Home/End move the active tab while it has focus. The nav bar
 ///   (`TabSize::Nav`) wraps at the ends. Other bars stop.
-/// - `tab_context` runs inside each tab's context menu when set.
+/// - `tab_context` supplies [`menu::Entry`] rows for a right click on a tab when set.
 /// - A `current` past the last tab means none is active. Any press counts as a change.
 ///
 /// # Dependencies
 /// - crates/ui-egui/src/ui_kit/chip.rs (badge painting)
+/// - crates/ui-egui/src/ui_kit/menu.rs (`context`)
 ///
 /// # Do not
 /// - Pass a tab that does not apply to the active page; hide it instead.
@@ -141,6 +144,7 @@ pub fn tab_bar(
     tabs: &[TabItem<'_>],
     size: TabSize,
     tour_anchors: Option<&[&str]>,
+    tab_context_pick: &mut Option<usize>,
     mut tab_context: TabBarContextMenu<'_>,
 ) -> Response {
     let t = theme::tokens(ui.ctx());
@@ -274,8 +278,10 @@ pub fn tab_bar(
             }
         }
         let response = response.on_hover_text(item.tip);
-        if let Some(menu) = tab_context.as_mut() {
-            let _ = response.context_menu(|ui| menu(ui, i));
+        if let Some(build) = tab_context.as_mut()
+            && let Some(ix) = super::menu::context(&response, "workbench-document-tab", || build(i))
+        {
+            *tab_context_pick = Some(ix);
         }
         if let Some(ids) = tour_anchors
             && let Some(id) = ids.get(i)
@@ -317,7 +323,8 @@ mod tests {
             let mut cur = 0usize;
             let mut got = 0.0;
             frame(&ctx, vec![], |ui| {
-                got = tab_bar(ui, "t", &mut cur, &items(), size, None, None)
+                let mut pick = None;
+                got = tab_bar(ui, "t", &mut cur, &items(), size, None, &mut pick, None)
                     .rect
                     .height();
             });
@@ -330,10 +337,21 @@ mod tests {
     fn arrow_keys_move_between_tabs() -> Result<(), String> {
         let ctx = context(true);
         let mut cur = 0usize;
+        let mut pick = None;
         let first = std::cell::Cell::new(None);
         let draw = |ui: &mut Ui, cur: &mut usize| {
             first.set(Some(tab_id(ui, "t", 0)));
-            tab_bar(ui, "t", cur, &items(), TabSize::Aside, None, None);
+            let mut pick = None;
+            tab_bar(
+                ui,
+                "t",
+                cur,
+                &items(),
+                TabSize::Aside,
+                None,
+                &mut pick,
+                None,
+            );
         };
         frame(&ctx, vec![], |ui| draw(ui, &mut cur));
         let id = first.get().ok_or("the frame did not draw the bar")?;
@@ -359,8 +377,18 @@ mod tests {
     fn tabs_have_the_tab_role_and_a_name() {
         let ctx = context(true);
         let mut cur = 1usize;
+        let mut pick = None;
         let out = frame(&ctx, vec![], |ui| {
-            tab_bar(ui, "t", &mut cur, &items(), TabSize::Aside, None, None);
+            tab_bar(
+                ui,
+                "t",
+                &mut cur,
+                &items(),
+                TabSize::Aside,
+                None,
+                &mut pick,
+                None,
+            );
         });
         let Some(update) = out.platform_output.accesskit_update else {
             assert!(cur == 1, "accesskit was off");
