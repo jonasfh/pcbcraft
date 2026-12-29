@@ -1703,6 +1703,52 @@ fn board_edge_distance(board: &Board, a: Point, b: Point) -> f64 {
     }
 }
 
+/// How far copper sticks past the board edge, from outside vertices or track
+/// ends: ring distance plus radius or outline chord error.
+fn copper_outside_edge_overshoot(board: &Board, a: &Copper) -> f64 {
+    let expand = if a.outline.is_some() {
+        a.outline_error
+    } else {
+        a.radius
+    };
+    let points: Vec<Point> = match &a.outline {
+        Some(outline) => outline.clone(),
+        None => vec![a.start, a.end],
+    };
+    let mut max_out = 0.0;
+    for p in points {
+        let signed = board_edge_distance(board, p, p);
+        if signed < -1e-6 {
+            max_out = max_out.max(-signed + expand);
+        }
+    }
+    max_out
+}
+
+/// Signed board-edge clearance used for pass/fail, unchanged from before.
+fn copper_board_edge_threshold(board: &Board, a: &Copper) -> f64 {
+    if let Some(points) = &a.outline {
+        points
+            .iter()
+            .enumerate()
+            .map(|(i, p)| {
+                let q = points[(i + 1) % points.len()];
+                board_edge_distance(board, *p, q)
+            })
+            .fold(f64::INFINITY, f64::min)
+            - a.outline_error
+    } else {
+        board_edge_distance(board, a.start, a.end) - a.radius
+    }
+}
+
+/// Clearance quoted in findings: real overshoot when copper is outside, else
+/// the threshold distance.
+fn copper_board_edge_report_clearance(board: &Board, a: &Copper, threshold: f64) -> f64 {
+    let past = copper_outside_edge_overshoot(board, a);
+    if past > 1e-6 { -past } else { threshold }
+}
+
 /// Human-readable board-edge copper finding: past the edge, touching, or too
 /// close inside with the required clearance.
 fn copper_edge_finding_message(edge_name: &str, clearance: f64, required: f64) -> String {
@@ -2021,24 +2067,13 @@ fn copper_findings(
         if !wanted(a.id) {
             continue;
         }
-        let edge = if let Some(points) = &a.outline {
-            points
-                .iter()
-                .enumerate()
-                .map(|(i, p)| {
-                    let q = points[(i + 1) % points.len()];
-                    board_edge_distance(board, *p, q)
-                })
-                .fold(f64::INFINITY, f64::min)
-                - a.outline_error
-        } else {
-            board_edge_distance(board, a.start, a.end) - a.radius
-        };
+        let edge = copper_board_edge_threshold(board, a);
         if edge + 1e-6 < board.clearance {
+            let reported = copper_board_edge_report_clearance(board, a, edge);
             result.push(Finding {
                 code: "board_edge",
                 severity: project.rule_severity("board_edge", "error"),
-                message: copper_edge_finding_message("board edge", edge, board.clearance),
+                message: copper_edge_finding_message("board edge", reported, board.clearance),
                 objects: vec![a.id],
                 hint: None,
                 markers: FindingMarkers::default(),
@@ -3092,24 +3127,13 @@ fn fab_findings(project: &Project, board: &Board) -> Vec<Finding> {
     if let Some(edge) = rules.edge_routed {
         let items = copper(project);
         for a in &items {
-            let edge_dist = if let Some(points) = &a.outline {
-                points
-                    .iter()
-                    .enumerate()
-                    .map(|(i, p)| {
-                        let q = points[(i + 1) % points.len()];
-                        board_edge_distance(board, *p, q)
-                    })
-                    .fold(f64::INFINITY, f64::min)
-                    - a.outline_error
-            } else {
-                board_edge_distance(board, a.start, a.end) - a.radius
-            };
+            let edge_dist = copper_board_edge_threshold(board, a);
             if edge_dist + 1e-6 < edge {
+                let reported = copper_board_edge_report_clearance(board, a, edge_dist);
                 result.push(Finding {
                     code: "copper_to_edge",
                     severity: project.rule_severity("copper_to_edge", "error"),
-                    message: copper_edge_finding_message("routed edge", edge_dist, edge),
+                    message: copper_edge_finding_message("routed edge", reported, edge),
                     objects: vec![a.id],
                     hint: None,
                     markers: FindingMarkers::default(),
@@ -6261,8 +6285,8 @@ mod tests {
             .find(|f| f.code == "board_edge")
             .ok_or("track past the edge should fail board_edge")?;
         assert!(
-            hit.message.contains("past the board edge"),
-            "message names the overshoot: {}",
+            hit.message.contains("Copper reaches 2.100 mm past the board edge"),
+            "message quotes the centreline overshoot past the edge: {}",
             hit.message
         );
         assert!(
@@ -6270,11 +6294,59 @@ mod tests {
             "no negative distance in the finding: {}",
             hit.message
         );
+        Ok(())
+    }
+
+    #[test]
+    fn board_edge_finding_quotes_polygon_corner_past_the_edge() -> Result<(), String> {
+        let mut p = rect_outline_board(0.2);
+        p.board.footprints.push(Footprint {
+            id: 10,
+            component: 1,
+            position: Point::new(58.5, 20.0),
+            rotation: 0.0,
+            locked: None,
+            side: None,
+            pads: vec![Pad {
+                number: "1".into(),
+                offset: Point::default(),
+                diameter: 4.0,
+                net: Some(1),
+                castellated: None,
+                geometry: Some(pcbcraft_library::FootprintPad {
+                    number: "1".into(),
+                    pad_type: "smd".into(),
+                    shape: "custom".into(),
+                    position: Point::default(),
+                    rotation: 0.0,
+                    size: Point::new(4.0, 4.0),
+                    layers: vec!["F.Cu".into()],
+                    drill: None,
+                    roundrect_ratio: None,
+                    chamfer: None,
+                    polygon: vec![
+                        Point::new(0.0, -2.0),
+                        Point::new(2.0, 0.0),
+                        Point::new(0.0, 2.0),
+                        Point::new(-2.0, 0.0),
+                    ],
+                    raw_source: String::new(),
+                }),
+            }],
+            preserved: pcbcraft_doc::PreservedSource::default(),
+        });
+        let hit = drc(&p)
+            .into_iter()
+            .find(|f| f.code == "board_edge")
+            .ok_or("a diamond corner past the edge should fail board_edge")?;
         assert!(
+            hit.message.contains("past the board edge"),
+            "polygon corner crossing the edge is past, not touching: {}",
             hit.message
-                .split_whitespace()
-                .any(|w| w.parse::<f64>().map(|n| n > 0.0).unwrap_or(false)),
-            "overshoot is a positive length: {}",
+        );
+        assert!(
+            !hit.message.contains("touches"),
+            "a corner outside the outline must not read as touching: {}",
             hit.message
         );
         Ok(())
