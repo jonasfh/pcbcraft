@@ -4001,13 +4001,13 @@ fn keep_cursor(view: &mut TreeView, all: &[Row]) {
         view.cursor = None;
         return;
     }
-    let Some(key) = view.cursor.as_deref() else {
+    let Some(key) = view.cursor.clone() else {
         return;
     };
     if all.iter().any(|r| r.key == key) {
         return;
     }
-    let mut rest = key;
+    let mut rest = key.as_str();
     while let Some(split) = rest.rfind('/') {
         rest = &key[..split];
         if all.iter().any(|r| r.key == rest) {
