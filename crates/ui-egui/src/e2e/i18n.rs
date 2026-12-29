@@ -258,8 +258,8 @@ fn i18n_every_character_of_every_locale_has_a_glyph() -> Result<(), String> {
 
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
-fn a_newcomer_sees_shipped_language_names_drawn_in_the_picker_while_english_is_active(
-) -> Result<(), String> {
+fn a_newcomer_sees_shipped_language_names_drawn_in_the_picker_while_english_is_active()
+-> Result<(), String> {
     let fonts = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/fonts");
     let _guard = crate::fonts::push_test_fonts_dir(fonts);
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
@@ -277,7 +277,7 @@ fn a_newcomer_sees_shipped_language_names_drawn_in_the_picker_while_english_is_a
     }
     let mut missing = Vec::new();
     for language in pcbcraft_text::shipped_languages() {
-        if language.name.chars().any(|c| !c.is_ascii()) {
+        if !language.name.is_ascii() {
             missing.extend(missing_glyphs_in_values(
                 &ctx,
                 &format!("picker:{}", language.tag),
