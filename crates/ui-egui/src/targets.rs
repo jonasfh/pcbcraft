@@ -93,11 +93,13 @@ mod tests {
         });
         assert!(
             size.x >= MIN_TARGET - 0.01,
-            "width was {size.x}, need {MIN_TARGET}"
+            "width was {}, need {MIN_TARGET}",
+            size.x
         );
         assert!(
             size.y >= MIN_TARGET - 0.01,
-            "height was {size.y}, need {MIN_TARGET}"
+            "height was {}, need {MIN_TARGET}",
+            size.y
         );
     }
 }

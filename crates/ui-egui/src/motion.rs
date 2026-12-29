@@ -116,6 +116,7 @@ fn native_prefers_reduced_motion() -> bool {
 ///
 /// # Rules
 /// - Missing hex after `REG_BINARY` is an error.
+#[cfg(any(target_os = "windows", test))]
 fn user_preferences_mask_bytes_from_reg_stdout(text: &str) -> Result<Vec<u8>, ()> {
     let hex = text
         .lines()
@@ -140,6 +141,7 @@ fn user_preferences_mask_bytes_from_reg_stdout(text: &str) -> Result<Vec<u8>, ()
 ///
 /// # Rules
 /// - Bit clear means less motion. Missing byte four is treated as animations off.
+#[cfg(any(target_os = "windows", test))]
 pub(crate) fn user_preferences_mask_suggests_reduced_motion(bytes: &[u8]) -> bool {
     bytes.get(4).is_some_and(|b| b & 0x02 == 0)
 }
@@ -193,7 +195,10 @@ pub(crate) fn wheel_zoom_delta(ui: &Ui, reduced: bool) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{clear_reduced_motion_reader, reduced_motion_reader_scope};
+    use super::{
+        clear_reduced_motion_reader, reduced_motion_reader_scope,
+        user_preferences_mask_bytes_from_reg_stdout, user_preferences_mask_suggests_reduced_motion,
+    };
     use crate::Preferences;
 
     #[test]
