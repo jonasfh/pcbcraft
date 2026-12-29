@@ -731,16 +731,39 @@ mod tests {
     }
 
     /// The #1799 library-tab note must not pick up Preferences Libraries tab wording (#1290).
-    const LIBRARY_TAB_CHANGESET: &str = ".changes/library-sources-in-library-tab.md";
+    const LIBRARY_TAB_SLUG: &str = "library-sources-in-library-tab";
     const LIBRARY_TAB_SUMMARY: &str = "Library sources move to a Sources page in the Library tab; the old Libraries page is removed.";
+
+    /// Resolves `.changes/<slug>.md`, or the same file under `.changes/released/*/` after a release.
+    fn find_changeset_file(root: &Path, slug: &str) -> Result<std::path::PathBuf, String> {
+        let name = format!("{slug}.md");
+        let unreleased = root.join(".changes").join(&name);
+        if unreleased.is_file() {
+            return Ok(unreleased);
+        }
+        let released_root = root.join(".changes/released");
+        if released_root.is_dir() {
+            if let Ok(entries) = std::fs::read_dir(&released_root) {
+                for entry in entries.flatten() {
+                    let path = entry.path().join(&name);
+                    if path.is_file() {
+                        return Ok(path);
+                    }
+                }
+            }
+        }
+        Err(format!(
+            "changeset {slug} not found at .changes/{slug}.md or .changes/released/*/{slug}.md"
+        ))
+    }
 
     #[test]
     fn library_tab_changeset_keeps_its_original_summary() -> Result<(), String> {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-        let path = root.join(LIBRARY_TAB_CHANGESET);
+        let path = find_changeset_file(&root, LIBRARY_TAB_SLUG)?;
         let text =
             std::fs::read_to_string(&path).map_err(|e| format!("read {}: {e}", path.display()))?;
-        let c = parse("library-sources-in-library-tab", &text)
+        let c = parse(LIBRARY_TAB_SLUG, &text)
             .map_err(|e| format!("parse library tab changeset: {e}"))?;
         if c.summary != LIBRARY_TAB_SUMMARY {
             return Err(format!(
