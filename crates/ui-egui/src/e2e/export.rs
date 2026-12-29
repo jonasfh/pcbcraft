@@ -628,8 +628,10 @@ fn a_newcomer_adds_a_test_point_for_an_uncovered_net() -> Result<(), String> {
         "the uncovered net is named in Properties"
     );
     let ids = super::support::controls_tall(&ctx, &mut app);
+    let add_pad_gate =
+        super::audit::fold_label(&t!("props.testpoint_add_pad.name", name = "I2C_SDA"));
     assert!(
-        ids.iter().any(|id| id.contains("Add pad on I2C_SDA")),
+        ids.iter().any(|id| id.contains(&add_pad_gate)),
         "the button says which net it adds a pad to: {ids:?}"
     );
     authoring::tests::tap(&ctx, &mut app, "Add pad")?;
