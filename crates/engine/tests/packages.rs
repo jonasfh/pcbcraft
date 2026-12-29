@@ -211,7 +211,11 @@ fn a_project_package_is_saved_validated_and_exported() -> Result<(), String> {
         .query("package.list", json!({}), None)
         .map_err(|e| e.to_string())?;
     let all = list["result"]["packages"].as_array().ok_or("packages")?;
-    assert_eq!(all.len(), 13, "bundled packages and the bad saved record");
+    assert_eq!(
+        all.len(),
+        14,
+        "bundled packages, the saved mine record, and the bad legacy record"
+    );
     assert!(
         all.iter()
             .any(|p| p["id"] == "fab_prototype" && p["source"] == "bundled"),
