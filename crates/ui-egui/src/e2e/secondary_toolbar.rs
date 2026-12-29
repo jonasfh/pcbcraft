@@ -34,6 +34,20 @@ fn paints_on_tool_strip(ctx: &egui::Context, app: &mut App, needle: &str) -> Res
     }))
 }
 
+/// Every line of text painted this frame, for failure messages.
+fn painted(ctx: &egui::Context, app: &mut App) -> String {
+    let output = frame(ctx, app, vec![], egui::Modifiers::NONE);
+    output
+        .shapes
+        .iter()
+        .filter_map(|s| match &s.shape {
+            egui::Shape::Text(t) => Some(t.galley.text().to_owned()),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join(" | ")
+}
+
 /// True when a tool bar control with `label` is painted and can be pressed.
 fn toolbar_control_enabled(
     ctx: &egui::Context,
