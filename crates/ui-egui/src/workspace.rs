@@ -498,7 +498,9 @@ impl App {
             .frame(frame)
             .exact_size(crate::theme::BAR_HEIGHT)
             .show(ui, |ui| {
-                if !on_3d {
+                if on_3d {
+                    self.view3d_controls(ui);
+                } else {
                     self.workspace().toolbar(self, ui);
                 }
             });
@@ -638,20 +640,6 @@ impl App {
                 });
             if angle_idx < NO_VIEW_PRESET && (angle_idx != was_angle || angle_preset_changed) {
                 self.view3d.set_view_angle(angle_idx);
-            }
-            // After the preset card so Tab walks upper left, then this row, then
-            // the 2D/3D card and viewport. The empty tool-bar panel reserves space.
-            if let Some(bar) = ctx
-                .memory(|m| m.area_rect(egui::Id::new("tool-bar")))
-                .filter(|r| r.is_positive())
-            {
-                egui::Area::new(egui::Id::new("board3d-layer-toolbar"))
-                    .pivot(egui::Align2::CENTER_TOP)
-                    .fixed_pos(bar.center_top())
-                    .order(egui::Order::Background)
-                    .show(ctx, |ui| {
-                        self.view3d_controls(ui);
-                    });
             }
         }
         let toggles = egui::Id::new("layout-view-toggles");
@@ -998,14 +986,13 @@ impl App {
                                 zoom_out = true;
                             }
                             ui.label(
-                                egui::RichText::new(format!(
+                                crate::fonts::caption(format!(
                                     "{}%",
                                     (self.view3d.fit_dist / self.view3d.dist.max(1.0) * 100.0)
                                         .round() as i32
                                 ))
-                                .size(12.0),
-                            )
-                            .on_hover_text(t!("board.footer.zoom_pct.tip"));
+                                .color(tokens.muted),
+                            );
                             if {
                                 let r = crate::icons::icon_button_named(
                                     ui,
