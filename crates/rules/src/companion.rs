@@ -185,15 +185,31 @@ fn net_matches_usb_data(name: &str) -> bool {
         && (u.contains("D+") || u.contains("D-") || u.contains("DM") || u.contains("DP"))
 }
 
-fn finding(project: &Project, code: &'static str, message: String, objects: Vec<Id>) -> Finding {
-    Finding {
+fn push_finding(
+    project: &Project,
+    out: &mut Vec<Finding>,
+    code: &'static str,
+    message: String,
+    objects: Vec<Id>,
+) {
+    // An override on the code itself wins. Otherwise the "Companion parts present"
+    // row covers every companion code. An unsourced power net is not a missing part.
+    let row = if code == "power_not_driven" || project.rule_severity.contains_key(code) {
+        code
+    } else {
+        "missing_companion"
+    };
+    if project.rule_disabled(row) {
+        return;
+    }
+    out.push(Finding {
         code,
-        severity: project.rule_severity(code, "warning"),
+        severity: project.rule_severity(row, "warning"),
         message,
         objects,
         hint: None,
         markers: FindingMarkers::default(),
-    }
+    });
 }
 
 fn path_has_resistor_in_range(
@@ -261,15 +277,16 @@ fn builtin_usb_series(project: &Project, graph: &SchematicGraph) -> Vec<Finding>
             .iter()
             .any(|target| path_has_resistor_in_range(project, graph, net.id, *target, 22.0, 33.0));
         if !ok {
-            out.push(finding(
+            push_finding(
                 project,
+                &mut out,
                 "missing_series_resistor",
                 format!(
                     "Add a 22 to 33 ohm resistor between the USB connector and the transceiver on net {}",
                     net.name
                 ),
                 vec![connector.id, net.id],
-            ));
+            );
         }
     }
     out
@@ -304,12 +321,13 @@ fn builtin_cc_pulldown(project: &Project, graph: &SchematicGraph) -> Vec<Finding
             }
         }
         if !ok {
-            out.push(finding(
+            push_finding(
                 project,
+                &mut out,
                 "missing_cc_pulldown",
                 format!("Add a 5.0 to 5.6 kohm resistor from {} to ground", net.name),
                 vec![net.id],
-            ));
+            );
         }
     }
     out
@@ -355,15 +373,16 @@ fn builtin_i2c_pullup(project: &Project, graph: &SchematicGraph) -> Vec<Finding>
         }
         let pullups = count_pullups_to_power(project, graph, net.id);
         if pullups != 1 {
-            out.push(finding(
+            push_finding(
                 project,
+                &mut out,
                 "missing_pullup",
                 format!(
                     "Add exactly one pull-up resistor from {} to a power net",
                     net.name
                 ),
                 vec![net.id],
-            ));
+            );
         }
     }
     out
@@ -424,15 +443,16 @@ fn builtin_can_termination(project: &Project, graph: &SchematicGraph) -> Vec<Fin
             continue;
         }
         if !termination_on_can_pair(project, graph, h.id, l.id) {
-            out.push(finding(
+            push_finding(
                 project,
+                &mut out,
                 "missing_bus_termination",
                 format!(
                     "Add a 110 to 130 ohm termination resistor between {} and {}",
                     h.name, l.name
                 ),
                 vec![h.id, l.id],
-            ));
+            );
         }
     }
     out
@@ -466,15 +486,16 @@ fn builtin_rs485_termination(project: &Project, graph: &SchematicGraph) -> Vec<F
             continue;
         }
         if !termination_on_can_pair(project, graph, a.id, b.id) {
-            out.push(finding(
+            push_finding(
                 project,
+                &mut out,
                 "missing_bus_termination",
                 format!(
                     "Add a 110 to 130 ohm termination resistor between {} and {}",
                     a.name, b.name
                 ),
                 vec![a.id, b.id],
-            ));
+            );
         }
     }
     out
@@ -502,15 +523,16 @@ fn builtin_relay_flyback(project: &Project, graph: &SchematicGraph) -> Vec<Findi
                 .is_some_and(|d| kind_matches(&d.kind, "diode"))
         });
         if !has_diode {
-            out.push(finding(
+            push_finding(
                 project,
+                &mut out,
                 "missing_flyback_diode",
                 format!(
                     "Add a flyback diode anti-parallel across the {} coil",
                     c.reference
                 ),
                 vec![c.id],
-            ));
+            );
         }
     }
     out
@@ -580,8 +602,9 @@ fn builtin_connector_tvs(project: &Project, graph: &SchematicGraph) -> Vec<Findi
             }
             let ok = protection_on_path_to_sink(project, graph, net, &["ic", "mcu"]);
             if !ok {
-                out.push(finding(
+                push_finding(
                     project,
+                    &mut out,
                     "missing_tvs",
                     format!(
                         "Add a TVS or protection diode on the path from {} toward the load on net {}",
@@ -589,7 +612,7 @@ fn builtin_connector_tvs(project: &Project, graph: &SchematicGraph) -> Vec<Findi
                         project.net_name(net)
                     ),
                     vec![c.id, net],
-                ));
+                );
             }
         }
     }
@@ -661,8 +684,9 @@ fn builtin_power_fuse(project: &Project, graph: &SchematicGraph) -> Vec<Finding>
                     continue;
                 }
                 if !fuse_before_regulator(project, graph, net, *reg_net) {
-                    out.push(finding(
+                    push_finding(
                         project,
+                        &mut out,
                         "missing_fuse",
                         format!(
                             "Add a fuse on the path from {} before the regulator on net {}",
@@ -670,7 +694,7 @@ fn builtin_power_fuse(project: &Project, graph: &SchematicGraph) -> Vec<Finding>
                             project.net_name(*reg_net)
                         ),
                         vec![c.id, *reg_id, net],
-                    ));
+                    );
                 }
             }
         }
@@ -704,8 +728,9 @@ fn builtin_decoupling(project: &Project, graph: &SchematicGraph) -> Vec<Finding>
                     .is_some_and(|cap| kind_matches(&cap.kind, "capacitor"))
             });
             if !has_cap {
-                out.push(finding(
+                push_finding(
                     project,
+                    &mut out,
                     "missing_decoupling",
                     format!(
                         "Add a decoupling capacitor from {} power pin to ground on net {}",
@@ -713,7 +738,7 @@ fn builtin_decoupling(project: &Project, graph: &SchematicGraph) -> Vec<Finding>
                         project.net_name(net)
                     ),
                     vec![c.id, net],
-                ));
+                );
             }
         }
     }
@@ -742,12 +767,13 @@ fn builtin_power_driven(project: &Project) -> Vec<Finding> {
                     })
             });
         if !driven {
-            out.push(finding(
+            push_finding(
                 project,
+                &mut out,
                 "power_not_driven",
                 format!("Power net {} has no obvious source", net.name),
                 vec![net.id],
-            ));
+            );
         }
     }
     out
@@ -813,19 +839,29 @@ pub fn companion_findings_for_rules(
                 }
             }
             if !satisfied {
-                out.push(finding(
+                push_finding(
                     project,
+                    &mut out,
                     code_static,
                     format!(
                         "Companion rule {} not satisfied on net {}",
                         rule.name, net.name
                     ),
                     vec![net.id],
-                ));
+                );
             }
         }
     }
     out
+}
+
+/// The companion rules stored on the project, evaluated on its schematic.
+pub(crate) fn project_rule_findings(project: &Project) -> Vec<Finding> {
+    companion_findings_for_rules(
+        project,
+        &project.companion_rules,
+        &schematic_net_graph(project),
+    )
 }
 
 /// Built-in interface companion checks plus any rules stored on the project.
@@ -1849,6 +1885,35 @@ mod tests {
                 .iter()
                 .any(|f| f.code == "missing_series_resistor")
         );
+        Ok(())
+    }
+
+    #[test]
+    fn the_companion_row_covers_the_family_and_one_code_can_still_differ() -> Result<(), String> {
+        let mut p = Project::default();
+        p.nets.extend([net(1, "SCL"), net(2, "VCC")]);
+        p.components.push(part(
+            10,
+            "U1",
+            "ic",
+            "IO",
+            vec![pin("1", Some(1), "open_emitter")],
+        ));
+        let pullup = |p: &Project| {
+            companion_findings(p)
+                .into_iter()
+                .find(|f| f.code == "missing_pullup")
+        };
+        assert!(pullup(&p).is_some(), "the net needs a pull-up");
+        p.rule_severity
+            .insert("missing_companion".into(), "info".into());
+        assert_eq!(pullup(&p).map(|f| f.severity).as_deref(), Some("info"));
+        p.rule_severity
+            .insert("missing_companion".into(), "off".into());
+        assert!(pullup(&p).is_none(), "the family row silences the finding");
+        p.rule_severity
+            .insert("missing_pullup".into(), "error".into());
+        assert_eq!(pullup(&p).map(|f| f.severity).as_deref(), Some("error"));
         Ok(())
     }
 }
