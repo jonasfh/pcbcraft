@@ -993,10 +993,9 @@ mod tests {
             japanese.missing_keys().is_empty(),
             "ja.txt defines every key, so nothing falls back"
         );
-        assert_eq!(
-            japanese.plural("cmp.count", 1),
-            japanese.plural("cmp.count", 7)
-        );
+        assert_eq!(plural_category("ja", 1), Category::Other);
+        assert_eq!(japanese.plural("cmp.count", 1), "1 部品");
+        assert_eq!(japanese.plural("cmp.count", 7), "7 部品");
     }
 
     #[test]
