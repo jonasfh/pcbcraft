@@ -120,6 +120,27 @@ fn tab_width(ui: &Ui, item: &TabItem<'_>, size: TabSize) -> f32 {
 pub type TabBarContextMenu<'a> =
     Option<&'a mut (dyn FnMut(usize) -> Vec<super::menu::Entry<usize>> + 'a)>;
 
+/// Tour anchors, context-menu pick slot, and optional right-click menu for one bar.
+pub struct TabBarExtras<'a> {
+    /// Per-tab tour anchor ids, when the bar is on a guided screen.
+    pub tour_anchors: Option<&'a [&'a str]>,
+    /// Set when the user picks a row from a tab context menu.
+    pub context_pick: &'a mut Option<usize>,
+    /// Builds menu rows for a right click on a tab.
+    pub context_menu: TabBarContextMenu<'a>,
+}
+
+impl<'a> TabBarExtras<'a> {
+    /// No tour anchors or context menu; only the pick slot callers must pass.
+    pub fn minimal(context_pick: &'a mut Option<usize>) -> Self {
+        Self {
+            tour_anchors: None,
+            context_pick,
+            context_menu: None,
+        }
+    }
+}
+
 /// A bar of tabs; `current` is the index of the active one.
 ///
 /// Why: every region with sub-views uses the same bar.
@@ -128,7 +149,7 @@ pub type TabBarContextMenu<'a> =
 /// - Returns the bar response; `changed()` is true when the active tab moves.
 /// - Arrow keys and Home/End move the active tab while it has focus. The nav bar
 ///   (`TabSize::Nav`) wraps at the ends. Other bars stop.
-/// - `tab_context` supplies [`menu::Entry`] rows for a right click on a tab when set.
+/// - `extras.context_menu` supplies [`menu::Entry`] rows for a right click on a tab when set.
 /// - A `current` past the last tab means none is active. Any press counts as a change.
 ///
 /// # Dependencies
@@ -143,9 +164,7 @@ pub fn tab_bar(
     current: &mut usize,
     tabs: &[TabItem<'_>],
     size: TabSize,
-    tour_anchors: Option<&[&str]>,
-    tab_context_pick: &mut Option<usize>,
-    mut tab_context: TabBarContextMenu<'_>,
+    mut extras: TabBarExtras<'_>,
 ) -> Response {
     let t = theme::tokens(ui.ctx());
     let count = tabs.len();
@@ -278,12 +297,12 @@ pub fn tab_bar(
             }
         }
         let response = response.on_hover_text(item.tip);
-        if let Some(build) = tab_context.as_mut()
+        if let Some(build) = extras.context_menu.as_mut()
             && let Some(ix) = super::menu::context(&response, "workbench-document-tab", || build(i))
         {
-            *tab_context_pick = Some(ix);
+            *extras.context_pick = Some(ix);
         }
-        if let Some(ids) = tour_anchors
+        if let Some(ids) = extras.tour_anchors
             && let Some(id) = ids.get(i)
         {
             crate::tour::anchor::anchor(ui, id, &response);
@@ -324,9 +343,16 @@ mod tests {
             let mut got = 0.0;
             frame(&ctx, vec![], |ui| {
                 let mut pick = None;
-                got = tab_bar(ui, "t", &mut cur, &items(), size, None, &mut pick, None)
-                    .rect
-                    .height();
+                got = tab_bar(
+                    ui,
+                    "t",
+                    &mut cur,
+                    &items(),
+                    size,
+                    TabBarExtras::minimal(&mut pick),
+                )
+                .rect
+                .height();
             });
             assert_eq!(got, h, "{size:?}");
         }
@@ -337,7 +363,6 @@ mod tests {
     fn arrow_keys_move_between_tabs() -> Result<(), String> {
         let ctx = context(true);
         let mut cur = 0usize;
-        let mut pick = None;
         let first = std::cell::Cell::new(None);
         let draw = |ui: &mut Ui, cur: &mut usize| {
             first.set(Some(tab_id(ui, "t", 0)));
@@ -348,9 +373,7 @@ mod tests {
                 cur,
                 &items(),
                 TabSize::Aside,
-                None,
-                &mut pick,
-                None,
+                TabBarExtras::minimal(&mut pick),
             );
         };
         frame(&ctx, vec![], |ui| draw(ui, &mut cur));
@@ -385,9 +408,7 @@ mod tests {
                 &mut cur,
                 &items(),
                 TabSize::Aside,
-                None,
-                &mut pick,
-                None,
+                TabBarExtras::minimal(&mut pick),
             );
         });
         let Some(update) = out.platform_output.accesskit_update else {

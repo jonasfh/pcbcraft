@@ -175,9 +175,7 @@ pub fn show_with_extra(
                     tab,
                     dialog.tabs,
                     TabSize::Aside,
-                    None,
-                    &mut pick,
-                    None,
+                    tab_bar::TabBarExtras::minimal(&mut pick),
                 );
                 ui.painter().hline(
                     row.x_range(),

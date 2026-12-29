@@ -5156,9 +5156,11 @@ impl App {
                     &mut current,
                     &items,
                     ui_kit::tab_bar::TabSize::Aside,
-                    Some(&region_refs),
-                    &mut pick,
-                    None,
+                    ui_kit::tab_bar::TabBarExtras {
+                        tour_anchors: Some(&region_refs),
+                        context_pick: &mut pick,
+                        context_menu: None,
+                    },
                 )
             })
             .inner;
@@ -7853,9 +7855,7 @@ impl App {
                 &mut index,
                 &items,
                 ui_kit::tab_bar::TabSize::Aside,
-                None,
-                &mut pick,
-                None,
+                ui_kit::tab_bar::TabBarExtras::minimal(&mut pick),
             );
             if response.changed() {
                 self.preferences.aside_lower_tab = index as _;

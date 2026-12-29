@@ -509,9 +509,7 @@ pub fn tabs(ui: &mut egui::Ui, state: &mut GalleryState) {
             &mut state.tab[0],
             &nav,
             TabSize::Nav,
-            None,
-            &mut pick,
-            None,
+            tab_bar::TabBarExtras::minimal(&mut pick),
         );
     });
     let aside = [
@@ -532,9 +530,7 @@ pub fn tabs(ui: &mut egui::Ui, state: &mut GalleryState) {
             &mut state.tab[1],
             &aside,
             TabSize::Aside,
-            None,
-            &mut pick,
-            None,
+            tab_bar::TabBarExtras::minimal(&mut pick),
         );
     });
     let sheet = [
@@ -556,9 +552,7 @@ pub fn tabs(ui: &mut egui::Ui, state: &mut GalleryState) {
             &mut state.tab[2],
             &sheet,
             TabSize::Sheet,
-            None,
-            &mut pick,
-            None,
+            tab_bar::TabBarExtras::minimal(&mut pick),
         );
     });
     if state.frames == 2 {

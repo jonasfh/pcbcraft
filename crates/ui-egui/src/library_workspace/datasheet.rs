@@ -977,9 +977,7 @@ impl App {
             &mut current,
             &items,
             crate::ui_kit::tab_bar::TabSize::Aside,
-            None,
-            &mut pick,
-            None,
+            crate::ui_kit::tab_bar::TabBarExtras::minimal(&mut pick),
         );
         if current != was
             && let Some(part_key) = open_keys.get(current)

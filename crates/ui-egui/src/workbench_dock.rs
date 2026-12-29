@@ -273,9 +273,11 @@ impl App {
                     &mut current,
                     &items,
                     TabSize::Nav,
-                    Some(&anchors),
-                    &mut close_ix,
-                    Some(&mut close_menu),
+                    tab_bar::TabBarExtras {
+                        tour_anchors: Some(&anchors),
+                        context_pick: &mut close_ix,
+                        context_menu: Some(&mut close_menu),
+                    },
                 );
             });
         if let Some(i) = close_ix

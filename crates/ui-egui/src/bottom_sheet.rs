@@ -152,7 +152,7 @@ impl App {
             button::{Size, icon_button},
             chip::BadgeKind,
             icons as kit_icons,
-            tab_bar::{TabItem, TabSize, tab_bar},
+            tab_bar::{TabBarExtras, TabItem, TabSize, tab_bar},
         };
         let tabs = self.workspace().bottom_tabs();
         let labels: Vec<(SheetTab, String, String)> = tabs
@@ -200,9 +200,11 @@ impl App {
                     &mut index,
                     &items,
                     TabSize::Sheet,
-                    Some(&region_refs),
-                    &mut pick,
-                    None,
+                    TabBarExtras {
+                        tour_anchors: Some(&region_refs),
+                        context_pick: &mut pick,
+                        context_menu: None,
+                    },
                 )
             })
             .inner

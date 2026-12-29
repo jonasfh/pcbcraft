@@ -16,7 +16,7 @@ use crate::theme;
 use crate::ui_kit::{
     button::{Size, primary_button, secondary_button},
     form_row::{FormWidth, form_row},
-    tab_bar::{TabItem, TabSize, tab_bar},
+    tab_bar::{TabBarExtras, TabItem, TabSize, tab_bar},
 };
 use library_dock::Card;
 use pcbcraft_library::sources::{PartResult, PartSource};
@@ -663,9 +663,7 @@ impl App {
                 &mut current,
                 &items,
                 TabSize::Aside,
-                None,
-                &mut pick,
-                None,
+                TabBarExtras::minimal(&mut pick),
             );
         });
         if current != was {
@@ -716,9 +714,7 @@ impl App {
                     &mut current,
                     &items,
                     TabSize::Aside,
-                    None,
-                    &mut pick,
-                    None,
+                    TabBarExtras::minimal(&mut pick),
                 );
                 let _ = r;
             });
@@ -876,9 +872,7 @@ impl App {
             &mut current,
             &items,
             TabSize::Aside,
-            None,
-            &mut pick,
-            None,
+            TabBarExtras::minimal(&mut pick),
         );
         if current != was {
             self.libws.page = pages[current].0;
