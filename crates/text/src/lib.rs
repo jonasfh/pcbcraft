@@ -500,11 +500,12 @@ thread_local! {
 }
 
 /// Remember the locale the `system` tag should follow. The browser entry point
-/// sets this from the navigator; stories may set it instead of environment
-/// variables. Stored per thread so parallel stories do not share a hint.
+/// sets this from the navigator; the desktop entry point sets it from the
+/// display language on Windows and macOS. Stories may set it instead of
+/// environment variables. Stored per thread so parallel stories do not share a hint.
 ///
 /// # Do not
-/// Call from production code except the browser entry point and tests.
+/// Call from production code except those entry points and tests.
 pub fn set_system_language_hint(locale: impl Into<String>) {
     SYSTEM_LANGUAGE_HINT.with(|slot| {
         *slot.borrow_mut() = Some(locale.into());
@@ -535,6 +536,16 @@ impl Drop for SystemLanguageHintGuard {
             *slot.borrow_mut() = self.previous.take();
         });
     }
+}
+
+/// Turn a platform locale answer into a hint for [`set_system_language_hint`].
+/// Empty and whitespace answers become `None` so callers can keep environment
+/// variables first when no display language is known.
+pub fn system_language_hint_from_platform(locale: Option<&str>) -> Option<String> {
+    locale
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+        .map(ToString::to_string)
 }
 
 /// Map a system locale such as `de_DE.UTF-8` or `de-DE` to a shipped tag, or `en`.
@@ -900,6 +911,133 @@ mod tests {
             spanish.missing_keys().is_empty(),
             "es.txt defines every key, so nothing falls back"
         );
+    }
+
+    #[test]
+    fn spanish_catalog_uses_informal_address() {
+        const BANNED: [&str; 59] = [
+            "usted",
+            "Usted",
+            "librer",
+            "palabre",
+            "puede pulsar",
+            "use una ",
+            "use el ",
+            "use la ",
+            "Desactívelo",
+            "Elija",
+            "Seleccione",
+            "Haga clic",
+            "Añada",
+            "Empiece",
+            "Pruébelo",
+            "póngale",
+            "cámbiese",
+            "Pulse",
+            "Escriba",
+            "Siga",
+            "Cambie",
+            "Arrastre",
+            "Quite",
+            "Déjelo",
+            "Marque",
+            "Mueva",
+            "Desmarque",
+            "Guarde",
+            "Vuelva",
+            "Busque",
+            "Copie",
+            "Descargue",
+            "Elimine",
+            "Conecte",
+            "Deslice",
+            "Acote",
+            "Configure",
+            "Termine",
+            "Revise",
+            "Edite",
+            "Pruebe",
+            "Use el",
+            "Use la",
+            "Use Corregir",
+            "Use Editar",
+            "Use Cargar",
+            "Ejecute",
+            "Borre",
+            "Lea",
+            "Introduzca",
+            "Inicie",
+            "Suba",
+            "Asigne",
+            "Apague",
+            "enderécelo",
+            "suéltelo",
+            "añádalo",
+            "Reanude",
+            "Reinicie",
+        ];
+        // Words that are formal wherever they appear, matched whole so that
+        // "apliques" still passes.
+        const WORD_BANNED: [&str; 3] = ["silencie", "aplique", "ábralo"];
+        const PHRASE_BANNED: [&str; 23] = [
+            "el arrastra",
+            " o arrastra ahora",
+            " o cree ",
+            " o ajuste el ",
+            " que escribió",
+            " que comprobó",
+            " lo dejó",
+            " no la ve,",
+            " que abrió:",
+            " que puede colocar",
+            " que necesita van",
+            " que inicie la",
+            "use exportar",
+            "nombre primero",
+            "puede arrastrar",
+            "pueda nombrar",
+            "esté listo",
+            "dónde está en este",
+            "lo pida.",
+            "donde añade una",
+            "en cuanto pulsa ",
+            "su propia clave",
+            "con su clave",
+        ];
+        for (key, value) in parse(SPANISH_ES).0 {
+            let lower = value.to_lowercase();
+            for word in lower.split(|c: char| !c.is_alphabetic()) {
+                assert!(
+                    !WORD_BANNED.contains(&word),
+                    "es.txt key {key} still uses formal Spanish ({word})"
+                );
+            }
+            for token in BANNED {
+                // The shortcut label "Middle-drag" is the noun "arrastre".
+                if token == "Arrastre" && key == "shortcut.keys.middle_drag" {
+                    continue;
+                }
+                let hit = if token == "librer" || token == "palabre" {
+                    lower.contains(token)
+                } else if token.chars().next().is_some_and(|c| c.is_uppercase()) {
+                    value.contains(token)
+                } else {
+                    lower.contains(token)
+                };
+                assert!(!hit, "es.txt key {key} still uses formal Spanish ({token})");
+            }
+            for phrase in PHRASE_BANNED {
+                let hit = if phrase == " no la ve," {
+                    value.contains(phrase)
+                } else {
+                    lower.contains(phrase)
+                };
+                assert!(
+                    !hit,
+                    "es.txt key {key} still uses formal Spanish ({phrase})"
+                );
+            }
+        }
     }
 
     #[test]
@@ -1734,7 +1872,11 @@ mod area_tests {
     #[test]
     fn every_key_used_by_rules_exists() -> Result<(), String> {
         keys_exist(&[
-            ("lib.rs", "rules_tab"),
+            ("analyze/rules.rs", "analyze_rule_sets_center"),
+            ("analyze/rules.rs", "analyze_rule_sets_properties"),
+            ("analyze/rules.rs", "board_areas_section"),
+            ("rules_fab.rs", "fab_rules_section"),
+            ("rules_fab.rs", "class_pair_section"),
             ("lib.rs", "param_help"),
             ("lib.rs", "field_help"),
         ])
@@ -1765,6 +1907,36 @@ mod area_tests {
             ("lib.rs", "shortcut_rows"),
             ("lib.rs", "command_tip"),
         ])
+    }
+
+    #[test]
+    fn build_report_docs_name_en_json_not_en_txt() -> Result<(), String> {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../CONTRIBUTING.md");
+        let text =
+            std::fs::read_to_string(&path).map_err(|e| format!("read CONTRIBUTING.md: {e}"))?;
+        if !text.contains("crates/text/strings/en.json") || !text.contains("not `en.txt`") {
+            return Err(
+                "CONTRIBUTING build report should name en.json and warn against en.txt".to_string(),
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn review_follow_ups_name_about_and_rules_done_destinations() -> Result<(), String> {
+        let about = lookup("about.close.tip", &[]);
+        if !about.contains("About window") || !about.contains("design") {
+            return Err(format!(
+                "about.close.tip should name the About window and the design: {about}"
+            ));
+        }
+        let done = lookup("rules.dialog.done.tip", &[]);
+        if !done.contains("design") {
+            return Err(format!(
+                "rules.dialog.done.tip should say where return goes: {done}"
+            ));
+        }
+        Ok(())
     }
 
     #[test]

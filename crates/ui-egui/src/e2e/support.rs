@@ -163,18 +163,15 @@ pub(crate) fn painted_text_at(
     Ok(None)
 }
 
-/// Center of the leftmost on-screen text shape whose label is exactly `word`.
-///
-/// Contract: crates/ui-egui/src/e2e/support.rs
-pub(crate) fn leftmost_painted_text_center(
-    ctx: &egui::Context,
-    app: &mut App,
-    word: &str,
-) -> Result<Option<egui::Pos2>, String> {
-    leftmost_painted_text_center_filtered(ctx, app, word, |_| true)
+/// The egui area of an open modal dialog registered with `dialog::show`.
+pub(crate) fn dialog_area_rect(ctx: &egui::Context, id: &str) -> Option<egui::Rect> {
+    ctx.memory(|m| m.area_rect(egui::Id::new(("pcbcraft-dialog", id))))
 }
 
-/// Like [`leftmost_painted_text_center`], but only shapes whose centre passes `keep`.
+/// Center of the leftmost on-screen text shape whose label is exactly `word`
+/// and whose centre passes `keep`.
+///
+/// Contract: crates/ui-egui/src/e2e/support.rs
 pub(crate) fn leftmost_painted_text_center_filtered(
     ctx: &egui::Context,
     app: &mut App,
@@ -200,6 +197,22 @@ pub(crate) fn leftmost_painted_text_center_filtered(
         }
     }
     Ok(best.map(|(_, center)| center))
+}
+
+/// Like [`leftmost_painted_text_center_filtered`], but `keep` requires the
+/// centre to lie inside `dialog_id`.
+pub(crate) fn leftmost_painted_text_center_in_dialog(
+    ctx: &egui::Context,
+    app: &mut App,
+    word: &str,
+    dialog_id: &str,
+) -> Result<Option<egui::Pos2>, String> {
+    for _ in 0..2 {
+        frame(ctx, app, vec![], egui::Modifiers::NONE);
+    }
+    let area = dialog_area_rect(ctx, dialog_id)
+        .ok_or_else(|| format!("the {dialog_id} dialog is not open"))?;
+    leftmost_painted_text_center_filtered(ctx, app, word, |c| area.contains(c))
 }
 
 /// Screen position of the library footprint quality badge when its label is
@@ -315,6 +328,52 @@ pub(crate) fn scrolled_to_left(
     needle: &str,
 ) -> Result<bool, String> {
     scrolled_to_at(ctx, app, needle, left_aside() / 2.0)
+}
+
+/// Scroll the library dock until `button_id` can be tapped.
+///
+/// Painted card titles can appear in the accessibility walk before the row
+/// button is on screen, so this scrolls on the gate id, not on visible text.
+pub(crate) fn tap_id_in_left_dock(
+    ctx: &egui::Context,
+    app: &mut App,
+    button_id: &str,
+    scroll_label: &str,
+) -> Result<(), String> {
+    let _tall = TallScope::enter();
+    if scroll_left_dock_until_on_screen(ctx, app, button_id)? {
+        return tap_id(ctx, app, button_id);
+    }
+    Err(format!("{scroll_label} never scrolled into view"))
+}
+
+fn scroll_left_dock_until_on_screen(
+    ctx: &egui::Context,
+    app: &mut App,
+    button_id: &str,
+) -> Result<bool, String> {
+    let x = left_aside() / 2.0;
+    let lanes = [(x, 500.0), (x, 300.0), (x, 700.0), (x, 880.0)];
+    for step in 0..300 {
+        if on_screen(ctx, app, button_id) {
+            return Ok(true);
+        }
+        let (lane_x, lane_y) = lanes[step % lanes.len()];
+        let direction = if step < 150 { -60.0 } else { 60.0 };
+        let wheel = egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, direction),
+            phase: egui::TouchPhase::Move,
+            modifiers: egui::Modifiers::NONE,
+        };
+        frame(
+            ctx,
+            app,
+            vec![egui::Event::PointerMoved(egui::pos2(lane_x, lane_y)), wheel],
+            egui::Modifiers::NONE,
+        );
+    }
+    Ok(on_screen(ctx, app, button_id))
 }
 
 /// Scroll one panel until `needle` matches a visible label exactly.
@@ -481,6 +540,23 @@ pub(crate) fn frame(
     // This input test has no GPU renderer; intentionally discard texture uploads.
     output.textures_delta.clear();
     output
+}
+
+/// Stop the board canvas from auto-fitting so a test can keep a chosen zoom and pan.
+pub(crate) fn pin_board_view(app: &mut App, ctx: &egui::Context) {
+    app.needs_fit = false;
+    let fit_key = egui::Id::new(("auto-fit", true));
+    let rect = app.canvas_rect;
+    ctx.data_mut(|d| {
+        if rect.width() > 40.0 && rect.height() > 40.0 {
+            d.insert_temp(
+                fit_key,
+                (rect.width().round() as i32, rect.height().round() as i32),
+            );
+        } else {
+            d.remove_temp::<(i32, i32)>(fit_key);
+        }
+    });
 }
 
 /// One frame at an explicit window size. [`frame`] keeps 1440 by 940 unless
@@ -850,7 +926,10 @@ pub(crate) fn tap_strip(ctx: &egui::Context, app: &mut App, id: &str) -> Result<
             "tool-arc" => "Arc",
             "tool-circle" => "Circle",
             "tool-outline" => "Outline",
+            "tool-dimension" => "Dimension",
+            "tool-part-table" => "Part table",
             "tool-words" => "Text",
+            "tool-draw" => "Draw",
             "tool-draw-shape" => "Draw shape",
             "tool-cutout" => "Cutout",
             "tool-hole" => "Mounting hole",
@@ -874,10 +953,25 @@ pub(crate) fn tap_strip(ctx: &egui::Context, app: &mut App, id: &str) -> Result<
             | "icon:tool-port"
             | "icon:tool-probe"
             | "icon:tool-pad"
+            | "icon:tool-part-table"
     );
     if in_add_menu && app.tab == Tab::Schematic {
         // The schematic keeps these under the Add menu, opened by its button.
         tap_strip(ctx, app, "icon:tool-add")?;
+        frame(ctx, app, vec![], egui::Modifiers::NONE);
+        return authoring::tests::tap(ctx, app, &label);
+    }
+    let in_draw_menu = matches!(
+        id,
+        "icon:tool-line"
+            | "icon:tool-box"
+            | "icon:tool-circle"
+            | "icon:tool-arc"
+            | "icon:tool-outline"
+            | "icon:tool-dimension"
+    );
+    if in_draw_menu && app.tab == Tab::Schematic {
+        tap_strip(ctx, app, "icon:tool-draw")?;
         frame(ctx, app, vec![], egui::Modifiers::NONE);
         return authoring::tests::tap(ctx, app, &label);
     }
@@ -1380,36 +1474,7 @@ pub(crate) fn tap_left(ctx: &egui::Context, app: &mut App, label: &str) -> Resul
     Ok(())
 }
 
-/// A settings folder no other test can see: unique per process, tag and call.
-///
-/// Recents, library sources and saved conversations all live below the
-/// folder a session carries, so a story that needs them gets its own and
-/// nothing leaks between tests or into the real configuration folder.
-pub(crate) fn private_config(
-    tag: &str,
-) -> Result<(pcbcraft_engine::user_config::UserConfig, std::path::PathBuf), String> {
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    let folder = std::env::temp_dir().join(format!(
-        "pcbcraft-config-{}-{}-{tag}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
-    Ok((
-        pcbcraft_engine::user_config::UserConfig::in_folder(&folder),
-        folder,
-    ))
-}
-
-/// An empty session that keeps its settings in `config`.
-pub(crate) fn session_with(
-    config: &pcbcraft_engine::user_config::UserConfig,
-) -> pcbcraft_mcp::SharedSession {
-    let mut session = pcbcraft_engine::Session::default();
-    session.config = config.clone();
-    pcbcraft_mcp::shared(session)
-}
+pub(crate) use crate::e2e_session::{private_config, session_with};
 
 /// Draw frames until the collection browser has finished reading its folders
 /// on its worker thread: the catalog and the source list are both in, nothing

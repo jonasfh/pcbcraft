@@ -2920,8 +2920,8 @@ pub fn legacy_output_kind_to_artifact(job_kind: &str) -> Option<(&'static str, &
         "bom" => ("bom", "bom.csv"),
         "placement" => ("placement", "placement.txt"),
         "drill_chart" => ("drill_map", "board-drill-tools.csv"),
-        "pdf" => ("fab_drawing", "board.pdf"),
-        "svg" => ("raster_image", "board.svg"),
+        "pdf" => ("package", "board.pdf"),
+        "svg" => ("package", "board.svg"),
         "odb" => ("package", "board.odb.zip"),
         "ipc2581" => ("package", "board.xml"),
         "netlist" => ("package", "pcb-netlist.net"),
@@ -6418,18 +6418,37 @@ impl Project {
     }
     /// True when a finding of `code` naming `objects` falls inside one of
     /// that code's rectangular regions: every named object must have a
-    /// position and all of them must sit inside the same rectangle.
+    /// position and all of them must sit inside the same rectangle. A net
+    /// counts when every track midpoint on it sits in the rectangle.
     pub fn rule_region_excluded(&self, code: &str, objects: &[Id]) -> bool {
         let Some(regions) = self.rule_regions.get(code) else {
             return false;
         };
         !objects.is_empty()
-            && regions.iter().any(|r| {
-                objects.iter().all(|o| {
-                    self.object_position(*o).is_some_and(|p| {
-                        p.x >= r.x && p.x <= r.x + r.width && p.y >= r.y && p.y <= r.y + r.height
-                    })
-                })
+            && regions
+                .iter()
+                .any(|r| objects.iter().all(|o| self.object_in_rule_region(*o, r)))
+    }
+    fn object_in_rule_region(&self, id: Id, region: &RuleRegion) -> bool {
+        let inside = |p: Point| {
+            p.x >= region.x
+                && p.x <= region.x + region.width
+                && p.y >= region.y
+                && p.y <= region.y + region.height
+        };
+        if let Some(p) = self.object_position(id) {
+            return inside(p);
+        }
+        if !self.nets.iter().any(|n| n.id == id) {
+            return false;
+        }
+        let tracks: Vec<&Track> = self.board.tracks.iter().filter(|t| t.net == id).collect();
+        !tracks.is_empty()
+            && tracks.iter().all(|t| {
+                inside(Point::new(
+                    (t.start.x + t.end.x) / 2.0,
+                    (t.start.y + t.end.y) / 2.0,
+                ))
             })
     }
     /// Where a datum sits now: the centre of its hole when tied to one that
@@ -8493,6 +8512,38 @@ mod artifact_tests {
         assert_eq!(project.artifacts[0].job.as_deref(), Some("fab"));
         assert_eq!(project.artifacts[1].kind, "bom");
         assert_eq!(project.artifacts[1].name, "fab bom");
+        project.validate()?;
+        Ok(())
+    }
+
+    #[test]
+    fn migrate_svg_job_kind_uses_package_not_raster_image() -> Result<(), String> {
+        let mut project = Project::default();
+        project.output_jobs.push(OutputJob {
+            name: "look".into(),
+            kinds: vec!["svg".into()],
+        });
+        let mut next = 50_u64;
+        project.migrate_output_jobs_to_artifacts(&mut next)?;
+        assert_eq!(project.artifacts.len(), 1);
+        assert_eq!(project.artifacts[0].kind, "package");
+        assert_eq!(project.artifacts[0].path, "board.svg");
+        project.validate()?;
+        Ok(())
+    }
+
+    #[test]
+    fn migrate_pdf_job_kind_uses_package_not_fab_drawing() -> Result<(), String> {
+        let mut project = Project::default();
+        project.output_jobs.push(OutputJob {
+            name: "look".into(),
+            kinds: vec!["pdf".into()],
+        });
+        let mut next = 50_u64;
+        project.migrate_output_jobs_to_artifacts(&mut next)?;
+        assert_eq!(project.artifacts.len(), 1);
+        assert_eq!(project.artifacts[0].kind, "package");
+        assert_eq!(project.artifacts[0].path, "board.pdf");
         project.validate()?;
         Ok(())
     }

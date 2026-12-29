@@ -1,5 +1,5 @@
 //! Searches built-in, project, installed and online parts. Shows a card per part.
-//! Connector series and the resistor and capacitor generators are entries of the same list;
+//! Connector series and the resistor, capacitor, inductor and timing part generators are entries of the same list;
 //! choosing one opens its form under the row.
 //!
 //! # Rules
@@ -20,10 +20,13 @@ use crate::library_dock_part::BuiltinPartRow;
 use crate::library_dock_series::SeriesRow;
 use crate::library_workspace::Active;
 use crate::targets::TapLink;
+use pcbcraft_library::BipolarPolarity;
+use pcbcraft_library::header_generator::HeaderConnectorKind;
 use pcbcraft_library::led_tvs_generator::LedTvsKind;
 use pcbcraft_library::passive_series::PassiveKind;
 use pcbcraft_library::polarized_capacitor_generator::PolarCapKind;
 use pcbcraft_library::sources::PartResult;
+use pcbcraft_library::timing_generator::TimingKind;
 use pcbcraft_library::{FootprintDefinition, SymbolDefinition};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::mpsc::{Receiver, channel};
@@ -133,6 +136,14 @@ pub(crate) struct Dock {
     pub(crate) series: crate::library_dock_series::SeriesState,
     /// The resistor or capacitor generator being configured, if any.
     pub(crate) passive: crate::library_dock_passive::PassiveState,
+    /// The crystal or oscillator generator being configured, if any.
+    pub(crate) timing: crate::library_dock_timing::TimingState,
+    /// The chip inductor generator being configured, if any.
+    pub(crate) inductor: crate::library_dock_inductor::InductorState,
+    /// The NPN or PNP generator being configured, if any.
+    pub(crate) bipolar: crate::library_dock_bipolar::BipolarState,
+    /// The pin header or socket generator being configured, if any.
+    pub(crate) header: crate::library_dock_header::HeaderState,
     /// Electrolytic or tantalum generator being configured, if any.
     pub(crate) polar_cap: crate::library_dock_polar_cap::PolarCapState,
     /// The cited built-in part being configured, if any.
@@ -164,6 +175,8 @@ pub(crate) struct Dock {
     thumb_theme: [Color32; 3],
     /// The card being dragged toward the drawing.
     dragged: Option<Card>,
+    /// Pointer position in world millimetres when the drag started, for angle snap.
+    dragged_from: Option<Point>,
     pending: Option<Pending>,
     pub(super) online_update: crate::library_online_update::OnlineUpdateState,
 }
@@ -243,6 +256,10 @@ impl Default for Dock {
             tag: None,
             series: Default::default(),
             passive: Default::default(),
+            timing: Default::default(),
+            inductor: Default::default(),
+            bipolar: Default::default(),
+            header: Default::default(),
             polar_cap: Default::default(),
             builtin_part: Default::default(),
             led_tvs: Default::default(),
@@ -264,6 +281,7 @@ impl Default for Dock {
             thumbs: BTreeMap::new(),
             thumb_theme: [Color32::TRANSPARENT; 3],
             dragged: None,
+            dragged_from: None,
             pending: None,
             online_update: Default::default(),
         }
@@ -279,6 +297,11 @@ impl Dock {
     /// The library card being dragged toward the canvas, if any.
     pub(crate) fn dragged_card(&self) -> Option<&Card> {
         self.dragged.as_ref()
+    }
+
+    /// World position where the current library drag began, for angle snap.
+    pub(crate) fn dragged_from(&self) -> Option<Point> {
+        self.dragged_from
     }
 }
 
@@ -312,12 +335,22 @@ impl Card {
     }
 }
 
+/// A built-in generator row in the library list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum DockGenerator {
+    Passive(PassiveKind),
+    Bipolar(BipolarPolarity),
+}
+
 /// One entry of the dock's list. A series or a generator has no part until its form is filled in.
 #[derive(Clone)]
 enum Entry {
     Part(Card),
     Series(SeriesRow),
-    Generator(PassiveKind),
+    Generator(DockGenerator),
+    TimingGenerator(TimingKind),
+    InductorGenerator,
+    HeaderGenerator(HeaderConnectorKind),
     PolarCapGenerator(PolarCapKind),
     BuiltinPart(BuiltinPartRow),
     LedTvsGenerator(LedTvsKind),
@@ -331,8 +364,23 @@ impl Entry {
         match self {
             Entry::Part(card) => card.key(),
             Entry::Series(row) => format!("series/{}", row.id),
-            Entry::Generator(PassiveKind::Resistor) => "generator/resistor".into(),
-            Entry::Generator(PassiveKind::Capacitor) => "generator/capacitor".into(),
+            Entry::Generator(DockGenerator::Passive(PassiveKind::Resistor)) => {
+                "generator/resistor".into()
+            }
+            Entry::Generator(DockGenerator::Passive(PassiveKind::Capacitor)) => {
+                "generator/capacitor".into()
+            }
+            Entry::Generator(DockGenerator::Bipolar(BipolarPolarity::Npn)) => {
+                "generator/npn".into()
+            }
+            Entry::Generator(DockGenerator::Bipolar(BipolarPolarity::Pnp)) => {
+                "generator/pnp".into()
+            }
+            Entry::TimingGenerator(TimingKind::Crystal) => "generator/crystal".into(),
+            Entry::TimingGenerator(TimingKind::Oscillator) => "generator/oscillator".into(),
+            Entry::InductorGenerator => "generator/inductor".into(),
+            Entry::HeaderGenerator(HeaderConnectorKind::PinHeader) => "generator/pin_header".into(),
+            Entry::HeaderGenerator(HeaderConnectorKind::Socket) => "generator/socket".into(),
             Entry::PolarCapGenerator(PolarCapKind::Electrolytic) => "generator/electrolytic".into(),
             Entry::PolarCapGenerator(PolarCapKind::Tantalum) => "generator/tantalum".into(),
             Entry::BuiltinPart(row) => format!("builtin-part/{}", row.id),
@@ -348,6 +396,9 @@ impl Entry {
             Entry::Part(card) => card_has_footprint(card),
             Entry::Series(_)
             | Entry::Generator(_)
+            | Entry::TimingGenerator(_)
+            | Entry::InductorGenerator
+            | Entry::HeaderGenerator(_)
             | Entry::PolarCapGenerator(_)
             | Entry::BuiltinPart(_)
             | Entry::LedTvsGenerator(_)
@@ -382,8 +433,53 @@ fn ranked(query: &str, cards: Vec<Entry>) -> Vec<Entry> {
                 },
                 None,
             ),
-            Entry::Generator(kind) => {
-                let name = generator_words(*kind).0;
+            Entry::Generator(generator) => {
+                let name = generator_words(*generator).0;
+                found_for(
+                    &CardFacts {
+                        source: ListingSource::Generated,
+                        source_id: "generator",
+                        source_ref: &name,
+                        mpn: &name,
+                        manufacturer: "",
+                        description: "",
+                        package: "",
+                    },
+                    None,
+                )
+            }
+            Entry::TimingGenerator(kind) => {
+                let (name, _, summary, _) = timing_words(*kind);
+                found_for(
+                    &CardFacts {
+                        source: ListingSource::Generated,
+                        source_id: "generator",
+                        source_ref: &name,
+                        mpn: &name,
+                        manufacturer: "",
+                        description: &summary,
+                        package: "",
+                    },
+                    None,
+                )
+            }
+            Entry::InductorGenerator => {
+                let name = t!("library.dock.inductor.row");
+                found_for(
+                    &CardFacts {
+                        source: ListingSource::Generated,
+                        source_id: "generator",
+                        source_ref: &name,
+                        mpn: &name,
+                        manufacturer: "",
+                        description: "",
+                        package: "",
+                    },
+                    None,
+                )
+            }
+            Entry::HeaderGenerator(kind) => {
+                let name = crate::library_dock_header::header_words(*kind).0;
                 found_for(
                     &CardFacts {
                         source: ListingSource::Generated,
@@ -425,7 +521,7 @@ fn ranked(query: &str, cards: Vec<Entry>) -> Vec<Entry> {
                 None,
             ),
             Entry::LedTvsGenerator(kind) => {
-                let (name, ..) = led_tvs_words(*kind);
+                let (name, _, summary, _) = led_tvs_words(*kind);
                 found_for(
                     &CardFacts {
                         source: ListingSource::Generated,
@@ -433,7 +529,7 @@ fn ranked(query: &str, cards: Vec<Entry>) -> Vec<Entry> {
                         source_ref: &name,
                         mpn: &name,
                         manufacturer: "",
-                        description: "",
+                        description: &summary,
                         package: "",
                     },
                     None,
@@ -639,19 +735,55 @@ fn star_button(ui: &mut egui::Ui, rect: Rect, starred: bool) -> bool {
 }
 
 /// A generator's name, tooltip, description and picture.
-fn generator_words(kind: PassiveKind) -> (String, String, String, &'static str) {
-    match kind {
-        PassiveKind::Resistor => (
+fn generator_words(generator: DockGenerator) -> (String, String, String, &'static str) {
+    match generator {
+        DockGenerator::Passive(PassiveKind::Resistor) => (
             t!("library.dock.passive.resistor.row"),
             t!("library.dock.passive.resistor.row.tip"),
             t!("library.dock.passive.resistor.summary"),
             "omega",
         ),
-        PassiveKind::Capacitor => (
+        DockGenerator::Passive(PassiveKind::Capacitor) => (
             t!("library.dock.passive.capacitor.row"),
             t!("library.dock.passive.capacitor.row.tip"),
             t!("library.dock.passive.capacitor.summary"),
             "omega",
+        ),
+        DockGenerator::Bipolar(BipolarPolarity::Npn) => (
+            t!("library.dock.bipolar.npn.row"),
+            t!("library.dock.bipolar.npn.row.tip"),
+            t!("library.dock.bipolar.npn.summary"),
+            "omega",
+        ),
+        DockGenerator::Bipolar(BipolarPolarity::Pnp) => (
+            t!("library.dock.bipolar.pnp.row"),
+            t!("library.dock.bipolar.pnp.row.tip"),
+            t!("library.dock.bipolar.pnp.summary"),
+            "omega",
+        ),
+    }
+}
+
+fn generator_is_open(dock: &Dock, generator: DockGenerator) -> bool {
+    match generator {
+        DockGenerator::Passive(k) => dock.passive.is_open(k),
+        DockGenerator::Bipolar(p) => dock.bipolar.is_open(p),
+    }
+}
+
+fn timing_words(kind: TimingKind) -> (String, String, String, &'static str) {
+    match kind {
+        TimingKind::Crystal => (
+            t!("library.dock.timing.crystal.row"),
+            t!("library.dock.timing.crystal.row.tip"),
+            t!("library.dock.timing.crystal.summary"),
+            "clock",
+        ),
+        TimingKind::Oscillator => (
+            t!("library.dock.timing.osc.row"),
+            t!("library.dock.timing.osc.row.tip"),
+            t!("library.dock.timing.osc.summary"),
+            "clock",
         ),
     }
 }
@@ -703,6 +835,19 @@ fn category_name(source: &str, text: &str) -> String {
         .ok()
         .and_then(|v| v.as_str().map(str::to_owned))
         .unwrap_or_default()
+}
+
+/// How many schematic parts already carry this library symbol by name.
+fn symbol_use_count(project: &pcbcraft_doc::Project, name: &str) -> usize {
+    project
+        .components
+        .iter()
+        .filter(|c| {
+            c.library_symbol
+                .as_ref()
+                .is_some_and(|s| s.definition.name == name)
+        })
+        .count()
 }
 
 impl App {
@@ -871,7 +1016,10 @@ impl App {
         // before and after it are laid out separately.
         let open = cards.iter().position(|e| match e {
             Entry::Series(row) => self.dock.series.is_open(&row.id),
-            Entry::Generator(kind) => self.dock.passive.is_open(*kind),
+            Entry::Generator(generator) => generator_is_open(&self.dock, *generator),
+            Entry::TimingGenerator(kind) => self.dock.timing.is_open(*kind),
+            Entry::InductorGenerator => self.dock.inductor.is_open(),
+            Entry::HeaderGenerator(kind) => self.dock.header.is_open(*kind),
             Entry::PolarCapGenerator(kind) => self.dock.polar_cap.is_open(*kind),
             Entry::BuiltinPart(row) => self.dock.builtin_part.is_open(&row.id),
             Entry::LedTvsGenerator(kind) => self.dock.led_tvs.is_open(*kind),
@@ -886,7 +1034,15 @@ impl App {
             ui.spacing_mut().item_spacing.y = 4.0;
             match entry {
                 Entry::Series(row) => self.dock_series_panel(ui, &row.id),
-                Entry::Generator(kind) => self.dock_passive_panel(ui, *kind),
+                Entry::Generator(DockGenerator::Passive(kind)) => {
+                    self.dock_passive_panel(ui, *kind);
+                }
+                Entry::Generator(DockGenerator::Bipolar(polarity)) => {
+                    self.dock_bipolar_panel(ui, *polarity);
+                }
+                Entry::TimingGenerator(kind) => self.dock_timing_panel(ui, *kind),
+                Entry::InductorGenerator => self.dock_inductor_panel(ui),
+                Entry::HeaderGenerator(kind) => self.dock_header_panel(ui, *kind),
                 Entry::PolarCapGenerator(kind) => self.dock_polar_cap_panel(ui, *kind),
                 Entry::BuiltinPart(row) => self.dock_builtin_part_panel(ui, &row.id),
                 Entry::LedTvsGenerator(kind) => self.dock_led_tvs_panel(ui, *kind),
@@ -1037,7 +1193,25 @@ impl App {
             cards.extend(
                 self.dock_passive_wanted(query)
                     .into_iter()
-                    .map(Entry::Generator),
+                    .map(|k| Entry::Generator(DockGenerator::Passive(k))),
+            );
+            cards.extend(
+                self.dock_bipolar_wanted(query)
+                    .into_iter()
+                    .map(|p| Entry::Generator(DockGenerator::Bipolar(p))),
+            );
+            if self.dock_inductor_wanted(query) {
+                cards.push(Entry::InductorGenerator);
+            }
+            cards.extend(
+                self.dock_timing_wanted(query)
+                    .into_iter()
+                    .map(Entry::TimingGenerator),
+            );
+            cards.extend(
+                self.dock_header_wanted(query)
+                    .into_iter()
+                    .map(Entry::HeaderGenerator),
             );
             cards.extend(
                 self.dock_polar_cap_wanted(query)
@@ -1071,7 +1245,7 @@ impl App {
                 cards.push(Entry::Part(Card::Installed(item.clone())));
             }
         }
-        if !self.dock.hide_online && self.dock.tag.is_none() {
+        if self.dock.tag.is_none() {
             for (part, credit) in self.online_parts(ui) {
                 cards.push(Entry::Part(Card::Online(Box::new(part), credit)));
             }
@@ -1497,6 +1671,9 @@ impl App {
                 Entry::Part(card) => self.dock_card(ui, card),
                 Entry::Series(_)
                 | Entry::Generator(_)
+                | Entry::TimingGenerator(_)
+                | Entry::InductorGenerator
+                | Entry::HeaderGenerator(_)
                 | Entry::PolarCapGenerator(_)
                 | Entry::BuiltinPart(_)
                 | Entry::LedTvsGenerator(_)
@@ -1524,8 +1701,8 @@ impl App {
                 "plug",
                 self.dock.series.is_open(&row.id),
             ),
-            Entry::Generator(kind) => {
-                let (name, tip, summary, icon) = generator_words(*kind);
+            Entry::Generator(generator) => {
+                let (name, tip, summary, icon) = generator_words(*generator);
                 (
                     name.clone(),
                     tip,
@@ -1534,7 +1711,43 @@ impl App {
                     t!("library.dock.note.built_in"),
                     String::new(),
                     icon,
-                    self.dock.passive.is_open(*kind),
+                    generator_is_open(&self.dock, *generator),
+                )
+            }
+            Entry::TimingGenerator(kind) => {
+                let (name, tip, summary, icon) = timing_words(*kind);
+                (
+                    name.clone(),
+                    tip,
+                    name,
+                    summary,
+                    t!("library.dock.note.built_in"),
+                    String::new(),
+                    icon,
+                    self.dock.timing.is_open(*kind),
+                )
+            }
+            Entry::InductorGenerator => (
+                t!("library.dock.inductor.row"),
+                t!("library.dock.inductor.row.tip"),
+                t!("library.dock.inductor.row"),
+                t!("library.dock.inductor.summary"),
+                t!("library.dock.note.built_in"),
+                String::new(),
+                "omega",
+                self.dock.inductor.is_open(),
+            ),
+            Entry::HeaderGenerator(kind) => {
+                let (name, tip, summary, icon) = crate::library_dock_header::header_words(*kind);
+                (
+                    name.clone(),
+                    tip,
+                    name,
+                    summary,
+                    t!("library.dock.note.built_in"),
+                    String::new(),
+                    icon,
+                    self.dock.header.is_open(*kind),
                 )
             }
             Entry::PolarCapGenerator(kind) => {
@@ -1627,7 +1840,9 @@ impl App {
             &source,
             false,
             None,
-            std::iter::once(meta),
+            &meta,
+            None,
+            std::iter::empty(),
         );
         // The form opens under the row, so bring the row up to where the form can be seen.
         if open && self.dock.reveal > 0 {
@@ -1645,7 +1860,15 @@ impl App {
             self.dock.reveal = if open { 0 } else { REVEAL_FRAMES };
             match entry {
                 Entry::Series(row) => self.dock_series_toggle(&row.id),
-                Entry::Generator(kind) => self.dock_passive_toggle(*kind),
+                Entry::Generator(DockGenerator::Passive(kind)) => {
+                    self.dock_passive_toggle(*kind);
+                }
+                Entry::Generator(DockGenerator::Bipolar(polarity)) => {
+                    self.dock_bipolar_toggle(*polarity);
+                }
+                Entry::TimingGenerator(kind) => self.dock_timing_toggle(*kind),
+                Entry::InductorGenerator => self.dock_inductor_toggle(),
+                Entry::HeaderGenerator(kind) => self.dock_header_toggle(*kind),
                 Entry::PolarCapGenerator(kind) => self.dock_polar_cap_toggle(*kind),
                 Entry::BuiltinPart(row) => self.dock_builtin_part_toggle(&row.id),
                 Entry::LedTvsGenerator(kind) => self.dock_led_tvs_toggle(*kind),
@@ -1681,6 +1904,21 @@ impl App {
         );
         painter.rect_filled(thumb, 6.0, self.surface());
         thumb
+    }
+
+    /// Times this card's symbol or built-in kind is already on the schematic.
+    fn card_used_count(&self, card: &Card) -> usize {
+        match card {
+            Card::BuiltIn(kind, _) => self
+                .project
+                .components
+                .iter()
+                .filter(|c| c.kind == *kind)
+                .count(),
+            Card::Project(d) => symbol_use_count(&self.project, &d.name),
+            Card::Installed(i) => symbol_use_count(&self.project, &i.name),
+            Card::Online(p, _) => symbol_use_count(&self.project, &p.mpn),
+        }
     }
 
     /// Facts a card shows, gathered before it is drawn.
@@ -1986,6 +2224,7 @@ impl App {
     pub(crate) fn dock_drag_clear_stale(&mut self, ctx: &egui::Context) {
         if self.dock.dragged.is_some() && !Self::dock_part_dnd_active(ctx) {
             self.dock.dragged = None;
+            self.dock.dragged_from = None;
         }
     }
 
@@ -2256,6 +2495,7 @@ impl App {
             let mut child = ui.new_child(egui::UiBuilder::new().max_rect(spot));
             child.add(egui::Spinner::new().size(12.0).color(self.muted()));
         }
+        let used = t!("library.dock.used", count = self.card_used_count(card));
         self.paint_card_text(
             ui,
             rect,
@@ -2265,9 +2505,9 @@ impl App {
             &facts.source,
             facts.outside,
             update_badge.as_deref(),
-            [facts.meta.clone()]
-                .into_iter()
-                .chain(facts.licence.clone()),
+            &facts.meta,
+            Some(used.as_str()),
+            facts.licence.clone().into_iter(),
         );
         let mut action: Option<CardAction> = None;
         if (hovered || starred) && star_button(ui, rect, starred) {
@@ -2459,6 +2699,13 @@ impl App {
         }
         if response.drag_started() {
             self.dock.dragged = Some(card.clone());
+            self.dock.dragged_from = ui.ctx().input(|i| i.pointer.interact_pos()).map(|p| {
+                if self.tab == Tab::Pcb {
+                    self.pcb.world(p, self.canvas_rect)
+                } else {
+                    self.schematic.world(p, self.canvas_rect)
+                }
+            });
         }
         if response.dragged() {
             response.dnd_set_drag_payload(json!({"kind": "dock_part", "name": facts.name}));
@@ -2511,7 +2758,9 @@ impl App {
         source: &str,
         outside: bool,
         update_badge: Option<&str>,
-        lines: impl Iterator<Item = String>,
+        meta: &str,
+        used_count: Option<&str>,
+        extra_lines: impl Iterator<Item = String>,
     ) {
         let accent = self.accent();
         let painter = ui.painter_at(rect);
@@ -2583,14 +2832,45 @@ impl App {
             }
         }
         y += h + 1.0;
-        for line in lines.filter(|l| !l.is_empty()) {
-            if y + 12.0 < rect.bottom() {
+        let caption = crate::fonts::Role::Caption.font();
+        let muted = self.muted();
+        let used_on_meta = used_count.filter(|s| !s.is_empty());
+        if (!meta.is_empty() || used_on_meta.is_some()) && y + 12.0 < rect.bottom() {
+            let suffix = used_on_meta
+                .map(|label| painter.layout_no_wrap(label.to_owned(), caption.clone(), muted));
+            let suffix_w = suffix.as_ref().map_or(0.0, |g| g.size().x);
+            let gap = if meta.is_empty() || suffix_w == 0.0 {
+                0.0
+            } else {
+                6.0
+            };
+            let mut row_h = 0.0_f32;
+            if !meta.is_empty() {
+                let meta_width = (text_width - suffix_w - gap).max(20.0);
                 let mut job = egui::text::LayoutJob::simple(
-                    line,
-                    crate::fonts::Role::Caption.font(),
-                    self.muted(),
-                    text_width,
+                    meta.to_owned(),
+                    caption.clone(),
+                    muted,
+                    meta_width,
                 );
+                job.wrap.max_rows = 1;
+                job.wrap.break_anywhere = true;
+                job.wrap.overflow_character = Some('\u{2026}');
+                let galley = painter.layout_job(job);
+                row_h = row_h.max(galley.size().y);
+                painter.galley(egui::pos2(text_left, y), galley, Color32::WHITE);
+            }
+            if let Some(galley) = suffix {
+                row_h = row_h.max(galley.size().y);
+                let x = rect.right() - 12.0 - galley.size().x;
+                painter.galley(egui::pos2(x, y), galley, Color32::WHITE);
+            }
+            y += row_h + 1.0;
+        }
+        for line in extra_lines.filter(|l| !l.is_empty()) {
+            if y + 12.0 < rect.bottom() {
+                let mut job =
+                    egui::text::LayoutJob::simple(line, caption.clone(), muted, text_width);
                 job.wrap.max_rows = 1;
                 job.wrap.break_anywhere = true;
                 job.wrap.overflow_character = Some('\u{2026}');
@@ -2787,7 +3067,22 @@ impl App {
             "schematic"
         };
         self.dock_place(ctx, &card, target, world);
+        self.dock.dragged_from = None;
         true
+    }
+
+    /// Grid-snapped drop position for a card placement.
+    ///
+    /// # Rules
+    /// - Angle snap with Shift applies only when the schematic paints the
+    ///   library drag ghost for this card, the same gate as the pill fallback.
+    pub(crate) fn dock_place_position(&self, card: &Card, target: &str, at: Point) -> Point {
+        let at = canvas::snap(at);
+        if target == "schematic" && self.library_dock_schematic_ghost_will_paint(card) {
+            self.constrained(at)
+        } else {
+            at
+        }
     }
 
     /// Put a part on the drawing: the symbol on the schematic, or the
@@ -2797,7 +3092,7 @@ impl App {
     /// - One undo step per part (`part.place`).
     /// - An installed part is read on a worker first, then placed.
     fn dock_place(&mut self, ctx: &egui::Context, card: &Card, target: &str, at: Point) {
-        let at = canvas::snap(at);
+        let at = self.dock_place_position(card, target, at);
         let sheet = self.dock_sheet(target);
         match card {
             Card::Project(d) => {
@@ -2934,7 +3229,7 @@ impl App {
         sheet: Option<Id>,
     ) {
         if part.source != pcbcraft_library::open_library::SOURCE_NAME {
-            self.message = t!("library.dock.distributor_no_cad", source = part.source);
+            self.distributor_place_open(ctx, part.clone(), target, at, sheet);
             return;
         }
         let Some(source) = self.part_sources.open() else {
