@@ -1028,7 +1028,7 @@ mod tests {
             ..Default::default()
         });
         match doc.validate() {
-            Ok(()) => return Err("empty record source should be refused".into()),
+            Ok(()) => Err("empty record source should be refused".into()),
             Err(err) if err.contains("record source must be 1 to 512 bytes") => Ok(()),
             Err(err) => Err(format!("unexpected error: {err}")),
         }
@@ -1050,7 +1050,7 @@ license = "MIT"
 "#;
         let doc: InterfaceProfileDocument = toml::from_str(text).map_err(|e| e.to_string())?;
         match doc.validate() {
-            Ok(()) => return Err("missing record source should be refused".into()),
+            Ok(()) => Err("missing record source should be refused".into()),
             Err(err) if err.contains("record source must be 1 to 512 bytes") => Ok(()),
             Err(err) => Err(format!("unexpected error: {err}")),
         }
@@ -1067,7 +1067,7 @@ license = "MIT"
         });
         let want = format!("record kind must be {INTERFACE_PROFILE_RECORD_KIND}");
         match doc.validate() {
-            Ok(()) => return Err("empty record kind should be refused".into()),
+            Ok(()) => Err("empty record kind should be refused".into()),
             Err(err) if err.contains(&want) => Ok(()),
             Err(err) => Err(format!("unexpected error: {err}")),
         }
