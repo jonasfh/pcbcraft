@@ -1769,10 +1769,30 @@ fn a_newcomer_tunes_both_side_docks_from_appearance() -> Result<(), String> {
         &typed_left.to_string(),
     )?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let after_type_left = crate::aside::loaded_panel_width(&ctx, crate::aside::LEFT_ASIDE_ID)
+        .ok_or("the drawing left aside should have a saved width after typing")?;
+    assert!(
+        (after_type_left - typed_left as f32).abs() < 1.0,
+        "typing the left width should persist: wanted {typed_left}, got {after_type_left}"
+    );
+
     authoring::tests::tap(&ctx, &mut app, "Wider left")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let after_wider_left = crate::aside::loaded_panel_width(&ctx, crate::aside::LEFT_ASIDE_ID)
+        .ok_or("the drawing left aside should have a saved width after Wider left")?;
+    assert!(
+        after_wider_left >= after_type_left + crate::aside::DOCK_WIDTH_STEP - 1.0,
+        "Wider left should grow the dock: {after_type_left} to {after_wider_left}"
+    );
+
     authoring::tests::tap(&ctx, &mut app, "Narrower left")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let after_narrow_left = crate::aside::loaded_panel_width(&ctx, crate::aside::LEFT_ASIDE_ID)
+        .ok_or("the drawing left aside should have a saved width after Narrower left")?;
+    assert!(
+        after_narrow_left <= after_wider_left - crate::aside::DOCK_WIDTH_STEP + 1.0,
+        "Narrower left should shrink the dock: {after_wider_left} to {after_narrow_left}"
+    );
 
     app.prefs_ui.open = false;
     for _ in 0..5 {

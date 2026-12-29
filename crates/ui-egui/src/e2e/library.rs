@@ -887,7 +887,7 @@ fn a_newcomer_makes_a_qfn_from_its_datasheet_numbers() -> Result<(), String> {
     );
     assert!(
         pin("13")?.position.y.abs() > pin("1")?.position.x.abs(),
-        "a 6 by 7 mm body should put the top row farther out on y than pin 1 is on x"
+        "a 6 by 7 mm body should put the row holding pin 13 farther out on y than pin 1 is on x"
     );
     Ok(())
 }

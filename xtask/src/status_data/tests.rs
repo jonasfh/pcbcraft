@@ -524,7 +524,7 @@ fn old_tracker_numbers_resolve_to_fork_issues() {
 }
 
 #[test]
-fn feature_state_is_the_least_advanced_issue() {
+fn feature_state_is_least_advanced_issue() {
     let doc = make(&snapshot());
     assert_eq!(feature(&doc, "Span-aware pours")["state"], "built");
     assert_eq!(feature(&doc, "Planned dialog")["state"], "in-progress");
@@ -605,6 +605,7 @@ impl ApiClient for ScriptClient {
                 body: String::new(),
                 etag: etag.map(str::to_string),
                 rate_remaining: Some(4990),
+                link: None,
             });
         }
         let body = if path.contains("/issues?") && path.contains("since=") {
@@ -627,6 +628,7 @@ impl ApiClient for ScriptClient {
             body,
             etag: Some(format!("W/\"{}\"", path.len())),
             rate_remaining: Some(4999),
+            link: None,
         })
     }
 }
@@ -884,4 +886,157 @@ fn a_rolling_v_name_in_git_is_not_a_release() -> Result<(), String> {
     assert_eq!(numbered["pulls"][0]["in_release"], true);
     assert_eq!(numbered["releases"][0]["tag"], "v0.1.0");
     Ok(())
+}
+
+/// Serves numbered one item pages that are only reachable through the `Link` header.
+struct CursorClient {
+    pages: usize,
+    host: &'static str,
+    calls: Vec<String>,
+}
+
+impl ApiClient for CursorClient {
+    fn get(&mut self, path: &str, _etag: Option<&str>) -> Result<ApiReply, String> {
+        self.calls.push(path.to_string());
+        let page = self.calls.len();
+        let expected = format!("list?after=c{}", page - 1);
+        if page > 1 && path != expected {
+            return Err(format!("unexpected path {path}"));
+        }
+        let link = (page < self.pages).then(|| {
+            format!(
+                "<{}list?after=c0>; rel=\"prev\", <{}list?after=c{page}>; rel=\"next\"",
+                self.host, self.host
+            )
+        });
+        Ok(ApiReply {
+            status: 200,
+            body: format!("[{page}]"),
+            etag: None,
+            rate_remaining: None,
+            link,
+        })
+    }
+}
+
+fn read_cursor_list(pages: usize, host: &'static str) -> (Result<usize, String>, usize) {
+    let mut client = CursorClient {
+        pages,
+        host,
+        calls: Vec::new(),
+    };
+    let got = api_pages(&mut client, &mut RequestStats::default(), "list", None)
+        .map(|(items, _)| items.map_or(0, |list| list.len()));
+    (got, client.calls.len())
+}
+
+#[test]
+fn pages_reachable_only_by_cursor_are_all_read() {
+    let (got, calls) = read_cursor_list(12, "https://api.github.com/");
+    assert_eq!(got, Ok(12));
+    assert_eq!(calls, 12);
+}
+
+#[test]
+fn hitting_the_page_limit_fails_the_refresh() {
+    let (got, calls) = read_cursor_list(MAX_PAGES + 1, "https://api.github.com/");
+    assert_eq!(got, Err(format!("list has more than {MAX_PAGES} pages")));
+    assert_eq!(calls, MAX_PAGES);
+}
+
+#[test]
+fn a_next_link_to_another_host_is_refused() {
+    let (got, calls) = read_cursor_list(2, "https://example.com/");
+    assert!(got.is_err_and(|e| e.contains("another host")));
+    assert_eq!(calls, 1);
+}
+
+fn check_doc(yaml: &str, doc: &Value) -> Result<Vec<String>, String> {
+    check_feature_rules(yaml, doc)
+}
+
+#[test]
+fn missing_issue_fails_with_feature_id() {
+    let doc = make(&snapshot());
+    let yaml = format!(
+        "{}\n- area: test\n  id: missing-link\n  name: Missing link\n  summary: x\n  status: browser\n  issues: [99999]\n  evidence: [command:layer.record]\n",
+        load("features.yaml")
+    );
+    assert!(check_doc(&yaml, &doc).is_err_and(|err| {
+        err.contains("feature `missing-link` lists issue #99999 missing from snapshot")
+    }));
+}
+
+#[test]
+fn beta_needs_owner_tested() {
+    let doc = make(&snapshot());
+    let yaml = "- area: test\n  id: beta-item\n  name: Beta item\n  summary: x\n  status: browser\n  maturity: beta\n  issues: [642]\n  evidence: [command:layer.record]\n";
+    assert!(check_doc(yaml, &doc).is_err_and(|err| {
+        err.contains("feature `beta-item` is beta but issue #642 is not owner-tested")
+    }));
+}
+
+#[test]
+fn beta_issue_evidence_must_resolve() {
+    let doc = make(&snapshot());
+    let yaml = "- area: test\n  id: beta-evidence\n  name: Beta evidence\n  summary: x\n  status: browser\n  maturity: beta\n  issues: []\n  evidence: [issue:#99999]\n";
+    assert!(check_doc(yaml, &doc).is_err_and(|err| {
+        err.contains("feature `beta-evidence` lists 1 issues that match no issue")
+    }));
+}
+
+#[test]
+fn beta_follows_an_old_number_to_the_issue_generate_links() {
+    let yaml = "- area: test\n  id: beta-old\n  name: Beta old\n  summary: x\n  status: browser\n  maturity: beta\n  issues: []\n  evidence: [issue:#798]\n";
+    let want = "feature `beta-old` is beta but issue #642 is not owner-tested";
+    // 798 is only the old number of 642.
+    let doc = make(&snapshot());
+    let found = check_doc(yaml, &doc);
+    assert!(
+        found.as_ref().is_err_and(|err| err == want),
+        "old number: {found:?}"
+    );
+    // 798 is also another current issue; the old number still wins.
+    let mut snap = snapshot();
+    if let Some(list) = snap["issues"].as_array_mut() {
+        list.push(json!({"number": 798, "title": "Another", "url": "https://example.com/798",
+            "state": "open", "tags_line": "**Tags:** `status:open`", "migrated_from": null, "depends_line": ""}));
+    }
+    let doc = make(&snap);
+    assert_eq!(issue(&doc, 798)["number"], 798);
+    let listed = yaml.replace("issues: []", "issues: [798]");
+    for yaml in [yaml, listed.as_str()] {
+        let found = check_doc(yaml, &doc);
+        assert!(
+            found.as_ref().is_err_and(|err| err == want),
+            "shared number: {found:?}"
+        );
+    }
+}
+
+#[test]
+fn stable_needs_a_release() {
+    let doc = make(&snapshot());
+    let yaml = "- area: layout\n  id: layout-layer-record\n  name: Layer record\n  summary: x\n  status: browser\n  maturity: stable\n  issues: [642]\n  evidence: [command:layer.record]\n";
+    assert!(check_doc(yaml, &doc).is_err_and(|err| {
+        err.contains("feature `layout-layer-record` is stable but state is built")
+    }));
+}
+
+#[test]
+fn unlisted_built_issue_warns() {
+    let doc = json!({
+        "issues": [
+            {"number": 42, "state": "built", "owner_tested": true, "tags": []}
+        ],
+        "features": [{"id": "demo", "issues": [], "state": "unlinked"}]
+    });
+    let yaml = "- area: test\n  name: Demo\n  summary: x\n  status: browser\n  evidence: [command:layer.record]\n";
+    let warnings = check_doc(yaml, &doc).unwrap_or_default();
+    assert!(
+        warnings
+            .iter()
+            .any(|w| w.contains("built issue #42 is not listed by any feature")),
+        "{warnings:?}"
+    );
 }
