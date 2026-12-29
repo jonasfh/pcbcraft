@@ -369,6 +369,7 @@ pub fn records_from_attach(
             datasheet_url: datasheet.trim().to_string(),
             product_url: String::new(),
             retrieved_at: fetched_at,
+            package: String::new(),
         },
         &BTreeMap::new(),
     );
