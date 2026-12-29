@@ -14,7 +14,7 @@ use crate::a11y::Named;
 use pcbcraft_library::{FootprintDefinition, LandPatternDensity, LandPatternParams};
 use pcbcraft_text::lookup;
 
-const FAMILIES: [(&str, &str); 18] = [
+pub(super) const FAMILIES: [(&str, &str); 18] = [
     (
         "chip_2terminal",
         "library.footprint_wizard.family.chip_2terminal",

@@ -2083,6 +2083,46 @@ ui.label("Save the board");
     }
 
     #[test]
+    fn file_ui_literal_excerpts_after_early_test_mod_sees_later_ui() {
+        let sample = r#"
+#[cfg(test)]
+mod early;
+fn page(ui: &u8) {
+    ui.label("Pick up where you left off");
+    egui::Window::new("Recovery");
+}
+"#;
+        let hits = scan::file_ui_literal_excerpts(sample);
+        assert!(
+            hits.iter().any(|h| h.contains("Pick up")),
+            "expected a label literal after an early test mod, got {hits:?}"
+        );
+        assert!(
+            hits.iter().any(|h| h.contains("Window::new")),
+            "expected a window title literal, got {hits:?}"
+        );
+    }
+
+    #[test]
+    fn problems_checks_converted_fn_literal_violations() {
+        let files = vec![(
+            "lib.rs".into(),
+            r#"
+fn inspector(ui: &mut egui::Ui) {
+    ui.label("width outside catalog");
+}
+"#
+            .into(),
+        )];
+        let out = scan::problems(&files);
+        assert!(
+            out.iter()
+                .any(|line| line.contains("fn inspector") && line.contains("literal")),
+            "converted-fns bodies should be checked: {out:?}"
+        );
+    }
+
+    #[test]
     fn every_key_used_by_settings_exists() -> Result<(), String> {
         keys_exist(&[("lib.rs", "settings_tab"), ("lib.rs", "shortcuts")])
     }

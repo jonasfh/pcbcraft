@@ -1132,15 +1132,17 @@ impl App {
 
 /// Draw the first `limit` rows of `table`.
 fn preview_grid(ui: &mut egui::Ui, table: &bom_export::Table, limit: usize, id: &str) {
-    ui.label(format!(
-        "{} rows{}",
-        table.rows.len(),
-        if table.rows.len() > limit {
-            format!(", showing the first {limit}")
-        } else {
-            String::new()
-        }
-    ));
+    let total = table.rows.len().to_string();
+    let caption = if table.rows.len() > limit {
+        t!(
+            "file.dialogs.preview_rows_capped",
+            total = total,
+            limit = limit.to_string()
+        )
+    } else {
+        t!("file.dialogs.preview_rows_full", total = total)
+    };
+    ui.label(caption);
     egui::ScrollArea::both()
         .id_salt(id)
         .max_height(240.0)
@@ -1301,7 +1303,10 @@ fn detail(
         option_row(ui, d, f, o, project);
     }
     if f.id == "bom" && !d.only.is_empty() {
-        ui.label(format!("Listing the {} selected parts only.", d.only.len()));
+        ui.label(t!(
+            "file.dialogs.bom_listing_selected",
+            count = d.only.len().to_string()
+        ));
     }
     ui.add_space(8.0);
     match d.mode {
@@ -1442,16 +1447,23 @@ fn bom_needs_ui(ui: &mut egui::Ui, table: &bom_export::Table, o: &bom_export::Op
     for m in &table.missing {
         let shown: Vec<&str> = m.references.iter().take(12).map(String::as_str).collect();
         let more = m.references.len().saturating_sub(shown.len());
-        let (noun, verb) = match m.references.len() {
-            1 => ("part", "lacks"),
-            _ => ("parts", "lack"),
+        let count = m.references.len().to_string();
+        let refs = shown.join(", ");
+        let mut text = if m.references.len() == 1 {
+            t!(
+                "file.dialogs.bom_field_missing.one",
+                count = count,
+                what = m.what.as_str(),
+                refs = refs.as_str()
+            )
+        } else {
+            t!(
+                "file.dialogs.bom_field_missing.other",
+                count = count,
+                what = m.what.as_str(),
+                refs = refs.as_str()
+            )
         };
-        let mut text = format!(
-            "{} {noun} {verb} a {}: {}",
-            m.references.len(),
-            m.what,
-            shown.join(", ")
-        );
         if more > 0 {
             text.push_str(&t!(
                 "file.dialogs.bom_missing_more",
@@ -1475,10 +1487,10 @@ fn preview_grid_limited(ui: &mut egui::Ui, table: &bom_export::Table) {
         header: table.header,
         missing: vec![],
     };
-    ui.label(format!(
-        "First {} of {} rows",
-        shown.rows.len(),
-        table.rows.len()
+    ui.label(t!(
+        "file.dialogs.preview_first_of",
+        shown = shown.rows.len().to_string(),
+        total = table.rows.len().to_string()
     ));
     egui::ScrollArea::horizontal()
         .id_salt("bom-dialog-preview")

@@ -241,6 +241,11 @@ fn a_newcomer_hardens_the_junctions_for_the_etcher() -> Result<(), String> {
 }
 #[test]
 fn a_newcomer_learns_where_a_wire_s_size_comes_from() -> Result<(), String> {
+    assert_eq!(
+        pcbcraft_text::format_length_mm(0.127, "mm"),
+        "0.127 mm",
+        "mil-grade widths need a third decimal in millimetres"
+    );
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
     let mut app = App::create(shared, Preferences::default(), None, None);
     app.refresh();
