@@ -95,6 +95,13 @@ fn doc_tip(doc: Doc) -> String {
     )
 }
 
+fn doc_is_active(doc: Doc, app_tab: Tab) -> bool {
+    match (doc, app_tab) {
+        (Doc::Pcb, Tab::Pcb | Tab::Board3d) => true,
+        _ => Tab::from(doc) == app_tab,
+    }
+}
+
 /// Builds the initial dock with the six main nav tabs and focuses `tab`.
 pub(crate) fn initial_dock_state(tab: Tab) -> DockState<Doc> {
     let mut dock = DockState::new(vec![
@@ -162,6 +169,24 @@ impl TabViewer for Viewer<'_> {
     }
 
     fn on_tab_button(&mut self, tab: &mut Self::Tab, response: &egui::Response) {
+        let name = doc_title(*tab);
+        let selected = doc_is_active(*tab, self.app.tab);
+        let enabled = response.enabled();
+        response.widget_info(|| {
+            egui::WidgetInfo::selected(
+                egui::WidgetType::RadioButton,
+                enabled,
+                selected,
+                name.clone(),
+            )
+        });
+        response.ctx().accesskit_node_builder(response.id, |node| {
+            node.set_role(egui::accesskit::Role::Tab);
+            node.set_label(&name);
+            if selected {
+                node.set_selected(Some(true));
+            }
+        });
         response.clone().on_hover_text(doc_tip(*tab));
         crate::tour::anchor::anchor_response(&response.ctx, stable_doc_id(*tab), response);
     }
@@ -257,6 +282,8 @@ impl App {
         style.tab.active.text_color = self.accent();
         style.tab.inactive.bg_fill = tokens.ground;
         style.tab.inactive.text_color = self.muted();
+        style.tab.tab_body.inner_margin = egui::Margin::ZERO;
+        style.tab.tab_body.hidden_tab_bar_drag_height = Some(0.0);
         style.separator.width = crate::theme::BORDER;
         style.separator.color_idle = tokens.line;
         style
@@ -281,7 +308,8 @@ impl App {
                 Tab::Pcb
             };
         }
-        if self.tab != tab {
+        let current_open = self.documents.find_tab(&Doc::from(self.tab)).is_some();
+        if !current_open || self.tab != tab {
             self.change_tab(tab);
         }
     }
