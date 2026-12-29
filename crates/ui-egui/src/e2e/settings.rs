@@ -152,12 +152,16 @@ fn a_newcomer_types_a_comma_decimal_into_the_impedance_panel_in_german() -> Resu
     );
     app.impedance_ui.tune_tolerance = 1.0;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    type_into(&ctx, &mut app, "spinbutton:Allowed miss", "0,2")?;
+    let allowed_miss_spin = format!(
+        "spinbutton:{}",
+        pcbcraft_text::lookup("a11y.allowed_miss", &[])
+    );
+    type_into(&ctx, &mut app, &allowed_miss_spin, "0,2")?;
     assert!(
         (app.impedance_ui.tune_tolerance - 0.2).abs() < 1e-9,
         "typing 0,2 stores 0.2"
     );
-    type_into(&ctx, &mut app, "spinbutton:Allowed miss", "abc")?;
+    type_into(&ctx, &mut app, &allowed_miss_spin, "abc")?;
     assert!(
         (app.impedance_ui.tune_tolerance - 0.2).abs() < 1e-9,
         "abc leaves the last good value"
