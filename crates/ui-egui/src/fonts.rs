@@ -367,21 +367,13 @@ mod tests {
             .join("\n")
     }
 
-    /// True when a chain slice carries `.size(` with a numeric argument (not `.size()`).
-    fn chain_has_numeric_size(chain: &str) -> bool {
-        let mut rest = chain;
-        while let Some(at) = rest.find(".size(") {
-            let after = rest[at + ".size(".len()..].trim_start();
-            if after
-                .chars()
-                .next()
-                .is_some_and(|c| c.is_ascii_digit() || c == '-' || c == '+')
-            {
-                return true;
-            }
-            rest = &rest[at + 1..];
-        }
-        false
+    /// True when a chain slice passes anything to `.size(`, a number or a name
+    /// (`.size()` reads a size and sets none).
+    fn chain_sets_a_size(chain: &str) -> bool {
+        chain
+            .split(".size(")
+            .skip(1)
+            .any(|after| !after.trim_start().starts_with(')'))
     }
 
     /// Scans one builder call from its opening `(` through the end of the statement.
@@ -422,7 +414,7 @@ mod tests {
             j += 1;
         }
         let end = j.min(code.len());
-        chain_has_numeric_size(&code[chain_start..end])
+        chain_sets_a_size(&code[chain_start..end])
     }
 
     /// `.size(N)` on a `RichText` builder, including role helpers and rustfmt splits.
@@ -566,6 +558,13 @@ mod tests {
         assert_eq!(ad_hoc_calls("ui.heading(\"x\");"), 1);
         assert_eq!(ad_hoc_calls("FontId::proportional(14.0)"), 1);
         assert_eq!(ad_hoc_calls("// ui.heading(\"x\")"), 0);
+        for named in [
+            "RichText::new(label).size(HINT_SIZE)",
+            "RichText::new(\"x\").size(px);",
+            "crate::fonts::caption(\"x\").size(fonts::SIZE_BODY * 0.8)",
+        ] {
+            assert_eq!(rich_text_raw_sizes(named), 1, "{named}");
+        }
         assert_eq!(rich_text_raw_sizes("RichText::new(label).size(20.0)"), 1);
         let multi =
             "ui.label(\n    RichText::new(\"x\")\n        .size(10.0)\n        .color(c),\n);";

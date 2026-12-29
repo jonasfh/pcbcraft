@@ -1,6 +1,6 @@
 //! Screenshot audit: chrome text on walk pages uses only the five type-scale sizes.
 //!
-//! Drawing text on the sheet and board is zoom-sized and is skipped when it sits inside the canvas rect.
+//! Drawing text on the sheet, the board and a part card's thumbnail is zoom-sized and is skipped.
 
 use super::super::*;
 use super::audit::{analyze_entry, listed_walk_controls, walk_ctx};
@@ -23,7 +23,9 @@ fn point_sizes(output: &egui::FullOutput, canvas: egui::Rect) -> HashSet<u32> {
         let egui::Shape::Text(text) = &shape.shape else {
             continue;
         };
-        if canvas.contains(text.pos) {
+        // A part card's thumbnail is a small drawing: its pin text is sized with the symbol.
+        let thumbnail = shape.clip_rect.size() == egui::Vec2::splat(crate::library_dock::THUMB);
+        if thumbnail || canvas.contains(text.pos) {
             continue;
         }
         for section in &text.galley.job.sections {
@@ -56,9 +58,10 @@ fn screenshot_audit_uses_only_the_five_sizes() -> Result<(), String> {
             app.analyze.entry = entry;
         }
         listed_walk_controls(&ctx, &mut app, name);
-        let canvas = app.canvas_rect;
         let _tall = TallScope::enter();
         let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+        // The canvas of this frame: the tall screen grows it, and the drawing with it.
+        let canvas = app.canvas_rect;
         for bits in point_sizes(&output, canvas) {
             let size = f32::from_bits(bits);
             if !ALLOWED.contains(&size) {

@@ -5633,7 +5633,7 @@ impl App {
                 ui.indent(("net-pins", net.id), |ui| {
                     if members.is_empty() {
                         ui.label(
-                            crate::fonts::section_caption(t!(
+                            crate::fonts::caption(t!(
                                 "schematic.nets_tab.no_pins_on_this_connection"
                             ))
                             .color(self.muted()),
@@ -5695,7 +5695,7 @@ impl App {
                     });
                     if spares.is_empty() {
                         ui.label(
-                            crate::fonts::section_caption(t!(
+                            crate::fonts::caption(t!(
                                 "schematic.nets_tab.every_pin_in_this_design"
                             ))
                             .color(self.muted()),
@@ -8690,7 +8690,7 @@ impl App {
             .collect();
         if !silenced.is_empty() {
             ui.label(
-                crate::fonts::section_caption(t!("checks.checks_view.things_you_asked_not_to"))
+                crate::fonts::caption(t!("checks.checks_view.things_you_asked_not_to"))
                     .color(self.muted()),
             );
             for (code, count) in silenced {
@@ -8719,10 +8719,8 @@ impl App {
             .collect();
         if !zones.is_empty() {
             ui.label(
-                crate::fonts::section_caption(t!(
-                    "checks.checks_view.quiet_zones_checks_that_leave"
-                ))
-                .color(self.muted()),
+                crate::fonts::caption(t!("checks.checks_view.quiet_zones_checks_that_leave"))
+                    .color(self.muted()),
             );
             for (code, count) in zones {
                 ui.horizontal(|ui| {
