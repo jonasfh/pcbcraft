@@ -121,6 +121,9 @@ test('download_gate_reports_a_file_the_release_does_not_have', () => {
     'href="https://x/releases/latest/download/pcbcraft-linux-x86_64.deb" ' +
     `href="https://x/releases/download/${nightly.tag_name}/pcbcraft-web.zip"`;
   assert.equal(unlistedDownloads(html, data).length, 2);
+  const half = { ...nightly, assets: [{ name: 'pcbcraft-web.zip', state: 'starter' }] };
+  const link = `href="https://x/releases/download/${half.tag_name}/pcbcraft-web.zip"`;
+  assert.equal(unlistedDownloads(link, { releases: [half] }).length, 1);
 });
 
 test('download_page_lists_only_files_the_release_has', () => {
@@ -130,7 +133,9 @@ test('download_page_lists_only_files_the_release_has', () => {
   const data = JSON.parse(readFileSync(dataFile, 'utf8'));
   const html = readFileSync(builtDownload, 'utf8');
   assert.deepEqual(unlistedDownloads(html, data), []);
-  for (const group of selectDownloads(data).groups) {
+  const picked = selectDownloads(data);
+  if (picked.checksums) assert.ok(html.includes(`href="${picked.checksums.url}"`), 'missing checksums');
+  for (const group of picked.groups) {
     for (const item of group.items) assert.ok(html.includes(`href="${item.url}"`), `missing ${item.name}`);
   }
 });

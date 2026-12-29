@@ -153,7 +153,8 @@ export function selectDownloads(data, repoUrl = REPO_URL) {
  * @param {{ latest?: Release | null, releases?: Release[] }} data
  */
 export function unlistedDownloads(html, data) {
-  const has = (release, name) => (release?.assets ?? []).some((a) => a.name === name);
+  const has = (release, name) =>
+    (release?.assets ?? []).some((a) => a.name === name && (!a.state || a.state === 'uploaded'));
   const bad = [];
   const re = /releases\/(?:latest\/download|download\/([^"'?#\s/]+))\/([^"'?#\s]+)/g;
   for (const m of html.matchAll(re)) {
