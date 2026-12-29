@@ -112,6 +112,9 @@ const SIGNAL_INTEGRITY_RULES: [&str; 7] = [
     "parallel_crosstalk",
     "stub_length",
     "testpoint_coverage",
+    "testpoint_ground",
+    "testpoint_expected_reading",
+    "testpoint_reading",
     "peripheral_instance_conflict",
     "missing_companion",
 ];
