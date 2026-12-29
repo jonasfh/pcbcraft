@@ -5,7 +5,7 @@
 use super::super::*;
 use super::audit::{analyze_entry, listed_walk_controls, walk_ctx};
 use super::support::frame;
-use std::collections::BTreeSet;
+use std::collections::HashSet;
 
 const ALLOWED: [f32; 5] = [11.0, 12.0, 13.0, 16.0, 22.0];
 
@@ -17,8 +17,8 @@ fn sample_app(tab: Option<&str>) -> App {
     app
 }
 
-fn point_sizes(output: &egui::FullOutput, canvas: egui::Rect) -> BTreeSet<f32> {
-    let mut out = BTreeSet::new();
+fn point_sizes(output: &egui::FullOutput, canvas: egui::Rect) -> HashSet<f32> {
+    let mut out = HashSet::new();
     for shape in &output.shapes {
         let egui::Shape::Text(text) = &shape.shape else {
             continue;
