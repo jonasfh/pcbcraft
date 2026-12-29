@@ -311,7 +311,7 @@ pub fn ui(
     }
 
     let Some(package) = state.package.clone() else {
-        ui.vertical_centered(|ui| {
+        ui.with_layout(egui::Layout::top_down(egui::Align::Center), |ui| {
             ui.add(
                 egui::Label::new(
                     crate::fonts::caption(t!("manufacture.plot_viewer.empty")).color(theme.muted),

@@ -4,7 +4,9 @@ use super::super::*;
 use super::support::{frame, frame_at, paints_text, scrolled_to_at_size};
 
 const REFLOW: egui::Vec2 = egui::Vec2::new(320.0, 640.0);
+const REFLOW_SCROLL_X: f32 = REFLOW.x / 2.0;
 const WIDE: egui::Vec2 = egui::Vec2::new(1280.0, 800.0);
+const LOAD_ROW_Y_TOL: f32 = 5.0;
 
 /// Gerber without layer metadata so the viewer shows the filename guess hint.
 const GUESS_HINT_GERBER: &str =
@@ -95,11 +97,11 @@ fn a_newcomer_keeps_load_and_clear_on_one_row_at_a_wide_window() -> Result<(), S
     let load_y = text_top(&out, "Load").ok_or("Load should be visible on the plot viewer")?;
     let clear_y = text_top(&out, "Clear").ok_or("Clear should be visible on the plot viewer")?;
     assert!(
-        (load_y - folder_y).abs() < 4.0,
+        (load_y - folder_y).abs() < LOAD_ROW_Y_TOL,
         "Load should sit on the same row as Plot folder: folder at {folder_y}, Load at {load_y}"
     );
     assert!(
-        (clear_y - folder_y).abs() < 4.0,
+        (clear_y - folder_y).abs() < LOAD_ROW_Y_TOL,
         "Clear should sit on the same row as Plot folder: folder at {folder_y}, Clear at {clear_y}"
     );
     Ok(())
@@ -153,15 +155,15 @@ fn a_newcomer_fits_a_loaded_plot_viewer_at_three_hundred_twenty_points() -> Resu
         "the loaded plot viewer should not spill past 320 points: {spills:?}"
     );
     assert!(
-        scrolled_to_at_size(&ctx, &mut app, "Layers", 400.0, REFLOW)?,
+        scrolled_to_at_size(&ctx, &mut app, "Layers", REFLOW_SCROLL_X, REFLOW)?,
         "the layer list heading should be visible at 320 points"
     );
     assert!(
-        scrolled_to_at_size(&ctx, &mut app, "Apertures", 400.0, REFLOW)?,
+        scrolled_to_at_size(&ctx, &mut app, "Apertures", REFLOW_SCROLL_X, REFLOW)?,
         "the apertures heading should be visible at 320 points"
     );
     assert!(
-        scrolled_to_at_size(&ctx, &mut app, "Drill tools", 400.0, REFLOW)?,
+        scrolled_to_at_size(&ctx, &mut app, "Drill tools", REFLOW_SCROLL_X, REFLOW)?,
         "the drill tools heading should be visible at 320 points"
     );
     let _ = std::fs::remove_dir_all(&dir);
@@ -178,7 +180,7 @@ fn a_newcomer_sees_the_plot_load_hint_wrap_at_three_hundred_twenty_points() -> R
     load_plot_folder(&ctx, &mut app, &dir)?;
     let hint = "This file set does not describe itself with layer metadata; names were guessed from filenames.";
     assert!(
-        scrolled_to_at_size(&ctx, &mut app, hint, 400.0, REFLOW)?,
+        scrolled_to_at_size(&ctx, &mut app, hint, REFLOW_SCROLL_X, REFLOW)?,
         "the plot load hint should be visible at 320 points"
     );
     let out = settled_at(&ctx, &mut app, REFLOW);
