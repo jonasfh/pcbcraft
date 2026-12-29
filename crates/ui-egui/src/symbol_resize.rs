@@ -128,7 +128,6 @@ impl App {
     ///   refused, so the symbol never collapses out of reach.
     pub(crate) fn symbol_resize_drag(
         &mut self,
-        ctx: &egui::Context,
         response: &egui::Response,
         cursor: Option<Point>,
         press: Option<Point>,
@@ -143,7 +142,7 @@ impl App {
         if response.drag_started_by(egui::PointerButton::Primary)
             && let Some(id) = self.selected
         {
-            self.symbol_resize_press(id, press.unwrap_or(pos), camera, rect, ctx);
+            self.symbol_resize_press(id, press.unwrap_or(pos), camera, rect, &response.ctx);
         }
         if response.drag_stopped_by(egui::PointerButton::Primary) {
             self.symbol_resize_release(pos);
@@ -153,7 +152,6 @@ impl App {
     /// Show what a handle does while the pointer rests on one.
     pub(crate) fn symbol_resize_hint(
         &self,
-        ctx: &egui::Context,
         response: &egui::Response,
         camera: Camera,
         rect: egui::Rect,
@@ -164,7 +162,7 @@ impl App {
         let Some(hover) = response.hover_pos() else {
             return;
         };
-        if let Some((view, corner)) = self.symbol_handle_at(hover, camera, rect, ctx) {
+        if let Some((view, corner)) = self.symbol_handle_at(hover, camera, rect, &response.ctx) {
             let slant = (corner.x - camera.screen(view.position, rect).x)
                 * (corner.y - camera.screen(view.position, rect).y);
             response.ctx.set_cursor_icon(if slant >= 0.0 {
