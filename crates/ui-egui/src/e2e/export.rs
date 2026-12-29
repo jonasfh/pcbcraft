@@ -1421,7 +1421,7 @@ fn a_newcomer_is_told_about_an_unrouted_net_before_export() -> Result<(), String
     let (ctx, mut app) = board(dir.path());
     app.change_tab(Tab::Settings);
     settle_short(&ctx, &mut app);
-    support::tap_left(&ctx, &mut app, "Copper & drill files")?;
+    tap_left(&ctx, &mut app, "Copper & drill files")?;
     settle_short(&ctx, &mut app);
     assert!(
         paints_text(&ctx, &mut app, "Unrouted nets:")?,
@@ -1433,15 +1433,15 @@ fn a_newcomer_is_told_about_an_unrouted_net_before_export() -> Result<(), String
             .is_empty(),
         "going no further yet writes nothing"
     );
-    support::tap_left(&ctx, &mut app, "Go back")?;
+    tap_left(&ctx, &mut app, "Go back")?;
     settle_short(&ctx, &mut app);
     assert!(
         !paints_text(&ctx, &mut app, "Unrouted nets:")?,
         "go back closes the confirm step"
     );
-    support::tap_left(&ctx, &mut app, "Copper & drill files")?;
+    tap_left(&ctx, &mut app, "Copper & drill files")?;
     settle_short(&ctx, &mut app);
-    support::tap_left(&ctx, &mut app, "Export anyway")?;
+    tap_left(&ctx, &mut app, "Export anyway")?;
     settle_short(&ctx, &mut app);
     let names = make_folder_entries(dir.path())?;
     assert!(
@@ -1468,7 +1468,7 @@ fn a_clean_board_exports_at_once() -> Result<(), String> {
     settle_short(&ctx, &mut app);
     app.change_tab(Tab::Settings);
     settle_short(&ctx, &mut app);
-    support::tap_left(&ctx, &mut app, "Copper & drill files")?;
+    tap_left(&ctx, &mut app, "Copper & drill files")?;
     settle_short(&ctx, &mut app);
     assert!(
         !paints_text(&ctx, &mut app, "Check findings before export")?,
