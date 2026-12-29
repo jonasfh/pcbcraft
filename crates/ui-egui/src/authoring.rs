@@ -1533,6 +1533,17 @@ impl App {
             }
         }
     }
+
+    /// True when the library collections reader is visible (link-out attach allowed).
+    pub(crate) fn library_link_out_on_screen(&self) -> bool {
+        !self.import_window_open()
+            && !self.home_open
+            && self.tab == Tab::Library
+            && self.libws.page == library_workspace::Page::Collections
+            && self.library.editor.mode == 1
+            && self.datasheet.open
+    }
+
     /// The row of New symbol, New footprint and Generate footprint buttons.
     ///
     /// # Rules
@@ -2175,6 +2186,7 @@ impl App {
                     self,
                     &footprint_name,
                     def,
+                    true,
                 );
             }
                 }

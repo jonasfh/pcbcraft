@@ -156,9 +156,11 @@ pub use cam_drill::{
 };
 pub use cam_shapes::{LayerShape, layer_shapes as cam_layer_shapes};
 pub use companion_cad::{
-    COMPANION_METADATA_KEY, COMPANION_SCHEMA, companion_cache_token, content_sha256_hex,
-    is_companion_project_path, model_reference, resolve_step_bytes, write_board_sink,
-    write_footprint_body,
+    COMPANION_FORMAT_STAMP, COMPANION_METADATA_KEY, COMPANION_SCHEMA, companion_cache_token,
+    companion_integrity_hash, companion_step_sidecar_recheck_paths, content_sha256_hex,
+    is_companion_interop_stub, is_companion_project_path, load_companion_stub_model,
+    model_reference, parse_stub, read_companion_project_file, resolve_step_bytes,
+    restamp_companion_integrity, write_board_sink, write_footprint_body,
 };
 pub use compliance_list::{
     EntityMatch, EntityMatchConfidence, ListUpdateSummary, builtin_compliance_list,
@@ -170,7 +172,6 @@ pub use compliance_report::{
     ComplianceReportFormat, ComplianceReportOptions, RuleSetLine, SnapshotLine, WaiverLine,
     compliance_report_bytes, compliance_report_markdown,
 };
-#[cfg(not(target_arch = "wasm32"))]
 #[cfg(not(target_arch = "wasm32"))]
 pub use datasheet::HttpDatasheetTransport;
 pub use datasheet_cache::{DatasheetCacheResult, fetch_datasheet_cache};
@@ -268,7 +269,8 @@ pub use model_compact::{
 pub use model_load::{
     LOADER_VERSION, LoadedModel, MAX_MODEL_BYTES, MAX_MODEL_FACES, MAX_MODEL_VERTICES,
     ModelCacheKey, ModelError, SharedModel, companion_model_cache_key, load_model,
-    load_model_with_part, model_cache_key, model_extension_supported,
+    load_model_with_part, model_cache_key, model_cache_key_solidcraft_path,
+    model_extension_supported,
 };
 pub use model_preview::{MODEL_PREVIEW_SIZE, ModelPreviewOptions, preview_loaded_model};
 pub use model_resolve::{resolve_library_path, resolve_model_path};
@@ -346,8 +348,8 @@ pub use spice_netlist::{TranCard, spice_number, write_spice_netlist};
 pub use starter_models::{cache_subdir, materialize, resolve_path};
 pub use stencil::{
     AreaRatioWarning, StencilManifest, StencilOptions, area_ratio_warnings, paste_gerber_files,
-    stencil_cut_svg, stencil_files, stencil_manifest_text, stencil_options_from_settings,
-    validate_stencil_options,
+    stencil_cut_files, stencil_cut_svg, stencil_files, stencil_manifest_text,
+    stencil_options_from_settings, validate_stencil_options,
 };
 pub use stencil_laser::{LaserBoardCutOptions, laser_board_cut_dxf, laser_board_cut_svg};
 pub use step_read::STEP_TOLERANCE_MM;
@@ -4472,16 +4474,28 @@ pub fn fab_readme_text(
 /// With no request, the columns the project defines print under their labels.
 /// # Rules
 /// - Same columns as the Export dialog default flavour.
-/// - Parts the variant marks DNP are skipped.
+/// - Parts the variant marks DNP are skipped; use [`bom_csv_with_dnp`] to list them.
 /// - Property keys must be 1 to 64 bytes. At most 16 keys.
 /// # Dependencies
 /// - crates/io/src/bom_sheet.rs (rows, columns, reference ranges)
 /// # Do not
 /// - Add summary or DNP section lines here. `bom_artifact_csv` owns that flavour.
 pub fn bom_csv(p: &Project, fields: &[String], variant: Option<&str>) -> Result<String, String> {
-    // The same row collection and columns as the Export dialog's default
-    // flavour and the engine's bill export; with no requested keys, the
-    // columns the project itself defines are printed under their labels.
+    bom_csv_with_dnp(p, fields, variant, BomDnp::Exclude)
+}
+
+/// Generic CSV bill of materials with explicit DNP handling.
+///
+/// # Rules
+/// - Same columns and grouping as [`bom_csv`].
+/// - `BomDnp::List` keeps parts the variant marks DNP on the sheet.
+/// - `BomDnp::Exclude` skips them.
+pub fn bom_csv_with_dnp(
+    p: &Project,
+    fields: &[String],
+    variant: Option<&str>,
+    dnp: BomDnp,
+) -> Result<String, String> {
     let keys: Vec<String> = if fields.is_empty() {
         p.bom_fields.iter().map(|f| f.key.clone()).collect()
     } else {
@@ -4494,6 +4508,7 @@ pub fn bom_csv(p: &Project, fields: &[String], variant: Option<&str>) -> Result<
             variant: variant.map(str::to_owned),
             ids: vec![],
             group: true,
+            skip_variant_dnp: matches!(dnp, BomDnp::Exclude),
         },
     )
 }
@@ -9657,7 +9672,10 @@ pub fn step_footprint_package(
     if faces.is_empty() {
         return Err("The footprint outline could not be turned into a solid.".into());
     }
-    items.extend(faces);
+    // Loose faces are not a solid: readers look for a shell inside a manifold brep.
+    let listed: Vec<String> = faces.iter().map(|i| format!("#{i}")).collect();
+    let shell = doc.add(&format!("CLOSED_SHELL('',({}))", listed.join(",")))?;
+    items.push(doc.add(&format!("MANIFOLD_SOLID_BREP('package',#{shell})"))?);
     let listed: Vec<String> = items.iter().map(|i| format!("#{i}")).collect();
     doc.set(
         shape,
@@ -11625,6 +11643,45 @@ mod tests {
         assert!(
             !export.notes.iter().any(|n| n.starts_with("R2:")),
             "a loaded faceted vendor model must not fall back to a box: {:?}",
+            export.notes
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn step_board_keeps_a_vendor_record_wrapped_over_several_lines() -> Result<(), String> {
+        let mut project = two_part_project(false, 0.0)?;
+        if let Some(lib) = project
+            .components
+            .iter_mut()
+            .find(|c| c.reference == "R2")
+            .and_then(|c| c.library_footprint.as_mut())
+            && let Some(model) = lib.definition.model.as_mut()
+        {
+            model.path = "wrapped_vendor.step".into();
+        }
+        let bytes = fixture_bytes("wrapped_vendor.step");
+        let export = step_board_with_models(&project, &|path| {
+            if path.ends_with("wrapped_vendor.step") {
+                Some(bytes.clone())
+            } else {
+                None
+            }
+        })?;
+        assert!(
+            export
+                .text
+                .contains("MANIFOLD_SOLID_BREP('wrapped_vendor_marker',#"),
+            "the board export must include the full wrapped vendor solid record"
+        );
+        assert_eq!(
+            export.text.matches("MANIFOLD_SOLID_BREP(").count(),
+            7,
+            "board solid, four pad solids, the R1 box, and the vendor solid for R2"
+        );
+        assert!(
+            !export.notes.iter().any(|n| n.starts_with("R2:")),
+            "a wrapped vendor model must not fall back to a box: {:?}",
             export.notes
         );
         Ok(())

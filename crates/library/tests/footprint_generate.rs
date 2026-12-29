@@ -318,6 +318,38 @@ fn sod123_two_end_pads() -> Result<(), String> {
 }
 
 #[test]
+fn sod_tvs_places_pads_at_half_the_terminal_pitch() -> Result<(), String> {
+    let mut p = nominal_params();
+    p.body_length = 1.7;
+    p.body_width = 1.25;
+    p.pitch = 2.1;
+    p.lead_width = 0.8;
+    p.row_spacing = 0.7;
+    let def = generate_footprint("sod_tvs", LandPatternDensity::Nominal, &p)?;
+    assert!((def.pads[0].position.x + 1.05).abs() < 1e-6);
+    assert!((def.pads[1].position.x - 1.05).abs() < 1e-6);
+    assert!((def.pads[0].size.x - 0.8).abs() < 1e-6);
+    assert!((def.pads[0].size.y - 0.7).abs() < 1e-6);
+    Ok(())
+}
+
+#[test]
+fn sod_keeps_pads_inside_the_body_when_pitch_is_left_at_default() -> Result<(), String> {
+    let mut p = nominal_params();
+    p.body_length = 3.2;
+    p.body_width = 1.6;
+    p.pitch = 0.5;
+    let def = generate_footprint("sod", LandPatternDensity::Nominal, &p)?;
+    let gap = (def.pads[1].position.x - def.pads[0].position.x).abs()
+        - def.pads[0].size.x / 2.0
+        - def.pads[1].size.x / 2.0;
+    if gap < 0.0 {
+        return Err("SOD pads overlap when pitch is ignored".into());
+    }
+    Ok(())
+}
+
+#[test]
 fn to_single_three_plated_holes() -> Result<(), String> {
     let mut p = nominal_params();
     p.pitch = 2.54;

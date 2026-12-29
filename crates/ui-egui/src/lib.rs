@@ -69,6 +69,7 @@ mod library;
 mod library_builtin;
 mod library_collection_file;
 mod library_dock;
+mod library_dock_led_tvs;
 mod library_dock_network;
 mod library_dock_passive;
 mod library_dock_series;
@@ -121,6 +122,7 @@ mod sheet_rows;
 mod sheet_shape_tool;
 mod sheet_text_tool;
 mod showcase;
+mod si_findings;
 mod sources;
 mod sourcing_panel;
 mod stack_view;
@@ -927,6 +929,13 @@ fn is_character_shortcut_key(key: egui::Key) -> bool {
             | egui::Key::Plus
             | egui::Key::Equals
             | egui::Key::Backslash
+            | egui::Key::IntlBackslash
+            | egui::Key::Questionmark
+            | egui::Key::Colon
+            | egui::Key::Pipe
+            | egui::Key::Exclamationmark
+            | egui::Key::OpenCurlyBracket
+            | egui::Key::CloseCurlyBracket
     )
 }
 
@@ -1498,6 +1507,12 @@ pub struct App {
     track_width: f64,
     chamfer_size: f64,
     impedance_ui: impedance_panel::ImpedanceUi,
+    /// Last signal-integrity finding opened from the sheet, for overlays and Properties.
+    si_focus: Option<si_findings::SiFocus>,
+    /// Project path when `si_focus` was set; overlays clear when the path changes.
+    si_focus_path: String,
+    /// Skips clearing `si_focus` while `focus_signal_integrity_finding` selects a track.
+    si_focus_guard: bool,
     stitch_spacing: f64,
     pair_a: Id,
     pair_b: Id,
@@ -1619,6 +1634,8 @@ pub struct App {
     /// The symbol corner handle being dragged, and the part it belongs to.
     symbol_resize: Option<symbol_resize::SymbolGrab>,
     drag_offset: Point,
+    /// The last drag preview, by revision, dragged object and position.
+    drag_cache: Option<(u64, Id, Point, Project)>,
     cursor: Option<Point>,
     /// Grid-step pointer on the board tab when the person routes without a mouse.
     key_cursor: Option<Point>,
@@ -1735,6 +1752,8 @@ pub struct App {
     browser_recovery_banner: bool,
     /// Remove `recovery` from page storage on the next `save` call.
     browser_recovery_forget: bool,
+    /// After Discard, do not write recovery again until the session revision changes.
+    browser_recovery_skip_store_at_revision: Option<u64>,
     /// Stored position for the sheet text tool while waiting for text input.
     sheet_text_position: Option<Point>,
     /// The text the user is typing for the sheet text tool.
@@ -2453,6 +2472,9 @@ impl App {
             track_width: 0.25,
             chamfer_size: 0.25,
             impedance_ui: impedance_panel::ImpedanceUi::default(),
+            si_focus: None,
+            si_focus_path: String::new(),
+            si_focus_guard: false,
             stitch_spacing: 3.0,
             pair_a: 0,
             pair_b: 0,
@@ -2570,6 +2592,7 @@ impl App {
             cutout_ui: cutout_edit::CutoutUi::default(),
             symbol_resize: None,
             drag_offset: Point::default(),
+            drag_cache: None,
             cursor: None,
             key_cursor: None,
             layout_board_key_id: None,
@@ -2673,6 +2696,7 @@ impl App {
             cloud_open_url: None,
             browser_recovery_banner: false,
             browser_recovery_forget: false,
+            browser_recovery_skip_store_at_revision: None,
             sheet_text_position: None,
             sheet_text_input: String::new(),
         };
@@ -2805,6 +2829,9 @@ impl App {
             self.message = format!("autosave: {error}");
         }
         if let Some((p, r, checks, job)) = snapshot {
+            if self.si_focus.is_some() && self.path != self.si_focus_path {
+                self.si_focus = None;
+            }
             let was_bottom = self.route_on_bottom();
             self.project = p;
             self.keep_route_layer_valid(was_bottom);
@@ -2992,6 +3019,37 @@ impl App {
         // part new to the board follows the active layer after every command.
         self.adopt_active_layer(&known);
     }
+    /// Runs several commands as one undo step. False when the engine refused
+    /// them, with the reason in the status line.
+    ///
+    /// # Rules
+    /// - Uses the same stale revision guard as `run`.
+    ///
+    /// # Dependencies
+    /// - crates/engine/src/lib.rs (`Session::batch`)
+    fn run_together(&mut self, commands: &[pcbcraft_engine::Command]) -> bool {
+        if commands
+            .iter()
+            .any(|c| self.main_refuses(&c.command, &c.params))
+        {
+            return false;
+        }
+        let outcome = self
+            .session
+            .lock()
+            .map_err(|_| t!("dialogs.run.session_unavailable"))
+            .and_then(|mut s| {
+                s.batch(commands, Some(self.revision))
+                    .map_err(|e| e.to_string())
+            });
+        let done = outcome.is_ok();
+        if let Err(e) = outcome {
+            self.canvas_refusal = Some(e.clone());
+            self.message = e;
+        }
+        self.refresh();
+        done
+    }
     /// Runs one engine command, sets the status line, and returns `/result`, or null on error.
     ///
     /// # Rules
@@ -3066,6 +3124,9 @@ impl App {
             self.files_note_opened(&opened);
             self.saved_revision = Some(self.revision);
         }
+        if success && (name == "open" || name == "sample_design") {
+            self.browser_recovery_skip_store_at_revision = None;
+        }
         if success && (name == "open" || name == "new_design" || name == "sample_design") {
             self.cloud_document_replaced();
             self.assistant_design_opened(name);
@@ -3112,6 +3173,7 @@ impl App {
     /// # Do not
     /// - Prefer `select_subject` when the tree row must move too.
     fn select(&mut self, id: Option<Id>) {
+        self.edit.last_click = None;
         // Leaving a wire puts out the light it lit; choosing one lights its net.
         let lit = self.selected.and_then(|id| self.wire_net(id));
         if lit.is_some() && self.highlight_net == lit {
@@ -3128,6 +3190,9 @@ impl App {
         }
         self.adopt_legacy_selection();
         self.load_properties();
+        if !self.si_focus_guard {
+            self.si_focus = None;
+        }
     }
     /// Make `sel` the one selection and project it onto the older fields.
     ///
@@ -3143,6 +3208,7 @@ impl App {
     /// # Do not
     /// - Write `selected` or `tree.selected_key` for a new selection; call this.
     pub(crate) fn select_subject(&mut self, sel: selection::Selection) {
+        self.edit.last_click = None;
         let was_net = match self.subject {
             selection::Selection::Net(n) => Some(n),
             _ => None,
@@ -3163,6 +3229,9 @@ impl App {
         self.subject_seen = (self.selected, self.tree.selected_key.clone());
         self.subject = sel;
         self.load_properties();
+        if !self.si_focus_guard {
+            self.si_focus = None;
+        }
     }
     /// Turn a write to `selected` or `tree.selected_key` into the new value.
     ///
@@ -3991,6 +4060,10 @@ impl App {
             KeyAction::MinimapPeek => {
                 self.minimap.key_held = matches!(self.tab, Tab::Pcb | Tab::Schematic);
             }
+            KeyAction::NudgeLeft => self.nudge_selection_left(),
+            KeyAction::NudgeRight => self.nudge_selection_right(),
+            KeyAction::NudgeUp => self.nudge_selection_up(),
+            KeyAction::NudgeDown => self.nudge_selection_down(),
         }
     }
 
@@ -8040,6 +8113,7 @@ impl App {
                         if let Some(c) = c {
                             self.part_properties(ui, id, &c);
                         } else {
+                            self.si_focus_properties(ui, id);
                             self.object_general(ui, id);
                             self.cutout_properties(ui, id);
                             self.make_cutout_button(ui, id);
@@ -8174,7 +8248,11 @@ impl App {
                                                 json!({"id": id, "at": {"x": mid.0, "y": mid.1}}),
                                             );
                                         }
-                                        self.impedance_section(ui, id, net);
+                                        if self.si_focus.as_ref().is_some_and(|f| f.net == net) {
+                                            self.tune_section(ui, id, net);
+                                        } else {
+                                            self.impedance_section(ui, id, net);
+                                        }
                                     },
                                 );
                             }
@@ -9189,11 +9267,32 @@ impl eframe::App for App {
             self.browser_recovery_forget = false;
         }
         if self.browser {
-            let outcome = self
-                .session
-                .lock()
-                .ok()
-                .map(|session| browser_recovery::store_recovery(storage, &session.project));
+            let skip_rev = self.browser_recovery_skip_store_at_revision;
+            let (outcome, clear_skip) = {
+                let Ok(session) = self.session.lock() else {
+                    return;
+                };
+                let mut store = true;
+                let clear_skip = if let Some(skip_rev) = skip_rev {
+                    if session.revision == skip_rev {
+                        store = false;
+                        false
+                    } else {
+                        true
+                    }
+                } else {
+                    false
+                };
+                let outcome = if store {
+                    Some(browser_recovery::store_recovery(storage, &session.project))
+                } else {
+                    None
+                };
+                (outcome, clear_skip)
+            };
+            if clear_skip {
+                self.browser_recovery_skip_store_at_revision = None;
+            }
             if let Some(outcome) = outcome {
                 browser_recovery::note_recovery_store_outcome(self, outcome);
             }
@@ -11373,6 +11472,82 @@ mod tests {
             "arrows must not nudge a part while the Layers tree has focus"
         );
         Ok(())
+    }
+
+    #[test]
+    fn every_printable_key_is_covered_by_the_single_key_switch() {
+        const NON_CHARACTER: &[egui::Key] = &[
+            egui::Key::ArrowDown,
+            egui::Key::ArrowLeft,
+            egui::Key::ArrowRight,
+            egui::Key::ArrowUp,
+            egui::Key::Escape,
+            egui::Key::Tab,
+            egui::Key::Backspace,
+            egui::Key::Enter,
+            egui::Key::Insert,
+            egui::Key::Delete,
+            egui::Key::Home,
+            egui::Key::End,
+            egui::Key::PageUp,
+            egui::Key::PageDown,
+            egui::Key::Copy,
+            egui::Key::Cut,
+            egui::Key::Paste,
+            egui::Key::Space,
+            egui::Key::F1,
+            egui::Key::F2,
+            egui::Key::F3,
+            egui::Key::F4,
+            egui::Key::F5,
+            egui::Key::F6,
+            egui::Key::F7,
+            egui::Key::F8,
+            egui::Key::F9,
+            egui::Key::F10,
+            egui::Key::F11,
+            egui::Key::F12,
+            egui::Key::F13,
+            egui::Key::F14,
+            egui::Key::F15,
+            egui::Key::F16,
+            egui::Key::F17,
+            egui::Key::F18,
+            egui::Key::F19,
+            egui::Key::F20,
+            egui::Key::F21,
+            egui::Key::F22,
+            egui::Key::F23,
+            egui::Key::F24,
+            egui::Key::F25,
+            egui::Key::F26,
+            egui::Key::F27,
+            egui::Key::F28,
+            egui::Key::F29,
+            egui::Key::F30,
+            egui::Key::F31,
+            egui::Key::F32,
+            egui::Key::F33,
+            egui::Key::F34,
+            egui::Key::F35,
+            egui::Key::BrowserBack,
+            egui::Key::ShiftLeft,
+            egui::Key::ShiftRight,
+            egui::Key::ControlLeft,
+            egui::Key::ControlRight,
+            egui::Key::AltLeft,
+            egui::Key::AltRight,
+            egui::Key::SuperLeft,
+            egui::Key::SuperRight,
+        ];
+        for key in egui::Key::ALL {
+            let covered = is_character_shortcut_key(*key) || NON_CHARACTER.contains(key);
+            assert!(
+                covered,
+                "key {} must be in is_character_shortcut_key or NON_CHARACTER",
+                key.name()
+            );
+        }
     }
 
     #[test]

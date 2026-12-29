@@ -1041,7 +1041,7 @@ impl App {
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.horizontal(|ui| {
-                    ui.label(egui::RichText::new("Bill of materials").strong())
+                    ui.label(egui::RichText::new(t!("artifact.kind.bom")).strong())
                         .on_hover_text(formats::FORMATS.iter().find(|f| f.id == "bom").map_or("", |f| f.tip));
                     ui.label(egui::RichText::new(format!("{rows} rows")).color(muted));
                 });
@@ -1056,7 +1056,7 @@ impl App {
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
                     if ui
-                        .button("Preview")
+                        .button(t!("library.browser.preview"))
                         .on_hover_text("Look at every row of the bill of materials before you write it.")
                         .clicked()
                     {

@@ -704,6 +704,40 @@ fn a_newcomer_opens_the_design_setup_wizard_from_settings() -> Result<(), String
 }
 
 #[test]
+fn a_newcomer_turns_single_keys_off_and_a_question_mark_binding_stays_quiet() -> Result<(), String>
+{
+    let mut app = fresh();
+    let ctx = egui::Context::default();
+    let chord = crate::keymap::KeyChord {
+        key: egui::Key::Questionmark,
+        ctrl: false,
+        shift: false,
+        alt: false,
+    };
+    app.preferences
+        .active_keymap_mut()
+        .set_binding(crate::keymap::KeyAction::WireTool, chord)
+        .map_err(|err| format!("rebind wire to question mark: {err}"))?;
+    app.preferences.single_key_shortcuts = false;
+    app.change_tab(Tab::Schematic);
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let press = egui::Event::Key {
+        key: egui::Key::Questionmark,
+        physical_key: Some(egui::Key::Questionmark),
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    };
+    frame(&ctx, &mut app, vec![press], egui::Modifiers::NONE);
+    assert!(
+        matches!(app.tool, Tool::Select),
+        "pressing ? with single-key shortcuts off leaves Select active: {:?}",
+        app.tool
+    );
+    Ok(())
+}
+
+#[test]
 fn a_newcomer_turns_off_one_letter_shortcuts_and_w_no_longer_starts_wiring() -> Result<(), String> {
     let mut app = fresh();
     let ctx = egui::Context::default();
