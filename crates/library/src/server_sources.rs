@@ -38,7 +38,9 @@ const LISTING_LIFE: Duration = Duration::from_secs(600);
 /// The kinds of server the person can point the app at.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ServerKind {
+    /// A Part-DB server.
     PartDb,
+    /// An InvenTree server.
     InvenTree,
     /// A database or web service that publishes the HTTP parts library interface.
     PartsLibrary,
