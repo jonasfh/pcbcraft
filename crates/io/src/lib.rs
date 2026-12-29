@@ -19105,15 +19105,16 @@ mod tests {
             chamfer: Default::default(),
             polygon: Default::default(),
         };
+        // Every object on a project draws from one id pool: the net is 1 and the vias are 10 to 12.
         let oval_pad = |component: u64| pcbcraft_doc::Footprint {
             id: 10 + component,
             component,
-            position: if component == 1 {
+            position: if component == 21 {
                 Point::new(10.0, 10.0)
             } else {
                 Point::new(30.0, 10.0)
             },
-            rotation: if component == 1 { 0.0 } else { 90.0 },
+            rotation: if component == 21 { 0.0 } else { 90.0 },
             pads: vec![pcbcraft_doc::Pad {
                 number: "1".into(),
                 offset: Point::new(0.0, 0.0),
@@ -19126,7 +19127,7 @@ mod tests {
             preserved: Default::default(),
             side: Default::default(),
         };
-        for id in 1..=2u64 {
+        for id in 21..=22u64 {
             project.components.push(pcbcraft_doc::Component {
                 id,
                 reference: format!("J{id}"),
@@ -19203,11 +19204,14 @@ mod tests {
         assert_eq!(slots.len(), 2, "both routed oval slots should load");
         let has_slot = |sx: f64, sy: f64, ex: f64, ey: f64| {
             slots.iter().any(|h| {
-                h.slot_end.is_some_and(|(ex2, ey2)| {
-                    (h.x_mm - sx).abs() < 1e-3
-                        && (h.y_mm - sy).abs() < 1e-3
-                        && (ex2 - ex).abs() < 1e-3
-                        && (ey2 - ey).abs() < 1e-3
+                h.slot_end.is_some_and(|end| {
+                    let near = |p: (f64, f64), q: (f64, f64)| {
+                        (p.0 - q.0).abs() < 1e-3 && (p.1 - q.1).abs() < 1e-3
+                    };
+                    // A slot is the same cut from either end.
+                    let start = (h.x_mm, h.y_mm);
+                    (near(start, (sx, sy)) && near(end, (ex, ey)))
+                        || (near(start, (ex, ey)) && near(end, (sx, sy)))
                 })
             })
         };
