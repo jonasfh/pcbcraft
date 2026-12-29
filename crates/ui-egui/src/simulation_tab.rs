@@ -49,9 +49,10 @@ pub(crate) struct SimulationRunRow {
 }
 
 /// Run-state labels the frame will show once wired.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum RunState {
     /// The run waits in the queue.
+    #[default]
     Queued,
     /// The run is in progress.
     Running,
@@ -60,12 +61,12 @@ pub(crate) enum RunState {
     /// The run failed.
     Failed,
 }
-
-impl Default for RunState {
-    fn default() -> Self {
-        Self::Queued
-    }
-}
+const ALL_RUN_STATES: [RunState; 4] = [
+    RunState::Queued,
+    RunState::Running,
+    RunState::Complete,
+    RunState::Failed,
+];
 
 /// Draws the simulation tab frame with stable control ids and catalog keys.
 pub(crate) fn simulation_tab_frame_ui(
@@ -99,7 +100,7 @@ pub(crate) fn simulation_tab_frame_ui(
                 ui.separator();
                 ui.add_space(8.0);
                 if state.runs.is_empty() {
-                    let pending = run_state_text(RunState::Queued)
+                    let pending = run_state_text(ALL_RUN_STATES[0])
                         .unwrap_or_else(|_| t!("sheet.sim.state.pending"));
                     ui.label(egui::RichText::new(t!("sheet.sim.no_runs")).color(muted));
                     ui.label(
