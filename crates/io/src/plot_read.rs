@@ -877,15 +877,28 @@ fn safe_zip_name(name: &[u8]) -> Result<String, String> {
     Ok(text.split('/').next_back().unwrap_or(text).to_owned())
 }
 
-/// True for a combined drill file when separate plated and unplated files
-/// sit beside it, so its holes are not counted twice.
+/// True for the legacy combined drill file when separate plated and unplated
+/// files sit beside it, so its holes are not counted twice.
 fn skip_combined_drill(name: &str, drill_names: &[String]) -> bool {
     let lower = name.to_ascii_lowercase();
     let split = drill_names.iter().any(|n| {
         let n = n.to_ascii_lowercase();
         n.contains("plated") || n.contains("npth")
     });
-    split && !lower.contains("plated") && !lower.contains("npth")
+    if !split {
+        return false;
+    }
+    lower == "drill.drl" || lower.ends_with("-drill.drl")
+}
+
+/// Pick the Excellon reader that matches how the native exporter wrote the file.
+fn parse_drill_file_text(text: &str) -> Result<(Vec<PlotDrillTool>, Vec<PlotDrillHit>), String> {
+    let rout_moves = text.lines().any(|line| line.trim() == "M15");
+    if rout_moves {
+        parse_xnc_drill(text)
+    } else {
+        parse_excellon_drill(text)
+    }
 }
 
 /// Add one drill file to the running set, renumbering its tools so two files
@@ -938,7 +951,7 @@ pub fn load_plot_folder(path: &Path) -> Result<PlotPackage, String> {
                 continue;
             }
             let text = read_text(&entry)?;
-            let (tools, hits) = parse_excellon_drill(&text)?;
+            let (tools, hits) = parse_drill_file_text(&text)?;
             merge_drill(&mut drill_tools, &mut drill_hits, tools, hits);
             continue;
         }
@@ -1102,7 +1115,7 @@ pub fn load_plot_zip(bytes: &[u8]) -> Result<PlotPackage, String> {
             }
             let text =
                 std::str::from_utf8(&data).map_err(|_| "drill file is not UTF-8".to_string())?;
-            let (tools, hits) = parse_excellon_drill(text)?;
+            let (tools, hits) = parse_drill_file_text(text)?;
             merge_drill(&mut drill_tools, &mut drill_hits, tools, hits);
         } else {
             let text =
@@ -1193,6 +1206,75 @@ mod tests {
         assert_eq!(tools.len(), 1);
         assert_eq!(hits.len(), 2);
         assert_eq!(hits[1].slot_end, Some((10.15, 10.0)));
+        Ok(())
+    }
+
+    #[test]
+    fn rout_drill_files_use_g00_slots_while_span_files_still_load() -> Result<(), String> {
+        let dir = std::env::temp_dir().join(format!("plot-rout-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        std::fs::write(
+            dir.join("pcb-Plated.drl"),
+            "M48\nMETRIC\nT01C0.300\n%\nT01\nX5.000Y5.000\nM30\n",
+        )
+        .map_err(|e| e.to_string())?;
+        std::fs::write(dir.join("pcb-NPTH.drl"), "M48\nMETRIC\n%\nM30\n")
+            .map_err(|e| e.to_string())?;
+        std::fs::write(
+            dir.join("pcb-Drill-L1-L2.drl"),
+            "M48\nMETRIC\nT01C0.300\n%\nT01\nX7.000Y5.000\nM30\n",
+        )
+        .map_err(|e| e.to_string())?;
+        std::fs::write(
+            dir.join("pcb-Rout.drl"),
+            "M48\nMETRIC\nT01C0.500\n%\nT01\nG00X9.850Y10.000\nM15\nG01X10.150Y10.000\nM16\nM30\n",
+        )
+        .map_err(|e| e.to_string())?;
+        std::fs::write(dir.join("pcb-F.Cu.gbr"), "%FSLAX24Y24*%\n%MOMM*%\nM02*\n")
+            .map_err(|e| e.to_string())?;
+        let pkg = load_plot_folder(&dir)?;
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(
+            pkg.drill_hits.len(),
+            3,
+            "plated, blind and routed hits should all load"
+        );
+        assert!(
+            pkg.drill_hits
+                .iter()
+                .any(|h| h.slot_end == Some((10.15, 10.0))),
+            "rout slots should parse through G01"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn legacy_combined_drill_is_skipped_when_split_drill_files_exist() -> Result<(), String> {
+        let dir = std::env::temp_dir().join(format!("plot-legacy-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        std::fs::write(
+            dir.join("pcb-Plated.drl"),
+            "M48\nMETRIC\nT01C0.300\n%\nT01\nX1.000Y1.000\nM30\n",
+        )
+        .map_err(|e| e.to_string())?;
+        std::fs::write(dir.join("pcb-NPTH.drl"), "M48\nMETRIC\n%\nM30\n")
+            .map_err(|e| e.to_string())?;
+        std::fs::write(
+            dir.join("pcb-drill.drl"),
+            "M48\nMETRIC\nT01C0.300\n%\nT01\nX9.000Y9.000\nM30\n",
+        )
+        .map_err(|e| e.to_string())?;
+        std::fs::write(dir.join("pcb-F.Cu.gbr"), "%FSLAX24Y24*%\n%MOMM*%\nM02*\n")
+            .map_err(|e| e.to_string())?;
+        let pkg = load_plot_folder(&dir)?;
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(pkg.drill_hits.len(), 1);
+        assert!(
+            (pkg.drill_hits[0].x_mm - 1.0).abs() < 1e-3,
+            "only the split plated file should load"
+        );
         Ok(())
     }
 

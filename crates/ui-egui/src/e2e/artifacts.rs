@@ -657,9 +657,13 @@ fn a_newcomer_opens_their_factory_zip_and_hides_a_layer() -> Result<(), String> 
         );
     }
     let front_circles_before = plot_canvas_filled_circles(&ctx, &mut app, FRONT_COPPER_RGB)?;
-    assert!(
-        front_circles_before > 0,
-        "front copper should paint filled circles on the canvas"
+    let front_d03_count = front_copper_text
+        .lines()
+        .filter(|line| line.trim().ends_with("D03*"))
+        .count();
+    assert_eq!(
+        front_circles_before, front_d03_count,
+        "canvas circles should match D03 flashes: {front_circles_before} circles, {front_d03_count} D03 lines"
     );
     let visible_before = app.plot_viewer.visible_layer_count();
     assert!(visible_before >= 2, "at least two layers should show");
