@@ -1799,8 +1799,8 @@ mod tests {
     }
 
     #[test]
-    fn sourced_stencil_cut_writes_zero_job_kerf_when_openings_are_precompensated(
-    ) -> Result<(), String> {
+    fn sourced_stencil_cut_writes_zero_job_kerf_when_openings_are_precompensated()
+    -> Result<(), String> {
         let p = two_sided_with_paste()?;
         let mut machine = machine()?;
         let kerf = machine
