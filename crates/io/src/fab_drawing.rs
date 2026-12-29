@@ -986,6 +986,11 @@ mod tests {
             diameter: 2.0,
             end: None,
         });
+        project.nets.push(Net {
+            id: 1,
+            name: "SIG".into(),
+            ..Default::default()
+        });
         project.validate()?;
         let svg = fab_drawing_svg(&project)?;
         let symbols = svg.matches("<polyline").count() + svg.matches("<circle").count();
@@ -1045,6 +1050,11 @@ mod tests {
             covering_bottom: Default::default(),
             preserved: Default::default(),
         });
+        project.nets.push(Net {
+            id: 1,
+            name: "SIG".into(),
+            ..Default::default()
+        });
         project.validate()?;
         let pdf = crate::pdf_document(&project, "fab")?;
         assert!(pdf.starts_with(b"%PDF-1.4"), "fab PDF opens");
@@ -1097,6 +1107,11 @@ mod tests {
             position: Point::new(10.0, 10.0),
             diameter: 1.0,
             end: Some(Point::new(14.0, 10.0)),
+        });
+        project.nets.push(Net {
+            id: 1,
+            name: "SIG".into(),
+            ..Default::default()
         });
         project.validate()?;
         let chart = drill_groups_from_csv(&drill_chart_csv(&project)?);
