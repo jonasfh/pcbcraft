@@ -62,18 +62,18 @@ fn a_newcomer_enters_regulator_values_and_sees_the_warning_clear() -> Result<(),
             .visible(SeverityFilter::All)
             .any(|r| r.code == "regulator_overheat")
     }) {
-        let findings = app.findings();
-        findings
+        app.findings()
             .visible(SeverityFilter::All)
             .find(|r| r.code == "regulator_overheat")
+            .map(|r| r.message.clone())
     } else {
         None
     }
     .ok_or("a heavy load shows junction temperature in findings")?;
     assert!(
-        hot.message.contains("junction temperature"),
+        hot.contains("junction temperature"),
         "the finding names junction temperature: {}",
-        hot.message
+        hot
     );
 
     type_into(&ctx, &mut app, "textinput:Regulator load current", "0.01")?;
