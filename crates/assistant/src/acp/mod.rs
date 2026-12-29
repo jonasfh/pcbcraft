@@ -9,3 +9,4 @@ mod protocol;
 
 pub use client::{AcpBackend, resolve_cli, test_agent};
 pub use discover::{Detection, Found, Login, detect};
+pub use protocol::split_command;

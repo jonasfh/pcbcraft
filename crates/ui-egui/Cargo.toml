@@ -40,7 +40,6 @@ rayon.workspace = true
 
 [[bin]]
 name = "acp_test_agent"
-path = "examples/acp_test_agent.rs"
 test = true
 doc = false
 

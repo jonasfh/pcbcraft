@@ -1,6 +1,6 @@
 //! Scripted ACP agent for trying the assistant without a real coding agent.
 //!
-//! Build with `cargo build -p pcbcraft-ui-egui --example acp_test_agent`, then add the binary
+//! Build with `cargo build -p pcbcraft-ui-egui --bin acp_test_agent`, then add the binary
 //! as a custom coding agent command in Settings, Assistant.
 
 use std::io::{BufRead, BufReader, Write};
