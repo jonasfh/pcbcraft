@@ -15,9 +15,7 @@
 //! # Do not
 //! - Edit embedded files without updating manifest.toml and ATTRIBUTION.md.
 use crate::SymbolDefinition;
-use crate::cad::{
-    CadFile, CadKind, CadRef, CadSource, LicenseInfo, Provenance, USER_MANUFACTURER_SOURCE_ID,
-};
+use crate::cad::{CadFile, CadKind, CadRef, CadSource, LicenseInfo, Provenance};
 use crate::sources::{Attribution, SourceError};
 use crate::static_registry::sha256_hex;
 use crate::symbol_inherit::read_symbol_with_parents;
