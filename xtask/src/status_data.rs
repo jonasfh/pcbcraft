@@ -1682,7 +1682,7 @@ pub fn check_feature_rules(features_yaml: &str, doc: &Value) -> Result<Vec<Strin
             ));
         }
         if entry.maturity == "beta" {
-            let linked: Vec<u64> = listed_issue_numbers(entry)
+            let linked: Vec<u64> = listed_issue_numbers(&entry)
                 .into_iter()
                 .filter(|n| issue_row(*n).is_none_or(|row| !is_epic_issue(row)))
                 .collect();
