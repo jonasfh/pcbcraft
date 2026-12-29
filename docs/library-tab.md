@@ -52,9 +52,11 @@ differences are switches. The rule is `rows` in `crates/ui-egui/src/library_work
 ## 3D model
 
 The model is edited on the footprint in the project's library with `library.footprint.set_model`
-(offset in millimetres, rotation in degrees, scale), one undo step per change. A footprint that is
-not in the project's library shows its model read-only. A part with no model file shows the
-generated body.
+(offset in millimetres, rotation in degrees, scale), one undo step per change. Scale factors must
+be finite and non-zero. A negative scale on one axis mirrors the model; zero scale is rejected. A
+footprint that is not in the project's library shows its model read-only. A part with no model
+file shows the generated body. Saving the design to another folder copies the `companion-cad` tree
+beside the old file when needed so folder-relative companion model paths still resolve.
 
 ## Parts from the open library
 
