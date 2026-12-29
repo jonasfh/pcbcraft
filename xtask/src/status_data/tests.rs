@@ -962,33 +962,27 @@ fn missing_issue_fails_with_feature_id() {
         "{}\n- area: test\n  id: missing-link\n  name: Missing link\n  summary: x\n  status: browser\n  issues: [99999]\n  evidence: [command:layer.record]\n",
         load("features.yaml")
     );
-    let err = check_doc(&yaml, &doc).unwrap_err();
-    assert!(
-        err.contains("feature `missing-link` lists issue #99999 missing from snapshot"),
-        "{err}"
-    );
+    assert!(check_doc(&yaml, &doc).is_err_and(|err| {
+        err.contains("feature `missing-link` lists issue #99999 missing from snapshot")
+    }));
 }
 
 #[test]
 fn beta_needs_owner_tested() {
     let doc = make(&snapshot());
     let yaml = "- area: test\n  id: beta-item\n  name: Beta item\n  summary: x\n  status: browser\n  maturity: beta\n  issues: [607]\n  evidence: [command:layer.record]\n";
-    let err = check_doc(yaml, &doc).unwrap_err();
-    assert!(
-        err.contains("feature `beta-item` is beta but issue #607 is not owner-tested"),
-        "{err}"
-    );
+    assert!(check_doc(yaml, &doc).is_err_and(|err| {
+        err.contains("feature `beta-item` is beta but issue #607 is not owner-tested")
+    }));
 }
 
 #[test]
 fn stable_needs_a_release() {
     let doc = make(&snapshot());
     let yaml = "- area: layout\n  id: layout-layer-record\n  name: Layer record\n  summary: x\n  status: browser\n  maturity: stable\n  issues: [642]\n  evidence: [command:layer.record]\n";
-    let err = check_doc(yaml, &doc).unwrap_err();
-    assert!(
-        err.contains("feature `layout-layer-record` is stable but state is built"),
-        "{err}"
-    );
+    assert!(check_doc(yaml, &doc).is_err_and(|err| {
+        err.contains("feature `layout-layer-record` is stable but state is built")
+    }));
 }
 
 #[test]
