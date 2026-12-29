@@ -2835,6 +2835,7 @@ impl App {
                 self.si_focus = None;
             }
             let was_bottom = self.route_on_bottom();
+            let prev_board_track_width = self.project.board.track_width;
             self.project = p;
             self.keep_route_layer_valid(was_bottom);
             self.revision = r;
@@ -2853,6 +2854,9 @@ impl App {
             }
             self.width = self.project.board.width;
             self.height = self.project.board.height;
+            if (self.project.board.track_width - prev_board_track_width).abs() > 1e-9 {
+                self.track_width = self.project.board.track_width;
+            }
             self.load_properties();
             self.load_panel_fields_from_project();
         }

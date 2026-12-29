@@ -1171,6 +1171,32 @@ fn a_newcomer_right_clicks_a_part_and_opens_its_properties() -> Result<(), Strin
 }
 
 #[test]
+fn a_newcomer_keeps_the_toolbar_width_after_an_edit() -> Result<(), String> {
+    let (mut app, _) = routed_wire_app()?;
+    app.refresh();
+    let net = app
+        .project
+        .board
+        .tracks
+        .first()
+        .map(|t| t.net)
+        .ok_or("routing should leave a wire")?;
+    let default = app.project.board.track_width;
+    app.track_width = 0.6;
+    app.run(
+        "track.add",
+        json!({"net": net, "start": [1.0, 1.0], "end": [2.0, 1.0], "width": 0.25, "layer": "F.Cu"}),
+    );
+    app.refresh();
+    assert!(
+        (app.track_width - 0.6).abs() < 1e-9,
+        "the toolbar width should stay at 0.6 after an edit, not reset to the board default ({default}): {}",
+        app.message
+    );
+    Ok(())
+}
+
+#[test]
 fn a_newcomer_right_clicks_a_wire_and_changes_its_width() -> Result<(), String> {
     let (mut app, middle) = routed_wire_app()?;
     let ctx = egui::Context::default();
