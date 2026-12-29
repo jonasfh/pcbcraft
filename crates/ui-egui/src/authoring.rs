@@ -100,6 +100,17 @@ enum LibraryPick {
     FootprintGraphicHandle(usize, usize),
 }
 
+impl LibraryPick {
+    /// The shape a handle belongs to; every other pick is returned unchanged.
+    fn whole_shape(self) -> Self {
+        match self {
+            Self::SymbolGraphicHandle(i, _) => Self::SymbolGraphic(i),
+            Self::FootprintGraphicHandle(i, _) => Self::FootprintGraphic(i),
+            other => other,
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum LibraryFormRow {
     Pin(usize),
@@ -1376,10 +1387,11 @@ impl App {
                     self.library.editor.drag_anchor =
                         Some((pick, Point::new(anchor.x - pos.x, anchor.y - pos.y)));
                 }
-            } else if let Some(pick) = self.library.editor.pick
+            } else if let Some(pick) = self.library.editor.pick.map(LibraryPick::whole_shape)
                 && Self::library_pick_draggable(pick)
                 && let Some(anchor) = Self::library_pick_position(draft, pick)
             {
+                self.library_set_canvas_pick(Some(pick), ui.ctx());
                 self.library.editor.drag_anchor =
                     Some((pick, Point::new(anchor.x - pos.x, anchor.y - pos.y)));
             }
