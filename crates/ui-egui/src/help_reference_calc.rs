@@ -14,6 +14,7 @@ use pcbcraft_calc::impedance;
 use pcbcraft_calc::meta::{CalculatorMeta, InputMeta};
 use pcbcraft_calc::spacing;
 use pcbcraft_calc::utilities;
+use pcbcraft_text::t;
 use std::collections::BTreeMap;
 
 /// Format one output line for the panel.
@@ -58,14 +59,18 @@ fn seed_one(input: &InputMeta) -> String {
     }
 }
 
+fn field_err(key: &str, catalog_key: &str) -> String {
+    pcbcraft_text::lookup(catalog_key, &[("field", key)])
+}
+
 fn need(inputs: &BTreeMap<String, String>, key: &str) -> Result<f64, String> {
     let raw = inputs
         .get(key)
         .map(|s| s.trim())
         .filter(|s| !s.is_empty())
-        .ok_or_else(|| format!("{key}: missing or not a number"))?;
+        .ok_or_else(|| field_err(key, "help.reference.calc.missing_number"))?;
     raw.parse()
-        .map_err(|_| format!("{key}: missing or not a number"))
+        .map_err(|_| field_err(key, "help.reference.calc.missing_number"))
 }
 
 fn need_or(inputs: &BTreeMap<String, String>, key: &str, default: f64) -> Result<f64, String> {
@@ -81,7 +86,7 @@ fn maybe(inputs: &BTreeMap<String, String>, key: &str) -> Result<Option<f64>, St
         Some(raw) => raw
             .parse()
             .map(Some)
-            .map_err(|_| format!("{key}: not a number")),
+            .map_err(|_| field_err(key, "help.reference.calc.not_number")),
     }
 }
 
@@ -89,9 +94,11 @@ fn maybe_i64(inputs: &BTreeMap<String, String>, key: &str) -> Result<Option<i64>
     match inputs.get(key).map(|s| s.trim()).filter(|s| !s.is_empty()) {
         None => Ok(None),
         Some(raw) => {
-            let n: f64 = raw.parse().map_err(|_| format!("{key}: not an integer"))?;
+            let n: f64 = raw
+                .parse()
+                .map_err(|_| field_err(key, "help.reference.calc.not_integer"))?;
             if n.fract() != 0.0 {
-                return Err(format!("{key}: not an integer"));
+                return Err(field_err(key, "help.reference.calc.not_integer"));
             }
             Ok(Some(n as i64))
         }
@@ -103,7 +110,7 @@ fn flag(inputs: &BTreeMap<String, String>, key: &str) -> Result<bool, String> {
         None => Ok(false),
         Some("true") => Ok(true),
         Some("false") => Ok(false),
-        Some(_) => Err(format!("{key}: not a boolean")),
+        Some(_) => Err(field_err(key, "help.reference.calc.not_boolean")),
     }
 }
 
@@ -112,7 +119,7 @@ fn text(inputs: &BTreeMap<String, String>, key: &str) -> Result<String, String> 
         .get(key)
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
-        .ok_or_else(|| format!("{key}: missing or not text"))
+        .ok_or_else(|| field_err(key, "help.reference.calc.missing_text"))
 }
 
 fn text_or(inputs: &BTreeMap<String, String>, key: &str, default: &str) -> Result<String, String> {
@@ -134,9 +141,16 @@ fn list(inputs: &BTreeMap<String, String>, key: &str) -> Result<Vec<f64>, String
         .get(key)
         .map(|s| s.trim())
         .filter(|s| !s.is_empty())
-        .ok_or_else(|| format!("{key}: missing or not an array"))?;
+        .ok_or_else(|| field_err(key, "help.reference.calc.missing_array"))?;
     let nums: Result<Vec<f64>, _> = raw.split(',').map(|s| s.trim().parse()).collect();
-    nums.map_err(|_| format!("{key}: array has a non-numeric entry"))
+    nums.map_err(|_| field_err(key, "help.reference.calc.array_non_numeric"))
+}
+
+fn unknown_choice(field: &str, value: &str) -> String {
+    pcbcraft_text::lookup(
+        "help.reference.calc.unknown_choice",
+        &[("field", field), ("value", value)],
+    )
 }
 
 fn parse_component_kind(inputs: &BTreeMap<String, String>) -> Result<basic::ComponentKind, String> {
@@ -144,7 +158,7 @@ fn parse_component_kind(inputs: &BTreeMap<String, String>) -> Result<basic::Comp
         "resistor" => Ok(basic::ComponentKind::Resistor),
         "capacitor" => Ok(basic::ComponentKind::Capacitor),
         "inductor" => Ok(basic::ComponentKind::Inductor),
-        other => Err(format!("kind: unknown {other}")),
+        other => Err(unknown_choice("kind", other)),
     }
 }
 
@@ -152,7 +166,7 @@ fn parse_rc_rl_kind(inputs: &BTreeMap<String, String>) -> Result<basic::RcRlKind
     match text(inputs, "kind")?.as_str() {
         "rc" => Ok(basic::RcRlKind::Rc),
         "rl" => Ok(basic::RcRlKind::Rl),
-        other => Err(format!("kind: unknown {other}")),
+        other => Err(unknown_choice("kind", other)),
     }
 }
 
@@ -162,7 +176,7 @@ fn parse_decibel_mode(inputs: &BTreeMap<String, String>) -> Result<basic::Decibe
         "voltage_ratio" => Ok(basic::DecibelMode::VoltageRatio),
         "dbm_to_w" => Ok(basic::DecibelMode::DbmToW),
         "w_to_dbm" => Ok(basic::DecibelMode::WToDbm),
-        other => Err(format!("mode: unknown {other}")),
+        other => Err(unknown_choice("mode", other)),
     }
 }
 
@@ -170,7 +184,7 @@ fn parse_layer(inputs: &BTreeMap<String, String>) -> Result<copper::CopperLayer,
     match text(inputs, "layer")?.as_str() {
         "external" => Ok(copper::CopperLayer::External),
         "internal" => Ok(copper::CopperLayer::Internal),
-        other => Err(format!("layer: unknown {other}")),
+        other => Err(unknown_choice("layer", other)),
     }
 }
 
@@ -179,7 +193,7 @@ fn parse_method(inputs: &BTreeMap<String, String>) -> Result<copper::TraceMethod
         "auto" => Ok(copper::TraceMethod::Auto),
         "ipc2152" => Ok(copper::TraceMethod::Ipc2152),
         "ipc2221" => Ok(copper::TraceMethod::Ipc2221),
-        other => Err(format!("method: unknown {other}")),
+        other => Err(unknown_choice("method", other)),
     }
 }
 
@@ -192,7 +206,7 @@ fn parse_location(inputs: &BTreeMap<String, String>) -> Result<spacing::SpacingL
         "A5" => Ok(spacing::SpacingLocation::A5),
         "A6" => Ok(spacing::SpacingLocation::A6),
         "A7" => Ok(spacing::SpacingLocation::A7),
-        other => Err(format!("location: unknown {other}")),
+        other => Err(unknown_choice("location", other)),
     }
 }
 
@@ -202,7 +216,7 @@ fn parse_ovc(inputs: &BTreeMap<String, String>) -> Result<spacing::OvervoltageCa
         "II" => Ok(spacing::OvervoltageCategory::II),
         "III" => Ok(spacing::OvervoltageCategory::III),
         "IV" => Ok(spacing::OvervoltageCategory::IV),
-        other => Err(format!("overvoltage_category: unknown {other}")),
+        other => Err(unknown_choice("overvoltage_category", other)),
     }
 }
 
@@ -211,7 +225,7 @@ fn parse_pollution(inputs: &BTreeMap<String, String>) -> Result<spacing::Polluti
         "1" => Ok(spacing::PollutionDegree::D1),
         "2" => Ok(spacing::PollutionDegree::D2),
         "3" => Ok(spacing::PollutionDegree::D3),
-        other => Err(format!("pollution_degree: unknown {other}")),
+        other => Err(unknown_choice("pollution_degree", other)),
     }
 }
 
@@ -221,7 +235,7 @@ fn parse_material(inputs: &BTreeMap<String, String>) -> Result<spacing::Material
         "II" => Ok(spacing::MaterialGroup::G2),
         "IIIa" => Ok(spacing::MaterialGroup::G3A),
         "IIIb" => Ok(spacing::MaterialGroup::G3B),
-        other => Err(format!("material_group: unknown {other}")),
+        other => Err(unknown_choice("material_group", other)),
     }
 }
 
@@ -230,7 +244,7 @@ fn parse_insulation(inputs: &BTreeMap<String, String>) -> Result<spacing::Insula
         "functional" => Ok(spacing::Insulation::Functional),
         "basic" => Ok(spacing::Insulation::Basic),
         "reinforced" => Ok(spacing::Insulation::Reinforced),
-        other => Err(format!("insulation: unknown {other}")),
+        other => Err(unknown_choice("insulation", other)),
     }
 }
 
@@ -238,7 +252,7 @@ fn parse_timer_mode(inputs: &BTreeMap<String, String>) -> Result<components::Tim
     match text(inputs, "mode")?.as_str() {
         "astable" => Ok(components::Timer555Mode::Astable),
         "monostable" => Ok(components::Timer555Mode::Monostable),
-        other => Err(format!("mode: unknown {other}")),
+        other => Err(unknown_choice("mode", other)),
     }
 }
 
@@ -246,7 +260,7 @@ fn parse_topology(inputs: &BTreeMap<String, String>) -> Result<components::Opamp
     match text(inputs, "topology")?.as_str() {
         "inverting" => Ok(components::OpampTopology::Inverting),
         "non_inverting" => Ok(components::OpampTopology::NonInverting),
-        other => Err(format!("topology: unknown {other}")),
+        other => Err(unknown_choice("topology", other)),
     }
 }
 
@@ -255,7 +269,7 @@ fn parse_rating(inputs: &BTreeMap<String, String>) -> Result<components::Insulat
         "60C" => Ok(components::InsulationRating::C60),
         "75C" => Ok(components::InsulationRating::C75),
         "90C" => Ok(components::InsulationRating::C90),
-        other => Err(format!("insulation_rating: unknown {other}")),
+        other => Err(unknown_choice("insulation_rating", other)),
     }
 }
 
@@ -624,7 +638,7 @@ pub(crate) fn evaluate(
         }
         "e_series" => {
             let series = components::Series::parse(&text(inputs, "series")?)
-                .ok_or_else(|| "series: unknown name".to_string())?;
+                .ok_or_else(|| t!("help.reference.calc.unknown_series"))?;
             let out = components::e_series(components::ESeriesInput {
                 value: need(inputs, "value")?,
                 series,
@@ -634,9 +648,9 @@ pub(crate) fn evaluate(
         }
         "unit_converter" => {
             let from = utilities::LengthUnit::parse(&text(inputs, "from")?)
-                .ok_or_else(|| "from: unknown unit".to_string())?;
+                .ok_or_else(|| field_err("from", "help.reference.calc.unknown_unit"))?;
             let to = utilities::LengthUnit::parse(&text(inputs, "to")?)
-                .ok_or_else(|| "to: unknown unit".to_string())?;
+                .ok_or_else(|| field_err("to", "help.reference.calc.unknown_unit"))?;
             let out = utilities::unit_converter(utilities::UnitConvert {
                 value: need(inputs, "value")?,
                 from,
@@ -670,7 +684,7 @@ pub(crate) fn evaluate(
             rows.push(fmt_num("z0", out.z0));
             rows.push(fmt_num("loss_db_per_m", out.loss_db_per_m));
         }
-        other => return Err(format!("unknown calculator {other}")),
+        other => return Err(t!("help.reference.unknown_calculator", id = other)),
     }
     Ok(rows)
 }

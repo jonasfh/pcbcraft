@@ -2,6 +2,37 @@ use pcbcraft_engine::Session;
 use serde_json::json;
 
 #[test]
+fn a_newcomer_lists_glossary_terms_with_an_empty_query() -> Result<(), String> {
+    let mut session = Session::default();
+    let out = session
+        .execute("help.glossary", json!({"query": "", "limit": 256}), None)
+        .map_err(|e| e.to_string())?;
+    let hits = out["result"]["hits"].as_array().ok_or("hits array")?;
+    assert!(
+        hits.len() > 20,
+        "the browse list includes many glossary terms"
+    );
+    assert!(
+        hits.iter().all(|h| h["kind"].as_str() == Some("term")),
+        "browse returns glossary terms only"
+    );
+    assert_eq!(
+        hits.len(),
+        pcbcraft_calc::TERMS.len(),
+        "browse lists every glossary term"
+    );
+    let narrow = session
+        .execute("help.glossary", json!({"query": "via", "limit": 256}), None)
+        .map_err(|e| e.to_string())?;
+    let narrow_hits = narrow["result"]["hits"].as_array().ok_or("hits array")?;
+    assert!(
+        narrow_hits.len() < hits.len(),
+        "a via search returns fewer hits than the full browse list"
+    );
+    Ok(())
+}
+
+#[test]
 fn a_newcomer_searches_the_glossary_for_a_term() -> Result<(), String> {
     let mut session = Session::default();
     let out = session

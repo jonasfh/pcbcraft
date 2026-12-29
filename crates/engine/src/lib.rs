@@ -2266,9 +2266,9 @@ pub fn commands() -> Vec<CommandSpec> {
         ),
         (
             "help.glossary",
-            "Search the electronics glossary and engine command list; read only and does not edit the design",
+            "Search the electronics glossary and engine command list; an empty query lists glossary terms only; read only and does not edit the design",
             schema(
-                json!({"query":{"type":"string","minLength":1,"maxLength":128},"limit":{"type":"integer","minimum":1,"maximum":100,"default":20}}),
+                json!({"query":{"type":"string","maxLength":128},"limit":{"type":"integer","minimum":1,"maximum":256,"default":20}}),
                 &["query"],
             ),
         ),
@@ -3861,6 +3861,30 @@ fn help_command_description<'a>(specs: &'a [CommandSpec], id: &str) -> &'a str {
 ///
 /// # Dependencies
 /// - crates/calc/src/lib.rs (search_glossary)
+/// Browse hits for an empty glossary query (terms only, no command rows).
+fn help_glossary_browse_json(limit: usize) -> Value {
+    let mut hits: Vec<Value> = Vec::new();
+    for hit in pcbcraft_calc::list_glossary(limit) {
+        let t = hit.term;
+        let calc = if t.calculator.is_empty() {
+            Value::Null
+        } else {
+            json!(t.calculator)
+        };
+        hits.push(json!({
+            "kind": "term",
+            "id": t.id,
+            "term": t.term,
+            "short": t.short,
+            "category": t.category,
+            "in_pcbcraft": t.in_pcbcraft,
+            "calculator": calc,
+            "matched_field": hit.matched_field,
+        }));
+    }
+    json!({"hits": hits, "count": hits.len()})
+}
+
 fn help_glossary_json(query: &str, limit: usize) -> Value {
     let specs = commands();
     let mut rows: Vec<(u8, Value)> = Vec::new();
@@ -21724,15 +21748,19 @@ fn run_command_part_16(
         "help.glossary" => {
             let a: HelpGlossaryParams = parse(params)?;
             let q = a.query.trim();
-            if q.is_empty() || q.len() > 128 {
+            if q.len() > 128 {
                 return Err(Error::Invalid(
-                    "query must be 1 to 128 non whitespace characters".into(),
+                    "query must be at most 128 characters".into(),
                 ));
             }
-            if !(1..=100).contains(&a.limit) {
-                return Err(Error::Invalid("limit must be 1 to 100".into()));
+            if !(1..=256).contains(&a.limit) {
+                return Err(Error::Invalid("limit must be 1 to 256".into()));
             }
-            Ok(help_glossary_json(q, a.limit as usize))
+            if q.is_empty() {
+                Ok(help_glossary_browse_json(a.limit as usize))
+            } else {
+                Ok(help_glossary_json(q, a.limit as usize))
+            }
         }
         "help.term" => {
             let a: HelpTermParams = parse(params)?;
@@ -50562,7 +50590,7 @@ mod tests {
         assert!(
             s.execute(
                 "help.glossary",
-                json!({"query": "volt", "limit": 101}),
+                json!({"query": "volt", "limit": 257}),
                 None,
             )
             .is_err()

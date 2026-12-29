@@ -54,6 +54,7 @@ pub(crate) struct State {
     pub calc_rows: Vec<(String, String)>,
     list: Vec<ListKind>,
     last_query: String,
+    browse_loaded: bool,
 }
 
 impl State {
@@ -79,6 +80,19 @@ impl State {
         if self.index >= self.list.len() {
             self.index = self.list.len().saturating_sub(1);
         }
+    }
+
+    #[cfg(test)]
+    fn term_hit_count(&self) -> usize {
+        self.hits
+            .iter()
+            .filter(|h| h["kind"].as_str() == Some("term"))
+            .count()
+    }
+
+    #[cfg(test)]
+    fn list_row_count(&self) -> usize {
+        self.list.len()
     }
 }
 
@@ -153,16 +167,31 @@ impl crate::App {
         }
     }
 
-    fn refresh_glossary_hits(&mut self) {
+    pub(crate) fn refresh_glossary_hits(&mut self) {
         let query = self.help_reference.query.clone();
         let q = query.trim();
         if q.is_empty() {
-            self.help_reference.hits.clear();
-            self.help_reference.footer.clear();
+            if self.help_reference.browse_loaded && self.help_reference.last_query.is_empty() {
+                self.help_reference.rebuild_list(&query);
+                return;
+            }
+            let out = self.run_and_keep(
+                "help.glossary",
+                serde_json::json!({"query": "", "limit": 256}),
+            );
+            self.help_reference.hits = out["hits"].as_array().cloned().unwrap_or_default();
+            if out.is_null() {
+                self.help_reference.footer = self.message.clone();
+            } else {
+                self.help_reference.footer.clear();
+            }
             self.help_reference.last_query.clear();
+            self.help_reference.browse_loaded = true;
+            self.help_reference.index = 0;
             self.help_reference.rebuild_list(&query);
             return;
         }
+        self.help_reference.browse_loaded = false;
         let last = self.help_reference.last_query.clone();
         if q == last {
             return;
@@ -301,7 +330,7 @@ fn render_browse(app: &mut crate::App, ui: &mut egui::Ui) {
         ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
     }
     let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
-    if enter && search.has_focus() {
+    if enter && search.lost_focus() {
         let pick = app
             .help_reference
             .list
@@ -339,76 +368,84 @@ fn render_browse(app: &mut crate::App, ui: &mut egui::Ui) {
                 by_cat.entry(cat).or_default().push((id, label, short));
             }
             if !by_cat.is_empty() {
-                ui.collapsing(t!("help.reference.section.terms"), |ui| {
-                    for (cat, rows) in &by_cat {
-                        let heading = category_label(cat);
-                        if !heading.is_empty() {
-                            ui.label(crate::fonts::caption(heading).color(muted));
+                egui::CollapsingHeader::new(t!("help.reference.section.terms"))
+                    .id_salt("help-reference-terms")
+                    .default_open(true)
+                    .show(ui, |ui| {
+                        for (cat, rows) in &by_cat {
+                            let heading = category_label(cat);
+                            if !heading.is_empty() {
+                                ui.label(crate::fonts::caption(heading).color(muted));
+                            }
+                            for (row_i, (id, label, short)) in rows.iter().enumerate() {
+                                let row_text = t!(
+                                    "help.reference.term_row",
+                                    term = label.as_str(),
+                                    short = short.as_str()
+                                );
+                                let flat =
+                                    find_list_index(list.as_slice(), ListKind::Term(id.clone()));
+                                let on = flat == Some(list_index);
+                                let response = ui
+                                    .add(egui::Button::selectable(on, row_text).wrap())
+                                    .on_hover_text(t!("help.reference.term_row.tip"));
+                                if scroll && on {
+                                    response.scroll_to_me(Some(egui::Align::Center));
+                                }
+                                if response.clicked() {
+                                    app.help_reference.index = flat.unwrap_or(row_i);
+                                    app.open_term(id.as_str());
+                                }
+                                let _ = row_i;
+                            }
                         }
-                        for (row_i, (id, label, short)) in rows.iter().enumerate() {
-                            let row_text = t!(
-                                "help.reference.term_row",
-                                term = label.as_str(),
-                                short = short.as_str()
+                    });
+            }
+            egui::CollapsingHeader::new(t!("help.reference.section.calculators"))
+                .id_salt("help-reference-calculators")
+                .default_open(true)
+                .show(ui, |ui| {
+                    let mut by_group: BTreeMap<String, Vec<&meta::CalculatorMeta>> =
+                        BTreeMap::new();
+                    let q = app.help_reference.query.to_ascii_lowercase();
+                    for c in meta::CALCULATORS.iter() {
+                        if !q.is_empty()
+                            && !c.id.contains(&q)
+                            && !c.name.to_ascii_lowercase().contains(&q)
+                            && !c.summary.to_ascii_lowercase().contains(&q)
+                        {
+                            continue;
+                        }
+                        by_group.entry(c.group.to_string()).or_default().push(c);
+                    }
+                    for (group, rows) in &by_group {
+                        ui.label(crate::fonts::caption(group_label(group)).color(app.muted()));
+                        for c in rows {
+                            let flat = find_list_index(
+                                &app.help_reference.list,
+                                ListKind::Calculator(c.id.to_string()),
                             );
-                            let flat = find_list_index(list.as_slice(), ListKind::Term(id.clone()));
-                            let on = flat == Some(list_index);
+                            let on = flat == Some(app.help_reference.index);
+                            let row_text = t!(
+                                "help.reference.calc_row",
+                                name = c.name,
+                                summary = c.summary
+                            );
                             let response = ui
                                 .add(egui::Button::selectable(on, row_text).wrap())
-                                .on_hover_text(t!("help.reference.term_row.tip"));
-                            if scroll && on {
+                                .on_hover_text(t!("help.reference.calc_row.tip"));
+                            if app.help_reference.scroll && on {
                                 response.scroll_to_me(Some(egui::Align::Center));
                             }
                             if response.clicked() {
-                                app.help_reference.index = flat.unwrap_or(row_i);
-                                app.open_term(id.as_str());
+                                if let Some(i) = flat {
+                                    app.help_reference.index = i;
+                                }
+                                app.open_calculator(c.id);
                             }
-                            let _ = row_i;
                         }
                     }
                 });
-            }
-            ui.collapsing(t!("help.reference.section.calculators"), |ui| {
-                let mut by_group: BTreeMap<String, Vec<&meta::CalculatorMeta>> = BTreeMap::new();
-                let q = app.help_reference.query.to_ascii_lowercase();
-                for c in meta::CALCULATORS.iter() {
-                    if !q.is_empty()
-                        && !c.id.contains(&q)
-                        && !c.name.to_ascii_lowercase().contains(&q)
-                        && !c.summary.to_ascii_lowercase().contains(&q)
-                    {
-                        continue;
-                    }
-                    by_group.entry(c.group.to_string()).or_default().push(c);
-                }
-                for (group, rows) in &by_group {
-                    ui.label(crate::fonts::caption(group_label(group)).color(app.muted()));
-                    for c in rows {
-                        let flat = find_list_index(
-                            &app.help_reference.list,
-                            ListKind::Calculator(c.id.to_string()),
-                        );
-                        let on = flat == Some(app.help_reference.index);
-                        let row_text = t!(
-                            "help.reference.calc_row",
-                            name = c.name,
-                            summary = c.summary
-                        );
-                        let response = ui
-                            .add(egui::Button::selectable(on, row_text).wrap())
-                            .on_hover_text(t!("help.reference.calc_row.tip"));
-                        if app.help_reference.scroll && on {
-                            response.scroll_to_me(Some(egui::Align::Center));
-                        }
-                        if response.clicked() {
-                            if let Some(i) = flat {
-                                app.help_reference.index = i;
-                            }
-                            app.open_calculator(c.id);
-                        }
-                    }
-                }
-            });
             app.help_reference.scroll = false;
         });
 }
@@ -583,18 +620,86 @@ fn render_calculator(app: &mut crate::App, ui: &mut egui::Ui, id: &str) {
 
 #[cfg(test)]
 mod tests {
-    use pcbcraft_calc::search_glossary;
+    use super::*;
+    use crate::e2e::support::{frame, key, type_into};
+    use pcbcraft_engine::Session;
+    use pcbcraft_mcp::shared;
+
+    fn practice_app() -> (egui::Context, crate::App) {
+        let shared = shared(Session::default());
+        let mut app = crate::App::create(shared, crate::Preferences::default(), None, None);
+        app.refresh();
+        (egui::Context::default(), app)
+    }
+
+    fn load_browse(app: &mut crate::App) {
+        app.help_reference.open = true;
+        app.help_reference.query.clear();
+        app.refresh_glossary_hits();
+    }
+
+    fn load_search(app: &mut crate::App, query: &str) {
+        app.help_reference.open = true;
+        app.help_reference.query = query.to_owned();
+        app.refresh_glossary_hits();
+    }
 
     #[test]
     fn help_reference_search_narrows_terms() -> Result<(), String> {
-        let wide = search_glossary("board", 50);
-        let narrow = search_glossary("via", 50);
+        let mut app = practice_app().1;
+        load_browse(&mut app);
+        let wide_terms = app.help_reference.term_hit_count();
+        let wide_rows = app.help_reference.list_row_count();
+        assert!(wide_terms > 20, "browse lists many glossary terms");
         assert!(
-            narrow.len() <= wide.len(),
-            "via search should not beat a broad board search on hit count"
+            wide_rows > wide_terms,
+            "browse keyboard rows include every calculator"
         );
-        let ids: Vec<&str> = narrow.iter().map(|h| h.term.id).collect();
+        load_search(&mut app, "via");
+        let narrow_terms = app.help_reference.term_hit_count();
+        let narrow_rows = app.help_reference.list_row_count();
+        assert!(
+            narrow_terms < wide_terms,
+            "via search returns fewer term hits than browse"
+        );
+        assert!(
+            narrow_rows < wide_rows,
+            "via search returns fewer keyboard rows than browse"
+        );
+        let ids: Vec<&str> = app
+            .help_reference
+            .hits
+            .iter()
+            .filter(|h| h["kind"].as_str() == Some("term"))
+            .filter_map(|h| h["id"].as_str())
+            .collect();
         assert!(ids.contains(&"via"), "via term appears in via search");
+        Ok(())
+    }
+
+    #[test]
+    fn help_reference_enter_opens_selected_term() -> Result<(), String> {
+        let (ctx, mut app) = practice_app();
+        key(&ctx, &mut app, egui::Key::F1);
+        assert!(app.help_reference.open, "F1 opens the Help Reference panel");
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+        assert!(
+            app.help_reference.term_hit_count() > 20,
+            "opening lists glossary terms before typing"
+        );
+        type_into(
+            &ctx,
+            &mut app,
+            "textinput:Type to search glossary terms",
+            "via",
+        )?;
+        assert!(
+            matches!(
+                app.help_reference.view,
+                View::Term { ref id } if id == "via"
+            ),
+            "Enter opens the selected glossary row"
+        );
         Ok(())
     }
 }
