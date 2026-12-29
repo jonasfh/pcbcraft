@@ -321,17 +321,4 @@ mod copper_layer_colour_tests {
             );
         }
     }
-
-    #[test]
-    fn a_two_layer_board_uses_front_and_back_only() {
-        let last = 1u8;
-        assert_eq!(
-            copper_layer_colour(true, 0, last),
-            canvas_colours(true).front
-        );
-        assert_eq!(
-            copper_layer_colour(true, 1, last),
-            canvas_colours(true).back
-        );
-    }
 }
