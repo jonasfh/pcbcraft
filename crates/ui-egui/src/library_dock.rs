@@ -158,6 +158,8 @@ pub(crate) struct Dock {
     thumb_theme: [Color32; 3],
     /// The card being dragged toward the drawing.
     dragged: Option<Card>,
+    /// Pointer position in world millimetres when the drag started, for angle snap.
+    dragged_from: Option<Point>,
     pending: Option<Pending>,
     pub(super) online_update: crate::library_online_update::OnlineUpdateState,
 }
@@ -256,6 +258,7 @@ impl Default for Dock {
             thumbs: BTreeMap::new(),
             thumb_theme: [Color32::TRANSPARENT; 3],
             dragged: None,
+            dragged_from: None,
             pending: None,
             online_update: Default::default(),
         }
@@ -1882,6 +1885,7 @@ impl App {
     pub(crate) fn dock_drag_clear_stale(&mut self, ctx: &egui::Context) {
         if self.dock.dragged.is_some() && !Self::dock_part_dnd_active(ctx) {
             self.dock.dragged = None;
+            self.dock.dragged_from = None;
         }
     }
 
@@ -2355,6 +2359,13 @@ impl App {
         }
         if response.drag_started() {
             self.dock.dragged = Some(card.clone());
+            self.dock.dragged_from = ui.ctx().input(|i| i.pointer.interact_pos()).map(|p| {
+                if self.tab == Tab::Pcb {
+                    self.pcb.world(p, self.canvas_rect)
+                } else {
+                    self.schematic.world(p, self.canvas_rect)
+                }
+            });
         }
         if response.dragged() {
             response.dnd_set_drag_payload(json!({"kind": "dock_part", "name": facts.name}));
@@ -2683,6 +2694,7 @@ impl App {
             "schematic"
         };
         self.dock_place(ctx, &card, target, world);
+        self.dock.dragged_from = None;
         true
     }
 
@@ -2693,7 +2705,7 @@ impl App {
     /// - One undo step per part (`part.place`).
     /// - An installed part is read on a worker first, then placed.
     fn dock_place(&mut self, ctx: &egui::Context, card: &Card, target: &str, at: Point) {
-        let at = canvas::snap(at);
+        let at = self.constrained(canvas::snap(at));
         let sheet = self.dock_sheet(target);
         match card {
             Card::Project(d) => {
