@@ -162,10 +162,10 @@ fn a_newcomer_is_told_when_a_browser_open_is_dropped_because_the_design_changed_
         .borrow_mut()
         .push(("board.pcbcraft".into(), sample_bytes()?));
     let (ctx, mut app) = browser_app(&host);
+    app.tool_call("sample_design", json!({}));
     let sample = pcbcraft_engine::Session::sample()
         .map_err(|e| e.to_string())?
         .project;
-    let before = app.project.clone();
     let r1_id = app
         .project
         .components
@@ -176,11 +176,13 @@ fn a_newcomer_is_told_when_a_browser_open_is_dropped_because_the_design_changed_
     authoring::tests::tap(&ctx, &mut app, "File")?;
     authoring::tests::tap(&ctx, &mut app, "Open…")?;
     let mut edited_during_open = false;
+    let mut expected_after_edit = None;
     for _ in 0..12 {
         let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
         if !edited_during_open && loading_status_in_shapes(&output.shapes) == Some("Drawing") {
             app.run("component.value", json!({"id": r1_id, "value": "470"}));
             edited_during_open = true;
+            expected_after_edit = Some(app.project.clone());
         }
         if app.files_home.loading_step.is_none() && edited_during_open {
             break;
@@ -190,8 +192,9 @@ fn a_newcomer_is_told_when_a_browser_open_is_dropped_because_the_design_changed_
         edited_during_open,
         "the story should edit the design while the loading view is still up"
     );
+    let expected = expected_after_edit.ok_or("the story should record the design after the edit")?;
     assert_eq!(
-        app.project, before,
+        app.project, expected,
         "the open design should stay when the load is abandoned: {}",
         app.message
     );
