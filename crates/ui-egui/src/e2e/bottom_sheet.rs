@@ -4,6 +4,8 @@ use super::super::bottom_sheet::SheetTab;
 use super::super::*;
 use super::layers::pcb_app;
 use super::support::*;
+use pcbcraft_assistant::Item;
+use pcbcraft_doc::Id;
 
 /// The window the stories draw in (`frame` uses 1440 by 940).
 const WINDOW_HEIGHT: f32 = 940.0;
@@ -127,6 +129,152 @@ fn a_newcomer_gets_the_dragged_height_back_after_folding_the_sheet() -> Result<(
         (again - dragged).abs() < 1.0,
         "opened again, the sheet is {again} high, not the {dragged} it was dragged to"
     );
+    Ok(())
+}
+
+fn two_artifact_ids(app: &mut App) -> Result<(Id, Id), String> {
+    let folder = std::env::temp_dir().join(format!("pcbcraft-sheet-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    app.make_dir = folder.to_string_lossy().into_owned();
+    app.run(
+        "artifact.add",
+        json!({"name": "Top copper plot", "kind": "copper_plot", "path": "pcb-F.Cu.gbr", "layers": ["F.Cu"]}),
+    );
+    app.run(
+        "artifact.add",
+        json!({"name": "Bottom placement", "kind": "placement", "path": "placement.txt", "settings": {"side": "bottom"}}),
+    );
+    app.refresh();
+    let first = app
+        .project
+        .artifacts
+        .first()
+        .map(|a| a.id)
+        .ok_or("expected a first artifact")?;
+    let second = app
+        .project
+        .artifacts
+        .get(1)
+        .map(|a| a.id)
+        .ok_or("expected a second artifact")?;
+    Ok((first, second))
+}
+
+#[test]
+fn a_newcomer_keeps_the_bottom_sheet_collapsed_after_reopening_the_app() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared.clone(), Preferences::default(), None, None);
+    app.refresh();
+    app.tool_call("sample_design", json!({}));
+    app.change_tab(Tab::Pcb);
+    app.region().bottom_open = false;
+    app.region().bottom_tab = "findings".to_owned();
+    let saved = app.preferences.clone();
+    let mut reopened = App::create(shared, saved, None, None);
+    reopened.refresh();
+    reopened.change_tab(Tab::Pcb);
+    assert!(
+        !reopened.region().bottom_open,
+        "collapse choice in layout prefs should survive a new session"
+    );
+    assert_eq!(reopened.region().bottom_tab, "findings");
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_sees_output_progress_while_fabrication_files_are_written() -> Result<(), String> {
+    let (ctx, mut app) = pcb_app();
+    let (a, b) = two_artifact_ids(&mut app)?;
+    let dir = app.make_directory();
+    app.begin_sheet_output_run(vec![a, b], dir);
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert!(
+        paints_text(&ctx, &mut app, "Writing fabrication files")?,
+        "the Output tab names the job"
+    );
+    assert!(
+        paints_text(&ctx, &mut app, "1 of 2")?,
+        "the sheet counts files as they land"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_cancels_fabrication_output_from_the_sheet() -> Result<(), String> {
+    let (ctx, mut app) = pcb_app();
+    let (a, b) = two_artifact_ids(&mut app)?;
+    let dir = app.make_directory();
+    app.begin_sheet_output_run(vec![a, b], dir.clone());
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    authoring::tests::tap(&ctx, &mut app, "Cancel")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert!(
+        app.sheet.output_run.is_none(),
+        "Cancel clears the in-flight job"
+    );
+    assert!(
+        app.message.contains("Stopped"),
+        "the status line says the run stopped: {}",
+        app.message
+    );
+    assert!(
+        !dir.join("placement.txt").exists(),
+        "Cancel stops before later files are written"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_reads_the_assistant_tail_in_the_console_tab() -> Result<(), String> {
+    let (ctx, mut app) = pcb_app();
+    app.assistant.transcript.items.push(Item::User {
+        text: "What changed on the board?".into(),
+    });
+    app.assistant.transcript.items.push(Item::Assistant {
+        text: "The pour grew on GND.".into(),
+    });
+    app.open_sheet(SheetTab::Console);
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert!(
+        paints_text(&ctx, &mut app, "What changed on the board?")?,
+        "the console shows recent assistant messages"
+    );
+    app.assistant.transcript.items.push(Item::Step {
+        id: 1,
+        title: "Pour".into(),
+        state: pcbcraft_assistant::StepState::Done,
+        ms: 3,
+        result: "ok".into(),
+        commands: vec!["board.pour".into()],
+    });
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert!(
+        !paints_text(&ctx, &mut app, "board.pour")?,
+        "commands stay hidden until developer detail is on"
+    );
+    tap_id(&ctx, &mut app, "checkbox:Developer detail")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert!(
+        paints_text(&ctx, &mut app, "board.pour")?,
+        "developer detail shows tool commands"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_clicks_a_finding_row_and_selects_its_copper() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    app.tool_call("sample_design", json!({}));
+    let ctx = egui::Context::default();
+    app.open_sheet(SheetTab::Findings);
+    app.selected = None;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    authoring::tests::tap(&ctx, &mut app, "GND has disconnected copper islands")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert_eq!(app.tab, Tab::Pcb, "the finding opens the board");
+    assert!(app.selected.is_some(), "the row picks copper on the canvas");
     Ok(())
 }
 
