@@ -187,11 +187,7 @@ fn a_newcomer_sees_pin_one_in_the_same_corner_in_the_preview_and_on_the_board() 
         "pad 1 should be drawn north west of pad 2: {top_one:?} vs {top_two:?}"
     );
     let max_side = 400usize;
-    let rw = rect.width().max(1.0);
-    let rh = rect.height().max(1.0);
-    let scale = max_side as f32 / rw.max(rh);
-    let image_w = ((rw * scale).round() as usize).clamp(1, max_side);
-    let image_h = ((rh * scale).round() as usize).clamp(1, max_side);
+    let (image_w, image_h) = crate::board3d::raster_probe_pixels(rect, max_side);
     let (half_one_x, half_one_y) = crate::board3d::pad_halo_half_extents(
         &app.view3d,
         rect,

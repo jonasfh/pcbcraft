@@ -869,6 +869,32 @@ pub(crate) fn viewport(view: &mut View3d, ui: &mut egui::Ui, env: &mut Env<'_>, 
 }
 
 #[cfg(test)]
+pub(crate) fn raster_probe_pixels(rect: Rect, max_side: usize) -> (usize, usize) {
+    let rw = rect.width().max(1.0);
+    let rh = rect.height().max(1.0);
+    let scale = max_side as f32 / rw.max(rh);
+    (
+        ((rw * scale).round() as usize).clamp(1, max_side),
+        ((rh * scale).round() as usize).clamp(1, max_side),
+    )
+}
+
+/// Map a point in the 3D viewport to raster pixels; the camera uses height for scale.
+#[cfg(test)]
+fn screen_to_raster_pixel(rect: Rect, w: usize, h: usize, at: Pos2) -> (usize, usize) {
+    let rh = rect.height().max(1.0);
+    let c = rect.center();
+    let h_scale = h as f32 / rh;
+    let x0 = (w as f32 / 2.0 + (at.x - c.x) * h_scale)
+        .round()
+        .clamp(0.0, w as f32 - 1.0) as usize;
+    let y0 = (h as f32 / 2.0 + (at.y - c.y) * h_scale)
+        .round()
+        .clamp(0.0, h as f32 - 1.0) as usize;
+    (x0, y0)
+}
+
+#[cfg(test)]
 pub(crate) fn pad_halo_half_extents(
     view: &View3d,
     rect: Rect,
@@ -878,12 +904,13 @@ pub(crate) fn pad_halo_half_extents(
     pad_half_w: f64,
     pad_half_h: f64,
 ) -> Result<(usize, usize), String> {
-    let rw = rect.width().max(1.0);
     let rh = rect.height().max(1.0);
+    let c = rect.center();
+    let h_scale = image_h as f64 / f64::from(rh);
     let to_image = |p: Pos2| -> (f64, f64) {
         (
-            f64::from((p.x - rect.min.x) / rw * image_w as f32),
-            f64::from((p.y - rect.min.y) / rh * image_h as f32),
+            image_w as f64 / 2.0 + f64::from(p.x - c.x) * h_scale,
+            image_h as f64 / 2.0 + f64::from(p.y - c.y) * h_scale,
         )
     };
     let (center_screen, _) = view
@@ -923,11 +950,7 @@ pub(crate) fn copper_halo_pixels(
     half_dy: usize,
 ) -> usize {
     let max_side = 400usize;
-    let rw = rect.width().max(1.0);
-    let rh = rect.height().max(1.0);
-    let scale = max_side as f32 / rw.max(rh);
-    let w = ((rw * scale).round() as usize).clamp(1, max_side);
-    let h = ((rh * scale).round() as usize).clamp(1, max_side);
+    let (w, h) = raster_probe_pixels(rect, max_side);
     let image = raster::render(
         mesh,
         &view.basis(),
@@ -941,12 +964,7 @@ pub(crate) fn copper_halo_pixels(
             silk: raster::SILK_SRGB,
         },
     );
-    let x0 = ((at.x - rect.min.x) / rw * w as f32)
-        .round()
-        .clamp(0.0, w as f32 - 1.0) as usize;
-    let y0 = ((at.y - rect.min.y) / rh * h as f32)
-        .round()
-        .clamp(0.0, h as f32 - 1.0) as usize;
+    let (x0, y0) = screen_to_raster_pixel(rect, w, h, at);
     let mut count = 0usize;
     let half_dx = half_dx.min(w);
     let half_dy = half_dy.min(h);
@@ -1009,11 +1027,7 @@ mod tests {
         view.pitch = 1.5;
         let rect = Rect::from_min_size(Pos2::ZERO, egui::vec2(800.0, 600.0));
         let max_side = 400usize;
-        let rw = rect.width().max(1.0);
-        let rh = rect.height().max(1.0);
-        let scale = max_side as f32 / rw.max(rh);
-        let image_w = ((rw * scale).round() as usize).clamp(1, max_side);
-        let image_h = ((rh * scale).round() as usize).clamp(1, max_side);
+        let (image_w, image_h) = raster_probe_pixels(rect, max_side);
         let mesh = view.mesh.as_ref().map(|(_, m)| m).ok_or("mesh missing")?;
         let copper = mesh
             .parts
