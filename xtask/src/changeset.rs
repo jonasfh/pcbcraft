@@ -742,13 +742,13 @@ mod tests {
             return Ok(unreleased);
         }
         let released_root = root.join(".changes/released");
-        if released_root.is_dir() {
-            if let Ok(entries) = std::fs::read_dir(&released_root) {
-                for entry in entries.flatten() {
-                    let path = entry.path().join(&name);
-                    if path.is_file() {
-                        return Ok(path);
-                    }
+        if released_root.is_dir()
+            && let Ok(entries) = std::fs::read_dir(&released_root)
+        {
+            for entry in entries.flatten() {
+                let path = entry.path().join(&name);
+                if path.is_file() {
+                    return Ok(path);
                 }
             }
         }
