@@ -127,6 +127,7 @@ fn sections(block: &Block) -> Vec<Section> {
 /// The path token of a list item: up to the first space or `(`, without backticks or anchor.
 fn item_path(item: &str) -> String {
     let token: String = item
+        .trim()
         .trim_start_matches('`')
         .chars()
         .take_while(|c| !c.is_whitespace() && *c != '(')
@@ -1008,7 +1009,8 @@ mod tests {
 
     #[test]
     fn a_second_path_on_a_dependency_line_is_reported() {
-        let text = fx("|//! # Dependencies\n|//! - crates/a/src/one.rs, crates/a/src/two.rs\n");
+        let text =
+            fx("|//!\n|//! # Dependencies\n|//! - crates/a/src/one.rs, crates/a/src/two.rs\n");
         let bad = check_paths(
             "f.rs",
             &parse_blocks(&text),
