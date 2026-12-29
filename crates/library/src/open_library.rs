@@ -71,6 +71,7 @@ pub enum FetchError {
 /// # Implementations
 /// - `apps/pcbcraft/src/online_http.rs`
 /// - `crates/library/src/web_transport.rs`
+/// - `crates/ui-egui/src/e2e/distributor_match.rs`
 /// - `crates/ui-egui/src/e2e/support.rs`
 /// - `crates/ui-egui/src/sources.rs`
 /// - `apps/pcbcraft-web/src/transport.rs`
