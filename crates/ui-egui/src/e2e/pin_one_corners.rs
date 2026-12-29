@@ -190,6 +190,7 @@ fn a_newcomer_sees_pin_one_in_the_same_corner_in_the_preview_and_on_the_board() 
     let (image_w, image_h) = crate::board3d::raster_probe_pixels(rect, max_side);
     let (half_one_x, half_one_y) = crate::board3d::pad_halo_half_extents(
         &app.view3d,
+        rect,
         image_w,
         image_h,
         [one.x, one.y, 0.0],
@@ -198,6 +199,7 @@ fn a_newcomer_sees_pin_one_in_the_same_corner_in_the_preview_and_on_the_board() 
     )?;
     let (half_two_x, half_two_y) = crate::board3d::pad_halo_half_extents(
         &app.view3d,
+        rect,
         image_w,
         image_h,
         [two.x, two.y, 0.0],
@@ -207,18 +209,16 @@ fn a_newcomer_sees_pin_one_in_the_same_corner_in_the_preview_and_on_the_board() 
     let halo_one = crate::board3d::copper_halo_pixels(
         &app.view3d,
         &mesh,
-        image_w,
-        image_h,
-        [one.x, one.y, 0.0],
+        rect,
+        top_one,
         half_one_x,
         half_one_y,
     );
     let halo_two = crate::board3d::copper_halo_pixels(
         &app.view3d,
         &mesh,
-        image_w,
-        image_h,
-        [two.x, two.y, 0.0],
+        rect,
+        top_two,
         half_two_x,
         half_two_y,
     );

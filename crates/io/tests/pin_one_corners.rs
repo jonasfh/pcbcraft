@@ -292,7 +292,6 @@ fn laser_board_cut_svg_places_an_off_centre_cutout_by_pad_one_in_the_north_west(
     let mut by_area: Vec<(f64, &Vec<Point>)> =
         paths.iter().map(|p| (path_bbox_area(p), p)).collect();
     by_area.sort_by(|a, b| b.0.total_cmp(&a.0));
-    let outline = by_area[0].1;
     let mut cutout = by_area[1].1;
     let mut best_dist = f64::INFINITY;
     for (_, path) in &by_area[1..] {
@@ -308,10 +307,11 @@ fn laser_board_cut_svg_places_an_off_centre_cutout_by_pad_one_in_the_north_west(
         cut_svg.distance(cutout_target) < 1.5,
         "cutout should open near pad 1 on the page in svg y down: drawn {cut_svg:?}, expected {cutout_target:?}"
     );
-    let outline_svg = laser_path_centroid_svg(&svg, outline)?;
+    let board_mid = Point::new(s.project.board.width / 2.0, s.project.board.height / 2.0);
+    let mid_svg = board_point_to_laser_svg(height, page_min, board_mid);
     assert!(
-        cut_svg.y < outline_svg.y,
-        "the north west cutout should sit higher on the page than the outline centre: cutout {cut_svg:?}, outline {outline_svg:?}"
+        cut_svg.x < mid_svg.x && cut_svg.y < mid_svg.y,
+        "the north west cutout should sit above and left of the board centre on the page: cutout {cut_svg:?}, centre {mid_svg:?}"
     );
     assert!(
         pad_one_is_north_west_of_pad_two(one, two),

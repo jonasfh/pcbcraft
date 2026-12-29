@@ -879,39 +879,44 @@ pub(crate) fn raster_probe_pixels(rect: Rect, max_side: usize) -> (usize, usize)
     )
 }
 
-/// Map a board-space point to raster pixels with the same focal length as `render`.
+/// Map a screen position in the 3D pane to raster pixels from the same probe size.
 #[cfg(test)]
-fn board_to_raster_pixel(view: &View3d, w: usize, h: usize, p: V) -> Option<(usize, usize)> {
-    let b = view.basis();
-    let rel = sub(p, b.eye);
-    let z = dot(rel, b.fwd);
-    if z <= NEAR {
-        return None;
-    }
-    let focal = h as f64 / 2.0 / FOV_TAN;
-    let cx = w as f64 / 2.0;
-    let cy = h as f64 / 2.0;
-    let sx = cx + dot(rel, b.right) / z * focal;
-    let sy = cy - dot(rel, b.up) / z * focal;
-    Some((
-        sx.round().clamp(0.0, w as f64 - 1.0) as usize,
-        sy.round().clamp(0.0, h as f64 - 1.0) as usize,
-    ))
+fn screen_to_raster_pixel(rect: Rect, w: usize, h: usize, at: Pos2) -> (usize, usize) {
+    let rh = rect.height().max(1.0);
+    let c = rect.center();
+    let h_scale = h as f32 / rh;
+    let x0 = (w as f32 / 2.0 + (at.x - c.x) * h_scale)
+        .round()
+        .clamp(0.0, w as f32 - 1.0) as usize;
+    let y0 = (h as f32 / 2.0 + (at.y - c.y) * h_scale)
+        .round()
+        .clamp(0.0, h as f32 - 1.0) as usize;
+    (x0, y0)
 }
 
 #[cfg(test)]
 pub(crate) fn pad_halo_half_extents(
     view: &View3d,
+    rect: Rect,
     image_w: usize,
     image_h: usize,
     center: V,
     pad_half_w: f64,
     pad_half_h: f64,
 ) -> Result<(usize, usize), String> {
-    let (icx, icy) =
-        board_to_raster_pixel(view, image_w, image_h, center).ok_or("pad center should project")?;
-    let icx = icx as f64;
-    let icy = icy as f64;
+    let rh = rect.height().max(1.0);
+    let c = rect.center();
+    let h_scale = image_h as f64 / f64::from(rh);
+    let to_image = |p: Pos2| -> (f64, f64) {
+        (
+            image_w as f64 / 2.0 + f64::from(p.x - c.x) * h_scale,
+            image_h as f64 / 2.0 + f64::from(p.y - c.y) * h_scale,
+        )
+    };
+    let (center_screen, _) = view
+        .project_point(rect, center)
+        .ok_or("pad center should project")?;
+    let (icx, icy) = to_image(center_screen);
     let [cx, cy, cz] = center;
     let corners = [
         [cx - pad_half_w, cy - pad_half_h, cz],
@@ -922,10 +927,12 @@ pub(crate) fn pad_halo_half_extents(
     let mut max_dx = 0.0f64;
     let mut max_dy = 0.0f64;
     for corner in corners {
-        let (ix, iy) = board_to_raster_pixel(view, image_w, image_h, corner)
+        let (screen, _) = view
+            .project_point(rect, corner)
             .ok_or("pad corner should project")?;
-        max_dx = max_dx.max((ix as f64 - icx).abs());
-        max_dy = max_dy.max((iy as f64 - icy).abs());
+        let (ix, iy) = to_image(screen);
+        max_dx = max_dx.max((ix - icx).abs());
+        max_dy = max_dy.max((iy - icy).abs());
     }
     Ok((
         max_dx.ceil().max(1.0) as usize,
@@ -937,17 +944,18 @@ pub(crate) fn pad_halo_half_extents(
 pub(crate) fn copper_halo_pixels(
     view: &View3d,
     mesh: &BoardMesh,
-    image_w: usize,
-    image_h: usize,
-    board: V,
+    rect: Rect,
+    at: Pos2,
     half_dx: usize,
     half_dy: usize,
 ) -> usize {
+    let max_side = 400usize;
+    let (w, h) = raster_probe_pixels(rect, max_side);
     let image = raster::render(
         mesh,
         &view.basis(),
-        image_w,
-        image_h,
+        w,
+        h,
         &raster::Look {
             gold: false,
             selected: None,
@@ -956,17 +964,15 @@ pub(crate) fn copper_halo_pixels(
             silk: raster::SILK_SRGB,
         },
     );
-    let Some((x0, y0)) = board_to_raster_pixel(view, image_w, image_h, board) else {
-        return 0;
-    };
+    let (x0, y0) = screen_to_raster_pixel(rect, w, h, at);
     let mut count = 0usize;
-    let half_dx = half_dx.min(image_w);
-    let half_dy = half_dy.min(image_h);
+    let half_dx = half_dx.min(w);
+    let half_dy = half_dy.min(h);
     for dy in -(half_dy as i32)..=(half_dy as i32) {
         for dx in -(half_dx as i32)..=(half_dx as i32) {
             let x = x0 as i32 + dx;
             let y = y0 as i32 + dy;
-            if x < 0 || y < 0 || x as usize >= image_w || y as usize >= image_h {
+            if x < 0 || y < 0 || x as usize >= w || y as usize >= h {
                 continue;
             }
             let [r, g, b, a] = image[(x as usize, y as usize)].to_srgba_unmultiplied();
@@ -1062,27 +1068,11 @@ mod tests {
             "pad 1 should be drawn north west of pad 2: {s1:?} vs {s2:?}"
         );
         let (half_one_x, half_one_y) =
-            pad_halo_half_extents(&view, image_w, image_h, [one.x, one.y, 0.0], 0.5, 0.5)?;
+            pad_halo_half_extents(&view, rect, image_w, image_h, [one.x, one.y, 0.0], 0.5, 0.5)?;
         let (half_two_x, half_two_y) =
-            pad_halo_half_extents(&view, image_w, image_h, [two.x, two.y, 0.0], 1.0, 1.0)?;
-        let halo_one = copper_halo_pixels(
-            &view,
-            mesh,
-            image_w,
-            image_h,
-            [one.x, one.y, 0.0],
-            half_one_x,
-            half_one_y,
-        );
-        let halo_two = copper_halo_pixels(
-            &view,
-            mesh,
-            image_w,
-            image_h,
-            [two.x, two.y, 0.0],
-            half_two_x,
-            half_two_y,
-        );
+            pad_halo_half_extents(&view, rect, image_w, image_h, [two.x, two.y, 0.0], 1.0, 1.0)?;
+        let halo_one = copper_halo_pixels(&view, mesh, rect, s1, half_one_x, half_one_y);
+        let halo_two = copper_halo_pixels(&view, mesh, rect, s2, half_two_x, half_two_y);
         assert!(
             halo_one > 0 && halo_two > halo_one * 2,
             "the drawn copper under pad 2 should cover more pixels than pad 1: {halo_one} vs {halo_two}"
