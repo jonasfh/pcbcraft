@@ -364,23 +364,35 @@ impl App {
 
     /// Sets `tab` from the focused dock leaf, including remembered 3D for Layout.
     pub(crate) fn absorb_active_document_tab(&mut self) {
+        let tab_for = |doc: Doc| -> Tab {
+            let mut tab = Tab::from(doc);
+            if doc == Doc::Pcb {
+                let remembered = self
+                    .preferences
+                    .layouts
+                    .get("layout")
+                    .is_some_and(|l| l.view_3d);
+                tab = if self.tab == Tab::Board3d || remembered {
+                    Tab::Board3d
+                } else {
+                    Tab::Pcb
+                };
+            }
+            tab
+        };
         let Some((_, active)) = self.documents.find_active_focused() else {
+            let current = Doc::from(self.tab);
+            if self.documents.find_tab(&current).is_none()
+                && let Some(&doc) = main_nav_docs(&self.documents).first()
+            {
+                let tab = tab_for(doc);
+                if self.tab != tab {
+                    self.change_tab(tab);
+                }
+            }
             return;
         };
-        let doc = *active;
-        let mut tab = Tab::from(doc);
-        if doc == Doc::Pcb {
-            let remembered = self
-                .preferences
-                .layouts
-                .get("layout")
-                .is_some_and(|l| l.view_3d);
-            tab = if self.tab == Tab::Board3d || remembered {
-                Tab::Board3d
-            } else {
-                Tab::Pcb
-            };
-        }
+        let tab = tab_for(*active);
         let current_open = self.documents.find_tab(&Doc::from(self.tab)).is_some();
         if !current_open || self.tab != tab {
             self.change_tab(tab);
