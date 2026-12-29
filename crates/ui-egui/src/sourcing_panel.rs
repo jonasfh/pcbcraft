@@ -6,7 +6,9 @@
 //! - Draft text lives in egui memory keyed by part and field. It resets when the document value changes.
 //!
 //! # Dependencies
-//! - crates/ui-egui/src/ui_kit/section.rs, form_row.rs, button.rs
+//! - crates/ui-egui/src/ui_kit/section.rs
+//! - crates/ui-egui/src/ui_kit/form_row.rs
+//! - crates/ui-egui/src/ui_kit/button.rs
 //! - crates/doc/src/sourcing.rs (`Sourcing`, `SupplierPart`)
 //! - crates/engine/src/lib.rs (`component.set_sourcing`, `component.set_supplier`)
 //!

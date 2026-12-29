@@ -298,7 +298,8 @@ impl Pen<'_> {
 /// - Only wires, labels, junctions and ports are added; no net changes.
 ///
 /// # Dependencies
-/// - `xtask/data/src/showcase/mod.rs` (`Gen`), `crates/engine/src/lib.rs` (drawing commands)
+/// - xtask/data/src/showcase/mod.rs (`Gen`)
+/// - crates/engine/src/lib.rs (drawing commands)
 ///
 /// # Do not
 /// - Place a part here; parts are placed from `SPOTS`.

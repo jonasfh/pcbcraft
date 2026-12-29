@@ -4,7 +4,8 @@
 //! # Dependencies
 //! - crates/engine/src/pads.rs (`pad.add`)
 //! - crates/doc/src/lib.rs (`Component::is_bare_pad`)
-//! - crates/io/src/board_mesh.rs, crates/io/src/part_bodies.rs
+//! - crates/io/src/board_mesh.rs
+//! - crates/io/src/part_bodies.rs
 
 use pcbcraft_doc::{Component, ComponentField, Project};
 use pcbcraft_engine::Session;

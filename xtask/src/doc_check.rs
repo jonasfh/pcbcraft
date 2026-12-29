@@ -135,6 +135,82 @@ fn item_path(item: &str) -> String {
     token.split('#').next().unwrap_or("").to_string()
 }
 
+/// True when `token` names a file named in a dependency or implementations list.
+fn pathish_list_token(token: &str) -> bool {
+    let t = token.trim();
+    !t.is_empty() && Path::new(t).extension().is_some()
+}
+
+/// Splits a list item on commas not inside parentheses.
+fn comma_segments_depth_zero(item: &str) -> Vec<String> {
+    let mut depth = 0i32;
+    let mut parts: Vec<String> = Vec::new();
+    let mut current = String::new();
+    for c in item.chars() {
+        match c {
+            '(' => {
+                depth += 1;
+                current.push(c);
+            }
+            ')' => {
+                depth = depth.saturating_sub(1);
+                current.push(c);
+            }
+            ',' if depth == 0 => {
+                parts.push(current.clone());
+                current.clear();
+            }
+            _ => current.push(c),
+        }
+    }
+    parts.push(current);
+    parts
+}
+
+/// True when the item names more than one path outside parentheses on one line.
+fn item_lists_multiple_paths(item: &str) -> bool {
+    let segments = comma_segments_depth_zero(item);
+    let path_count = segments
+        .iter()
+        .map(|s| item_path(s))
+        .filter(|p| pathish_list_token(p))
+        .count();
+    if path_count > 1 {
+        return true;
+    }
+    let first = item_path(item);
+    if first.is_empty() {
+        return false;
+    }
+    let Some(idx) = item.find(&first) else {
+        return false;
+    };
+    let mut rest = item[idx + first.len()..].chars().peekable();
+    let mut depth = 0i32;
+    while let Some(c) = rest.next() {
+        match c {
+            '(' => depth += 1,
+            ')' => depth = depth.saturating_sub(1),
+            _ if depth == 0 && !c.is_whitespace() && c != ',' && c != '#' => {
+                let mut token = String::new();
+                token.push(c);
+                while let Some(&next) = rest.peek() {
+                    if next.is_whitespace() || next == '(' || next == ')' || next == ',' {
+                        break;
+                    }
+                    token.push(rest.next().unwrap_or(next));
+                }
+                let bare = token.split('#').next().unwrap_or(&token);
+                if bare.contains('/') && Path::new(bare).extension().is_some() {
+                    return true;
+                }
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
 /// Check (a): `Contract:` paths and `# Dependencies` and `# Implementations` items exist.
 fn check_paths(file: &str, blocks: &[Block], exists: &dyn Fn(&str) -> bool) -> Vec<String> {
     let mut errors = Vec::new();
@@ -161,7 +237,13 @@ fn check_paths(file: &str, blocks: &[Block], exists: &dyn Fn(&str) -> bool) -> V
             if section.name == "Dependencies" || section.name == "Implementations" {
                 for (line, item) in section.items {
                     if item != "none yet" {
-                        test(line, &item_path(&item));
+                        if item_lists_multiple_paths(&item) {
+                            errors.push(format!(
+                                "{file}:{line}: use one path per line; split the list item"
+                            ));
+                        } else {
+                            test(line, &item_path(&item));
+                        }
                     }
                 }
             }
@@ -906,6 +988,44 @@ mod tests {
         );
         let text = fx("|//! # Dependencies\n|//! - Cargo.toml\n");
         assert!(check_paths("f.rs", &parse_blocks(&text), &exists_in(&["Cargo.toml"])).is_empty());
+    }
+
+    #[test]
+    fn a_second_path_on_a_dependency_line_is_reported() {
+        let text = fx("|//! # Dependencies\n|//! - crates/a/src/one.rs, crates/a/src/two.rs\n");
+        let bad = check_paths(
+            "f.rs",
+            &parse_blocks(&text),
+            &exists_in(&["crates/a/src/one.rs", "crates/a/src/two.rs"]),
+        );
+        assert_eq!(bad.len(), 1);
+        assert!(
+            bad.iter()
+                .all(|m| m.contains("f.rs:3") && m.contains("one path per line"))
+        );
+    }
+
+    #[test]
+    fn prose_after_one_path_is_accepted() {
+        let text = fx("|//! # Dependencies\n|//! - crates/a/src/lib.rs#item and more\n");
+        let bad = check_paths(
+            "f.rs",
+            &parse_blocks(&text),
+            &exists_in(&["crates/a/src/lib.rs"]),
+        );
+        assert!(bad.is_empty());
+    }
+
+    #[test]
+    fn a_missing_second_path_on_one_line_is_not_skipped() {
+        let text = fx("|//! # Dependencies\n|//! - crates/a/src/one.rs, crates/a/src/gone.rs\n");
+        let bad = check_paths(
+            "f.rs",
+            &parse_blocks(&text),
+            &exists_in(&["crates/a/src/one.rs"]),
+        );
+        assert_eq!(bad.len(), 1);
+        assert!(bad[0].contains("one path per line"));
     }
 
     #[test]

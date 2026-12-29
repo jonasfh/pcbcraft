@@ -57,7 +57,8 @@ impl App {
     /// - Every number is its own engine command, so each edit is one undo step.
     ///
     /// # Dependencies
-    /// - crates/ui-egui/src/ui_kit/card.rs, chip.rs
+    /// - crates/ui-egui/src/ui_kit/card.rs
+    /// - crates/ui-egui/src/ui_kit/chip.rs
     ///
     /// # Do not
     /// - Hold a copy of a class; read it from the project each frame.

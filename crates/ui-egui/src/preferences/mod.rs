@@ -12,7 +12,12 @@
 //!
 //! # Dependencies
 //! - crates/ui-egui/src/ui_kit/dialog.rs (frame, tabs, footer, keys)
-//! - crates/ui-egui/src/ui_kit/form_row.rs, card.rs, segmented.rs, select.rs, swatch.rs, table.rs
+//! - crates/ui-egui/src/ui_kit/form_row.rs
+//! - crates/ui-egui/src/ui_kit/card.rs
+//! - crates/ui-egui/src/ui_kit/segmented.rs
+//! - crates/ui-egui/src/ui_kit/select.rs
+//! - crates/ui-egui/src/ui_kit/swatch.rs
+//! - crates/ui-egui/src/ui_kit/table.rs
 //! - crates/ui-egui/src/lib.rs (`Preferences`, `App::set_language`)
 //! - crates/ui-egui/src/assistant/settings.rs (connection cards)
 //! - crates/ui-egui/src/preferences/libraries_tab.rs (Libraries tab body)

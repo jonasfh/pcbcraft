@@ -8,7 +8,9 @@
 //!
 //! # Dependencies
 //! - crates/ui-egui/src/theme.rs
-//! - crates/ui-egui/src/ui_kit/segmented.rs, button.rs, checkbox.rs
+//! - crates/ui-egui/src/ui_kit/segmented.rs
+//! - crates/ui-egui/src/ui_kit/button.rs
+//! - crates/ui-egui/src/ui_kit/checkbox.rs
 //! - crates/ui-egui/src/icons.rs (tool icons)
 //!
 //! # Do not

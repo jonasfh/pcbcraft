@@ -7,7 +7,9 @@
 //!
 //! # Dependencies
 //! - crates/ui-egui/src/e2e/a11y_gate.rs writes `target/a11y/report.json`
-//! - crates/ui-egui/src/contrast.rs, target_size.rs, e2e/shell.rs hold the other rules
+//! - crates/ui-egui/src/contrast.rs
+//! - crates/ui-egui/src/target_size.rs
+//! - crates/ui-egui/src/e2e/shell.rs
 //!
 //! # Do not
 //! - Add a rule here; add a test in ui-egui and list its filter in `FILTERS`.
