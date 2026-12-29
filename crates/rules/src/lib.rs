@@ -3510,9 +3510,10 @@ mod tests {
                 graphics: vec![],
                 rules: None,
                 model: None,
+                box_body: Default::default(),
+                source: None,
                 raw_source: String::new(),
                 unsupported: vec![],
-                box_body: Default::default(),
                 retained: Default::default(),
             },
         });
@@ -7126,9 +7127,10 @@ mod tests {
                         mask_margin: None,
                         paste_margin: None,
                     }),
+                    box_body: Default::default(),
+                    source: None,
                     raw_source: String::new(),
                     unsupported: vec![],
-                    box_body: Default::default(),
                     retained: Default::default(),
                 },
             });
