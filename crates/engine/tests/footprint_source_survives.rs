@@ -1,6 +1,6 @@
 //! Footprint datasheet source fields survive save, reopen and placement.
 use pcbcraft_engine::{Error, Session};
-use pcbcraft_library::{FootprintDrawingSource, FootprintDrawingView};
+use pcbcraft_library::FootprintDrawingView;
 use serde_json::json;
 
 fn smd_pad(number: &str, x: f64) -> serde_json::Value {
