@@ -1993,7 +1993,8 @@ library.dock.part.place.tip = Añade este componente al esquema. Su símbolo y s
 library.dock.part.place_board = Colocar en la placa
 library.dock.part.place_board.tip = Añade la huella de este componente a la placa. Su símbolo y su huella pasan a la biblioteca del proyecto. Un deshacer lo retira.
 library.dock.part.notice = Componente integrado citado {id}.
-library.dock.part.load_error = No se pudo cargar este archivo de componente.library.dock.led_tvs.led.row = Generador de LED
+library.dock.part.load_error = No se pudo cargar este archivo de componente.
+library.dock.led_tvs.led.row = Generador de LED
 library.dock.led_tvs.led.row.tip = Crea un LED en chip a partir del color y el encapsulado. Pieza genérica sin referencia de fabricante.
 library.dock.led_tvs.led.summary = LED en chip, 0402 a 1206, colores con nombre
 library.dock.led_tvs.tvs.row = Generador de TVS
@@ -2059,7 +2060,8 @@ library.dock.bridge.place = Colocar en el esquemático
 library.dock.bridge.place.tip = Añade este puente al esquemático. Su símbolo y su huella pasan a la biblioteca del proyecto. Un Deshacer lo revierte.
 library.dock.bridge.place_board = Colocar en la placa
 library.dock.bridge.place_board.tip = Añade la huella de este puente a la placa. Su símbolo y su huella pasan a la biblioteca del proyecto. Un Deshacer lo revierte.
-library.dock.bridge.notice = Puente rectificador genérico {name}.library.dock.kind.mechanical = Mecánico
+library.dock.bridge.notice = Puente rectificador genérico {name}.
+library.dock.kind.mechanical = Mecánico
 library.dock.kind.mechanical.tip = Muestra solo agujeros de fijación, módulos y otras piezas mecánicas. Vuelve a hacer clic para quitar el filtro.
 library.dock.online = En línea
 library.dock.online.tip = Muestra u oculta piezas de fuentes en línea. Los resultados aparecen bajo la lista cuando escribes un número de pieza.

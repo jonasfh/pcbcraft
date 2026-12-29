@@ -2208,7 +2208,8 @@ library.dock.part.place.tip = Ajoute ce composant au schéma. Son symbole et son
 library.dock.part.place_board = Placer sur la carte
 library.dock.part.place_board.tip = Ajoute l’empreinte de ce composant à la carte. Son symbole et son empreinte rejoignent la bibliothèque du projet. Une annulation le retire.
 library.dock.part.notice = Composant intégré cité {id}.
-library.dock.part.load_error = Impossible de charger ce fichier de composant.library.dock.led_tvs.led.row = Générateur de DEL
+library.dock.part.load_error = Impossible de charger ce fichier de composant.
+library.dock.led_tvs.led.row = Générateur de DEL
 library.dock.led_tvs.led.row.tip = Crée une DEL en boîtier à partir de la couleur et du boîtier. Composant générique sans référence fabricant.
 library.dock.led_tvs.led.summary = DEL en boîtier, 0402 à 1206, couleurs nommées
 library.dock.led_tvs.tvs.row = Générateur TVS
@@ -2274,7 +2275,8 @@ library.dock.bridge.place = Poser dans le schéma
 library.dock.bridge.place.tip = Ajoute ce pont au schéma. Son symbole et son empreinte rejoignent la bibliothèque du projet. Un Annuler le retire.
 library.dock.bridge.place_board = Poser sur la carte
 library.dock.bridge.place_board.tip = Ajoute l'empreinte de ce pont à la carte. Son symbole et son empreinte rejoignent la bibliothèque du projet. Un Annuler le retire.
-library.dock.bridge.notice = Pont redresseur générique {name}.library.dock.kind.mechanical = Mécanique
+library.dock.bridge.notice = Pont redresseur générique {name}.
+library.dock.kind.mechanical = Mécanique
 library.dock.kind.mechanical.tip = Ne montrer que trous de fixation, modules et autres pièces mécaniques. Cliquez encore pour effacer.
 library.dock.online = En ligne
 library.dock.online.tip = Afficher ou masquer les composants des sources en ligne. Les résultats apparaissent sous la liste quand vous tapez une référence.

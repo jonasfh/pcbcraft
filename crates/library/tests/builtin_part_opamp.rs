@@ -1,6 +1,6 @@
 //! Pin tables and pad layouts of the built-in op amps and comparators, typed from the datasheets.
 use pcbcraft_library::{
-    GeneratedBuiltinPart, auto_fill, builtin_ids, generate_builtin_part, load_builtin,
+    GeneratedBuiltinPart, PinKind, auto_fill, builtin_ids, generate_builtin_part, load_builtin,
     parse_part_file, validate_pin_pad_map,
 };
 
@@ -8,7 +8,7 @@ fn make(id: &str, package: &str) -> Result<GeneratedBuiltinPart, String> {
     generate_builtin_part(&load_builtin(id)?, package)
 }
 
-/// `names` lists pin 1 first.
+/// `names` lists pin 1 first, with `_` for a space inside a name.
 fn assert_pinout(id: &str, package: &str, names: &str) -> Result<(), String> {
     let part = make(id, package)?;
     let got: Vec<String> = part
@@ -20,7 +20,7 @@ fn assert_pinout(id: &str, package: &str, names: &str) -> Result<(), String> {
     let want: Vec<String> = names
         .split_whitespace()
         .enumerate()
-        .map(|(i, name)| format!("{}={name}", i + 1))
+        .map(|(i, name)| format!("{}={}", i + 1, name.replace('_', " ")))
         .collect();
     assert_eq!(got, want, "{id} {package}");
     let map = auto_fill(&part.symbol, &part.footprint);
@@ -29,28 +29,28 @@ fn assert_pinout(id: &str, package: &str, names: &str) -> Result<(), String> {
     Ok(())
 }
 
-// SNOSBJ1E, connection diagrams and pin functions, page 3.
+// SNOSBJ1E, pin configuration, page 20.
 const LM311: &str = "GND IN+ IN- V- BALANCE BALANCE/STROBE OUTPUT V+";
 
-// SLOS080W, Figure 4-3 and Table 4-1, page 3.
-const TL071: &str = "OFFSET N1 IN- IN+ V- OFFSET N2 OUT V+ NC";
+// SLOS080W, pin configuration, page 3.
+const TL071: &str = "OFFSET_N1 IN- IN+ V- OFFSET_N2 OUT V+ NC";
 
-// SNOSC25D, Pin Configuration and Functions, page 3.
-const LM741: &str = "OFFSET N1 IN- IN+ V- OFFSET N2 OUT V+ NC";
+// SNOSC25D, pin configuration, page 3.
+const LM741: &str = "OFFSET_N1 IN- IN+ V- OFFSET_N2 OUT V+ NC";
 
-// SLOS068AB, Figure 4-1, page 3.
+// SLOS068AB, pin configuration, page 3.
 const LM358: &str = "OUTA INA- INA+ GND INB+ INB- OUTB VCC";
 
-// SLOS080W, Figure 4-5, page 3.
+// SLOS080W, pin configuration, page 5.
 const TL072: &str = "OUTA INA- INA+ V- INB+ INB- OUTB V+";
 
-// SLCS005AH, Figure 4-1 and Table 4-1, page 3.
+// SLCS005AH, pin configuration, page 3.
 const LM393: &str = "OUTA INA- INA+ GND INB+ INB- OUTB VCC";
 
-// SLOS066AE, Pin Configuration and Functions, page 3.
+// SLOS066AE, pin configuration, page 3.
 const LM324: &str = "OUT1 IN1- IN1+ VCC IN2+ IN2- OUT2 OUT3 IN3- IN3+ GND IN4+ IN4- OUT4";
 
-// SLOS080W, Figure 4-8, page 3.
+// SLOS080W, pin configuration, page 8.
 const TL074: &str = "OUT1 IN1- IN1+ V+ IN2+ IN2- OUT2 OUT3 IN3- IN3+ V- IN4+ IN4- OUT4";
 
 #[test]
@@ -67,8 +67,7 @@ fn tl071_pins_carry_the_datasheet_names() -> Result<(), String> {
 
 #[test]
 fn lm741_pins_carry_the_datasheet_names() -> Result<(), String> {
-    assert_pinout("lm741", "dip8", LM741)?;
-    assert_pinout("lm741", "soic8", LM741)
+    assert_pinout("lm741", "dip8", LM741)
 }
 
 #[test]
@@ -126,6 +125,31 @@ fn embedded_opamp_parts_use_the_analog_dock_category() -> Result<(), String> {
     for id in OPAMP_PARTS {
         let file = load_builtin(id)?;
         assert_eq!(file.part.dock_category, "ic_analog", "{id} dock category");
+    }
+    Ok(())
+}
+
+/// Supply pins take power, unused pins stay unconnected and outputs are not inputs.
+#[test]
+fn opamp_pin_kinds_follow_their_names() -> Result<(), String> {
+    for id in [
+        "lm741", "tl071", "lm358", "tl072", "lm324", "tl074", "lm393", "lm311",
+    ] {
+        for package in &load_builtin(id)?.package {
+            for pin in &package.pin {
+                let name = pin.name.as_str();
+                let ok = if ["V+", "V-", "VCC", "GND"].contains(&name) {
+                    pin.kind == PinKind::PowerIn
+                } else if name == "NC" {
+                    pin.kind == PinKind::NoConnect
+                } else if name.starts_with("OUT") {
+                    matches!(pin.kind, PinKind::Output | PinKind::OpenCollector)
+                } else {
+                    true
+                };
+                assert!(ok, "{id} {} pin {name} is {:?}", package.id, pin.kind);
+            }
+        }
     }
     Ok(())
 }

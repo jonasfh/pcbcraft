@@ -223,10 +223,19 @@ mod tests {
         let ids: Vec<_> = rows.iter().map(|r| r.id.as_str()).collect();
         let expected: Vec<_> = pcbcraft_library::builtin_ids().to_vec();
         assert_eq!(ids, expected, "catalog order matches embedded ids");
-        assert!(
-            rows.iter().all(|r| !r.detail.is_empty()),
-            "each row lists at least one package"
-        );
+        for row in &rows {
+            let file = load_builtin(&row.id)?;
+            assert!(!file.package.is_empty(), "{} has a package", row.id);
+            for package in &file.package {
+                assert!(
+                    row.detail.contains(&package.label),
+                    "{} row names {}: {}",
+                    row.id,
+                    package.label,
+                    row.detail
+                );
+            }
+        }
         Ok(())
     }
 
@@ -242,10 +251,10 @@ mod tests {
 
     #[test]
     fn typing_op_amp_finds_lm358() -> Result<(), String> {
-        let rows = builtin_part_rows("lm358");
+        let rows = builtin_part_rows("op amp");
         assert!(
             rows.iter().any(|r| r.mpn == "LM358"),
-            "lm358 query finds the dual op amp"
+            "an op amp query finds the dual op amp"
         );
         Ok(())
     }
