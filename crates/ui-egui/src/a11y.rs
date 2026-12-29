@@ -74,7 +74,7 @@ pub(crate) fn name_tree_row(
 /// - Prefer a visible label in the row when there is room.
 ///
 /// # Dependencies
-/// - `crates/ui-egui/src/e2e/shell.rs` counts controls left without a name.
+/// - crates/ui-egui/src/e2e/shell.rs
 ///
 /// # Do not
 /// - Use on buttons; those use `name_control`.
@@ -84,14 +84,15 @@ pub(crate) fn name_combo(response: &Response, name: &str) {
         .accesskit_node_builder(response.id, |node| node.set_label(name));
 }
 
-/// Give a field a spoken name in one call: `ui.add(field).named(&t!("toolbar.width"))`.
+/// Give a field a spoken name in one call: `ui.add(field).named(&t!(key))`.
 ///
 /// # Rules
 /// - The name is short and says what the field holds, not its value.
 /// - Does nothing while no screen reader is attached.
+/// - English names come from the text catalog through `t!(...)`.
 ///
 /// # Dependencies
-/// - `crates/text/strings/en.json` holds the English screen reader names passed through the `t!` macro.
+/// - `crates/text/strings/en.json` holds the English screen reader names passed through the `t!` macro and [`Named::named`]
 /// - `crates/ui-egui/src/e2e/shell.rs` gate counts controls left without a name.
 ///
 /// # Do not

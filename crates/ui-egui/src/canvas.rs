@@ -1051,7 +1051,7 @@ impl App {
                 rect.left_top() + Vec2::new(20.0, 20.0),
                 Align2::LEFT_TOP,
                 text,
-                FontId::monospace(10.0),
+                crate::fonts::Role::Mono.font(),
                 self.muted(),
             );
         }
@@ -1065,7 +1065,7 @@ impl App {
                 rect.left_top() + Vec2::new(20.0, 40.0),
                 Align2::LEFT_TOP,
                 t!("board.canvas.focused_on_label_tap_the", label = label),
-                FontId::monospace(10.0),
+                crate::fonts::Role::Mono.font(),
                 self.accent(),
             );
         }
@@ -1078,7 +1078,7 @@ impl App {
                 rect.left_top() + Vec2::new(20.0, 38.0),
                 Align2::LEFT_TOP,
                 t!("board.canvas.release_to_place_name_where", name = name),
-                FontId::monospace(10.0),
+                crate::fonts::Role::Mono.font(),
                 self.accent(),
             );
         }
@@ -1144,7 +1144,7 @@ impl App {
                                     camera.screen(snapped, rect),
                                     Align2::LEFT_TOP,
                                     &self.art_text,
-                                    FontId::proportional(11.0),
+                                    crate::fonts::Role::Caption.font(),
                                     self.accent(),
                                 );
                             }
@@ -1169,7 +1169,7 @@ impl App {
                                         b + Vec2::new(10.0, -14.0),
                                         Align2::LEFT_BOTTOM,
                                         reading,
-                                        FontId::monospace(11.0),
+                                        crate::fonts::Role::Mono.font(),
                                         self.accent(),
                                     );
                                 }
@@ -1427,13 +1427,10 @@ impl App {
                             } else {
                                 11.0
                             };
-                            ui.label(
-                                egui::RichText::new(format!(
-                                    "{}%",
-                                    (zoom_now / base * 100.0).round() as i32
-                                ))
-                                .size(12.0),
-                            )
+                            ui.label(crate::fonts::mono(format!(
+                                "{}%",
+                                (zoom_now / base * 100.0).round() as i32
+                            )))
                             .on_hover_text(t!("board.footer.zoom_pct.tip"));
                             if self
                                 .canvas_icon(
@@ -2555,14 +2552,14 @@ impl App {
                 rect.center() - Vec2::new(0.0, 25.0),
                 Align2::CENTER_CENTER,
                 t!("schematic.paint_schematic.start_your_circuit"),
-                FontId::proportional(28.0),
+                crate::fonts::Role::Display.font(),
                 self.ink(),
             );
             painter.text(
                 rect.center() + Vec2::new(0.0, 20.0),
                 Align2::CENTER_CENTER,
                 t!("schematic.paint_schematic.press_a_to_add_a"),
-                FontId::proportional(14.0),
+                crate::fonts::Role::Body.font(),
                 self.muted(),
             );
         }
@@ -2588,6 +2585,8 @@ impl App {
             sc.body
         };
         let text_colour = if ghost { self.ghost_tint() } else { sc.text };
+        let pin_fill = if ghost { self.ghost_tint() } else { sc.sheet };
+        let pin_ring = if ghost { self.ghost_tint() } else { sc.pin };
         let stroke = Stroke::new(2.2, color);
         let is_connector = c.library_symbol.is_none() && c.kind == "connector";
         // Half extent of the body across the pin axis, in millimetres.
@@ -2761,8 +2760,8 @@ impl App {
         let center = camera.screen(c.position, rect);
         for pin in &c.pins {
             let position = at(pin.offset);
-            painter.circle_filled(position, 3.5, sc.sheet);
-            painter.circle_stroke(position, 3.5, Stroke::new(1.6, sc.pin));
+            painter.circle_filled(position, 3.5, pin_fill);
+            painter.circle_stroke(position, 3.5, Stroke::new(1.6, pin_ring));
             let toward = center - position;
             let spot = if toward.x.abs() >= toward.y.abs() {
                 position + Vec2::new(toward.x.signum() * 7.0, -10.0)
@@ -2774,7 +2773,7 @@ impl App {
                 Align2::CENTER_CENTER,
                 &pin.number,
                 role_font(TextRole::PinNumber, camera.zoom),
-                sc.pin,
+                pin_ring,
             );
             if is_connector {
                 // A connector names each pin by the net it carries.
@@ -3259,7 +3258,7 @@ impl App {
                 at,
                 Align2::LEFT_BOTTOM,
                 &t.text,
-                FontId::proportional((t.size as f32 * camera.zoom).max(1.0)),
+                crate::fonts::scaled(false, (t.size as f32 * camera.zoom).max(1.0)),
                 color,
             );
         }
