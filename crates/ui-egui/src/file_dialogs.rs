@@ -270,6 +270,18 @@ impl CaptureScript {
     }
 }
 
+fn export_format_needs_fabrication_confirm(f: &FormatSpec) -> bool {
+    if f.id == "bom" {
+        return false;
+    }
+    match f.export {
+        Some(Run::Engine("gerber.files")) | Some(Run::Engine("pinmap.export")) => true,
+        Some(Run::Engine("compliance.report")) => false,
+        Some(Run::Kind(kind)) => !matches!(kind, "netlist" | "report"),
+        _ => false,
+    }
+}
+
 fn spec(id: &str) -> Option<&'static FormatSpec> {
     formats::FORMATS.iter().find(|f| f.id == id)
 }
@@ -706,12 +718,34 @@ impl App {
         }
         if !d.package.is_empty() {
             let id = std::mem::take(&mut d.package);
-            let mut params = json!({"id": id, "directory": make_dir});
+            let mut params = json!({"id": &id, "directory": make_dir});
             if !d.previous_package.is_empty() {
                 params["previous"] = json!(d.previous_package);
             }
-            if self.tool_call("package.export", params) {
+            if self.fabrication_export_skip_confirm {
+                if self.tool_call("package.export", params) {
+                    close = true;
+                }
+            } else if self.offer_fabrication_export_confirm(
+                crate::fabrication_export_confirm::PendingFabricationExport::ExportPackage {
+                    params: params.clone(),
+                },
+            ) {
+                d.package = id;
+            } else if self.tool_call("package.export", params) {
                 close = true;
+            }
+        }
+        if go {
+            let needs_confirm = d.mode == Mode::Export
+                && spec(&d.format).is_some_and(export_format_needs_fabrication_confirm)
+                && !self.fabrication_export_skip_confirm;
+            if needs_confirm
+                && self.offer_fabrication_export_confirm(
+                    crate::fabrication_export_confirm::PendingFabricationExport::DialogGo,
+                )
+            {
+                go = false;
             }
         }
         if go {
@@ -751,6 +785,15 @@ impl App {
                 }
             }
         }
+    }
+
+    /// Runs an export after the person confirmed fabrication findings.
+    pub(crate) fn run_dialog_export_confirmed(
+        &mut self,
+        ctx: &egui::Context,
+        d: &DialogState,
+    ) -> bool {
+        self.run_dialog(ctx, d)
     }
 
     /// Do what the open dialog says; true when it worked.

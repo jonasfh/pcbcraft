@@ -1406,3 +1406,81 @@ fn a_newcomer_scrolls_a_package_export_in_a_short_window() -> Result<(), String>
     REPLAY_SCREEN.with(|cell| cell.set(None));
     result
 }
+
+fn make_folder_entries(dir: &std::path::Path) -> Result<Vec<String>, String> {
+    Ok(std::fs::read_dir(dir)
+        .map_err(|e| e.to_string())?
+        .filter_map(Result::ok)
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect())
+}
+
+#[test]
+fn a_newcomer_is_told_about_an_unrouted_net_before_export() -> Result<(), String> {
+    let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let (ctx, mut app) = board(dir.path());
+    app.change_tab(Tab::Settings);
+    settle_short(&ctx, &mut app);
+    support::tap_left(&ctx, &mut app, "Copper & drill files")?;
+    settle_short(&ctx, &mut app);
+    assert!(
+        paints_text(&ctx, &mut app, "Unrouted nets:")?,
+        "the confirm step names open nets"
+    );
+    assert!(
+        make_folder_entries(dir.path())
+            .unwrap_or_default()
+            .is_empty(),
+        "going no further yet writes nothing"
+    );
+    support::tap_left(&ctx, &mut app, "Go back")?;
+    settle_short(&ctx, &mut app);
+    assert!(
+        !paints_text(&ctx, &mut app, "Unrouted nets:")?,
+        "go back closes the confirm step"
+    );
+    support::tap_left(&ctx, &mut app, "Copper & drill files")?;
+    settle_short(&ctx, &mut app);
+    support::tap_left(&ctx, &mut app, "Export anyway")?;
+    settle_short(&ctx, &mut app);
+    let names = make_folder_entries(dir.path())?;
+    assert!(
+        names
+            .iter()
+            .any(|n| n.ends_with(".gbr") || n.ends_with(".drl")),
+        "export anyway writes fabrication files: {names:?} / {}",
+        app.message
+    );
+    Ok(())
+}
+
+#[test]
+fn a_clean_board_exports_at_once() -> Result<(), String> {
+    let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let path =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/showcase.pcbcraft");
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    app.tool_call("open", json!({"path": path.to_string_lossy()}));
+    app.make_dir = dir.path().to_string_lossy().into_owned();
+    let ctx = egui::Context::default();
+    settle_short(&ctx, &mut app);
+    app.change_tab(Tab::Settings);
+    settle_short(&ctx, &mut app);
+    support::tap_left(&ctx, &mut app, "Copper & drill files")?;
+    settle_short(&ctx, &mut app);
+    assert!(
+        !paints_text(&ctx, &mut app, "Check findings before export")?,
+        "a routed board exports without the confirm step"
+    );
+    let names = make_folder_entries(dir.path())?;
+    assert!(
+        names
+            .iter()
+            .any(|n| n.ends_with(".gbr") || n.ends_with(".drl")),
+        "the files were written immediately: {names:?} / {}",
+        app.message
+    );
+    Ok(())
+}
