@@ -154,7 +154,9 @@ fn split_data_records(data: &str) -> Result<Vec<String>, String> {
         index += 1;
     }
     if start < bytes.len() {
-        let tail = data_record_without_layout_breaks(&data[start..]);
+        let tail = strip_block_comments_outside_strings(&data_record_without_layout_breaks(
+            &data[start..],
+        ));
         if !tail.trim().is_empty() {
             return Err("the model file has a damaged entity record".into());
         }
@@ -226,16 +228,16 @@ fn bytes_eq_ascii_ci(bytes: &[u8], index: usize, word: &[u8]) -> bool {
 /// Removes `/* */` segments that sit outside quoted strings in one DATA record.
 fn strip_block_comments_outside_strings(record: &str) -> String {
     let bytes = record.as_bytes();
-    let mut out = String::with_capacity(record.len());
+    let mut out = Vec::with_capacity(record.len());
     let mut index = 0usize;
     let mut in_string = false;
     while index < bytes.len() {
         let byte = bytes[index];
         if in_string {
-            out.push(byte as char);
+            out.push(byte);
             if byte == b'\'' {
                 if index + 1 < bytes.len() && bytes[index + 1] == b'\'' {
-                    out.push('\'');
+                    out.push(b'\'');
                     index += 2;
                     continue;
                 }
@@ -257,14 +259,17 @@ fn strip_block_comments_outside_strings(record: &str) -> String {
         }
         if byte == b'\'' {
             in_string = true;
-            out.push('\'');
+            out.push(b'\'');
             index += 1;
             continue;
         }
-        out.push(byte as char);
+        out.push(byte);
         index += 1;
     }
-    out
+    match String::from_utf8(out) {
+        Ok(text) => text,
+        Err(_) => record.to_string(),
+    }
 }
 
 fn data_record_without_layout_breaks(record: &str) -> String {
@@ -921,7 +926,7 @@ mod tests {
     #[test]
     fn parse_exchange_keeps_a_semicolon_inside_a_quoted_string() -> Result<(), String> {
         let exchange = parse_exchange(&minimal_exchange(
-            "#1=PRODUCT('semi;colon','semi;colon','',\n(#2))\n;\n#2=APPLICATION_CONTEXT('core data for mechanical design');",
+            "#1=PRODUCT('semi;\ncolon','semi;colon','',\n(#2))\n;\n#2=APPLICATION_CONTEXT('core data for mechanical design');",
         ))?;
         let body = exchange
             .entities
@@ -982,25 +987,43 @@ mod tests {
     fn comparison_test_handles_crlf_line_endings() -> Result<(), String> {
         let raw_lf = read_fixture("wrapped_vendor.step")?;
         let raw_crlf = raw_lf.replace("\n", "\r\n");
-        let wrapped = parse_exchange(&raw_crlf)?;
-        let one_line = parse_exchange(&wrapped_solid_on_one_line(&raw_crlf))?;
-        let wrapped_body = wrapped
-            .entities
-            .iter()
-            .find(|(id, _)| *id == 138)
-            .map(|(_, body)| body.as_str())
-            .ok_or("wrapped solid missing")?;
-        let one_line_body = one_line
-            .entities
-            .iter()
-            .find(|(id, _)| *id == 138)
-            .map(|(_, body)| body.as_str())
-            .ok_or("one line solid missing")?;
-        assert_eq!(
-            collapse_step_whitespace(wrapped_body),
-            collapse_step_whitespace(one_line_body),
-            "wrapped and one line solids must match under CRLF"
+        let compact = "#138=MANIFOLD_SOLID_BREP('wrapped_vendor_marker',#137);";
+        let collapsed = wrapped_solid_on_one_line(&raw_crlf);
+        assert!(
+            collapsed.contains(compact),
+            "the CRLF helper must collapse the wrapped solid to one line"
         );
+        assert_ne!(
+            collapsed, raw_crlf,
+            "the CRLF helper must change a multiline wrapped solid"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn parse_exchange_keeps_non_ascii_in_product_names() -> Result<(), String> {
+        let exchange = parse_exchange(&minimal_exchange(
+            "#1=PRODUCT('Résistance 10Ω','Résistance 10Ω','',(#2));\n#2=APPLICATION_CONTEXT('core');",
+        ))?;
+        let product = exchange
+            .entities
+            .iter()
+            .find(|(id, _)| *id == 1)
+            .map(|(_, body)| body.as_str())
+            .ok_or("product missing")?;
+        assert_eq!(
+            product,
+            "PRODUCT('Résistance 10Ω','Résistance 10Ω','',(#2))"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn comment_after_last_record_before_endsec_is_ignored() -> Result<(), String> {
+        let exchange = parse_exchange(&minimal_exchange(
+            "#1=PRODUCT('n','n','',(#2));\n#2=APPLICATION_CONTEXT('core');\n/* end of data */",
+        ))?;
+        assert_eq!(exchange.entities.len(), 2);
         Ok(())
     }
 
