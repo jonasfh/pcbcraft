@@ -72,6 +72,7 @@ mod library_cad;
 mod library_datasheet;
 mod library_dock;
 mod library_drop;
+mod part_services;
 mod library_online_update;
 mod library_part_3d;
 mod library_real_part;

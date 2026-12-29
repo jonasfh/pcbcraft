@@ -100,6 +100,7 @@ mod number_entry;
 mod outline_arcs;
 mod pad_tool;
 mod page_part;
+mod part_service_ui;
 mod page_scope;
 mod pages;
 mod palette;

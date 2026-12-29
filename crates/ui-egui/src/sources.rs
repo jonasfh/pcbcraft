@@ -170,6 +170,7 @@ impl App {
         if !self.dock.hide_online {
             parts.extend(self.open_parts(ui));
         }
+        crate::part_service_ui::links(ui, self.part_search.trim(), self.muted());
         parts
     }
     /// The open library's share of [`App::online_parts`].

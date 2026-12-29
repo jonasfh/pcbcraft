@@ -799,6 +799,9 @@ impl App {
 
     fn import_file(&mut self, f: &FormatSpec, d: &DialogState) -> bool {
         let path = d.path.trim();
+        if f.import == Some(Run::Engine("library.import_part_archive")) {
+            return self.import_archive_file(d.picked.as_ref(), path);
+        }
         let (name, mut params) = if let Some((name, bytes)) = &d.picked {
             let Ok(text) = std::str::from_utf8(bytes) else {
                 self.message = t!("import.not_text", name = name);

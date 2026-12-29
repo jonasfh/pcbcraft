@@ -4613,7 +4613,7 @@ fn push_notice(p: &mut Project, notice: &str) {
 /// # Dependencies
 /// - crates/doc/src/lib.rs
 /// - crates/library/src/lib.rs
-fn import_footprint(p: &mut Project, def: pcbcraft_library::FootprintDefinition) {
+pub(super) fn import_footprint(p: &mut Project, def: pcbcraft_library::FootprintDefinition) {
     if let Some(existing) = p.library.footprints.iter_mut().find(|f| f.name == def.name) {
         *existing = def;
     } else {
@@ -4630,7 +4630,7 @@ fn import_footprint(p: &mut Project, def: pcbcraft_library::FootprintDefinition)
 /// # Dependencies
 /// - crates/doc/src/lib.rs
 /// - crates/library/src/lib.rs
-fn import_symbol(p: &mut Project, def: pcbcraft_library::SymbolDefinition) {
+pub(super) fn import_symbol(p: &mut Project, def: pcbcraft_library::SymbolDefinition) {
     if let Some(existing) = p.library.symbols.iter_mut().find(|s| s.name == def.name) {
         *existing = def;
     } else {

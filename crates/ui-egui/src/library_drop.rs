@@ -30,12 +30,14 @@ fn import_command(name: &str) -> Option<&'static str> {
         Some("library.import_symbol_file")
     } else if lower.ends_with(".kicad_mod") {
         Some("library.import_footprint_file")
+    } else if lower.ends_with(".zip") && !lower.ends_with(".pcbcraft.zip") {
+        Some("library.import_part_archive")
     } else {
         None
     }
 }
 
-/// True when the file name is a symbol or footprint library file for the aside drop area.
+/// True when the file name is a symbol file, a footprint file or a part archive.
 pub(crate) fn is_library_file(name: &str) -> bool {
     import_command(name).is_some()
 }
@@ -132,6 +134,18 @@ impl App {
             self.message = t!("library.drop.not_library", file = name);
             return;
         };
+        if command == "library.import_part_archive" {
+            match bytes {
+                Ok(bytes) => {
+                    let note = self.dock.drop.note.clone();
+                    self.import_part_archive(name, &bytes, note.as_deref());
+                }
+                Err(why) => {
+                    self.message = t!("library.drop.unreadable", file = name, why = why);
+                }
+            }
+            return;
+        }
         let text = bytes.and_then(|b| String::from_utf8(b).map_err(|e| e.to_string()));
         let text = match text {
             Ok(text) => text,

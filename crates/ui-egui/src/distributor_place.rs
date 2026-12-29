@@ -667,6 +667,7 @@ impl App {
         if draft.footprint == FootPick::Make {
             make_footprint(ui, &mut draft.wizard);
         }
+        crate::part_service_ui::links(ui, &draft.part.mpn, muted);
         let mut find = false;
         ui.horizontal(|ui| {
             let field = ui
