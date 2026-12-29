@@ -492,6 +492,18 @@ fn start_retrieval_test(http: HttpFn, url: String, key: Option<String>, slot: Sh
     });
 }
 
+/// Test `url` with `key` and make it the Test whose outcome counts.
+///
+/// # Do not
+/// - Reuse the slot of an earlier Test: its late reply would pass for this one's.
+fn begin_retrieval_test(app: &mut App, http: HttpFn, url: String, key: Option<String>) {
+    let slot = SharedTest::default();
+    app.assistant.knowledge_test = slot.clone();
+    app.assistant.knowledge_test_url = Some(url.clone());
+    app.assistant.knowledge_test_key = key.clone();
+    start_retrieval_test(http, url, key, slot);
+}
+
 fn retrieval_cfg_mut(app: &mut App) -> &mut RetrievalConfig {
     app.preferences
         .assistant_retrieval
@@ -601,11 +613,7 @@ pub(crate) fn knowledge_card(app: &mut App, ui: &mut egui::Ui) {
         },
     );
     if let (Some(http), Some(url)) = (app.assistant.host.http.clone(), run_test) {
-        let slot = SharedTest::default();
-        app.assistant.knowledge_test = slot.clone();
-        app.assistant.knowledge_test_url = Some(url.clone());
-        app.assistant.knowledge_test_key = test_key.clone();
-        start_retrieval_test(http, url, test_key, slot);
+        begin_retrieval_test(app, http, url, test_key);
     }
     apply_retrieval_test(app);
     if remove {
@@ -1411,15 +1419,19 @@ mod knowledge_tests {
             has_key: false,
             tool_name: String::new(),
         });
-        let abandoned = SharedTest::default();
-        *lock(&abandoned) = TestState::Running;
-        app.assistant.knowledge_test = abandoned.clone();
-        app.assistant.knowledge_test_url = Some(TEST_URL.into());
-        let current = SharedTest::default();
-        *lock(&current) = TestState::Running;
-        app.assistant.knowledge_test = current;
-        app.assistant.knowledge_test_url = Some(OTHER_URL.into());
-        *lock(&abandoned) = done_tool();
+        // A server that never answers while this test runs, so only the line below ends a Test.
+        let (_answer, held) = std::sync::mpsc::channel::<()>();
+        let held = Mutex::new(held);
+        let http: HttpFn = Arc::new(move |_| {
+            if let Ok(wait) = held.lock() {
+                let _ = wait.recv();
+            }
+            Err("no answer".into())
+        });
+        begin_retrieval_test(&mut app, http.clone(), TEST_URL.into(), None);
+        let older = app.assistant.knowledge_test.clone();
+        begin_retrieval_test(&mut app, http, OTHER_URL.into(), None);
+        *lock(&older) = done_tool();
         apply_retrieval_test(&mut app);
         let cfg = app
             .preferences
