@@ -11,19 +11,112 @@
 use super::super::*;
 use super::support::*;
 use crate::plot_viewer::drill_tool_message;
-use pcbcraft_io::count_flashes_and_draws;
+use std::collections::BTreeMap;
 
-/// Aperture table rows for the sample board front copper (`pcb-F.Cu.gbr` in the fabrication golden).
-fn sample_board_front_copper_aperture_rows() -> &'static [&'static str] {
-    &[
-        "D10 · C · 0.300×0.300 mm · —",
-        "D12 · C · 1.600×1.600 mm · —",
-    ]
+/// Count `D03` flashes in exported gerber without the plot reader.
+fn exported_gerber_d03_count(text: &str) -> usize {
+    text.lines().filter(|line| line.contains("D03")).count()
 }
 
-/// Drill tool rows for the sample board plated drill file (`pcb-Plated.drl` in the fabrication golden).
-fn sample_board_drill_tool_rows(catalog: &pcbcraft_text::Catalog) -> Vec<String> {
-    vec![drill_tool_message(catalog, 1, 0.8, 7)]
+/// One aperture table row from a `%ADD…%` block, matching the plot viewer labels.
+fn aperture_row_from_add_chunk(chunk: &str, inch: bool) -> Option<String> {
+    let chunk = chunk.trim().trim_end_matches('*').trim();
+    let chunk = chunk.strip_prefix("ADD")?;
+    let code_end = chunk.find(|c: char| !c.is_ascii_digit())?;
+    let code: u32 = chunk[..code_end].parse().ok()?;
+    let rest = &chunk[code_end..];
+    let scale = if inch { 25.4 } else { 1.0 };
+    if let Some(r) = rest.strip_prefix('C') {
+        let d: f64 = r.trim_start_matches(',').parse().ok()?;
+        let d = d * scale;
+        return Some(format!("D{code} · C · {d:.3}×{d:.3} mm · —"));
+    }
+    if let Some(r) = rest.strip_prefix('R') {
+        if rest.starts_with("R2") {
+            return None;
+        }
+        let parts: Vec<&str> = r.trim_start_matches(',').split('X').collect();
+        if parts.len() >= 2 {
+            let w: f64 = parts[0].parse().ok()? * scale;
+            let h: f64 = parts[1].parse().ok()? * scale;
+            return Some(format!("D{code} · R · {w:.3}×{h:.3} mm · —"));
+        }
+    }
+    if let Some(r) = rest.strip_prefix('O') {
+        let parts: Vec<&str> = r.trim_start_matches(',').split('X').collect();
+        if parts.len() >= 2 {
+            let w: f64 = parts[0].parse().ok()? * scale;
+            let h: f64 = parts[1].parse().ok()? * scale;
+            return Some(format!("D{code} · O · {w:.3}×{h:.3} mm · —"));
+        }
+    }
+    None
+}
+
+/// Aperture rows for the tables, read from exported front copper text.
+fn aperture_rows_from_exported_gerber(text: &str) -> Vec<String> {
+    let inch = text.contains("MOIN") && !text.contains("MOMM");
+    let mut rows = Vec::new();
+    for chunk in text.split('%') {
+        if let Some(row) = aperture_row_from_add_chunk(chunk, inch) {
+            rows.push(row);
+        }
+    }
+    rows.sort();
+    rows.dedup();
+    rows
+}
+
+/// Drill tool rows for the tables, read from exported Excellon text.
+fn drill_tool_rows_from_excellon(
+    text: &str,
+    catalog: &pcbcraft_text::Catalog,
+) -> Result<Vec<String>, String> {
+    let mut diameter: BTreeMap<u32, f64> = BTreeMap::new();
+    for line in text.lines() {
+        let line = line.trim();
+        let Some(c_at) = line.find('C') else {
+            continue;
+        };
+        if !line.starts_with('T') || line.contains('X') {
+            continue;
+        }
+        let tool_part = &line[1..c_at];
+        let tool: u32 = tool_part.parse().map_err(|_| format!("bad drill tool line {line}"))?;
+        let dia: f64 = line[c_at + 1..]
+            .parse()
+            .map_err(|_| format!("bad drill diameter on {line}"))?;
+        diameter.insert(tool, dia);
+    }
+    let mut hits: BTreeMap<u32, usize> = BTreeMap::new();
+    let mut current = 0u32;
+    for line in text.lines() {
+        let line = line.trim();
+        if line.starts_with('T')
+            && line.len() > 1
+            && !line.contains('C')
+            && line[1..].chars().all(|c| c.is_ascii_digit())
+        {
+            current = line[1..]
+                .parse()
+                .map_err(|_| format!("bad drill tool select {line}"))?;
+            continue;
+        }
+        if line.starts_with('X') && current != 0 {
+            *hits.entry(current).or_default() += 1;
+        }
+    }
+    Ok(diameter
+        .iter()
+        .map(|(tool, dia)| {
+            drill_tool_message(
+                catalog,
+                *tool,
+                *dia,
+                hits.get(tool).copied().unwrap_or(0) as u64,
+            )
+        })
+        .collect())
 }
 
 /// Front copper flash colour from the plot reader.
@@ -479,11 +572,26 @@ fn a_newcomer_opens_their_factory_zip_and_hides_a_layer() -> Result<(), String> 
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     tap_id(&ctx, &mut app, "tab:Manufacture")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    let zip_path = fabrication_zip_from(&directory)?;
     let front_copper_path = directory.join("pcb-F.Cu.gbr");
+    let drill_path = directory.join("pcb-Plated.drl");
+    assert!(
+        front_copper_path.is_file(),
+        "copper export should write front copper: {}",
+        app.message
+    );
+    assert!(
+        drill_path.is_file(),
+        "copper export should write plated drills: {}",
+        app.message
+    );
     let front_copper_text =
         std::fs::read_to_string(&front_copper_path).map_err(|e| e.to_string())?;
-    let (front_flash_count, _) = count_flashes_and_draws(&front_copper_text)?;
+    let drill_text = std::fs::read_to_string(&drill_path).map_err(|e| e.to_string())?;
+    let front_flash_count = exported_gerber_d03_count(&front_copper_text);
+    let catalog = pcbcraft_text::Catalog::english();
+    let expected_apertures = aperture_rows_from_exported_gerber(&front_copper_text);
+    let expected_drills = drill_tool_rows_from_excellon(&drill_text, &catalog)?;
+    let zip_path = fabrication_zip_from(&directory)?;
     app.plot_viewer.folder_path = zip_path.to_string_lossy().into_owned();
     authoring::tests::tap(&ctx, &mut app, "Load")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
@@ -506,19 +614,16 @@ fn a_newcomer_opens_their_factory_zip_and_hides_a_layer() -> Result<(), String> 
         front_flash_count,
         "the loaded viewer should match the exported front copper flash count"
     );
-    let catalog = pcbcraft_text::Catalog::english();
-    let expected_apertures = sample_board_front_copper_aperture_rows();
     assert!(
         !expected_apertures.is_empty(),
         "the sample board front copper should declare apertures to check"
     );
-    for row in expected_apertures {
+    for row in &expected_apertures {
         assert!(
             paints_text(&ctx, &mut app, row)?,
             "the aperture table should list {row}"
         );
     }
-    let expected_drills = sample_board_drill_tool_rows(&catalog);
     assert!(
         !expected_drills.is_empty(),
         "the sample board should declare drill tools to check"
