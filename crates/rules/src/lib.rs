@@ -358,7 +358,7 @@ pub(crate) fn copper(project: &Project) -> Vec<Copper> {
                             let mut copy = item.clone();
                             copy.layer = layer;
                             result.push(copy);
-                        } else if let Some(h) = &hole {
+                        } else if let Some(h) = item.hole.as_ref() {
                             // The land is omitted on this layer but the plated barrel
                             // still spans it; keep drill-sized copper for clearance and
                             // hole-to-copper checks without a full land.
