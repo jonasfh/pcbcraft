@@ -22,38 +22,32 @@ impl App {
     /// The Rule sets page: every rule that is not a net class or a board area.
     pub(super) fn analyze_rule_sets_center(&mut self, ui: &mut egui::Ui) {
         ui.label(
-            egui::RichText::new(t!("rules.rules_tab.design_rules_travel_with_the"))
-                .small()
+            crate::fonts::caption(t!("rules.rules_tab.design_rules_travel_with_the"))
                 .color(self.muted()),
         );
         self.fab_rules_section(ui);
         self.rule_profiles_ui(ui);
         ui.add_space(12.0);
         ui.label(
-            egui::RichText::new(t!("rules.rules_tab.checks_you_write"))
-                .size(10.0)
+            crate::fonts::section_caption(t!("rules.rules_tab.checks_you_write"))
                 .color(self.muted()),
         );
         ui.label(
-            egui::RichText::new(t!("rules.rules_tab.rules_only_you_know_about"))
-                .small()
+            crate::fonts::caption(t!("rules.rules_tab.rules_only_you_know_about"))
                 .color(self.muted()),
         );
         for c in self.project.custom_checks.clone() {
             ui.horizontal(|ui| {
-                ui.label(
-                    egui::RichText::new(t!(
-                        "rules.rules_tab.name_v1_v2",
-                        name = c.name,
-                        v1 = custom_measure_line(&c.measure, c.limit),
-                        v2 = if c.severity == "error" {
-                            "must fix"
-                        } else {
-                            "a nudge"
-                        }
-                    ))
-                    .small(),
-                )
+                ui.label(crate::fonts::caption(t!(
+                    "rules.rules_tab.name_v1_v2",
+                    name = c.name,
+                    v1 = custom_measure_line(&c.measure, c.limit),
+                    v2 = if c.severity == "error" {
+                        "must fix"
+                    } else {
+                        "a nudge"
+                    }
+                )))
                 .on_hover_text(t!("rules.rules_tab.name_v1_v2.tip"));
                 if ui
                     .tap_button(t!("rules.rules_tab.remove_this_check"))
@@ -144,13 +138,11 @@ impl App {
         }
         ui.add_space(12.0);
         ui.label(
-            egui::RichText::new(t!("rules.rules_tab.how_strict_to_be"))
-                .size(10.0)
+            crate::fonts::section_caption(t!("rules.rules_tab.how_strict_to_be"))
                 .color(self.muted()),
         );
         ui.label(
-            egui::RichText::new(t!("rules.rules_tab.choose_what_each_automatic_check"))
-                .small()
+            crate::fonts::caption(t!("rules.rules_tab.choose_what_each_automatic_check"))
                 .color(self.muted()),
         );
         for code in [
@@ -167,7 +159,7 @@ impl App {
             let current = self.project.rule_severity(code, "warning");
             let nice = code.replace('_', " ");
             ui.horizontal(|ui| {
-                ui.label(egui::RichText::new(&nice).small().strong());
+                ui.label(crate::fonts::strong(&nice));
                 for level in ["error", "warning", "off"] {
                     let tip = match level {
                         "error" => {
@@ -195,13 +187,11 @@ impl App {
         }
         ui.add_space(10.0);
         ui.label(
-            egui::RichText::new(t!("rules.rules_tab.pair_clearances"))
-                .size(10.0)
+            crate::fonts::section_caption(t!("rules.rules_tab.pair_clearances"))
                 .color(self.muted()),
         );
         ui.label(
-            egui::RichText::new(t!("rules.rules_tab.extra_room_between_two_connections"))
-                .small()
+            crate::fonts::caption(t!("rules.rules_tab.extra_room_between_two_connections"))
                 .color(self.muted()),
         );
         let nets: Vec<(Id, String)> = self
@@ -285,8 +275,7 @@ impl App {
             .collect();
         if !pairs.is_empty() {
             ui.label(
-                egui::RichText::new(t!("rules.rules_tab.spacing_rules_you_have_set"))
-                    .small()
+                crate::fonts::caption(t!("rules.rules_tab.spacing_rules_you_have_set"))
                     .color(self.muted()),
             );
             for (a, b, clearance) in pairs {
@@ -312,13 +301,11 @@ impl App {
         }
         ui.add_space(10.0);
         ui.label(
-            egui::RichText::new(t!("rules.rules_tab.differential_pairs"))
-                .size(10.0)
+            crate::fonts::section_caption(t!("rules.rules_tab.differential_pairs"))
                 .color(self.muted()),
         );
         ui.label(
-            egui::RichText::new(t!("rules.rules_tab.two_connections_that_should_run"))
-                .small()
+            crate::fonts::caption(t!("rules.rules_tab.two_connections_that_should_run"))
                 .color(self.muted()),
         );
         if nets.len() >= 2 {
@@ -395,8 +382,7 @@ impl App {
         let pairs = self.project.board.diff_pairs.clone();
         if !pairs.is_empty() {
             ui.label(
-                egui::RichText::new(t!("rules.rules_tab.pairs_you_have_declared"))
-                    .small()
+                crate::fonts::caption(t!("rules.rules_tab.pairs_you_have_declared"))
                     .color(self.muted()),
             );
             for pair in pairs {
@@ -422,13 +408,10 @@ impl App {
         }
         ui.add_space(8.0);
         ui.label(
-            egui::RichText::new(t!("rules.rules_tab.teardrops"))
-                .size(10.0)
-                .color(self.muted()),
+            crate::fonts::section_caption(t!("rules.rules_tab.teardrops")).color(self.muted()),
         );
         ui.label(
-            egui::RichText::new(t!("rules.rules_tab.stem_shaped_copper_where_wires"))
-                .small()
+            crate::fonts::caption(t!("rules.rules_tab.stem_shaped_copper_where_wires"))
                 .color(self.muted()),
         );
         ui.horizontal_wrapped(|ui| {
@@ -461,18 +444,12 @@ impl App {
     /// Properties of Rule sets: the fabrication minimums in force.
     pub(super) fn analyze_rule_sets_properties(&mut self, ui: &mut egui::Ui) {
         if self.project.board.rules.is_none() {
-            ui.label(
-                egui::RichText::new(t!("analyze.rules.props_none"))
-                    .small()
-                    .color(self.muted()),
-            );
+            ui.label(crate::fonts::caption(t!("analyze.rules.props_none")).color(self.muted()));
             return;
         }
         if let Some(rules) = self.project.board.rules.as_ref() {
             ui.label(
-                egui::RichText::new(t!("rules.fab.minimums.heading"))
-                    .size(10.0)
-                    .color(self.muted()),
+                crate::fonts::section_caption(t!("rules.fab.minimums.heading")).color(self.muted()),
             );
             if let Some(name) = rules.preset.as_deref() {
                 ui.label(format!("Preset: {name}"))
@@ -497,14 +474,10 @@ impl App {
     pub(super) fn board_areas_section(&mut self, ui: &mut egui::Ui) {
         ui.add_space(10.0);
         ui.label(
-            egui::RichText::new(t!("rules.rules_tab.board_areas"))
-                .size(10.0)
-                .color(self.muted()),
+            crate::fonts::section_caption(t!("rules.rules_tab.board_areas")).color(self.muted()),
         );
         ui.label(
-            egui::RichText::new(t!("rules.rules_tab.a_corner_of_the_board"))
-                .small()
-                .color(self.muted()),
+            crate::fonts::caption(t!("rules.rules_tab.a_corner_of_the_board")).color(self.muted()),
         );
         ui.horizontal(|ui| {
             ui.label(t!("rules.rules_tab.corner"));
@@ -621,8 +594,7 @@ impl App {
             .collect();
         if !areas.is_empty() {
             ui.label(
-                egui::RichText::new(t!("rules.rules_tab.stricter_areas_on_the_board"))
-                    .small()
+                crate::fonts::caption(t!("rules.rules_tab.stricter_areas_on_the_board"))
                     .color(self.muted()),
             );
             for (id, name, clearance, max_height, is_keepout) in areas {

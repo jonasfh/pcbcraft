@@ -12,11 +12,14 @@
 //! Each copper layer follows the board outline until it gets a shape of its own.
 //!
 //! # Dependencies
-//! - crates/doc/src/lib.rs (`Board`, `Point`), crates/doc/src/outline.rs (`outline_extent`,
-//!   `flatten_outline`)
-//! - crates/engine/src/outline.rs (`board.set_shape`)
+//! - crates/doc/src/lib.rs (`Board`, `Point`)
+//! - crates/doc/src/outline.rs (`outline_extent`, `flatten_outline`)
+//! - crates/engine/src/outline.rs for `board.set_shape`
 //! - crates/io/src/formats.rs (`svg_drawing`, `dxf_drawing` import formats)
-//! - crates/ui-egui/src/ui_kit/card.rs, form_row.rs, rows.rs, dialog.rs
+//! - crates/ui-egui/src/ui_kit/card.rs
+//! - crates/ui-egui/src/ui_kit/form_row.rs
+//! - crates/ui-egui/src/ui_kit/rows.rs
+//! - crates/ui-egui/src/ui_kit/dialog.rs
 //!
 //! # Do not
 //! - Offer a width or a height as a setting of the board.
@@ -547,7 +550,7 @@ impl App {
             primary: (&apply.0, &apply.1),
         };
         let mut tab = 0;
-        let outcome = dialog::show(ctx, &spec, &mut tab, |ui| {
+        let outcome = dialog::show(ctx, &spec, &mut tab, |ui, _| {
             let number = NumberSpec {
                 min: 0.5,
                 max: 2000.0,
