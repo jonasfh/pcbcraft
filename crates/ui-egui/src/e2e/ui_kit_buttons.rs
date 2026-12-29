@@ -94,7 +94,11 @@ fn accesskit_labels(out: &egui::FullOutput) -> Vec<String> {
     update
         .nodes
         .iter()
-        .filter_map(|(_, node)| node.label().map(|s| s.trim().to_owned()))
+        .filter_map(|(_, node)| {
+            node.label()
+                .or_else(|| node.value())
+                .map(|s| s.trim().to_owned())
+        })
         .filter(|s| !s.is_empty())
         .collect()
 }
@@ -248,6 +252,16 @@ fn ui_kit_secondary_button_states() -> Result<(), String> {
             !stroke_colors(&rest).contains(&t.copper),
             "secondary rest should not use a copper border (dark={dark})"
         );
+        let hover = paint_look(dark, State::Hover, Kind::Secondary);
+        assert!(
+            opaque_fills(&hover).contains(&t.hover),
+            "secondary hover should use hover fill (dark={dark})"
+        );
+        let disabled = paint_look(dark, State::Disabled, Kind::Secondary);
+        assert!(
+            rect_fills(&disabled).contains(&Tokens::faded(t.raised, 0.45)),
+            "secondary disabled should fade its raised fill (dark={dark})"
+        );
     }
     Ok(())
 }
@@ -256,6 +270,15 @@ fn ui_kit_secondary_button_states() -> Result<(), String> {
 fn ui_kit_ghost_button_states() -> Result<(), String> {
     for dark in [true, false] {
         let t = Tokens::for_dark(dark);
+        let rest = paint_look(dark, State::Rest, Kind::Ghost);
+        assert!(
+            painted_color(&rest, t.text),
+            "ghost rest should use text ink (dark={dark})"
+        );
+        assert!(
+            !opaque_fills(&rest).contains(&t.hover),
+            "ghost rest should not use hover fill (dark={dark})"
+        );
         let hover = paint_look(dark, State::Hover, Kind::Ghost);
         assert!(
             opaque_fills(&hover).contains(&t.hover),
@@ -265,6 +288,16 @@ fn ui_kit_ghost_button_states() -> Result<(), String> {
         assert!(
             stroke_colors(&active).contains(&t.copper),
             "ghost active should use a copper border (dark={dark})"
+        );
+        let disabled = paint_look(dark, State::Disabled, Kind::Ghost);
+        assert!(
+            painted_color(&disabled, Tokens::faded(t.text, 0.45)),
+            "ghost disabled should fade text ink (dark={dark})"
+        );
+        let focus = paint_look(dark, State::Focus, Kind::Ghost);
+        assert!(
+            has_focus_stroke(&focus, t.text),
+            "ghost focus should draw the focus ring (dark={dark})"
         );
     }
     Ok(())
@@ -277,14 +310,39 @@ fn ui_kit_icon_button_states() -> Result<(), String> {
         let ctx = context(dark);
         let mut side = 0.0;
         let mut rect = Rect::NOTHING;
-        frame(&ctx, vec![], |ui| {
+        let rest = frame(&ctx, vec![], |ui| {
             let r = button::icon_button(ui, icons::PLUS, "Add", "Add a layer", Size::Normal, true);
             side = r.rect.width();
             rect = r.rect;
+            r
         });
         assert!(
             (side - 28.0).abs() < 0.1,
             "icon button should be 28 by 28, got {side} (dark={dark})"
+        );
+        assert!(
+            painted_color(&rest, t.muted),
+            "icon rest should use muted ink (dark={dark})"
+        );
+        let disabled = frame(&ctx, vec![], |ui| {
+            button::icon_button(ui, icons::PLUS, "Add", "Add a layer", Size::Normal, false);
+        });
+        assert!(
+            painted_color(&disabled, Tokens::faded(t.muted, 0.45)),
+            "icon disabled should fade muted ink (dark={dark})"
+        );
+        let focus_id = Cell::new(None);
+        let draw_icon = |ui: &mut egui::Ui| {
+            let r = button::icon_button(ui, icons::PLUS, "Add", "Add a layer", Size::Normal, true);
+            focus_id.set(Some(r.id));
+        };
+        frame(&ctx, vec![], draw_icon);
+        let id = focus_id.get().ok_or("the icon button did not get an id")?;
+        ctx.memory_mut(|m| m.request_focus(id));
+        let focus = frame(&ctx, vec![], draw_icon);
+        assert!(
+            has_focus_stroke(&focus, t.text),
+            "icon focus should draw the focus ring (dark={dark})"
         );
         let hover = frame(&ctx, vec![Event::PointerMoved(rect.center())], |ui| {
             button::icon_button(ui, icons::PLUS, "Add", "Add a layer", Size::Normal, true);
@@ -319,55 +377,65 @@ fn ui_kit_icon_button_states() -> Result<(), String> {
 
 #[test]
 fn ui_kit_chip_states() -> Result<(), String> {
-    let ctx = context(true);
-    let mut chip_rect = Rect::NOTHING;
-    let rest = frame(&ctx, vec![], |ui| {
-        let r = chip::chip(ui, "VCC", "Net VCC");
-        chip_rect = r.rect;
-    });
-    let painted_h = rest
-        .shapes
-        .iter()
-        .filter_map(|s| match &s.shape {
-            egui::Shape::Rect(r) if r.rect.width() > 20.0 && r.fill.is_opaque() => {
-                Some(r.rect.height())
-            }
-            _ => None,
-        })
-        .find(|h| (*h - CHIP_HEIGHT).abs() < 0.2);
-    assert_eq!(
-        painted_h,
-        Some(CHIP_HEIGHT),
-        "chip drawing should be {CHIP_HEIGHT} high"
-    );
-    let at = chip_rect.center();
-    let hover = frame(&ctx, vec![Event::PointerMoved(at)], |ui| {
-        chip::chip(ui, "VCC", "Net VCC");
-    });
-    assert!(
-        opaque_fills(&hover).contains(&Tokens::DARK.hover),
-        "chip hover should use hover fill"
-    );
+    for dark in [true, false] {
+        let t = Tokens::for_dark(dark);
+        let ctx = context(dark);
+        let mut chip_rect = Rect::NOTHING;
+        let rest = frame(&ctx, vec![], |ui| {
+            let r = chip::chip(ui, "VCC", "Net VCC");
+            chip_rect = r.rect;
+        });
+        let painted_h = rest
+            .shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                egui::Shape::Rect(r) if r.rect.width() > 20.0 && r.fill.is_opaque() => {
+                    Some(r.rect.height())
+                }
+                _ => None,
+            })
+            .find(|h| (*h - CHIP_HEIGHT).abs() < 0.2);
+        assert_eq!(
+            painted_h,
+            Some(CHIP_HEIGHT),
+            "chip drawing should be {CHIP_HEIGHT} high (dark={dark})"
+        );
+        assert!(
+            opaque_fills(&rest).contains(&t.raised),
+            "chip rest should use raised fill (dark={dark})"
+        );
+        let at = chip_rect.center();
+        let hover = frame(&ctx, vec![Event::PointerMoved(at)], |ui| {
+            chip::chip(ui, "VCC", "Net VCC");
+        });
+        assert!(
+            opaque_fills(&hover).contains(&t.hover),
+            "chip hover should use hover fill (dark={dark})"
+        );
+    }
     Ok(())
 }
 
 #[test]
 fn ui_kit_badge_states() -> Result<(), String> {
-    let ctx = context(true);
-    let mut height = 0.0;
-    let out = frame(&ctx, vec![], |ui| {
-        let r = chip::badge(ui, "3", BadgeKind::Warning, "Three warnings");
-        height = r.rect.height();
-    });
-    assert!(
-        (height - BADGE_HEIGHT).abs() < 0.1,
-        "badge should be {BADGE_HEIGHT} high, got {height}"
-    );
-    let (fill, _) = chip::badge_colors(BadgeKind::Warning, &Tokens::DARK);
-    assert!(
-        rect_fills(&out).contains(&fill),
-        "badge should paint its warning tint"
-    );
+    for dark in [true, false] {
+        let t = Tokens::for_dark(dark);
+        let ctx = context(dark);
+        let mut height = 0.0;
+        let out = frame(&ctx, vec![], |ui| {
+            let r = chip::badge(ui, "3", BadgeKind::Warning, "Three warnings");
+            height = r.rect.height();
+        });
+        assert!(
+            (height - BADGE_HEIGHT).abs() < 0.1,
+            "badge should be {BADGE_HEIGHT} high, got {height} (dark={dark})"
+        );
+        let (fill, _) = chip::badge_colors(BadgeKind::Warning, &t);
+        assert!(
+            rect_fills(&out).contains(&fill),
+            "badge should paint its warning tint (dark={dark})"
+        );
+    }
     Ok(())
 }
 

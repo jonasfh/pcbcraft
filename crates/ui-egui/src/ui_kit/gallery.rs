@@ -1209,9 +1209,18 @@ mod tests {
                     ));
                 }
             }
-            if !fills.iter().any(|c| c.a() < 200) {
+            let all_fills: Vec<_> = out
+                .shapes
+                .iter()
+                .filter_map(|s| match &s.shape {
+                    egui::Shape::Rect(r) if r.fill != egui::Color32::TRANSPARENT => Some(r.fill),
+                    _ => None,
+                })
+                .collect();
+            let faded_disabled = Tokens::faded(t.copper, 0.45);
+            if !all_fills.contains(&faded_disabled) {
                 return Err(format!(
-                    "buttons gallery dark={dark} should paint a faded disabled primary"
+                    "buttons gallery dark={dark} should paint faded disabled primary"
                 ));
             }
             let ink = t.text;
