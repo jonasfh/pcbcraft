@@ -734,7 +734,8 @@ fn diff_net_classes(changes: &mut Vec<DesignChange>, old: &Project, new: &Projec
                 );
             }
             if local.is_empty() && o != n {
-                push_generic_changed(&mut local, o.id, &format!("net class {}", o.name));
+                let summary = format!("net class {}", o.name);
+                push_generic_changed(&mut local, o.id, &summary);
             }
             local
         },
