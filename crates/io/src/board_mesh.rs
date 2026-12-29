@@ -681,11 +681,19 @@ fn carve(outline: &[Point], rings: Vec<(Vec<Point>, bool)>) -> Vec<Surface> {
 /// Split one copper pad or via ring for extrusion, cutting every drill that
 /// touches it, including overlapping drills on other pads or vias.
 fn copper_cut_surfaces(outer: &[Point], drill_rings: &[Vec<Point>]) -> Vec<Surface> {
+    let outer_bounds = ring_bounds(outer);
     let touches: Vec<(Vec<Point>, bool)> = drill_rings
         .iter()
-        .filter(|d| rings_conflict(outer, d))
+        .filter(|d| {
+            let db = ring_bounds(d);
+            bounds_overlap(&outer_bounds, &db) && rings_conflict(outer, d)
+        })
         .cloned()
-        .map(|ring| (ring, false))
+        .map(|ring| {
+            let wholly_inside =
+                ring.iter().all(|p| point_in_polygon(outer, *p)) && !edges_conflict(outer, &ring);
+            (ring, !wholly_inside)
+        })
         .collect();
     if touches.is_empty() {
         vec![(outer.to_vec(), vec![])]
@@ -2388,8 +2396,8 @@ mod tests {
         let mesh = board_mesh(&p, copper_only())?;
         let copper = part(&mesh, PartKind::CopperTop)?;
         assert!(
-            !covered(copper, Point::new(10.3, 10.0)),
-            "each via ring must lose copper inside the other's drill"
+            !covered(copper, Point::new(10.7, 10.0)),
+            "copper must clear inside the neighbour's drill but outside the host via's drill"
         );
         assert!(mesh.warnings.is_empty(), "{:?}", mesh.warnings);
         Ok(())
