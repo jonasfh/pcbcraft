@@ -46,8 +46,8 @@ fn a_newcomer_enters_regulator_values_and_sees_the_warning_clear() -> Result<(),
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
     app.refresh();
-    let hot = app
-        .findings()
+    let set = app.findings();
+    let hot = set
         .visible(SeverityFilter::All)
         .find(|r| r.code == "regulator_overheat")
         .ok_or("a heavy load shows junction temperature in findings")?;
