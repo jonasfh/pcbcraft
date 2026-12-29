@@ -172,7 +172,7 @@ fn a_newcomer_in_the_browser_downloads_a_project_library_export() -> Result<(), 
         app.message
     );
     app.refresh();
-    app.change_tab(Tab::Library);
+    app.open_library_collections();
     let ctx = egui::Context::default();
     for _ in 0..3 {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);

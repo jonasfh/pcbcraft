@@ -1526,26 +1526,19 @@ impl App {
                 t!("library.project_library.export_pick_at_least_one")
             }
             Ok(files) => {
-                let handed = if files.len() == 1 {
-                    let (name, bytes) = &files[0];
-                    self.host.save_download(name, bytes)
+                let (label, handed) = if let [(name, bytes)] = files.as_slice() {
+                    (name.clone(), self.host.save_download(name, bytes))
                 } else {
                     let zip_name = if path.ends_with(".zip") {
                         path.to_owned()
                     } else {
                         format!("{path}.zip")
                     };
-                    self.host.save_zip(&zip_name, &files)
+                    let handed = self.host.save_zip(&zip_name, &files);
+                    (zip_name, handed)
                 };
                 match handed {
-                    Ok(()) => {
-                        let label = if files.len() == 1 {
-                            files[0].0.clone()
-                        } else {
-                            format!("{path}.zip")
-                        };
-                        t!("library.project_library.export_done", path = label)
-                    }
+                    Ok(()) => t!("library.project_library.export_done", path = label),
                     Err(e) => e,
                 }
             }
