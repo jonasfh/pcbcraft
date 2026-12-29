@@ -1309,12 +1309,24 @@ fn shorten_routes_session() -> Result<(pcbcraft_engine::Session, u64, u64), Stri
             }
         }
     }
-    s.execute(
-        "route.auto",
-        json!({"scope":"board","improve":false,"mode":"octilinear","seed":1}),
-        None,
-    )
-    .map_err(|e| e.to_string())?;
+    // A long way round drawn by hand, so there is always a detour to remove.
+    for (from, to) in [
+        ((8.0, 20.0), (8.0, 34.0)),
+        ((8.0, 34.0), (52.0, 34.0)),
+        ((52.0, 34.0), (52.0, 20.0)),
+    ] {
+        s.execute(
+            "track.add",
+            json!({
+                "net":n_long,
+                "start":{"x":from.0,"y":from.1},
+                "end":{"x":to.0,"y":to.1},
+                "width":0.25
+            }),
+            None,
+        )
+        .map_err(|e| e.to_string())?;
+    }
     let long_net_track = s
         .project
         .board

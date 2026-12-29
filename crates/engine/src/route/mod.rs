@@ -28,6 +28,7 @@ use walk::{Failure, Hull, Space, find_path};
 use walk::WALK_ITERATIONS;
 
 pub(crate) use drag::run as drag;
+pub(crate) use shove::lines;
 
 /// Extra room added to every hull so routed copper never sits exactly on the limit.
 pub(crate) const MARGIN: f64 = 1e-4;

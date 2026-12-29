@@ -2,7 +2,7 @@
 //!
 //! `route.auto` routes open connections in a fixed order, then may run a bounded
 //! improvement pass that rips up routed connections and retries other orders.
-//! `route.improve` removes selected tracks and re-routes the affected nets.
+//! `route.improve` replaces the runs of track the selection belongs to, end to end.
 //! One undo step reverses either command when called through `Session::batch`.
 //!
 //! # Dependencies
@@ -25,7 +25,8 @@ use std::collections::{BTreeMap, BTreeSet};
 /// # Rules
 /// - `net` is the net that must be connected.
 /// - `from` and `to` are the copper endpoints (pad centers or existing track ends).
-/// - Built by `open_connections`, which filters airwires by scope and sorts them.
+/// - Built by `open_connections`, which filters airwires by scope and sorts them, or
+///   by `selected_runs`, which sets `lay` so the replacement matches the old tracks.
 ///
 /// # Do not
 /// - Mutate after creation; treat as immutable routing input.
@@ -34,6 +35,14 @@ struct Connection {
     net: Id,
     from: Point,
     to: Point,
+    lay: Option<Lay>,
+}
+
+/// Layer and width a connection must keep because it replaces existing tracks.
+#[derive(Clone, Copy, Debug)]
+struct Lay {
+    layer: Layer,
+    width: f64,
 }
 
 /// Tracks and vias one successful routing step added.
@@ -79,6 +88,7 @@ fn open_connections(p: &Project, scope: &str, nets: &[Id]) -> Vec<Connection> {
             net: w.net,
             from: w.from,
             to: w.to,
+            lay: None,
         })
         .collect();
 
@@ -226,138 +236,144 @@ fn net_copper_cost(p: &Project, nets: &BTreeSet<Id>) -> f64 {
 /// Endpoints within this distance count as one joint between track pieces.
 const IMPROVE_TRACK_JOIN_MM: f64 = 1e-6;
 
-fn improve_copper_component_root(parents: &mut [usize], i: usize) -> usize {
-    let mut at = i;
-    while parents[at] != at {
-        let next = parents[at];
-        parents[at] = parents[next];
-        at = next;
-    }
-    at
-}
-
-#[derive(Clone, Copy)]
-enum ImproveNetCopper {
-    Track(usize),
-    Via(usize),
-}
-
-fn improve_net_copper_touches(
-    p: &Project,
-    track_board_idx: &[usize],
-    via_board_idx: &[usize],
-    a: ImproveNetCopper,
-    b: ImproveNetCopper,
-) -> bool {
-    let track_at = |ti: usize| &p.board.tracks[ti];
-    let via_at = |vi: usize| &p.board.vias[vi];
-    match (a, b) {
-        (ImproveNetCopper::Track(ti), ImproveNetCopper::Track(tj)) => {
-            let ta = track_at(track_board_idx[ti]);
-            let tb = track_at(track_board_idx[tj]);
-            let near = |p: Point, q: Point| p.distance(q) < IMPROVE_TRACK_JOIN_MM;
-            near(ta.start, tb.start)
-                || near(ta.start, tb.end)
-                || near(ta.end, tb.start)
-                || near(ta.end, tb.end)
-        }
-        (ImproveNetCopper::Track(ti), ImproveNetCopper::Via(vj)) => {
-            let t = track_at(track_board_idx[ti]);
-            let v = via_at(via_board_idx[vj]);
-            let r = v.diameter / 2.0;
-            t.start.distance(v.position) <= r + IMPROVE_TRACK_JOIN_MM
-                || t.end.distance(v.position) <= r + IMPROVE_TRACK_JOIN_MM
-        }
-        (ImproveNetCopper::Via(vj), ImproveNetCopper::Track(ti)) => improve_net_copper_touches(
-            p,
-            track_board_idx,
-            via_board_idx,
-            ImproveNetCopper::Track(ti),
-            ImproveNetCopper::Via(vj),
-        ),
-        (ImproveNetCopper::Via(vi), ImproveNetCopper::Via(vj)) => {
-            let a = via_at(via_board_idx[vi]);
-            let b = via_at(via_board_idx[vj]);
-            let touch = a.diameter.max(b.diameter) / 2.0;
-            a.position.distance(b.position) <= touch + IMPROVE_TRACK_JOIN_MM
-        }
-    }
-}
-
-/// Tracks and vias in the same connected piece as the selection on each net.
+/// Straight stretches that stand for a track when testing what it touches.
 ///
-/// Stitching grids and hand-routed branches the selection does not touch stay.
-fn copper_to_rip_for_improve_selection(
-    p: &Project,
-    selected: &BTreeSet<Id>,
-    nets: &BTreeSet<Id>,
-) -> (BTreeSet<Id>, BTreeSet<Id>) {
-    let mut rip_tracks = BTreeSet::new();
-    let mut rip_vias = BTreeSet::new();
-    for &net in nets {
-        let track_board_idx: Vec<usize> = p
-            .board
-            .tracks
-            .iter()
-            .enumerate()
-            .filter(|(_, t)| t.net == net)
-            .map(|(i, _)| i)
-            .collect();
-        let via_board_idx: Vec<usize> = p
-            .board
-            .vias
-            .iter()
-            .enumerate()
-            .filter(|(_, v)| v.net == net)
-            .map(|(i, _)| i)
-            .collect();
-        let n_tracks = track_board_idx.len();
-        let n_vias = via_board_idx.len();
-        let n = n_tracks + n_vias;
-        if n == 0 {
+/// An arc is represented by its two ends, because its chord is not copper.
+fn track_spans(t: &Track) -> Vec<(Point, Point)> {
+    if t.arc.is_some() {
+        vec![(t.start, t.start), (t.end, t.end)]
+    } else {
+        vec![(t.start, t.end)]
+    }
+}
+
+fn tracks_touch(a: &Track, b: &Track) -> bool {
+    let reach = (a.width + b.width) / 2.0 + IMPROVE_TRACK_JOIN_MM;
+    a.layer == b.layer
+        && track_spans(a).iter().any(|&(s, e)| {
+            track_spans(b)
+                .iter()
+                .any(|&(u, v)| segment_distance(s, e, u, v) <= reach)
+        })
+}
+
+fn via_touches(p: &Project, via: &pcbcraft_doc::Via, lay: Lay, start: Point, end: Point) -> bool {
+    let reach = (via.diameter + lay.width) / 2.0 + IMPROVE_TRACK_JOIN_MM;
+    segment_distance(start, end, via.position, via.position) <= reach
+        && p.via_span_layers(via).contains(&lay.layer)
+}
+
+/// One stretch of track that `route.improve` replaces between two fixed ends.
+struct SelectedRun {
+    ids: Vec<Id>,
+    conn: Connection,
+}
+
+/// The runs of track the selection belongs to.
+///
+/// # Rules
+/// - A run has one net, one layer and one width, and ends at a pad, a via, a
+///   branch or a change of width or layer, so none of those is ever part of it.
+/// - An arc track is a run of its own.
+///
+/// # Dependencies
+/// - crates/engine/src/route/shove.rs (`lines`)
+fn selected_runs(p: &Project, selected: &BTreeSet<Id>) -> Vec<SelectedRun> {
+    let mut runs = Vec::new();
+    let mut layers = BTreeSet::new();
+    for t in p.board.tracks.iter().filter(|t| selected.contains(&t.id)) {
+        if t.arc.is_none() {
+            layers.insert(t.layer);
             continue;
         }
-        let node = |i: usize| -> ImproveNetCopper {
-            if i < n_tracks {
-                ImproveNetCopper::Track(i)
-            } else {
-                ImproveNetCopper::Via(i - n_tracks)
-            }
-        };
-        let mut parent: Vec<usize> = (0..n).collect();
-        for i in 0..n {
-            for j in (i + 1)..n {
-                if improve_net_copper_touches(p, &track_board_idx, &via_board_idx, node(i), node(j))
-                {
-                    let ri = improve_copper_component_root(&mut parent, i);
-                    let rj = improve_copper_component_root(&mut parent, j);
-                    if ri != rj {
-                        parent[rj] = ri;
-                    }
+        runs.push(SelectedRun {
+            ids: vec![t.id],
+            conn: Connection {
+                net: t.net,
+                from: t.start,
+                to: t.end,
+                lay: Some(Lay {
+                    layer: t.layer,
+                    width: t.width,
+                }),
+            },
+        });
+    }
+    for layer in layers {
+        for line in crate::route::lines(p, layer) {
+            let Some(&first) = line.pts.first() else {
+                continue;
+            };
+            let lay = Lay {
+                layer,
+                width: line.width,
+            };
+            let mut from = first;
+            let mut ids = Vec::new();
+            for (k, (&id, &end)) in line.ids.iter().zip(line.pts.iter().skip(1)).enumerate() {
+                ids.push(id);
+                let last = k + 1 == line.ids.len();
+                let at_via = || {
+                    p.board
+                        .vias
+                        .iter()
+                        .any(|v| v.net == line.net && via_touches(p, v, lay, end, end))
+                };
+                if !last && !at_via() {
+                    continue;
                 }
-            }
-        }
-        let mut rip_roots = BTreeSet::new();
-        for (i, &board_idx) in track_board_idx.iter().enumerate() {
-            let id = p.board.tracks[board_idx].id;
-            if selected.contains(&id) {
-                rip_roots.insert(improve_copper_component_root(&mut parent, i));
-            }
-        }
-        for i in 0..n {
-            if rip_roots.contains(&improve_copper_component_root(&mut parent, i)) {
-                match node(i) {
-                    ImproveNetCopper::Track(ti) => {
-                        rip_tracks.insert(p.board.tracks[track_board_idx[ti]].id);
-                    }
-                    ImproveNetCopper::Via(vi) => {
-                        rip_vias.insert(p.board.vias[via_board_idx[vi]].id);
-                    }
+                let piece = std::mem::take(&mut ids);
+                if piece.iter().any(|id| selected.contains(id)) {
+                    runs.push(SelectedRun {
+                        ids: piece,
+                        conn: Connection {
+                            net: line.net,
+                            from,
+                            to: end,
+                            lay: Some(lay),
+                        },
+                    });
                 }
+                from = end;
             }
         }
     }
-    (rip_tracks, rip_vias)
+    runs
+}
+
+/// Tracks and vias outside `laid` that the tracks in `laid` join, directly or
+/// through further tracks and vias of the same net.
+fn joined_copper(p: &Project, laid: &BTreeSet<Id>) -> BTreeSet<Id> {
+    let tracks = &p.board.tracks;
+    let on_via = |v: &pcbcraft_doc::Via, t: &Track| {
+        let lay = Lay {
+            layer: t.layer,
+            width: t.width,
+        };
+        v.net == t.net
+            && track_spans(t)
+                .iter()
+                .any(|&(s, e)| via_touches(p, v, lay, s, e))
+    };
+    let mut joined = BTreeSet::new();
+    let mut queue: Vec<&Track> = tracks.iter().filter(|t| laid.contains(&t.id)).collect();
+    while let Some(t) = queue.pop() {
+        let mut found: Vec<&Track> = tracks
+            .iter()
+            .filter(|u| u.net == t.net && tracks_touch(t, u))
+            .collect();
+        for v in p.board.vias.iter().filter(|v| on_via(v, t)) {
+            if joined.insert(v.id) {
+                found.extend(tracks.iter().filter(|u| on_via(v, u)));
+            }
+        }
+        for u in found {
+            if !laid.contains(&u.id) && joined.insert(u.id) {
+                queue.push(u);
+            }
+        }
+    }
+    joined
 }
 
 /// True when the selection omitted at least one owned track on an affected net.
@@ -394,8 +410,22 @@ fn foreign_net_track_floor_protected(
     floor
 }
 
-fn scoped_nets_still_routed(p: &Project, nets: &BTreeSet<Id>) -> bool {
-    !airwires(p).into_iter().any(|w| nets.contains(&w.net))
+/// Open connections left on each of `nets`; a fully routed net has no entry.
+fn open_counts(p: &Project, nets: &BTreeSet<Id>) -> BTreeMap<Id, usize> {
+    let mut open = BTreeMap::new();
+    for w in airwires(p) {
+        if nets.contains(&w.net) {
+            *open.entry(w.net).or_insert(0) += 1;
+        }
+    }
+    open
+}
+
+/// True when no net has more open connections than `allowed` gives it.
+fn nets_stay_routed(p: &Project, nets: &BTreeSet<Id>, allowed: &BTreeMap<Id, usize>) -> bool {
+    open_counts(p, nets)
+        .iter()
+        .all(|(net, open)| *open <= allowed.get(net).copied().unwrap_or(0))
 }
 
 /// True when nets outside the pass still match their pre-improve connectivity.
@@ -417,39 +447,6 @@ fn foreign_copper_intact(
         }
     }
     true
-}
-
-fn routing_layer_for_tracks(p: &Project, track_ids: &BTreeSet<Id>) -> Layer {
-    let layers: BTreeSet<Layer> = track_ids
-        .iter()
-        .filter_map(|id| p.board.tracks.iter().find(|t| t.id == *id).map(|t| t.layer))
-        .collect();
-    if layers.len() == 1 {
-        layers.into_iter().next().unwrap_or(Layer::Front)
-    } else {
-        p.copper_layers().into_iter().next().unwrap_or(Layer::Front)
-    }
-}
-
-/// Per-net width taken from ripped tracks when every segment on that net agrees.
-fn routing_widths_for_tracks(p: &Project, track_ids: &BTreeSet<Id>) -> BTreeMap<Id, f64> {
-    let mut by_net: BTreeMap<Id, Vec<f64>> = BTreeMap::new();
-    for id in track_ids {
-        let Some(track) = p.board.tracks.iter().find(|t| t.id == *id) else {
-            continue;
-        };
-        by_net.entry(track.net).or_default().push(track.width);
-    }
-    let mut out = BTreeMap::new();
-    for (net, widths) in by_net {
-        let Some(&w) = widths.first() else {
-            continue;
-        };
-        if widths.iter().all(|&x| (x - w).abs() < 1e-9) {
-            out.insert(net, w);
-        }
-    }
-    out
 }
 
 fn remove_copper(
@@ -478,7 +475,6 @@ struct RouteConnectionOpts<'a> {
     mode: Mode,
     protected_tracks: &'a BTreeSet<Id>,
     protected_vias: &'a BTreeSet<Id>,
-    net_widths: &'a BTreeMap<Id, f64>,
 }
 
 fn route_connection(
@@ -492,13 +488,18 @@ fn route_connection(
     let saved_next = *next;
     let (before_tracks, before_vias) = copper_id_set(p);
 
-    let width = opts
-        .net_widths
-        .get(&conn.net)
-        .copied()
-        .unwrap_or_else(|| crate::class_width(p, conn.net));
-    let from = layer_anchor(p, conn.from, conn.net, opts.layer).unwrap_or(conn.from);
-    let to = layer_anchor(p, conn.to, conn.net, opts.layer).unwrap_or(conn.to);
+    // A replaced run keeps its exact ends, so whatever joins it there stays joined.
+    let (lay, from, to) = match conn.lay {
+        Some(lay) => (lay, conn.from, conn.to),
+        None => (
+            Lay {
+                layer: opts.layer,
+                width: crate::class_width(p, conn.net),
+            },
+            layer_anchor(p, conn.from, conn.net, opts.layer).unwrap_or(conn.from),
+            layer_anchor(p, conn.to, conn.net, opts.layer).unwrap_or(conn.to),
+        ),
+    };
 
     if let Err(e) = crate::route::run(
         p,
@@ -506,8 +507,8 @@ fn route_connection(
         from,
         to,
         conn.net,
-        width,
-        opts.layer,
+        lay.width,
+        lay.layer,
         opts.mode,
         opts.protected_tracks,
     ) {
@@ -587,6 +588,7 @@ struct ImproveRoutedOpts<'a> {
     protected_tracks: &'a BTreeSet<Id>,
     protected_vias: &'a BTreeSet<Id>,
     foreign_track_floor: &'a BTreeMap<Id, usize>,
+    open_allowed: &'a BTreeMap<Id, usize>,
     before_errors: &'a BTreeSet<(&'static str, Vec<Id>)>,
     layer: Layer,
     mode: Mode,
@@ -624,7 +626,6 @@ fn improve_routed(
         Mode::OctilinearShove => Mode::Octilinear,
         m => m,
     };
-    let net_widths = BTreeMap::new();
 
     for _ in 0..max_tries {
         let idx = rng.below(candidates.len());
@@ -672,7 +673,6 @@ fn improve_routed(
                     mode: trial_mode,
                     protected_tracks: opts.protected_tracks,
                     protected_vias: opts.protected_vias,
-                    net_widths: &net_widths,
                 },
             ) {
                 Ok(updated) => routed[pos] = updated,
@@ -691,7 +691,7 @@ fn improve_routed(
                 }
             }
         }
-        if !failed && !scoped_nets_still_routed(p, &routed_nets) {
+        if !failed && !nets_stay_routed(p, &routed_nets, opts.open_allowed) {
             failed = true;
         }
         if !failed && !foreign_copper_intact(p, &routed_nets, opts.foreign_track_floor) {
@@ -822,7 +822,7 @@ pub(super) fn commands() -> Vec<CommandSpec> {
         },
         CommandSpec {
             id: "route.improve",
-            description: "Remove the listed tracks and any touching copper on their connections, re-route the opened connections, and run the same bounded improvement pass as route.auto; one undo step; identical input and seed produce identical copper",
+            description: "Replace each run of track the listed tracks belong to with a shorter path between the same two ends, on the same layer and at the same width, then run the same bounded improvement pass as route.auto; a run ends at a pad, via, branch or width change, and vias and other tracks on the net are kept; refused when nothing gets shorter or a joined track or via would be cut off; one undo step; identical input and seed produce identical copper",
             input_schema: schema(
                 json!({
                     "tracks":{"type":"array","items":{"type":"integer","minimum":1},"minItems":1,"maxItems":1024,"description":"track ids to rip up and revisit"},
@@ -853,7 +853,8 @@ struct AutoRouteBodyInput<'a> {
     mode: Mode,
     scope_name: &'a str,
     connections: &'a [Connection],
-    net_widths: &'a BTreeMap<Id, f64>,
+    /// Open connections each net may still have afterwards; a missing net may have none.
+    open_allowed: &'a BTreeMap<Id, usize>,
 }
 
 fn auto_route_body(
@@ -887,7 +888,6 @@ fn auto_route_body(
         mode: input.mode,
         protected_tracks: &protected_tracks,
         protected_vias: &protected_vias,
-        net_widths: input.net_widths,
     };
     for conn in input.connections {
         attempts += 1;
@@ -914,7 +914,7 @@ fn auto_route_body(
             "route.auto would break the {code} check; nothing was changed",
         )));
     }
-    if failed.is_empty() && !scoped_nets_still_routed(p, &routing_nets) {
+    if failed.is_empty() && !nets_stay_routed(p, &routing_nets, input.open_allowed) {
         return Err(Error::Invalid(
             "route.auto left a scoped net unrouted; nothing was changed".into(),
         ));
@@ -930,6 +930,7 @@ fn auto_route_body(
                 protected_tracks: &protected_tracks,
                 protected_vias: &protected_vias,
                 foreign_track_floor: &foreign_track_floor,
+                open_allowed: input.open_allowed,
                 before_errors: &before,
                 layer: on,
                 mode: input.mode,
@@ -1066,7 +1067,7 @@ fn run_auto(p: &mut Project, next: &mut Id, params: &Value) -> Result<Value, Err
         }));
     }
 
-    let net_widths = BTreeMap::new();
+    let open_allowed = BTreeMap::new();
     let out = auto_route_body(
         p,
         next,
@@ -1076,12 +1077,21 @@ fn run_auto(p: &mut Project, next: &mut Id, params: &Value) -> Result<Value, Err
             mode,
             scope_name,
             connections: &connections,
-            net_widths: &net_widths,
+            open_allowed: &open_allowed,
         },
     )?;
     Ok(run_outcome_json(&out))
 }
 
+/// Replace the runs the listed tracks belong to with shorter ones.
+///
+/// # Rules
+/// - Only the tracks of those runs are removed; every via and every other track stays.
+/// - Each run is laid again between its own ends, on its own layer, at its own width.
+/// - Any refusal restores the board as it was.
+///
+/// # Dependencies
+/// - crates/rules/src/lib.rs (`airwires`)
 fn run_improve(p: &mut Project, next: &mut Id, params: &Value) -> Result<Value, Error> {
     let a: RouteImproveParams = serde_json::from_value(params.clone())
         .map_err(|e| Error::Invalid(format!("route.improve params: {e}")))?;
@@ -1110,6 +1120,11 @@ fn run_improve(p: &mut Project, next: &mut Id, params: &Value) -> Result<Value, 
                 "route.improve: unknown track id {id}"
             )));
         };
+        if track.net == 0 {
+            return Err(Error::Invalid(format!(
+                "route.improve: track {id} has no net to re-route"
+            )));
+        }
         nets.insert(track.net);
     }
 
@@ -1119,40 +1134,24 @@ fn run_improve(p: &mut Project, next: &mut Id, params: &Value) -> Result<Value, 
     let before_cost = net_copper_cost(p, &nets);
     let allow_same_cost = selection_misses_owned_tracks_on_affected_net(p, &selected, &nets)
         && other_nets_have_routed_copper(p, &nets);
-    let (rip_tracks, rip_vias) = copper_to_rip_for_improve_selection(p, &selected, &nets);
-    let layer = routing_layer_for_tracks(p, &selected);
-    let net_widths = routing_widths_for_tracks(p, &selected);
+    let open_before = open_counts(p, &nets);
     let mode = a.mode.unwrap_or(Mode::Octilinear);
     let net_list: Vec<Id> = nets.iter().copied().collect();
-    let mut protected_tracks = BTreeSet::new();
-    let mut protected_vias = BTreeSet::new();
-    for t in &p.board.tracks {
-        if nets.contains(&t.net) && !rip_tracks.contains(&t.id) {
-            protected_tracks.insert(t.id);
-        }
-    }
-    for v in &p.board.vias {
-        if nets.contains(&v.net) && !rip_vias.contains(&v.id) {
-            protected_vias.insert(v.id);
-        }
-    }
 
-    remove_copper(
-        p,
-        &rip_tracks,
-        &rip_vias,
-        &protected_tracks,
-        &protected_vias,
-    );
-
-    let connections = open_connections(p, "net", &net_list);
-    if connections.is_empty() {
-        p.board = saved_board;
-        *next = saved_next;
-        return Err(Error::Invalid(
-            "route.improve: removing those tracks left no open connections to re-route".into(),
-        ));
+    let mut rip_tracks = BTreeSet::new();
+    let mut connections = Vec::new();
+    for run in selected_runs(p, &selected) {
+        if run.conn.from.distance(run.conn.to) < IMPROVE_TRACK_JOIN_MM {
+            return Err(Error::Invalid(
+                "route.improve: a selected track is part of a closed loop, which has no two ends to route between; nothing was changed".into(),
+            ));
+        }
+        rip_tracks.extend(run.ids);
+        connections.push(run.conn);
     }
+    let joined_before = joined_copper(p, &rip_tracks);
+    p.board.tracks.retain(|t| !rip_tracks.contains(&t.id));
+    let (kept_tracks, _) = copper_id_set(p);
 
     let auto = RouteAutoParams {
         scope: ScopeKind::Net,
@@ -1171,11 +1170,11 @@ fn run_improve(p: &mut Project, next: &mut Id, params: &Value) -> Result<Value, 
         next,
         &auto,
         &AutoRouteBodyInput {
-            layer: Some(layer),
+            layer: None,
             mode,
             scope_name: "net",
             connections: &connections,
-            net_widths: &net_widths,
+            open_allowed: &open_before,
         },
     ) {
         Err(e) => {
@@ -1194,11 +1193,23 @@ fn run_improve(p: &mut Project, next: &mut Id, params: &Value) -> Result<Value, 
         ));
     }
 
-    if !scoped_nets_still_routed(p, &nets) {
+    if !nets_stay_routed(p, &nets, &open_before) {
         p.board = saved_board;
         *next = saved_next;
         return Err(Error::Invalid(
             "route.improve: a net is still unrouted; nothing was changed".into(),
+        ));
+    }
+
+    // Airwires only join pads and vias, so a branch that met the old run part way
+    // along has to be looked for separately.
+    let (tracks_now, _) = copper_id_set(p);
+    let laid: BTreeSet<Id> = tracks_now.difference(&kept_tracks).copied().collect();
+    if !joined_before.is_subset(&joined_copper(p, &laid)) {
+        p.board = saved_board;
+        *next = saved_next;
+        return Err(Error::Invalid(
+            "route.improve: a track or via that joins the selected tracks part way along would be cut off; nothing was changed".into(),
         ));
     }
 
@@ -2144,7 +2155,7 @@ mod tests {
     }
 
     #[test]
-    fn route_improve_rips_every_touching_segment_not_just_the_selection() -> Result<(), Error> {
+    fn route_improve_replaces_the_whole_run_of_a_partly_selected_route() -> Result<(), Error> {
         let mut s = detour_auto_route_fixture()?;
         let n_long = s
             .project
@@ -2237,6 +2248,182 @@ mod tests {
                 "each stitching via must remain at {pos:?}"
             );
         }
+        Ok(())
+    }
+
+    /// Board position of pin 1 of a placed part.
+    fn pin_one(s: &Session, reference: &str) -> Result<Point, Error> {
+        let part = s
+            .project
+            .component_by_reference(reference)
+            .ok_or_else(|| Error::Invalid(format!("no part {reference}")))?
+            .id;
+        s.project
+            .board
+            .footprints
+            .iter()
+            .find(|f| f.component == part)
+            .and_then(|f| f.pad_position("1"))
+            .ok_or_else(|| Error::Invalid(format!("no pin 1 on {reference}")))
+    }
+
+    /// Lays straight tracks through `points` and returns their ids in order.
+    fn lay_tracks(
+        s: &mut Session,
+        net: u64,
+        width: f64,
+        points: &[Point],
+    ) -> Result<Vec<u64>, Error> {
+        let mut ids = Vec::new();
+        for w in points.windows(2) {
+            let r = s.execute(
+                "track.add",
+                json!({
+                    "net":net,
+                    "start":{"x":w[0].x,"y":w[0].y},
+                    "end":{"x":w[1].x,"y":w[1].y},
+                    "width":width
+                }),
+                None,
+            )?;
+            ids.push(
+                r["result"]["id"]
+                    .as_u64()
+                    .ok_or_else(|| Error::Invalid("track id".into()))?,
+            );
+        }
+        Ok(ids)
+    }
+
+    fn track_json(s: &Session, id: u64) -> Result<String, Error> {
+        let track = s
+            .project
+            .board
+            .tracks
+            .iter()
+            .find(|t| t.id == id)
+            .ok_or_else(|| Error::Invalid(format!("track {id} is gone")))?;
+        serde_json::to_string(track).map_err(|e| Error::Invalid(e.to_string()))
+    }
+
+    #[test]
+    fn route_improve_keeps_a_via_that_touches_the_selected_route() -> Result<(), Error> {
+        let (mut s, net) = two_resistors_on_one_net()?;
+        let (a, b) = (pin_one(&s, "R1")?, pin_one(&s, "R2")?);
+        let corner = Point::new(b.x, 50.0);
+        let ids = lay_tracks(&mut s, net, 0.25, &[a, Point::new(a.x, 50.0), corner, b])?;
+        s.execute(
+            "via.place",
+            json!({
+                "net":net,
+                "position":{"x":corner.x,"y":corner.y},
+                "diameter":0.8,
+                "drill":0.4
+            }),
+            None,
+        )?;
+        let vias_before = serde_json::to_string(&s.project.board.vias)
+            .map_err(|e| Error::Invalid(e.to_string()))?;
+        let beyond_via = track_json(&s, ids[2])?;
+        let len_before = total_board_copper_length(&s);
+
+        s.execute("route.improve", json!({"tracks":[ids[0]]}), None)?;
+
+        assert_eq!(
+            serde_json::to_string(&s.project.board.vias)
+                .map_err(|e| Error::Invalid(e.to_string()))?,
+            vias_before,
+            "the via on the selected route must stay where it was"
+        );
+        assert_eq!(
+            track_json(&s, ids[2])?,
+            beyond_via,
+            "the track beyond the via must not change"
+        );
+        assert!(
+            total_board_copper_length(&s) + 5.0 < len_before,
+            "the detour up to the via must get shorter"
+        );
+        assert!(
+            airwires(&s.project).iter().all(|w| w.net != net),
+            "both pads and the via must stay connected"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn route_improve_keeps_the_width_of_a_wider_track_joined_to_the_selection() -> Result<(), Error>
+    {
+        let (mut s, net) = two_resistors_on_one_net()?;
+        let (a, b) = (pin_one(&s, "R1")?, pin_one(&s, "R2")?);
+        let joint = Point::new(a.x, 40.0);
+        let trunk = lay_tracks(&mut s, net, 1.0, &[a, joint])?;
+        let branch = lay_tracks(
+            &mut s,
+            net,
+            0.3,
+            &[joint, Point::new(a.x, 55.0), Point::new(b.x, 55.0), b],
+        )?;
+        let trunk_before = track_json(&s, trunk[0])?;
+        let len_before = total_board_copper_length(&s);
+
+        s.execute("route.improve", json!({"tracks":[branch[1]]}), None)?;
+
+        assert_eq!(
+            track_json(&s, trunk[0])?,
+            trunk_before,
+            "the wide track must keep its width and its place"
+        );
+        assert!(
+            s.project
+                .board
+                .tracks
+                .iter()
+                .filter(|t| t.id != trunk[0])
+                .all(|t| (t.width - 0.3).abs() < 1e-9),
+            "the new path must keep the width of the tracks it replaces"
+        );
+        assert!(
+            total_board_copper_length(&s) + 5.0 < len_before,
+            "the narrow detour must get shorter"
+        );
+        assert!(
+            airwires(&s.project).iter().all(|w| w.net != net),
+            "both pads must stay connected"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn route_improve_refuses_to_cut_off_a_branch_that_meets_a_track_part_way() -> Result<(), Error>
+    {
+        let (mut s, net) = two_resistors_on_one_net()?;
+        let (a, b) = (pin_one(&s, "R1")?, pin_one(&s, "R2")?);
+        let route = lay_tracks(
+            &mut s,
+            net,
+            0.25,
+            &[a, Point::new(a.x, 50.0), Point::new(b.x, 50.0), b],
+        )?;
+        let middle = Point::new((a.x + b.x) / 2.0, 50.0);
+        lay_tracks(&mut s, net, 0.25, &[middle, Point::new(middle.x, 55.0)])?;
+        let before = board_tracks_json(&s)?;
+
+        let r = s.execute("route.improve", json!({"tracks":[route[0]]}), None);
+
+        let msg = match r {
+            Err(e) => e.to_string(),
+            Ok(_) => String::new(),
+        };
+        assert!(
+            msg.contains("would be cut off"),
+            "expected a refusal that names the branch, got: {msg}"
+        );
+        assert_eq!(
+            board_tracks_json(&s)?,
+            before,
+            "the board must match the snapshot"
+        );
         Ok(())
     }
 

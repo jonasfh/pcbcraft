@@ -787,7 +787,7 @@ impl App {
         self.refresh();
     }
 
-    /// Rip up the selected tracks and re-route them with the improvement pass.
+    /// Replace the selected tracks with a shorter path between the same ends.
     ///
     /// # Rules
     /// - Layout tab only; needs at least one selected track.
