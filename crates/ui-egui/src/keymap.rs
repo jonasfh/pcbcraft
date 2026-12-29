@@ -685,38 +685,6 @@ fn context_name(context: ShortcutContext) -> &'static str {
     }
 }
 
-/// Third column of the guide reference shortcuts table.
-fn reference_context_name(context: ShortcutContext) -> &'static str {
-    match context {
-        ShortcutContext::Anywhere => "Anywhere",
-        ShortcutContext::Schematic => "Schematic",
-        ShortcutContext::Pcb => "Layout",
-        ShortcutContext::CommandPalette => "Command list",
-    }
-}
-
-/// Intro and shortcut table for `docs/guide/en/reference/shortcuts.md` (no front matter).
-pub fn reference_shortcuts_body() -> String {
-    let keymap = Keymap::default_bindings();
-    let mut out = String::from(
-        "{{ui:menu.help}}, then {{ui:menu.help.shortcuts}}, shows this list in the app. Change a key under {{ui:menu.edit}}, then {{ui:menu.edit.preferences}}, on the {{ui:prefs.tab.keys}} tab.\n\n![The shortcut list in Preferences.](shot:prefs-keys)\n\n| Key | What it does | Where |\n| --- | --- | --- |\n",
-    );
-    for action in rebindable_actions() {
-        let Some(spec) = spec(action) else {
-            continue;
-        };
-        for chord in keymap.chords_for(action) {
-            out.push_str(&format!(
-                "| {} | {} | {} |\n",
-                format_chord(chord),
-                spec.label,
-                reference_context_name(spec.context),
-            ));
-        }
-    }
-    out
-}
-
 pub fn format_chord(chord: KeyChord) -> String {
     let mut parts: Vec<&str> = Vec::new();
     if chord.ctrl {

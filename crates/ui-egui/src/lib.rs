@@ -867,11 +867,6 @@ pub fn reject_retired_startup_tab(tab: Option<&str>) -> Result<(), String> {
     Ok(())
 }
 
-/// Intro and shortcut table for the generated guide reference page.
-pub fn guide_reference_shortcuts_body() -> String {
-    keymap::reference_shortcuts_body()
-}
-
 /// What the board canvas draws at each pad centre.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Default)]
 enum PadLabels {

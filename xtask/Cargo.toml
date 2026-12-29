@@ -13,7 +13,6 @@ pcbcraft-clock.workspace = true
 serde.workspace = true
 pcbcraft-text.workspace = true
 pcbcraft-engine.workspace = true
-pcbcraft-ui-egui.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

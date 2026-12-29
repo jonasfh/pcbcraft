@@ -7210,7 +7210,6 @@ dependencies = [
  "pcbcraft-clock",
  "pcbcraft-engine",
  "pcbcraft-text",
- "pcbcraft-ui-egui",
  "serde",
  "serde_json",
  "tempfile",

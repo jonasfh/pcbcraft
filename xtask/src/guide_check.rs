@@ -595,8 +595,11 @@ pub fn run(args: &[String]) -> Result<(), String> {
             .join("\n"));
     }
     let catalog_keys: BTreeSet<String> = pairs.iter().map(|(k, _)| k.clone()).collect();
-    let reference =
-        crate::guide_reference::generate(&pairs, &crate::guide_reference::load_commands());
+    let reference = crate::guide_reference::generate(
+        &pairs,
+        &crate::guide_reference::load_commands(),
+        &|p| std::fs::read_to_string(root.join(p)).ok(),
+    );
     if args.iter().any(|a| a == "--write-reference") {
         for (path, text) in &reference {
             let path_buf = root.join(path);
@@ -640,7 +643,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         exists: &exists,
         read_text: &read_text,
     };
-    let mut errors = all_problems(&input, &reference);
+    let errors = all_problems(&input, &reference);
     let count = unmentioned_coverage_count(&pages, &catalog_keys);
     if count < coverage_limit && !args.iter().any(|a| a == "--write-ratchet") {
         println!(
@@ -925,7 +928,7 @@ mod tests {
         .iter()
         .map(|(k, v)| (k.to_string(), v.to_string()))
         .collect::<Vec<_>>();
-        let disk = crate::guide_reference::generate(&pairs, &[]);
+        let disk = crate::guide_reference::generate(&pairs, &[], &|_| None);
         let read = |p: &str| disk.get(p).cloned();
         let catalog = keys(&["menu.file", "check.clearance"]);
         let input = CheckInput {
@@ -942,11 +945,19 @@ mod tests {
             description: "A new one".into(),
             params: vec![],
         }];
-        let fresh = crate::guide_reference::generate(&pairs, &commands);
+        let fresh = crate::guide_reference::generate(&pairs, &commands, &read);
         let stale = all_problems(&input, &fresh);
-        assert_eq!(stale.len(), 1);
-        assert!(stale.iter().any(|e| e.contains("commands.md")));
-        assert!(fresh.values().any(|t| t.contains("new.command")));
+        assert!(stale.iter().all(|e| e.contains("commands.md")), "{stale:?}");
+        assert!(
+            stale.iter().any(|e| e.contains("commands.md is stale")),
+            "{stale:?}"
+        );
+        assert!(
+            stale
+                .iter()
+                .any(|e| e.contains("missing line: | `new.command`")),
+            "{stale:?}"
+        );
     }
 
     #[test]
