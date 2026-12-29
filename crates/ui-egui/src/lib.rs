@@ -127,6 +127,7 @@ mod selection;
 mod setup_wizard;
 mod shape_preview;
 mod sheet_dimension_tool;
+mod sheet_instances_ui;
 mod sheet_lit;
 mod sheet_rows;
 mod sheet_shape_tool;
@@ -1618,6 +1619,8 @@ pub struct App {
     main_view: std::sync::Mutex<page_scope::MainViewCache>,
     /// Which pages Main has opened up; closed pages show as one part. See `page_part.rs`.
     main_open: page_part::MainOpen,
+    /// Reusable page copies, repeat layout, and design block dialogs. See `sheet_instances_ui.rs`.
+    sheet_instances_ui: sheet_instances_ui::State,
     /// The Renumber parts window, opened from the Edit menu.
     renumber_open: bool,
     /// The Rules and checks window, opened from the Edit menu.
@@ -2605,6 +2608,7 @@ impl App {
             active_page: 0,
             main_view: std::sync::Mutex::new(page_scope::MainViewCache::default()),
             main_open: page_part::MainOpen::default(),
+            sheet_instances_ui: sheet_instances_ui::State::default(),
             power_pick: std::collections::BTreeMap::new(),
             port_pick_name: String::new(),
             page_left: 0.0,
@@ -2748,6 +2752,9 @@ impl App {
             || self.command_open
             || self.compare_open
             || self.renumber_open
+            || self.sheet_instances_ui.repeat_open
+            || self.sheet_instances_ui.block_save_open
+            || self.sheet_instances_ui.block_insert_open
             || self.rules_dialog.open
             || self.protocol_template.open
             || self.distributor_place.draft.is_some()
@@ -4748,6 +4755,35 @@ impl App {
                 ui.close();
             }
             ui.separator();
+            if Self::menubar_row(
+                ui,
+                muted,
+                &t!("menu.file.design_block_save"),
+                "",
+                &t!("menu.file.design_block_save.tip"),
+                true,
+                "",
+            )
+            .clicked()
+            {
+                self.sheet_instances_ui.block_save_open = true;
+                ui.close();
+            }
+            if Self::menubar_row(
+                ui,
+                muted,
+                &t!("menu.file.design_block_insert"),
+                "",
+                &t!("menu.file.design_block_insert.tip"),
+                true,
+                "",
+            )
+            .clicked()
+            {
+                self.sheet_instances_ui.block_insert_open = true;
+                ui.close();
+            }
+            ui.separator();
             self.import_submenu(ui);
             self.export_submenu(ui);
             if Self::menubar_row(
@@ -4966,6 +5002,22 @@ impl App {
             {
                 self.run("board.sync", json!({}));
                 self.change_tab(Tab::Pcb);
+            }
+            let repeat_ready = self.project.sheet_instances.len() >= 2;
+            if Self::menubar_row(
+                ui,
+                muted,
+                &t!("menu.edit.repeat_layout"),
+                "",
+                &t!("menu.edit.repeat_layout.tip"),
+                repeat_ready,
+                &t!("menu.edit.repeat_layout.none"),
+            )
+            .clicked()
+            {
+                self.sheet_instances_ui
+                    .begin_repeat_layout(&self.project.sheet_instances);
+                ui.close();
             }
             ui.separator();
             if Self::menubar_row(
@@ -7263,6 +7315,9 @@ impl App {
                             .inner_margin(egui::Margin::ZERO)
                             .show(ui, |ui| self.port_tool_options(ui));
                     }
+                    if self.tab == Tab::Schematic && self.selected.is_none() {
+                        self.sheet_instance_properties(ui);
+                    }
                     if let Some(page) = self.hovered_page_preview() {
                         self.page_properties(ui, page, true);
                     } else if self.selected.is_none()
@@ -8384,6 +8439,8 @@ impl App {
         self.browser_recovery_store_warning_banner(ui);
         self.footer(ui);
         self.renumber_window(&ctx);
+        self.repeat_layout_window(&ctx);
+        self.design_block_windows(&ctx);
         self.rules_dialog_window(&ctx);
         self.protocol_template_dialog_window(&ctx);
         self.distributor_place_window(&ctx);
