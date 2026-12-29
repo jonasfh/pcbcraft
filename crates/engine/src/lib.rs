@@ -33856,7 +33856,7 @@ mod tests {
             pcbcraft_library::LandPatternDensity::Nominal,
             &params,
         )
-        .map_err(|e| Error::Invalid(e))?;
+        .map_err(Error::Invalid)?;
         for pad in &mut definition.pads {
             pad.position.x = -pad.position.x;
         }
