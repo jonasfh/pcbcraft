@@ -3209,6 +3209,9 @@ mod footprint_preview_corner {
     use pcbcraft_geom::Point;
     use pcbcraft_library::{FootprintDefinition, read_footprint};
 
+    type CopperBlob = (Point, usize);
+    type TwoCopperBlobs = (CopperBlob, CopperBlob);
+
     const SKEWED: &str = "(footprint \"Skewed\" (layer \"F.Cu\") \
         (pad \"1\" smd rect (at -2 -1) (size 1 1) (layers \"F.Cu\" \"F.Mask\")) \
         (pad \"2\" smd rect (at 2 1) (size 2 2) (layers \"F.Cu\" \"F.Mask\")))";
@@ -3222,7 +3225,7 @@ mod footprint_preview_corner {
     fn copper_blob_centroids(
         image: &egui::ColorImage,
         copper: Color32,
-    ) -> Result<((Point, usize), (Point, usize)), String> {
+    ) -> Result<TwoCopperBlobs, String> {
         let w = image.width();
         let mut pixels = Vec::new();
         for row in 0..image.height() {
