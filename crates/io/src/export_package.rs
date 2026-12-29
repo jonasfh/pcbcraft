@@ -1176,6 +1176,7 @@ mod tests {
         use std::collections::BTreeMap;
 
         let mut p = Project::default();
+        p.name = "project".into();
         let at = Point::new(10.0, 20.0);
         let pad = pcbcraft_doc::Pad {
             number: "1".into(),
