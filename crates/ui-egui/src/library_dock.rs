@@ -22,6 +22,7 @@ use crate::library_workspace::Active;
 use crate::targets::TapLink;
 use pcbcraft_library::led_tvs_generator::LedTvsKind;
 use pcbcraft_library::passive_series::PassiveKind;
+use pcbcraft_library::polarized_capacitor_generator::PolarCapKind;
 use pcbcraft_library::sources::PartResult;
 use pcbcraft_library::{FootprintDefinition, SymbolDefinition};
 use std::collections::{BTreeMap, BTreeSet};
@@ -84,7 +85,7 @@ const ROW_HEIGHT: f32 = 96.0;
 /// Frames a newly opened form is scrolled into view; the first one can still lack its height.
 const REVEAL_FRAMES: u8 = 3;
 /// Side of the thumbnail on a card.
-const THUMB: f32 = 72.0;
+pub(crate) const THUMB: f32 = 72.0;
 
 pub(crate) type Reply = Receiver<Result<Value, String>>;
 
@@ -142,6 +143,8 @@ pub(crate) struct Dock {
     pub(crate) series: crate::library_dock_series::SeriesState,
     /// The resistor or capacitor generator being configured, if any.
     pub(crate) passive: crate::library_dock_passive::PassiveState,
+    /// Electrolytic or tantalum generator being configured, if any.
+    pub(crate) polar_cap: crate::library_dock_polar_cap::PolarCapState,
     /// The cited built-in part being configured, if any.
     pub(crate) builtin_part: crate::library_dock_part::BuiltinPartState,
     /// The LED or TVS generator being configured, if any.
@@ -257,6 +260,7 @@ impl Default for Dock {
             tag: None,
             series: Default::default(),
             passive: Default::default(),
+            polar_cap: Default::default(),
             builtin_part: Default::default(),
             led_tvs: Default::default(),
             network: Default::default(),
@@ -333,6 +337,7 @@ enum Entry {
     Part(Card),
     Series(SeriesRow),
     Generator(PassiveKind),
+    PolarCapGenerator(PolarCapKind),
     BuiltinPart(BuiltinPartRow),
     LedTvsGenerator(LedTvsKind),
     ResistorNetworkGenerator,
@@ -347,6 +352,8 @@ impl Entry {
             Entry::Series(row) => format!("series/{}", row.id),
             Entry::Generator(PassiveKind::Resistor) => "generator/resistor".into(),
             Entry::Generator(PassiveKind::Capacitor) => "generator/capacitor".into(),
+            Entry::PolarCapGenerator(PolarCapKind::Electrolytic) => "generator/electrolytic".into(),
+            Entry::PolarCapGenerator(PolarCapKind::Tantalum) => "generator/tantalum".into(),
             Entry::BuiltinPart(row) => format!("builtin-part/{}", row.id),
             Entry::LedTvsGenerator(LedTvsKind::Led) => "generator/led".into(),
             Entry::LedTvsGenerator(LedTvsKind::Tvs) => "generator/tvs".into(),
@@ -360,6 +367,7 @@ impl Entry {
             Entry::Part(card) => card_has_footprint(card),
             Entry::Series(_)
             | Entry::Generator(_)
+            | Entry::PolarCapGenerator(_)
             | Entry::BuiltinPart(_)
             | Entry::LedTvsGenerator(_)
             | Entry::ResistorNetworkGenerator
@@ -395,6 +403,21 @@ fn ranked(query: &str, cards: Vec<Entry>) -> Vec<Entry> {
             ),
             Entry::Generator(kind) => {
                 let name = generator_words(*kind).0;
+                found_for(
+                    &CardFacts {
+                        source: ListingSource::Generated,
+                        source_id: "generator",
+                        source_ref: &name,
+                        mpn: &name,
+                        manufacturer: "",
+                        description: "",
+                        package: "",
+                    },
+                    None,
+                )
+            }
+            Entry::PolarCapGenerator(kind) => {
+                let (name, ..) = polar_cap_words(*kind);
                 found_for(
                     &CardFacts {
                         source: ListingSource::Generated,
@@ -652,6 +675,23 @@ fn generator_words(kind: PassiveKind) -> (String, String, String, &'static str) 
     }
 }
 
+fn polar_cap_words(kind: PolarCapKind) -> (String, String, String, &'static str) {
+    match kind {
+        PolarCapKind::Electrolytic => (
+            t!("library.dock.polar_cap.electrolytic.row"),
+            t!("library.dock.polar_cap.electrolytic.row.tip"),
+            t!("library.dock.polar_cap.electrolytic.summary"),
+            "omega",
+        ),
+        PolarCapKind::Tantalum => (
+            t!("library.dock.polar_cap.tantalum.row"),
+            t!("library.dock.polar_cap.tantalum.row.tip"),
+            t!("library.dock.polar_cap.tantalum.summary"),
+            "omega",
+        ),
+    }
+}
+
 fn led_tvs_words(kind: LedTvsKind) -> (String, String, String, &'static str) {
     match kind {
         LedTvsKind::Led => (
@@ -851,6 +891,7 @@ impl App {
         let open = cards.iter().position(|e| match e {
             Entry::Series(row) => self.dock.series.is_open(&row.id),
             Entry::Generator(kind) => self.dock.passive.is_open(*kind),
+            Entry::PolarCapGenerator(kind) => self.dock.polar_cap.is_open(*kind),
             Entry::BuiltinPart(row) => self.dock.builtin_part.is_open(&row.id),
             Entry::LedTvsGenerator(kind) => self.dock.led_tvs.is_open(*kind),
             Entry::ResistorNetworkGenerator => self.dock.network.resistor.is_open(),
@@ -865,6 +906,7 @@ impl App {
             match entry {
                 Entry::Series(row) => self.dock_series_panel(ui, &row.id),
                 Entry::Generator(kind) => self.dock_passive_panel(ui, *kind),
+                Entry::PolarCapGenerator(kind) => self.dock_polar_cap_panel(ui, *kind),
                 Entry::BuiltinPart(row) => self.dock_builtin_part_panel(ui, &row.id),
                 Entry::LedTvsGenerator(kind) => self.dock_led_tvs_panel(ui, *kind),
                 Entry::ResistorNetworkGenerator => self.dock_resistor_network_panel(ui),
@@ -1015,6 +1057,11 @@ impl App {
                 self.dock_passive_wanted(query)
                     .into_iter()
                     .map(Entry::Generator),
+            );
+            cards.extend(
+                self.dock_polar_cap_wanted(query)
+                    .into_iter()
+                    .map(Entry::PolarCapGenerator),
             );
             cards.extend(
                 self.dock_builtin_part_wanted(query)
@@ -1469,6 +1516,7 @@ impl App {
                 Entry::Part(card) => self.dock_card(ui, card),
                 Entry::Series(_)
                 | Entry::Generator(_)
+                | Entry::PolarCapGenerator(_)
                 | Entry::BuiltinPart(_)
                 | Entry::LedTvsGenerator(_)
                 | Entry::ResistorNetworkGenerator
@@ -1506,6 +1554,19 @@ impl App {
                     String::new(),
                     icon,
                     self.dock.passive.is_open(*kind),
+                )
+            }
+            Entry::PolarCapGenerator(kind) => {
+                let (name, tip, summary, icon) = polar_cap_words(*kind);
+                (
+                    name.clone(),
+                    tip,
+                    name,
+                    summary,
+                    t!("library.dock.note.built_in"),
+                    String::new(),
+                    icon,
+                    self.dock.polar_cap.is_open(*kind),
                 )
             }
             Entry::BuiltinPart(row) => (
@@ -1605,6 +1666,7 @@ impl App {
             match entry {
                 Entry::Series(row) => self.dock_series_toggle(&row.id),
                 Entry::Generator(kind) => self.dock_passive_toggle(*kind),
+                Entry::PolarCapGenerator(kind) => self.dock_polar_cap_toggle(*kind),
                 Entry::BuiltinPart(row) => self.dock_builtin_part_toggle(&row.id),
                 Entry::LedTvsGenerator(kind) => self.dock_led_tvs_toggle(*kind),
                 Entry::ResistorNetworkGenerator => self.dock_resistor_network_toggle(),
