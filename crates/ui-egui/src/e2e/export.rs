@@ -1417,6 +1417,17 @@ fn make_folder_entries(dir: &std::path::Path) -> Result<Vec<String>, String> {
         .collect())
 }
 
+/// Scroll the Settings page to the make files section and press its copper and drill button.
+fn press_copper_and_drill(ctx: &egui::Context, app: &mut App) -> Result<(), String> {
+    assert!(
+        scrolled_to_at(ctx, app, "Copper & drill files", 700.0)?,
+        "the make files section offers the copper and drill files"
+    );
+    authoring::tests::tap(ctx, app, "Copper & drill files")?;
+    settle_short(ctx, app);
+    Ok(())
+}
+
 fn export_confirm_painted(ctx: &egui::Context, app: &mut App) -> Result<bool, String> {
     Ok(app.fabrication_export_confirm.open
         && paints_text(ctx, app, "Check findings before export")?)
@@ -1523,8 +1534,7 @@ fn a_newcomer_exports_copper_after_confirm_when_the_make_folder_is_missing() -> 
     assert!(!make.exists(), "the make folder does not exist yet");
     app.change_tab(Tab::Settings);
     settle_short(&ctx, &mut app);
-    tap_left(&ctx, &mut app, "Copper & drill files")?;
-    settle_short(&ctx, &mut app);
+    press_copper_and_drill(&ctx, &mut app)?;
     tap_label(&ctx, &mut app, "Export anyway")?;
     settle_short(&ctx, &mut app);
     assert!(make.is_dir(), "export anyway creates the make folder");
@@ -1545,8 +1555,7 @@ fn a_newcomer_is_told_about_an_unrouted_net_before_export() -> Result<(), String
     let (ctx, mut app) = board(dir.path());
     app.change_tab(Tab::Settings);
     settle_short(&ctx, &mut app);
-    tap_left(&ctx, &mut app, "Copper & drill files")?;
-    settle_short(&ctx, &mut app);
+    press_copper_and_drill(&ctx, &mut app)?;
     assert!(
         paints_text(&ctx, &mut app, "Unrouted nets:")?,
         "the confirm step names open nets"
@@ -1563,8 +1572,7 @@ fn a_newcomer_is_told_about_an_unrouted_net_before_export() -> Result<(), String
         !export_confirm_painted(&ctx, &mut app)?,
         "go back closes the confirm step"
     );
-    tap_left(&ctx, &mut app, "Copper & drill files")?;
-    settle_short(&ctx, &mut app);
+    press_copper_and_drill(&ctx, &mut app)?;
     tap_label(&ctx, &mut app, "Export anyway")?;
     settle_short(&ctx, &mut app);
     let names = make_folder_entries(dir.path())?;
@@ -1592,8 +1600,7 @@ fn a_clean_board_exports_at_once() -> Result<(), String> {
     settle_short(&ctx, &mut app);
     app.change_tab(Tab::Settings);
     settle_short(&ctx, &mut app);
-    tap_left(&ctx, &mut app, "Copper & drill files")?;
-    settle_short(&ctx, &mut app);
+    press_copper_and_drill(&ctx, &mut app)?;
     assert!(
         !paints_text(&ctx, &mut app, "Check findings before export")?,
         "a routed board exports without the confirm step"
