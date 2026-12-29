@@ -211,13 +211,13 @@ pub(crate) fn canvas_colours(dark: bool) -> CanvasColours {
 }
 
 /// Inner copper colours in stackup order, between top and bottom.
-const INNER_COPPER_DARK: [Color32; 4] = [
+pub(crate) const INNER_COPPER_DARK: [Color32; 4] = [
     Color32::from_rgb(79, 203, 140),
     Color32::from_rgb(181, 138, 224),
     Color32::from_rgb(230, 190, 90),
     Color32::from_rgb(92, 200, 232),
 ];
-const INNER_COPPER_LIGHT: [Color32; 4] = [
+pub(crate) const INNER_COPPER_LIGHT: [Color32; 4] = [
     Color32::from_rgb(20, 102, 63),
     Color32::from_rgb(138, 82, 184),
     Color32::from_rgb(122, 90, 0),
@@ -234,7 +234,7 @@ const INNER_COPPER_LIGHT: [Color32; 4] = [
 /// - Inner indices cycle through [`INNER_COPPER_DARK`] or [`INNER_COPPER_LIGHT`].
 ///
 /// # Dependencies
-/// - `crates/ui-egui/src/canvas.rs` track, zone and via painters.
+/// - `crates/ui-egui/src/board_visibility.rs` `copper_layer_base`, for the track, zone and pad painters.
 /// - `crates/ui-egui/src/canvas/layer_shapes.rs` outline colours.
 ///
 /// # Do not

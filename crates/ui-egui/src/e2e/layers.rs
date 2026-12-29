@@ -1398,8 +1398,6 @@ fn dot_colours(ctx: &egui::Context, app: &mut App) -> Vec<egui::Color32> {
     colours
 }
 
-/// The sample board with one signal routed on both copper faces and a via
-/// joining them, so a story can see each face and the through via.
 /// Empty board on the Layout tab, used to read copper colours without sample routing.
 fn empty_layout_app() -> Result<(egui::Context, App), String> {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
@@ -1426,7 +1424,7 @@ fn each_copper_layer_track_is_painted_in_the_colour_the_canvas_uses() -> Result<
         app.refresh();
     }
     let count = app.project.copper_layer_count();
-    if count < 6 {
+    if count != 6 {
         return Err(format!(
             "six copper layers are needed to read every index, got {count}: {}",
             app.message
@@ -1441,7 +1439,12 @@ fn each_copper_layer_track_is_painted_in_the_colour_the_canvas_uses() -> Result<
         .find(|n| n.name == "SIG")
         .map(|n| n.id)
         .ok_or("net.create should add SIG")?;
-    let mut painted_inners = Vec::new();
+    let inner_colours = if app.colours().dark {
+        crate::palette::INNER_COPPER_DARK
+    } else {
+        crate::palette::INNER_COPPER_LIGHT
+    };
+    let mut painted = Vec::new();
     for i in 0..count {
         let layer = pcbcraft_doc::Layer::from_index(i)?;
         let y = 10.0 + f64::from(i) * 5.0;
@@ -1465,62 +1468,38 @@ fn each_copper_layer_track_is_painted_in_the_colour_the_canvas_uses() -> Result<
             .ok_or("track.add should leave a track")?;
         let stroke = track_stroke_colour(&ctx, &mut app, &track)?;
         let strength = app.stack.copper_alpha(layer) * app.lit_alpha(layer);
-        let expected = app.copper_layer_base(layer).linear_multiply(strength);
+        // Read from the theme and the palette table, not from the lookup under test.
+        let base = if i == 0 {
+            app.art().top_copper
+        } else if i + 1 == count {
+            app.colours().canvas.back
+        } else {
+            inner_colours[usize::from(i) - 1]
+        };
         assert_eq!(
             stroke,
-            expected,
-            "layer {} track colour should match copper_layer_base: painted {stroke:?} expected {expected:?}",
+            base.linear_multiply(strength),
+            "the track on copper layer {} is painted in that layer's colour",
             layer.index() + 1
         );
-        if layer.index() > 0 && layer.index() + 1 < count {
-            painted_inners.push(stroke);
+        painted.push(stroke);
+    }
+    for (a, ca) in painted.iter().enumerate() {
+        for (b, cb) in painted.iter().enumerate().skip(a + 1) {
+            assert_ne!(
+                ca,
+                cb,
+                "tracks on copper layers {} and {} share a colour",
+                a + 1,
+                b + 1
+            );
         }
     }
-    for (a, ca) in painted_inners.iter().enumerate() {
-        for (b, cb) in painted_inners.iter().enumerate() {
-            if a < b {
-                assert_ne!(
-                    ca,
-                    cb,
-                    "inner layer tracks should not share one colour (indices {} and {})",
-                    a + 2,
-                    b + 2
-                );
-            }
-        }
-    }
-    let bottom = app.project.bottom_layer();
-    let top_track = app
-        .project
-        .board
-        .tracks
-        .iter()
-        .find(|t| t.layer == pcbcraft_doc::Layer::Front)
-        .ok_or("top track")?;
-    let bottom_track = app
-        .project
-        .board
-        .tracks
-        .iter()
-        .find(|t| t.layer == bottom)
-        .ok_or("bottom track")?;
-    let top_stroke = track_stroke_colour(&ctx, &mut app, top_track)?;
-    let bottom_stroke = track_stroke_colour(&ctx, &mut app, bottom_track)?;
-    assert_eq!(
-        top_stroke,
-        app.copper_layer_base(pcbcraft_doc::Layer::Front)
-            .linear_multiply(app.stack.copper_alpha(pcbcraft_doc::Layer::Front)),
-        "top copper uses the top copper art colour, not the generic front swatch"
-    );
-    let back_strength = app.stack.copper_alpha(bottom) * app.lit_alpha(bottom);
-    assert_eq!(
-        bottom_stroke,
-        app.copper_layer_base(bottom).linear_multiply(back_strength),
-        "bottom copper uses the back colour"
-    );
     Ok(())
 }
 
+/// The sample board with one signal routed on both copper faces and a via
+/// joining them, so a story can see each face and the through via.
 fn routed_app() -> (egui::Context, App) {
     let (ctx, mut app) = pcb_app();
     app.run("net.create", json!({"name": "SIGX"}));
