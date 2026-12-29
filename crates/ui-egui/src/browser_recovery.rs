@@ -7,7 +7,8 @@
 //! # Rules
 //! - Shown only when `App::browser` is true and the open project came from a successful
 //!   read of the `recovery` entry at start, not merely because the key was non-empty.
-//! - Discard runs `new_design`, hides the banner, and removes `recovery` on the next save.
+//! - Discard runs `new_design`, hides the banner, removes `recovery` on the next save, and
+//!   skips writing recovery again until the person edits.
 //!
 //! # Dependencies
 //! - crates/ui-egui/src/lib.rs (`App::save`)
@@ -125,13 +126,14 @@ impl App {
     }
 
     /// Blank design, hide the banner, and drop the stored copy on the next save.
-    fn discard_browser_recovery(&mut self) {
+    pub(crate) fn discard_browser_recovery(&mut self) {
         self.tool_call("new_design", json!({}));
         self.select(None);
         self.path = files_home::DEFAULT_PROJECT_PATH.into();
         self.saved_revision = None;
         self.browser_recovery_banner = false;
         self.browser_recovery_forget = true;
+        self.browser_recovery_skip_store_at_revision = Some(self.revision);
         self.message = t!("web.recovery.discarded");
     }
 }
@@ -175,6 +177,89 @@ mod tests {
         assert!(
             storage.get_string("recovery").is_none(),
             "recovery storage stays empty for an oversized design"
+        );
+        Ok(())
+    }
+
+    fn browser_app_matching_recovery(storage: &MemoryStorage) -> Result<App, String> {
+        let project = recovery_project_from_storage(storage)
+            .ok_or("storage should hold a recovery copy to reopen")?;
+        let mut session = pcbcraft_engine::Session::default();
+        session
+            .replace(project)
+            .map_err(|e| format!("the recovery copy opens: {e}"))?;
+        let mut app = App::create(
+            pcbcraft_mcp::shared(session),
+            Preferences::default(),
+            None,
+            None,
+        );
+        app.browser = true;
+        apply_browser_recovery_banner(&mut app, Some(storage));
+        app.refresh();
+        Ok(app)
+    }
+
+    fn sample_with_marker_in_storage(storage: &mut MemoryStorage) -> Result<App, String> {
+        let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+        let mut app = App::create(shared, Preferences::default(), None, None);
+        app.browser = true;
+        app.refresh();
+        app.tool_call("sample_design", json!({}));
+        app.tool_call(
+            "component.add",
+            json!({"kind":"resistor","position":{"x":40,"y":50}}),
+        );
+        eframe::App::save(&mut app, storage);
+        browser_app_matching_recovery(storage)
+    }
+
+    #[test]
+    fn discard_then_save_leaves_no_recovery_copy() -> Result<(), String> {
+        let mut storage = MemoryStorage::default();
+        let mut app = sample_with_marker_in_storage(&mut storage)?;
+        app.discard_browser_recovery();
+        eframe::App::save(&mut app, &mut storage);
+        assert!(
+            recovery_project_from_storage(&storage).is_none(),
+            "save after Discard with no edit must not put an empty design back into recovery"
+        );
+        assert!(
+            !browser_recovery_banner_at_start(Some(&storage), &app.project),
+            "a reload after Discard with no edit must not show the banner"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn an_edit_after_discard_is_recovered() -> Result<(), String> {
+        let mut storage = MemoryStorage::default();
+        let mut app = sample_with_marker_in_storage(&mut storage)?;
+        app.discard_browser_recovery();
+        eframe::App::save(&mut app, &mut storage);
+        assert!(
+            recovery_project_from_storage(&storage).is_none(),
+            "the first save after Discard should clear storage without writing the empty design"
+        );
+        app.tool_call(
+            "component.add",
+            json!({"kind":"resistor","position":{"x":12,"y":34}}),
+        );
+        eframe::App::save(&mut app, &mut storage);
+        let stored = recovery_project_from_storage(&storage)
+            .ok_or("an edit after Discard should be written to recovery storage on save")?;
+        assert!(
+            stored.components.iter().any(|c| {
+                (c.position.x - 12.0).abs() < 0.01 && (c.position.y - 34.0).abs() < 0.01
+            }),
+            "recovery storage should hold the post-discard edit"
+        );
+        assert!(
+            !stored
+                .components
+                .iter()
+                .any(|c| (c.position.x - 40.0).abs() < 0.01),
+            "recovery storage should not bring the discarded design back"
         );
         Ok(())
     }
