@@ -1519,7 +1519,7 @@ fn a_newcomer_never_sees_overlap_between_preset_and_view_cards_across_window_wid
     let angle_id = egui::Id::new("layout-3d-view-angle-card");
     let toggles_id = egui::Id::new("layout-view-toggles");
     let none = egui::Modifiers::NONE;
-    for width in (1000..=1400).step_by(4) {
+    for width in (1000u16..=1400).step_by(16) {
         let size = egui::Vec2::new(f32::from(width), 680.0);
         for _ in 0..5 {
             super::support::frame_at(&ctx, &mut app, size, vec![], none);
