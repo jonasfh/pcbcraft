@@ -124,7 +124,7 @@ fn short_len<T>(items: &[T]) -> String {
     format!("{} items", items.len())
 }
 
-fn push_object0_field<T: PartialEq>(
+fn push_object0_field<T: PartialEq + std::fmt::Debug>(
     changes: &mut Vec<DesignChange>,
     field: &str,
     summary: &str,
@@ -174,7 +174,7 @@ fn footprint_for_diff(footprint: &Footprint) -> Footprint {
     copy
 }
 
-fn ids_by_id<T>(items: &[T], id: impl Fn(&T) -> Id) -> BTreeMap<Id, usize> {
+fn ids_by_id<T>(items: &[T], id: &impl Fn(&T) -> Id) -> BTreeMap<Id, usize> {
     items
         .iter()
         .enumerate()
@@ -353,8 +353,8 @@ fn diff_component_fields(
 }
 
 fn diff_components(changes: &mut Vec<DesignChange>, old: &Project, new: &Project) {
-    let old_map = ids_by_id(&old.components, |c| c.id);
-    let new_map = ids_by_id(&new.components, |c| c.id);
+    let old_map = ids_by_id(&old.components, &|c| c.id);
+    let new_map = ids_by_id(&new.components, &|c| c.id);
     let old_ids: BTreeSet<Id> = old_map.keys().copied().collect();
     let new_ids: BTreeSet<Id> = new_map.keys().copied().collect();
     diff_pair_maps(changes, &old_ids, &new_ids, |id| {
@@ -373,8 +373,8 @@ fn diff_components(changes: &mut Vec<DesignChange>, old: &Project, new: &Project
 }
 
 fn diff_nets(changes: &mut Vec<DesignChange>, old: &Project, new: &Project) {
-    let old_map = ids_by_id(&old.nets, |n| n.id);
-    let new_map = ids_by_id(&new.nets, |n| n.id);
+    let old_map = ids_by_id(&old.nets, &|n| n.id);
+    let new_map = ids_by_id(&new.nets, &|n| n.id);
     let old_ids: BTreeSet<Id> = old_map.keys().copied().collect();
     let new_ids: BTreeSet<Id> = new_map.keys().copied().collect();
     diff_pair_maps(changes, &old_ids, &new_ids, |id| {
@@ -503,8 +503,8 @@ fn diff_footprint(
 }
 
 fn diff_footprints(changes: &mut Vec<DesignChange>, old: &Project, new: &Project) {
-    let old_map = ids_by_id(&old.board.footprints, |f| f.id);
-    let new_map = ids_by_id(&new.board.footprints, |f| f.id);
+    let old_map = ids_by_id(&old.board.footprints, &|f| f.id);
+    let new_map = ids_by_id(&new.board.footprints, &|f| f.id);
     let old_ids: BTreeSet<Id> = old_map.keys().copied().collect();
     let new_ids: BTreeSet<Id> = new_map.keys().copied().collect();
     diff_pair_maps(changes, &old_ids, &new_ids, |id| {
@@ -538,7 +538,7 @@ fn diff_tracks(changes: &mut Vec<DesignChange>, old: &Project, new: &Project) {
         changes,
         &old.board.tracks,
         &new.board.tracks,
-        |t| t.id,
+        &|t| t.id,
         |o, n| {
             let mut local = Vec::new();
             if point_changed(o.start, n.start) || point_changed(o.end, n.end) {
@@ -604,7 +604,7 @@ fn diff_vias(changes: &mut Vec<DesignChange>, old: &Project, new: &Project) {
         changes,
         &old.board.vias,
         &new.board.vias,
-        |v| v.id,
+        &|v| v.id,
         |o, n| {
             let mut local = Vec::new();
             if point_changed(o.position, n.position) {
@@ -663,11 +663,11 @@ fn diff_id_entities<T>(
     changes: &mut Vec<DesignChange>,
     old_items: &[T],
     new_items: &[T],
-    id: impl Fn(&T) -> Id,
+    id: &impl Fn(&T) -> Id,
     compare: impl Fn(&T, &T) -> Vec<DesignChange>,
 ) {
-    let old_map = ids_by_id(old_items, &id);
-    let new_map = ids_by_id(new_items, &id);
+    let old_map = ids_by_id(old_items, id);
+    let new_map = ids_by_id(new_items, id);
     let old_ids: BTreeSet<Id> = old_map.keys().copied().collect();
     let new_ids: BTreeSet<Id> = new_map.keys().copied().collect();
     diff_pair_maps(changes, &old_ids, &new_ids, |oid| format!("id {oid}"));
@@ -708,7 +708,7 @@ fn diff_net_classes(changes: &mut Vec<DesignChange>, old: &Project, new: &Projec
         changes,
         &old.net_classes,
         &new.net_classes,
-        |c| c.id,
+        &|c| c.id,
         |o, n| {
             let mut local = Vec::new();
             if o.name != n.name {
@@ -747,7 +747,7 @@ fn diff_custom_checks(changes: &mut Vec<DesignChange>, old: &Project, new: &Proj
         changes,
         &old.custom_checks,
         &new.custom_checks,
-        |c| c.id,
+        &|c| c.id,
         |o, n| {
             let mut local = Vec::new();
             if o.name != n.name || o.measure != n.measure || f64_changed(o.limit, n.limit) {
@@ -773,7 +773,7 @@ fn diff_schematic_entity<T: PartialEq>(
     id: impl Fn(&T) -> Id,
     summary: &str,
 ) {
-    diff_id_entities(changes, old_items, new_items, id, |o, n| {
+    diff_id_entities(changes, old_items, new_items, &id, |o, n| {
         if o == n {
             vec![]
         } else {
@@ -811,7 +811,7 @@ fn diff_board_id_partials<T: PartialEq>(
     id: impl Fn(&T) -> Id,
     summary: &str,
 ) {
-    diff_id_entities(changes, old_items, new_items, id, |o, n| {
+    diff_id_entities(changes, old_items, new_items, &id, |o, n| {
         if o == n {
             vec![]
         } else {
