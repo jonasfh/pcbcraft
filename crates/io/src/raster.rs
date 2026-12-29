@@ -711,6 +711,26 @@ pub fn raster_svg(p: &Project, opts: &RasterOptions) -> Result<String, String> {
                         "<path d=\"{d}\" fill=\"black\" fill-rule=\"evenodd\" stroke=\"none\"/>\n"
                     ));
                 }
+                for points in rings.iter().skip(1) {
+                    if points.len() < 2 {
+                        continue;
+                    }
+                    let hole: String = points
+                        .iter()
+                        .enumerate()
+                        .map(|(i, pt)| {
+                            if i == 0 {
+                                format!("M {} {}", tx(*pt), pt.y + opts.margin_mm)
+                            } else {
+                                format!("L {} {}", tx(*pt), pt.y + opts.margin_mm)
+                            }
+                        })
+                        .collect::<Vec<_>>()
+                        .join(" ");
+                    out.push_str(&format!(
+                        "<path d=\"{hole} Z\" fill=\"white\" stroke=\"none\"/>\n"
+                    ));
+                }
             }
             Shape::Disk(center, r, pol) => {
                 let fill = if *pol == ShapePolarity::Positive {

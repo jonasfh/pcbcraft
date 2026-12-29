@@ -137,6 +137,20 @@ pub fn zone_fill(project: &Project, zone: &CopperZone) -> Result<ZoneFill, Strin
     Ok(done)
 }
 
+/// The geometry that ties a pour piece to same-net copper for island removal.
+/// Zone items carry cutout rings for knockout; another zone sitting in a cutout
+/// still shares the net and outline, so only its outer ring counts here.
+fn island_anchor_piece(item: &Item) -> Piece {
+    if item.kind == Kind::Zone {
+        item.piece
+            .first()
+            .map(|outer| vec![outer.clone()])
+            .unwrap_or_default()
+    } else {
+        item.piece.clone()
+    }
+}
+
 /// Pour one zone from scratch: everything `zone_fill` does after it has looked in the memo.
 fn pour(
     project: &Project,
@@ -297,7 +311,7 @@ fn pour(
         items
             .iter()
             .filter(|item| item.net == zone.net && item.net != 0 && item.id != zone.id)
-            .map(|item| item.piece.clone())
+            .map(island_anchor_piece)
             .collect()
     };
     let touches = |piece: &Piece| {
