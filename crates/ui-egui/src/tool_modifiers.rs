@@ -758,7 +758,7 @@ pub const ROWS: &[Row] = &[
 /// - No matching row means [`ClickAction::Nothing`].
 ///
 /// # Dependencies
-/// - `crates/ui-egui/src/canvas/gestures.rs` calls it for press, click and hover.
+/// - crates/ui-egui/src/canvas/gestures.rs calls it for press, click and hover
 ///
 /// # Do not
 /// - Read egui modifiers in the caller; pass a [`Held`].

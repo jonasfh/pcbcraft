@@ -1224,7 +1224,7 @@ fn format_list(ui: &mut egui::Ui, d: &mut DialogState, project: &Project, muted:
 ///
 /// # Dependencies
 /// - crates/ui-egui/src/path_chooser.rs (`Purpose::PreviousPackage`)
-/// - crates/text/strings/en.json (`export.package.previous*`)
+/// - crates/text/strings/en.json for `export.package.previous*`
 ///
 /// # Do not
 /// - Read or list files here; the engine reads the package when it exports.
