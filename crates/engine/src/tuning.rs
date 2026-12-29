@@ -1710,7 +1710,7 @@ mod tests {
 
     #[test]
     fn a_net_ceiling_can_be_set_without_a_target() -> T {
-        let (mut s, net, _) = fixture(120.0)?;
+        let (mut s, net, track) = fixture(120.0)?;
         s.execute("net.set_length", json!({"id":net,"max_length":100.0}), None)?;
         let findings: Vec<String> = s.checks()["drc"].as_array().map_or_else(Vec::new, |a| {
             a.iter()
@@ -1725,8 +1725,8 @@ mod tests {
             findings[0]
         );
         s.execute(
-            "track.tune_length",
-            json!({"track":s.project.board.tracks[0].id,"target":90.0,"tolerance":0.1}),
+            "track.set_end",
+            json!({"id":track,"end":"end","position":{"x":100.0,"y":40.0}}),
             None,
         )?;
         assert!(
