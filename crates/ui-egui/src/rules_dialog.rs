@@ -195,13 +195,12 @@ impl App {
             primary: (&done.0, &done.1),
         };
         let mut tab = self.rules_dialog.tab;
-        let shown = tab;
-        let outcome = dialog::show(ctx, &spec, &mut tab, |ui| {
+        let outcome = dialog::show(ctx, &spec, &mut tab, |ui, active| {
             if let Some(error) = self.rules_dialog.error.clone() {
                 let red = theme::tokens(ui.ctx()).red;
                 ui.label(fonts::text(fonts::Role::Body, error).color(red));
             }
-            match shown {
+            match active {
                 TAB_RESULTS => self.rules_results(ui),
                 _ => self.rules_rules(ui),
             }

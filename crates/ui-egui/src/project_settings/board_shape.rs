@@ -528,7 +528,7 @@ impl App {
             primary: (&apply.0, &apply.1),
         };
         let mut tab = 0;
-        let outcome = dialog::show(ctx, &spec, &mut tab, |ui| {
+        let outcome = dialog::show(ctx, &spec, &mut tab, |ui, _| {
             let number = NumberSpec {
                 min: 0.5,
                 max: 2000.0,

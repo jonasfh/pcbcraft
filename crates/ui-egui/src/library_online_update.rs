@@ -415,7 +415,7 @@ impl App {
         let symbol = prompt.symbol_name.clone();
         let footprint = prompt.footprint_name.clone();
         let mut tab = 0usize;
-        let outcome = dialog::show(ctx, &spec, &mut tab, |ui| {
+        let outcome = dialog::show(ctx, &spec, &mut tab, |ui, _| {
             ui.label(crate::fonts::text(crate::fonts::Role::Body, body));
         });
         if outcome == Outcome::Open {

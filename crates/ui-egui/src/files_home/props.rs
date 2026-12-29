@@ -76,7 +76,7 @@ impl App {
             unit: "mm",
         };
         let mut tab = 0;
-        let outcome = dialog::show(ctx, &spec, &mut tab, |ui| {
+        let outcome = dialog::show(ctx, &spec, &mut tab, |ui, _| {
             let tokens = theme::tokens(ui.ctx());
             ui.label(fonts::text(fonts::Role::Body, t!("files.rect.message")).color(tokens.muted));
             form_row(
