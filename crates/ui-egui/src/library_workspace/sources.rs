@@ -193,10 +193,12 @@ impl App {
     /// Open the Library tab on its Sources page.
     ///
     /// # Rules
-    /// - Leaves the start screen and the Machines view, so the page is the one showing.
+    /// - Leaves the start screen, the Machines view and the datasheet reader, so the page is the
+    ///   one showing. A caller that wants the reader sets `library.editor.mode` afterwards.
     /// - The menu bar item Library > Library sources opens it too.
     pub(crate) fn open_library_sources(&mut self) {
         self.home_open = false;
+        self.library.editor.mode = 0;
         self.set_library_left_tab("library");
         self.libws.page = Page::Sources;
         if self.tab != Tab::Library {
