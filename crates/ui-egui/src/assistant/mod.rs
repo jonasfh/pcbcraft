@@ -90,6 +90,8 @@ pub(crate) struct State {
     pub(crate) dialog: Option<settings::Dialog>,
     pub(crate) row_test: Option<(String, settings::SharedTest)>,
     pub(crate) knowledge_test: settings::SharedTest,
+    /// Normalized URL of the in-flight or finished knowledge Test, until its result is applied once.
+    pub(crate) knowledge_test_url: Option<String>,
     /// Typed key for the knowledge endpoint until it is saved in the keychain.
     pub(crate) knowledge_key: String,
     /// History length right after the last message's changes were merged into one undo step.
@@ -127,6 +129,7 @@ impl Default for State {
             dialog: None,
             row_test: None,
             knowledge_test: settings::SharedTest::default(),
+            knowledge_test_url: None,
             knowledge_key: String::new(),
             undo_len: None,
             open_runs: std::collections::HashSet::new(),
