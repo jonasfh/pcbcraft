@@ -27,6 +27,7 @@ fn generated_soic(
         grid_rows: 0,
         grid_cols: 0,
         thermal_size: 0.0,
+        pad_number: String::new(),
     };
     generate_footprint("soic", LandPatternDensity::Nominal, &p)
 }
@@ -143,6 +144,7 @@ fn each_footprint_width_matches_only_its_listing() -> Result<(), String> {
         grid_rows: 0,
         grid_cols: 0,
         thermal_size: 0.0,
+        pad_number: String::new(),
     };
     let fp = generate_footprint("soic", LandPatternDensity::Nominal, &p)?;
     let measured = package_key_for_footprint(&fp);
@@ -208,6 +210,7 @@ fn ssop_footprint_keys_from_pad_pitch_and_width() -> Result<(), String> {
         grid_rows: 0,
         grid_cols: 0,
         thermal_size: 0.0,
+        pad_number: String::new(),
     };
     let fp = generate_footprint("ssop", LandPatternDensity::Nominal, &p)?;
     assert_eq!(package_key_for_footprint(&fp).key, "ssop-24-w3.9");

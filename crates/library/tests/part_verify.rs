@@ -182,6 +182,7 @@ fn soic16_pad_measured_package_key_still_verifies() -> Result<(), String> {
         grid_rows: 0,
         grid_cols: 0,
         thermal_size: 0.0,
+        pad_number: String::new(),
     };
     let footprint = generate_footprint("soic", LandPatternDensity::Nominal, &p)?;
     let measured = pcbcraft_library::PackageKey::from_footprint(&footprint)?;
