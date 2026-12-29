@@ -158,3 +158,221 @@ fn a_toolbar_button_acts_on_release_not_on_press() -> Result<(), String> {
     );
     Ok(())
 }
+
+/// One panel section shown on its own.
+type Section = fn(&mut App, &mut egui::Ui);
+
+fn show(ctx: &egui::Context, app: &mut App, section: Section, events: Vec<egui::Event>) {
+    show_output(ctx, app, section, events)
+        .textures_delta
+        .clear();
+}
+
+fn show_output(
+    ctx: &egui::Context,
+    app: &mut App,
+    section: Section,
+    events: Vec<egui::Event>,
+) -> egui::FullOutput {
+    let screen = egui::Rect::from_min_size(Pos2::ZERO, vec2(900.0, 2400.0));
+    ctx.run_ui(
+        egui::RawInput {
+            screen_rect: Some(screen),
+            events,
+            ..Default::default()
+        },
+        |root| {
+            egui::CentralPanel::default().show(root, |ui| section(app, ui));
+        },
+    )
+}
+
+/// The middle of the number field called `name`.
+fn field_centre(
+    ctx: &egui::Context,
+    app: &mut App,
+    section: Section,
+    name: &str,
+) -> Result<Pos2, String> {
+    show(ctx, app, section, vec![egui::Event::PointerGone]);
+    let mut output = show_output(ctx, app, section, vec![]);
+    output.textures_delta.clear();
+    output
+        .platform_output
+        .accesskit_update
+        .iter()
+        .flat_map(|update| &update.nodes)
+        .filter(|(_, node)| {
+            node.role() == egui::accesskit::Role::SpinButton && node.label() == Some(name)
+        })
+        .find_map(|(_, node)| node.bounds())
+        .map(|b| Pos2::new(((b.x0 + b.x1) / 2.0) as f32, ((b.y0 + b.y1) / 2.0) as f32))
+        .ok_or_else(|| format!("no number field called {name}"))
+}
+
+fn button_at(pos: Pos2, pressed: bool) -> egui::Event {
+    egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    }
+}
+
+/// One key pressed and let go.
+fn key_stroke(key: egui::Key, modifiers: Modifiers) -> Vec<egui::Event> {
+    [true, false]
+        .map(|pressed| egui::Event::Key {
+            key,
+            physical_key: Some(key),
+            pressed,
+            repeat: false,
+            modifiers,
+        })
+        .to_vec()
+}
+
+/// Drag the field at `at` to the right, press Escape halfway when asked, keep moving, let go.
+fn scrub(ctx: &egui::Context, app: &mut App, section: Section, at: Pos2, escape: bool) {
+    show(ctx, app, section, vec![egui::Event::PointerMoved(at)]);
+    show(ctx, app, section, vec![button_at(at, true)]);
+    let step = |n: f32| at + vec2(8.0 * n, 0.0);
+    for n in [1.0, 2.0] {
+        show(ctx, app, section, vec![egui::Event::PointerMoved(step(n))]);
+    }
+    if escape {
+        show(
+            ctx,
+            app,
+            section,
+            key_stroke(egui::Key::Escape, Modifiers::NONE),
+        );
+    }
+    for n in [3.0, 4.0] {
+        show(ctx, app, section, vec![egui::Event::PointerMoved(step(n))]);
+    }
+    show(ctx, app, section, vec![button_at(step(4.0), false)]);
+    show(ctx, app, section, vec![]);
+}
+
+/// Click into the field at `at`, replace its number with `text` and press `last`.
+fn type_number(
+    ctx: &egui::Context,
+    app: &mut App,
+    section: Section,
+    at: Pos2,
+    text: &str,
+    last: egui::Key,
+) {
+    show(ctx, app, section, vec![egui::Event::PointerMoved(at)]);
+    show(ctx, app, section, vec![button_at(at, true)]);
+    show(ctx, app, section, vec![button_at(at, false)]);
+    show(ctx, app, section, vec![]);
+    let all = key_stroke(egui::Key::A, Modifiers::COMMAND);
+    show(ctx, app, section, all);
+    show(ctx, app, section, vec![egui::Event::Text(text.to_owned())]);
+    show(ctx, app, section, key_stroke(last, Modifiers::NONE));
+    show(ctx, app, section, vec![]);
+}
+
+/// Escape in one number field: a drag or a typed number it ends is dropped, and every edit
+/// after it is saved as one step, whether or not anything was being edited at the time.
+fn escape_drops_only_the_edit_it_ends(
+    app: &mut App,
+    section: Section,
+    name: &str,
+    value: fn(&App) -> Option<f64>,
+) -> Result<(), String> {
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    crate::fonts::install(&ctx);
+    let at = field_centre(&ctx, app, section, name)?;
+    let revision = |app: &App| app.session.lock().map(|s| s.revision).unwrap_or_default();
+
+    let (saved, steps) = (value(app), revision(app));
+    scrub(&ctx, app, section, at, true);
+    assert_eq!(value(app), saved, "{name}: Escape drops the dragged number");
+    type_number(&ctx, app, section, at, "0.9", egui::Key::Escape);
+    assert_eq!(value(app), saved, "{name}: Escape drops the typed number");
+    show(
+        &ctx,
+        app,
+        section,
+        key_stroke(egui::Key::Escape, Modifiers::NONE),
+    );
+    assert_eq!(revision(app), steps, "{name}: a cancelled edit is no step");
+
+    type_number(&ctx, app, section, at, "0.7", egui::Key::Enter);
+    assert_eq!(
+        value(app),
+        Some(0.7),
+        "{name}: a number typed after Escape is saved: {}",
+        app.message
+    );
+    assert_eq!(revision(app), steps + 1, "{name}: typing is one step");
+
+    show(
+        &ctx,
+        app,
+        section,
+        key_stroke(egui::Key::Escape, Modifiers::NONE),
+    );
+    scrub(&ctx, app, section, at, false);
+    assert!(
+        value(app).is_some_and(|v| v > 0.7),
+        "{name}: a drag after Escape is saved, got {:?}: {}",
+        value(app),
+        app.message
+    );
+    assert_eq!(revision(app), steps + 2, "{name}: a drag is one step");
+    Ok(())
+}
+
+#[test]
+fn escape_drops_a_rule_edit_and_the_next_one_is_saved() -> Result<(), String> {
+    let (mut app, _) = sample(Tab::Pcb);
+    escape_drops_only_the_edit_it_ends(
+        &mut app,
+        |app, ui| app.fab_rules_section(ui),
+        "Narrowest track",
+        |app| app.project.board.rules.as_ref().and_then(|r| r.min_track),
+    )
+}
+
+#[test]
+fn escape_drops_a_layer_thickness_edit_and_the_next_one_is_saved() -> Result<(), String> {
+    let (mut app, _) = sample(Tab::Pcb);
+    app.run("board.stackup_add_pair", json!({"after": "F.Cu"}));
+    escape_drops_only_the_edit_it_ends(
+        &mut app,
+        |app, ui| app.stack_properties(ui, "side:top"),
+        "Thickness",
+        |app| {
+            let copper = |r: &&pcbcraft_doc::LayerRecord| r.kind == "copper";
+            let records = &app.project.board.layer_records;
+            records.iter().find(copper).map(|r| r.thickness)
+        },
+    )
+}
+
+#[test]
+fn escape_drops_a_reference_picture_edit_and_the_next_one_is_saved() -> Result<(), String> {
+    use base64::Engine as _;
+    const LOGO: &[u8] = include_bytes!("../../../io/tests/fixtures/logo-64x64-two-color.png");
+    let (mut app, _) = sample(Tab::Pcb);
+    let data = base64::engine::general_purpose::STANDARD.encode(LOGO);
+    app.run(
+        "file.attach_binary",
+        json!({"name": "logo.png", "data": data}),
+    );
+    app.run(
+        "reference_image.add",
+        json!({"file": "logo.png", "view": "pcb", "x": 5, "y": 5, "scale": 0.2, "opacity": 0.5}),
+    );
+    escape_drops_only_the_edit_it_ends(
+        &mut app,
+        |app, ui| app.reference_image_section(ui),
+        "Picture opacity",
+        |app| app.project.reference_images.first().map(|r| r.opacity),
+    )
+}

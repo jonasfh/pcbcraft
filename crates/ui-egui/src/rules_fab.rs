@@ -230,24 +230,12 @@ fn commit_field(
         )
         .on_hover_text(tip);
     name_field(&response, name);
-    let cancel_key = key.with("scrub_cancelled");
-    if ui.data(|d| d.get_temp::<()>(cancel_key).is_some()) {
-        if response.drag_stopped() {
-            ui.data_mut(|d| d.remove::<()>(cancel_key));
-        }
+    if crate::number_entry::edit_cancelled(ui, &response) {
+        ui.data_mut(|d| d.remove_temp::<f64>(key));
         return None;
     }
     if response.changed() {
         ui.data_mut(|d| d.insert_temp(key, v));
-    }
-    if ui.input(|i| i.key_pressed(egui::Key::Escape))
-        && ui.data(|d| d.get_temp::<f64>(key)).is_some()
-    {
-        ui.data_mut(|d| {
-            d.remove_temp::<f64>(key);
-            d.insert_temp(cancel_key, ());
-        });
-        return None;
     }
     if (response.drag_stopped() || response.lost_focus())
         && ui.data(|d| d.get_temp::<f64>(key)).is_some()
@@ -288,24 +276,12 @@ fn commit_decoupling_limit(
         )
         .on_hover_text(tip);
     name_field(&response, name);
-    let cancel_key = key.with("scrub_cancelled");
-    if ui.data(|d| d.get_temp::<()>(cancel_key).is_some()) {
-        if response.drag_stopped() {
-            ui.data_mut(|d| d.remove::<()>(cancel_key));
-        }
+    if crate::number_entry::edit_cancelled(ui, &response) {
+        ui.data_mut(|d| d.remove_temp::<f64>(key));
         return None;
     }
     if response.changed() {
         ui.data_mut(|d| d.insert_temp(key, v));
-    }
-    if ui.input(|i| i.key_pressed(egui::Key::Escape))
-        && ui.data(|d| d.get_temp::<f64>(key)).is_some()
-    {
-        ui.data_mut(|d| {
-            d.remove_temp::<f64>(key);
-            d.insert_temp(cancel_key, ());
-        });
-        return None;
     }
     if (response.drag_stopped() || response.lost_focus())
         && ui.data(|d| d.get_temp::<f64>(key)).is_some()

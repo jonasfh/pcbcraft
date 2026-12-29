@@ -4694,29 +4694,16 @@ impl crate::App {
             .add(crate::targets::text_field(&mut material).desired_width(f32::INFINITY))
             .on_hover_text(t!("tree.stack.material.tip"))
             .named(&t!("tree.stack.material"));
-        let cancel_key = key.with("scrub_cancelled");
-        let scrub_cancelled = ui.data(|d| d.get_temp::<()>(cancel_key).is_some());
-        let escape = ui.input(|i| i.key_pressed(egui::Key::Escape));
-        if escape {
-            thickness = rec.thickness;
-            material = rec.material.clone().unwrap_or_default();
-            ui.data_mut(|d| {
-                d.remove::<f64>(key.with("t"));
-                d.remove::<String>(key.with("m"));
-                d.insert_temp(cancel_key, ());
-            });
-        }
-        if (scrub_cancelled || escape) && (t_resp.drag_stopped() || m_resp.drag_stopped()) {
-            ui.data_mut(|d| d.remove::<()>(cancel_key));
-        }
-        let still_cancelled = ui.data(|d| d.get_temp::<()>(cancel_key).is_some());
-        let commit = !still_cancelled
-            && (t_resp.drag_stopped() || t_resp.lost_focus() || m_resp.lost_focus());
-        if commit {
+        let cancelled = crate::number_entry::edit_cancelled(ui, &t_resp)
+            || crate::number_entry::edit_cancelled(ui, &m_resp);
+        let commit = t_resp.drag_stopped() || t_resp.lost_focus() || m_resp.lost_focus();
+        if cancelled || commit {
             ui.data_mut(|d| {
                 d.remove::<f64>(key.with("t"));
                 d.remove::<String>(key.with("m"));
             });
+        }
+        if commit && !cancelled {
             let mut params = serde_json::json!({
                 "name": rec.name,
                 "kind": rec.kind,
@@ -4733,7 +4720,7 @@ impl crate::App {
             {
                 self.run("board.set_layer_record", params);
             }
-        } else if !still_cancelled {
+        } else if !cancelled {
             ui.data_mut(|d| {
                 d.insert_temp(key.with("t"), thickness);
                 d.insert_temp(key.with("m"), material);

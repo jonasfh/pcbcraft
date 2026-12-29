@@ -3,6 +3,7 @@
 //! The form values live in the egui context so the app struct stays small.
 use super::*;
 use crate::a11y::Named;
+use crate::number_entry::edit_cancelled;
 use std::collections::BTreeMap;
 
 use pcbcraft_text::{Catalog, plural_format};
@@ -62,8 +63,6 @@ struct Form {
     layer: Option<Id>,
     /// Pending opacity, scale, x and y per picture, held while being edited.
     edits: BTreeMap<Id, [f64; 4]>,
-    /// Picture scrubs cancelled with Escape until the drag ends.
-    scrub_cancelled: std::collections::BTreeSet<Id>,
 }
 impl Default for Form {
     fn default() -> Self {
@@ -76,7 +75,6 @@ impl Default for Form {
             net: None,
             layer: None,
             edits: BTreeMap::new(),
-            scrub_cancelled: std::collections::BTreeSet::new(),
         }
     }
 }
@@ -137,17 +135,17 @@ impl App {
                 r.file,
                 if r.view == "pcb" { "board" } else { "sheet" }
             ));
-            let mut edit = *form
-                .edits
-                .entry(r.id)
-                .or_insert([r.opacity, r.scale, r.x, r.y]);
+            let saved = [r.opacity, r.scale, r.x, r.y];
+            let mut edit = form.edits.remove(&r.id).unwrap_or(saved);
             let mut commit = false;
+            let mut cancelled = false;
             ui.horizontal(|ui| {
                 ui.label("Opacity");
                 let resp = ui
                     .add(egui::DragValue::new(&mut edit[0]).range(0.0..=1.0).speed(0.01)).named(&t!("a11y.picture_opacity"))
                     .on_hover_text("How strongly the picture shows through, from 0 (hidden) to 1 (solid).");
                 commit |= resp.drag_stopped() || resp.lost_focus();
+                cancelled |= edit_cancelled(ui, &resp);
                 ui.label("Size");
                 let resp = ui
                     .add(
@@ -158,6 +156,7 @@ impl App {
                     ).named(&t!("a11y.picture_size"))
                     .on_hover_text("Set how many millimetres one picture pixel covers; larger makes the picture bigger. From 0.001 to 100 millimetres per pixel.");
                 commit |= resp.drag_stopped() || resp.lost_focus();
+                cancelled |= edit_cancelled(ui, &resp);
             });
             ui.horizontal(|ui| {
                 ui.label("Top-left");
@@ -178,21 +177,20 @@ impl App {
                         })
                         .on_hover_text(tip);
                     commit |= resp.drag_stopped() || resp.lost_focus();
+                    cancelled |= edit_cancelled(ui, &resp);
                 }
             });
-            if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-                edit = [r.opacity, r.scale, r.x, r.y];
-                form.edits.remove(&r.id);
-                form.scrub_cancelled.insert(r.id);
-            } else if !form.scrub_cancelled.contains(&r.id) {
-                form.edits.insert(r.id, edit);
-            }
-            if commit && !form.scrub_cancelled.remove(&r.id) && form.edits.contains_key(&r.id) {
-                form.edits.remove(&r.id);
-                self.run(
-                    "reference_image.set",
-                    json!({"id": r.id, "opacity": edit[0], "scale": edit[1], "x": edit[2], "y": edit[3]}),
-                );
+            // A cancelled edit keeps nothing: the next frame shows the saved numbers.
+            if !cancelled && edit != saved {
+                if commit {
+                    let [opacity, scale, x, y] = edit;
+                    self.run(
+                        "reference_image.set",
+                        json!({"id": r.id, "opacity": opacity, "scale": scale, "x": x, "y": y}),
+                    );
+                } else {
+                    form.edits.insert(r.id, edit);
+                }
             }
             ui.horizontal(|ui| {
                 if ui
