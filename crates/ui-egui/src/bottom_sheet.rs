@@ -200,6 +200,7 @@ impl App {
                     &items,
                     TabSize::Sheet,
                     Some(&region_refs),
+                    None,
                 )
             })
             .inner

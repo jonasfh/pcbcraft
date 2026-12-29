@@ -175,6 +175,7 @@ pub fn show_with_extra(
                     dialog.tabs,
                     TabSize::Aside,
                     None,
+                    None,
                 );
                 ui.painter().hline(
                     row.x_range(),

@@ -663,6 +663,7 @@ impl App {
                 &items,
                 TabSize::Aside,
                 None,
+                None,
             );
         });
         if current != was {
@@ -713,8 +714,9 @@ impl App {
                     &items,
                     TabSize::Aside,
                     None,
+                    None,
                 );
-                let _ = r;
+            let _ = r;
             });
             if crate::ui_kit::button::icon_button(
                 ui,
@@ -869,6 +871,7 @@ impl App {
             &mut current,
             &items,
             TabSize::Aside,
+            None,
             None,
         );
         if current != was {

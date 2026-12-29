@@ -123,6 +123,7 @@ fn tab_width(ui: &Ui, item: &TabItem<'_>, size: TabSize) -> f32 {
 /// - Returns the bar response; `changed()` is true when the active tab moves.
 /// - Arrow keys and Home/End move the active tab while it has focus. The nav bar
 ///   (`TabSize::Nav`) wraps at the ends. Other bars stop.
+/// - `tab_context` runs inside each tab's context menu when set.
 /// - A `current` past the last tab means none is active. Any press counts as a change.
 ///
 /// # Dependencies
@@ -137,6 +138,7 @@ pub fn tab_bar(
     tabs: &[TabItem<'_>],
     size: TabSize,
     tour_anchors: Option<&[&str]>,
+    tab_context: Option<&mut dyn FnMut(&mut Ui, usize)>,
 ) -> Response {
     let t = theme::tokens(ui.ctx());
     let count = tabs.len();
@@ -268,7 +270,10 @@ pub fn tab_bar(
                 ui.memory_mut(|m| m.request_focus(tab_id(ui, &salt, target)));
             }
         }
-        let response = response.on_hover_text(item.tip);
+        let mut response = response.on_hover_text(item.tip);
+        if let Some(menu) = tab_context {
+            response = response.context_menu(|ui| menu(ui, i));
+        }
         if let Some(ids) = tour_anchors
             && let Some(id) = ids.get(i)
         {
@@ -309,7 +314,7 @@ mod tests {
             let mut cur = 0usize;
             let mut got = 0.0;
             frame(&ctx, vec![], |ui| {
-                got = tab_bar(ui, "t", &mut cur, &items(), size, None)
+                got = tab_bar(ui, "t", &mut cur, &items(), size, None, None)
                     .rect
                     .height();
             });
@@ -325,7 +330,7 @@ mod tests {
         let first = std::cell::Cell::new(None);
         let draw = |ui: &mut Ui, cur: &mut usize| {
             first.set(Some(tab_id(ui, "t", 0)));
-            tab_bar(ui, "t", cur, &items(), TabSize::Aside, None);
+            tab_bar(ui, "t", cur, &items(), TabSize::Aside, None, None);
         };
         frame(&ctx, vec![], |ui| draw(ui, &mut cur));
         let id = first.get().ok_or("the frame did not draw the bar")?;
@@ -352,7 +357,7 @@ mod tests {
         let ctx = context(true);
         let mut cur = 1usize;
         let out = frame(&ctx, vec![], |ui| {
-            tab_bar(ui, "t", &mut cur, &items(), TabSize::Aside, None);
+            tab_bar(ui, "t", &mut cur, &items(), TabSize::Aside, None, None);
         });
         let Some(update) = out.platform_output.accesskit_update else {
             assert!(cur == 1, "accesskit was off");

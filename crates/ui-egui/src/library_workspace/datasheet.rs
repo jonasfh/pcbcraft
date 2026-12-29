@@ -977,6 +977,7 @@ impl App {
             &items,
             crate::ui_kit::tab_bar::TabSize::Aside,
             None,
+            None,
         );
         if current != was
             && let Some(part_key) = open_keys.get(current)

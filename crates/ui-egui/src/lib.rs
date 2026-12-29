@@ -5156,6 +5156,7 @@ impl App {
                     &items,
                     ui_kit::tab_bar::TabSize::Aside,
                     Some(&region_refs),
+                    None,
                 )
             })
             .inner;
@@ -7849,6 +7850,7 @@ impl App {
                 &mut index,
                 &items,
                 ui_kit::tab_bar::TabSize::Aside,
+                None,
                 None,
             );
             if response.changed() {

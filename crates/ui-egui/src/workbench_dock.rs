@@ -3,13 +3,14 @@
 //! # Rules
 //! - `Doc` mirrors `Tab`; stable `id()` strings match `shell.tab.*` anchors.
 //! - `App` holds `DockState<Doc>` and lends it to `DockArea` through `std::mem::replace`.
-//! - The tab row is a full-width `tab-nav` top panel; the centre paints tab bodies only.
+//! - The tab row is a full-width `tab-nav` top panel via `ui_kit::tab_bar`; the centre paints tab bodies only.
 //!
 //! # Dependencies
 //! - crates/ui-egui/src/lib.rs (`App`, `Tab`, `document_page`)
 //! - crates/ui-egui/src/theme.rs
 
 use super::{App, Tab};
+use crate::ui_kit::tab_bar::{self, TabItem, TabSize};
 use egui::{Id, Ui, WidgetText};
 use egui_dock::{DockArea, DockState, Style, TabViewer};
 use pcbcraft_text::t;
@@ -139,6 +140,17 @@ fn set_main_tab_bars_hidden(dock: &mut DockState<Doc>, hidden: bool) {
     }
 }
 
+/// Main workbench documents in tab order, one leaf per surface today.
+fn main_nav_docs(dock: &DockState<Doc>) -> Vec<Doc> {
+    let mut out = Vec::new();
+    for node in dock.main_surface().iter() {
+        if let Some(tabs) = node.tabs() {
+            out.extend(tabs.iter().copied());
+        }
+    }
+    out
+}
+
 impl TabViewer for Viewer<'_> {
     type Tab = Doc;
 
@@ -221,6 +233,31 @@ impl App {
     pub(crate) fn show_document_tab_nav(&mut self, ui: &mut Ui) {
         self.absorb_active_document_tab();
         let tab_before_paint = self.tab;
+        let docs = main_nav_docs(&self.documents);
+        let labels: Vec<String> = docs.iter().map(|d| doc_title(*d)).collect();
+        let tips: Vec<String> = docs.iter().map(|d| doc_tip(*d)).collect();
+        let items: Vec<TabItem<'_>> = labels
+            .iter()
+            .zip(&tips)
+            .map(|(label, tip)| TabItem::new(label, tip))
+            .collect();
+        let anchors: Vec<&str> = docs.iter().map(|d| stable_doc_id(*d)).collect();
+        let mut current = docs
+            .iter()
+            .position(|d| doc_is_active(*d, self.tab))
+            .unwrap_or(0);
+        let was = current;
+        let mut close_ix = None;
+        let mut close_menu = |ui: &mut egui::Ui, i: usize| {
+            if ui
+                .button(t!("docks.workbench_tabs.close"))
+                .on_hover_text(t!("docks.workbench_tabs.close.tip"))
+                .clicked()
+            {
+                close_ix = Some(i);
+                ui.close();
+            }
+        };
         let tokens = crate::theme::tokens(ui.ctx());
         egui::Panel::top("tab-nav")
             .exact_size(crate::theme::BAR_HEIGHT)
@@ -230,9 +267,42 @@ impl App {
                     .inner_margin(egui::Margin::symmetric(8, 0)),
             )
             .show(ui, |ui| {
-                set_main_tab_bars_hidden(&mut self.documents, false);
-                self.paint_document_dock(ui, false);
+                tab_bar::tab_bar(
+                    ui,
+                    "workbench-document-tabs",
+                    &mut current,
+                    &items,
+                    TabSize::Nav,
+                    Some(&anchors),
+                    Some(&mut close_menu),
+                );
             });
+        if let Some(i) = close_ix
+            && let Some(doc) = docs.get(i)
+            && let Some(path) = self.documents.find_tab(doc)
+        {
+            self.documents.remove_tab(path);
+            self.absorb_active_document_tab();
+        } else if current != was
+            && let Some(doc) = docs.get(current)
+        {
+            let mut tab = Tab::from(*doc);
+            if *doc == Doc::Pcb {
+                let remembered_3d = self
+                    .preferences
+                    .layouts
+                    .get("layout")
+                    .is_some_and(|l| l.view_3d);
+                tab = if self.tab == Tab::Board3d || remembered_3d {
+                    Tab::Board3d
+                } else {
+                    Tab::Pcb
+                };
+            }
+            if self.tab != tab {
+                self.change_tab(tab);
+            }
+        }
         if self.tab != tab_before_paint {
             focus_document(&mut self.documents, self.tab);
             return;
