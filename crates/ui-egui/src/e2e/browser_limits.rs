@@ -217,10 +217,18 @@ fn a_newcomer_is_told_when_the_browser_refuses_to_save_recovery_for_a_small_desi
         "the persistent warning tells them recovery did not save: {}",
         app.message
     );
-    let before = app.message.clone();
+    let unrelated = "sample status unrelated to recovery";
+    app.message = unrelated.into();
+    for _ in 0..2 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    assert!(
+        paints_text(&ctx, &mut app, &failed)?,
+        "the top warning still shows recovery did not save when the status line says something else"
+    );
     eframe::App::save(&mut app, &mut storage);
     assert_eq!(
-        app.message, before,
+        app.message, unrelated,
         "a second failed save must not replace another status message"
     );
     Ok(())
@@ -261,6 +269,15 @@ fn a_newcomer_is_told_when_recovery_is_off_because_the_design_is_too_large() -> 
         paints_text(&ctx, &mut app, &too_large)?,
         "the persistent warning tells them recovery is off for size: {}",
         app.message
+    );
+    let unrelated = "sample status unrelated to recovery";
+    app.message = unrelated.into();
+    for _ in 0..2 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    assert!(
+        paints_text(&ctx, &mut app, &too_large)?,
+        "the top warning still shows recovery is off for size when the status line says something else"
     );
     Ok(())
 }
