@@ -1152,7 +1152,7 @@ impl App {
                 .and_then(|g| graphic_handle_points(&g.primitive).get(pt).copied()),
             (Draft::Footprint(def), LibraryPick::Pad(i)) => def.pads.get(i).map(|p| p.position),
             (Draft::Footprint(def), LibraryPick::FootprintGraphic(i)) => {
-                def.graphics.get(i).map(|g| graphic_anchor(g))
+                def.graphics.get(i).map(graphic_anchor)
             }
             (Draft::Footprint(def), LibraryPick::FootprintGraphicHandle(i, pt)) => def
                 .graphics

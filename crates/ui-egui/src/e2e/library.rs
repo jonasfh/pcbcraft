@@ -911,15 +911,13 @@ fn a_newcomer_draws_library_shapes_with_rubber_band_preview() -> Result<(), Stri
     authoring::tests::clear_symbol_draft(&mut app);
     authoring::tests::tap(&ctx, &mut app, "Fit")?;
     authoring::tests::tap(&ctx, &mut app, "Draw line")?;
-    let baseline = authoring::tests::library_canvas_line_segments(
-        &app,
-        &authoring::tests::library_world_hover(&ctx, &mut app, Point::new(0.0, 0.0))?,
-    )?;
+    let hover_baseline =
+        authoring::tests::library_world_hover(&ctx, &mut app, Point::new(0.0, 0.0))?;
+    let baseline = authoring::tests::library_canvas_line_segments(&app, &hover_baseline)?;
     authoring::tests::library_world_click(&ctx, &mut app, Point::new(-2.0, 0.0))?;
-    let preview = authoring::tests::library_canvas_line_segments(
-        &app,
-        &authoring::tests::library_world_hover(&ctx, &mut app, Point::new(2.0, 0.0))?,
-    )?;
+    let hover_preview =
+        authoring::tests::library_world_hover(&ctx, &mut app, Point::new(2.0, 0.0))?;
+    let preview = authoring::tests::library_canvas_line_segments(&app, &hover_preview)?;
     assert!(
         preview > baseline,
         "the line tool paints a rubber-band preview before the second click"
