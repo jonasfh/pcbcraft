@@ -214,7 +214,7 @@ fn no_user_visible_literal_outside_the_catalog() -> Result<(), String> {
     let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let files = ui_sources(&src, &src);
     assert!(!files.is_empty(), "the ui sources were found");
-    let problems = pcbcraft_text::scan::problems(&files);
+    let problems = pcbcraft_text::scan::problems(pcbcraft_text::ENGLISH, &files);
     assert!(
         problems.is_empty(),
         "text must come from the catalog (crates/text/strings/en.json):\n{}",

@@ -1638,10 +1638,10 @@ pub mod scan {
     }
 
     /// Problems in the ui-egui sources, one line each: unknown keys, and
-    /// string literals inside converted functions. `files` is
-    /// `(file name, source)`.
-    pub fn problems(files: &[(String, String)]) -> Vec<String> {
-        let english: std::collections::BTreeSet<String> = super::parse_json(super::ENGLISH)
+    /// string literals inside converted functions. `english_json` is the
+    /// contents of `strings/en.json`. `files` is `(file name, source)`.
+    pub fn problems(english_json: &str, files: &[(String, String)]) -> Vec<String> {
+        let english: std::collections::BTreeSet<String> = super::parse_json(english_json)
             .0
             .into_iter()
             .map(|(k, _)| k)

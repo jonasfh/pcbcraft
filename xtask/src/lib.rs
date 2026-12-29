@@ -1422,9 +1422,11 @@ fn strings(mode: Option<&str>) -> Result<(), String> {
         }
         Some("check") => {
             let root = root()?;
+            let english_path = root.join("crates/text/strings/en.json");
+            let english_json = std::fs::read_to_string(&english_path).map_err(|e| e.to_string())?;
             let strings_dir = root.join("crates/text/strings");
             let ui_src = root.join("crates/ui-egui/src");
-            let count = check_strings_with(ENGLISH, &strings_dir, &ui_src)?;
+            let count = check_strings_with(&english_json, &strings_dir, &ui_src)?;
             println!("strings check: {count} keys, catalog clean");
             Ok(())
         }
@@ -1480,7 +1482,7 @@ fn check_strings_with(
     }
     let mut files = Vec::new();
     collect_rs(ui_src, ui_src, &mut files)?;
-    problems.extend(scan::problems(&files));
+    problems.extend(scan::problems(english_json, &files));
     if problems.is_empty() {
         Ok(english.len())
     } else {
