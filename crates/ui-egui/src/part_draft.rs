@@ -1140,7 +1140,7 @@ impl App {
             self.part_draft_attach();
         }
         match outcome {
-            Outcome::Primary => match finished {
+            Outcome::Primary => match open.finish() {
                 Ok(made) => {
                     let saved = Saved {
                         draft: open.draft,
