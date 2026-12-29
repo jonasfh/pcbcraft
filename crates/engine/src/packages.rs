@@ -120,8 +120,7 @@ fn listing(def: &PackageDef, source: &str) -> Result<Value, Error> {
 /// - `package.export` refuses to run read-only (it writes files).
 ///
 /// # Dependencies
-/// - crates/io/src/export_package.rs for every decision about names
-/// - writers.
+/// - crates/io/src/export_package.rs for every decision about names and writers
 ///
 /// # Do not
 /// - Write a file before the whole package has been built.

@@ -844,8 +844,7 @@ pub fn pad_exports_on_layer(
 ///   constant is the second layer, not the bottom.
 ///
 /// # Dependencies
-/// - `crates/doc/src/lib.rs` for `Footprint::board_side`
-/// - `Project::copper_layer_count`.
+/// - crates/doc/src/lib.rs for `Footprint::board_side` and `Project::copper_layer_count`
 fn pad_reaches(project: &Project, footprint: &Footprint, pad: &Pad, layer: Layer) -> bool {
     let through = match pad.geometry.as_ref() {
         None => false,

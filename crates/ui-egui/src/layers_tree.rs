@@ -2239,9 +2239,8 @@ fn ghost_button(
 ///   scrolls its row into view.
 ///
 /// # Dependencies
-/// - `crates/ui-egui/src/lib.rs` `App::layers_tree_panel` calls it
-/// - applies the actions.
-/// - `crates/ui-egui/src/a11y.rs` names the controls.
+/// - crates/ui-egui/src/lib.rs `App::layers_tree_panel` calls it and applies the actions
+/// - crates/ui-egui/src/a11y.rs names the controls
 ///
 /// # Do not
 /// - Mutate the project; return an [`Action`] instead.
@@ -4103,8 +4102,7 @@ impl crate::App {
     /// user did in it.
     ///
     /// # Dependencies
-    /// - `crates/ui-egui/src/layers_tree.rs` `show` builds
-    /// - draws the rows.
+    /// - crates/ui-egui/src/layers_tree.rs `show` builds and draws the rows
     ///
     /// # Do not
     /// - Edit the project here except through `run` and engine commands.

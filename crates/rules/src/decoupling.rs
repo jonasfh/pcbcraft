@@ -68,8 +68,7 @@ fn caps_on_net(project: &Project, net: Id) -> Vec<Cap<'_>> {
 ///   suggested value, so a person can act on it without opening the part.
 ///
 /// # Dependencies
-/// - crates/doc/src/lib.rs `DecouplingRule` supplies distance
-/// - value.
+/// - crates/doc/src/lib.rs `DecouplingRule` supplies distance and value
 ///
 /// # Do not
 /// - Guess a distance for a part that is not on the board.

@@ -8,9 +8,8 @@
 //! - Staleness is decided by output hash, so a no-op edit is not stale.
 //!
 //! # Dependencies
-//! - `crates/io/src/generate.rs` for (`generate`, `output_hash`, `write_generated`).
-//! - `crates/doc/src/lib.rs` for `Artifact`
-//! - `Project`.
+//! - crates/io/src/generate.rs for `generate`, `output_hash` and `write_generated`
+//! - crates/doc/src/lib.rs for `Artifact` and `Project`
 //!
 //! # Do not
 //! - Touch the UI or add per-kind writers here; those belong in the io crate.
