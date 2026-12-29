@@ -175,7 +175,7 @@ fn what_to_check_rail(kind: PowerKind, expected: &str) -> String {
 
 fn what_to_check_missing_pad(settings: ProbeSettings) -> String {
     format!(
-        "If no probe pad on this net meets the minimum size. Add a probe pad at least {:.3} mm across with {:.3} mm spacing to other probe sites, then re-measure.",
+        "If no probe pad on this net meets the minimum size, add one at least {:.3} mm across with {:.3} mm spacing to other probe sites, then re-measure.",
         settings.min_pad_mm, settings.min_spacing_mm
     )
 }
@@ -726,7 +726,10 @@ mod tests {
             "the routed MID net is listed without a probe pad: {csv}"
         );
         assert!(
-            csv.contains("Add a probe pad at least"),
+            csv.lines().any(|row| {
+                row.starts_with("missing_testpoint,MID,")
+                    && row.contains("meets the minimum size, add one at least")
+            }),
             "the uncovered net names how to add a qualifying probe pad: {csv}"
         );
         Ok(())
