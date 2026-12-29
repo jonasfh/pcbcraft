@@ -1167,11 +1167,11 @@ mod tests {
             }
         }
         out.textures_delta.clear();
-        let has_text = |needle: &str| {
+        let paints_text = |needle: &str| {
             out.shapes.iter().any(|s| {
                 matches!(
                     &s.shape,
-                    egui::Shape::Text(text) if text.galley.text().contains(needle)
+                    egui::Shape::Text(text) if text.galley.text() == needle
                 )
             })
         };
@@ -1186,26 +1186,47 @@ mod tests {
             "Show",
             "Track width",
         ] {
-            if !has_text(needle) {
+            if !paints_text(needle) {
                 return Err(format!("rows gallery missing text: {needle}"));
             }
         }
-        let copper_bar = out.shapes.iter().any(|s| {
-            matches!(
-                &s.shape,
-                egui::Shape::Rect(r)
-                    if r.fill == t.copper && (r.rect.width() - 3.0).abs() < 0.6
-            )
-        });
-        if !copper_bar {
-            return Err("rows gallery missing the 3px copper selection bar".into());
+        let footprint_combo = out
+            .platform_output
+            .accesskit_update
+            .as_ref()
+            .is_some_and(|u| {
+                u.nodes.iter().any(|(_, n)| {
+                    n.role() == egui::accesskit::Role::ComboBox && n.label() == Some("Footprint")
+                })
+            });
+        if !footprint_combo {
+            return Err("rows gallery missing Footprint combo box".into());
         }
-        let copper_tint = out
+        let copper_bars = out
             .shapes
             .iter()
-            .any(|s| matches!(&s.shape, egui::Shape::Rect(r) if r.fill == t.copper_tint));
-        if !copper_tint {
-            return Err("rows gallery missing copper tint on a selected row".into());
+            .filter(|s| {
+                matches!(
+                    &s.shape,
+                    egui::Shape::Rect(r)
+                        if r.fill == t.copper && (r.rect.width() - 3.0).abs() < 0.6
+                )
+            })
+            .count();
+        if copper_bars < 3 {
+            return Err(format!(
+                "rows gallery expected three 3px copper selection bars, saw {copper_bars}"
+            ));
+        }
+        let copper_tints = out
+            .shapes
+            .iter()
+            .filter(|s| matches!(&s.shape, egui::Shape::Rect(r) if r.fill == t.copper_tint))
+            .count();
+        if copper_tints < 3 {
+            return Err(format!(
+                "rows gallery expected three copper tint fills, saw {copper_tints}"
+            ));
         }
         Ok(())
     }
