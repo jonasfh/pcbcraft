@@ -65,7 +65,7 @@ fn horizontal_centre_delta(output: &egui::FullOutput, needle: &str) -> Option<f3
         if !t.galley.text().contains(needle) {
             return None;
         }
-        let text_mid = t.pos.x + t.galley.size().x / 2.0;
+        let text_mid = t.galley.rect.translate(t.pos.to_vec2()).center().x;
         let clip_mid = (shape.clip_rect.min.x + shape.clip_rect.max.x) / 2.0;
         Some((text_mid - clip_mid).abs())
     })
