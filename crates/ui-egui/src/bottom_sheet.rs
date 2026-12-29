@@ -137,21 +137,28 @@ impl App {
     /// Writes the next artifact file or finishes the batch started by
     /// [`begin_sheet_output_run`].
     pub(crate) fn tick_sheet_output_run(&mut self, ctx: &egui::Context) {
-        let Some(run) = self.sheet.output_run.as_mut() else {
-            return;
-        };
-        if run.cancelled {
+        if matches!(
+            self.sheet.output_run.as_ref(),
+            Some(run) if run.cancelled
+        ) {
             self.message = t!("sheet.output_cancelled");
             self.sheet.output_run = None;
             return;
         }
-        if run.done >= run.total {
+        if matches!(
+            self.sheet.output_run.as_ref(),
+            Some(run) if run.done >= run.total
+        ) {
             self.sheet.output_run = None;
             return;
         }
+        let Some(run) = self.sheet.output_run.as_ref() else {
+            return;
+        };
         let index = run.done;
         let id = run.ids[index];
         let directory = run.directory.clone();
+        let total = run.total;
         let revision = self.revision;
         self.run(
             "artifact.export",
@@ -161,23 +168,23 @@ impl App {
             self.sheet.output_run = None;
             return;
         }
+        let Some(run) = self.sheet.output_run.as_mut() else {
+            return;
+        };
         run.done = index + 1;
-        if run.done >= run.total {
-            let line = t!(
-                "sheet.output_finished",
-                done = run.total,
-                directory = run.directory
-            );
-            self.sheet.output_lines.push(line);
-            if self.sheet.output_lines.len() > 20 {
-                let drop = self.sheet.output_lines.len() - 20;
-                self.sheet.output_lines.drain(0..drop);
-            }
-            self.message = t!("menu.file.generate_fabrication.done", count = run.total);
-            self.sheet.output_run = None;
-        } else {
+        if run.done < total {
             ctx.request_repaint();
+            return;
         }
+        let directory = run.directory.clone();
+        self.sheet.output_run = None;
+        let line = t!("sheet.output_finished", done = total, directory = directory);
+        self.sheet.output_lines.push(line);
+        if self.sheet.output_lines.len() > 20 {
+            let drop = self.sheet.output_lines.len() - 20;
+            self.sheet.output_lines.drain(0..drop);
+        }
+        self.message = t!("menu.file.generate_fabrication.done", count = total);
     }
 
     /// Opens the make folder in the system file manager when the host allows it.
@@ -836,10 +843,10 @@ impl App {
             ));
             let cancel = t!("sheet.output_cancel");
             let cancel_tip = t!("sheet.output_cancel.tip");
-            if ghost_button(ui, None, &cancel, &cancel_tip, Size::Normal, true).clicked() {
-                if let Some(r) = self.sheet.output_run.as_mut() {
-                    r.cancelled = true;
-                }
+            if ghost_button(ui, None, &cancel, &cancel_tip, Size::Normal, true).clicked()
+                && let Some(r) = self.sheet.output_run.as_mut()
+            {
+                r.cancelled = true;
             }
             return;
         }

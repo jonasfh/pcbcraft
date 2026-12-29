@@ -217,8 +217,9 @@ fn a_newcomer_cancels_fabrication_output_from_the_sheet() -> Result<(), String> 
         "the status line says the run stopped: {}",
         app.message
     );
+    let placement = std::path::Path::new(&dir).join("placement.txt");
     assert!(
-        !dir.join("placement.txt").exists(),
+        !placement.exists(),
         "Cancel stops before later files are written"
     );
     Ok(())
