@@ -275,6 +275,11 @@ impl Dock {
     pub(crate) fn dragged_card(&self) -> Option<&Card> {
         self.dragged.as_ref()
     }
+
+    /// World position where the current library drag began, for angle snap.
+    pub(crate) fn dragged_from(&self) -> Option<Point> {
+        self.dragged_from
+    }
 }
 
 /// A row of the visible list.

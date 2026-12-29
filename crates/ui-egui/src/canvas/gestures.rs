@@ -1133,7 +1133,7 @@ impl App {
             }),
             _ => None,
         };
-        let anchor = anchor.or(self.dock.dragged_from);
+        let anchor = anchor.or(self.dock.dragged_from());
         let Some(a) = anchor else {
             return pos;
         };

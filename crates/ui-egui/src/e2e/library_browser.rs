@@ -64,8 +64,7 @@ fn dock_drag_ghost_marks(app: &App, output: &egui::FullOutput) -> usize {
                 *n += 1;
             }
             egui::Shape::Circle(c)
-                if (solid(&c.stroke.color) == Some(tint) || solid(&c.fill) == Some(tint))
-                    && canvas.contains(c.center) =>
+                if (c.stroke.color == tint || c.fill == tint) && canvas.contains(c.center) =>
             {
                 *n += 1;
             }
@@ -93,47 +92,6 @@ fn type_in_library_search(ctx: &egui::Context, app: &mut App, words: &str) -> Re
             egui::Modifiers::NONE,
         );
     }
-    frame(ctx, app, vec![], egui::Modifiers::NONE);
-    Ok(())
-}
-
-/// Press on a card, pull it onto the drawing and let go there.
-fn drag_card_to(
-    ctx: &egui::Context,
-    app: &mut App,
-    label: &str,
-    to: egui::Pos2,
-) -> Result<(), String> {
-    let output = frame(ctx, app, vec![], egui::Modifiers::NONE);
-    let from = painted_at(&output, label).ok_or_else(|| format!("no card called {label}"))?;
-    let primary = egui::PointerButton::Primary;
-    frame(
-        ctx,
-        app,
-        vec![egui::Event::PointerMoved(from)],
-        egui::Modifiers::NONE,
-    );
-    frame(
-        ctx,
-        app,
-        vec![button(from, primary, true)],
-        egui::Modifiers::NONE,
-    );
-    for step in 1..=6 {
-        let at = from + (to - from) * (step as f32 / 6.0);
-        frame(
-            ctx,
-            app,
-            vec![egui::Event::PointerMoved(at)],
-            egui::Modifiers::NONE,
-        );
-    }
-    frame(
-        ctx,
-        app,
-        vec![egui::Event::PointerMoved(to), button(to, primary, false)],
-        egui::Modifiers::NONE,
-    );
     frame(ctx, app, vec![], egui::Modifiers::NONE);
     Ok(())
 }
@@ -480,7 +438,7 @@ fn a_newcomer_drops_a_library_part_on_a_wire_as_one_undo_step() -> Result<(), St
     );
     let before = app.project.components.len();
     let drop = screen_of(&app, on_wire);
-    drag_card_to(&ctx, &mut app, "Resistor", drop)?;
+    drag_card_to(&ctx, &mut app, "Resistor", drop, egui::Modifiers::NONE)?;
     assert_eq!(
         app.project.components.len(),
         before + 1,
