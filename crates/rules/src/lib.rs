@@ -353,8 +353,14 @@ pub(crate) fn copper(project: &Project) -> Vec<Copper> {
                     cutouts: vec![],
                 };
                 if plated {
-                    // Plating joins every copper layer, inner ones included.
-                    push_on_copper_layers(project, item, &mut result);
+                    for layer in project.copper_layers() {
+                        if !pcbcraft_doc::fill::pad_exports_on_layer(project, f, pad, layer) {
+                            continue;
+                        }
+                        let mut copy = item.clone();
+                        copy.layer = layer;
+                        result.push(copy);
+                    }
                 } else {
                     result.push(item);
                 }
@@ -6661,6 +6667,64 @@ mod tests {
         );
         Ok(())
     }
+
+    #[test]
+    fn an_unconnected_through_hole_pad_is_omitted_from_rule_copper_on_inner_layers()
+    -> Result<(), String> {
+        let mut p = six_layer_project();
+        let pad_geom = thru_hole_pad_geometry();
+        if let Some(mut c) = component_template("resistor", 2, "R1".into(), Point::new(12.0, 10.0))
+        {
+            c.pins.truncate(1);
+            for pin in &mut c.pins {
+                pin.net = Some(1);
+            }
+            c.library_footprint = Some(LibraryFootprint {
+                library: "test".into(),
+                definition: FootprintDefinition {
+                    name: "TH".into(),
+                    pads: vec![pad_geom.clone()],
+                    ..Default::default()
+                },
+            });
+            p.components.push(c);
+        }
+        let fp_id = 12;
+        p.board.footprints.push(Footprint {
+            id: fp_id,
+            component: 2,
+            position: Point::new(12.0, 10.0),
+            rotation: 0.0,
+            locked: None,
+            side: None,
+            pads: vec![Pad {
+                number: "1".into(),
+                offset: Point::default(),
+                diameter: 1.6,
+                net: Some(1),
+                castellated: None,
+                geometry: Some(pad_geom),
+            }],
+            preserved: Default::default(),
+        });
+        p.validate()?;
+        let items = copper(&p);
+        let inner = Layer::from_index(2).map_err(|e| e.to_string())?;
+        assert!(
+            !items
+                .iter()
+                .any(|c| c.id == fp_id && c.pad && c.layer == inner),
+            "rule copper should skip an unconnected inner through-hole pad"
+        );
+        assert!(
+            items
+                .iter()
+                .any(|c| c.id == fp_id && c.pad && c.layer == Layer::Front),
+            "the top end layer should still carry the pad"
+        );
+        Ok(())
+    }
+
     #[test]
     fn via_findings_report_forbidden_span_and_stacked_microvias() -> Result<(), String> {
         let mut p = six_layer_project();
