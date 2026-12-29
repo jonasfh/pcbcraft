@@ -1,23 +1,18 @@
-//! Acute copper corner check: sharp track joints and shallow rectangular pad joins.
+//! Sharp track joints and shallow rectangular pad joins for the acute angle check.
 //!
-//! Context: called once from `drc` in `lib.rs` after stub length. Flags joints
-//! where two track segments on the same net and layer meet with an internal
-//! angle below ninety degrees, which can trap etchant. Rectangular pad joins
-//! flag entries more than one degree off perpendicular to the struck edge.
+//! # Rules
+//! - Straight `Track` segments only; arc tracks are skipped here.
+//! - Endpoints within `NODE_MERGE_MM` merge; collinear joints never report.
+//! - One finding per track pair at a junction; one per track and footprint for
+//!   pad joins, naming every shallow pad. Width-only overlap and a full crossing
+//!   through a pad are not checked.
 //!
-//! Local rules:
-//! - Only straight `Track` segments; arc tracks are skipped until arc tangents
-//!   are defined here.
-//! - Endpoints closer than `NODE_MERGE_MM` are one junction.
-//! - Collinear continuation (zero turn) never reports.
-//! - One finding per unordered track pair at a junction; one per track and
-//!   footprint for pad joins, naming every shallow pad in the message.
-//! - Width-only overlap or a full crossing through a pad is not checked.
-//!
-//! Dependencies: `Track`, `Footprint` in `crates/doc/src/lib.rs`, `Point` in geom.
-use super::{inside, Finding, FindingMarkers};
+//! # Dependencies
+//! - crates/doc/src/lib.rs
+//! - crates/geom
+use super::{Finding, FindingMarkers, inside};
 use pcbcraft_doc::{Id, Pad, Project, Track};
-use pcbcraft_geom::{point_segment, Point};
+use pcbcraft_geom::{Point, point_segment};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Track ends closer than this are the same junction, in millimetres.
@@ -296,7 +291,7 @@ fn acute_rect_pad_findings(project: &Project) -> Vec<Finding> {
                         let pad_ref = footprint_pad_reference(project, footprint, pad);
                         let key = (track.id, footprint.id);
                         let entry = grouped.entry(key).or_insert_with(|| RectPadJoinAccum {
-                            net_name: project.net_name(track.net),
+                            net_name: project.net_name(track.net).to_string(),
                             track_id: track.id,
                             footprint_id: footprint.id,
                             limit,
@@ -415,9 +410,9 @@ pub(crate) fn acute_angle_findings(project: &Project) -> Vec<Finding> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::drc;
     use super::super::Finding;
-    use pcbcraft_doc::{component_template, Footprint, Id, Layer, Net, Pad, Project, Track};
+    use super::super::drc;
+    use pcbcraft_doc::{Footprint, Id, Layer, Net, Pad, Project, Track, component_template};
     use pcbcraft_geom::Point;
     use pcbcraft_library::{Drill, FootprintPad};
 
