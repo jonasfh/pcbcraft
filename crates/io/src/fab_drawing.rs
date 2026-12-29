@@ -57,8 +57,7 @@ impl<P: DrawPage + ?Sized> DrawPage for FabYDown<'_, P> {
         w: f64,
         fill: bool,
     ) -> Result<(), String> {
-        self.inner
-            .circle(self.map(center), radius, rgb, w, fill)
+        self.inner.circle(self.map(center), radius, rgb, w, fill)
     }
 
     fn text(&mut self, at: Point, size: f64, rgb: [f64; 3], value: &str) -> Result<(), String> {
@@ -148,10 +147,8 @@ pub(crate) fn fab_hpgl(p: &Project) -> Result<String, String> {
 struct OutlinePanel {
     x0: f64,
     y0: f64,
-    w: f64,
     h: f64,
     min_x: f64,
-    min_y: f64,
     max_y: f64,
     scale: f64,
 }
@@ -185,10 +182,8 @@ impl OutlinePanel {
         Self {
             x0,
             y0,
-            w,
             h,
             min_x,
-            min_y,
             max_y,
             scale,
         }
@@ -311,8 +306,7 @@ fn draw_drill_legend(page: &mut impl DrawPage, p: &Project) -> Result<(), String
     let legend_top = 54.0;
     let legend_foot = 12.0;
     page.text(Point::new(10.0, legend_top), 3.0, INK, "Drill symbols")?;
-    let rows_per_col =
-        ((legend_top - 4.0 - legend_foot) / LEGEND_ROW_H).floor() as usize;
+    let rows_per_col = ((legend_top - 4.0 - legend_foot) / LEGEND_ROW_H).floor() as usize;
     let capacity = rows_per_col.saturating_mul(LEGEND_COLS);
     if groups.len() > capacity {
         return Err("fabrication drawing does not fit on one page".into());
@@ -1159,14 +1153,12 @@ mod tests {
         let drawn_h_mm = 30.0 * scale;
         let bottom_mm = 58.0;
         let top_mm = bottom_mm + drawn_h_mm;
-        let span = svg_polyline_span_y(&svg, 4.0).ok_or(
-            "vertical dimension line beside the outline is missing",
-        )?;
+        let span = svg_polyline_span_y(&svg, 4.0)
+            .ok_or("vertical dimension line beside the outline is missing")?;
         let expected_top_svg = FAB_PAGE_H - top_mm;
         let expected_bottom_svg = FAB_PAGE_H - bottom_mm;
         assert!(
-            (span.0 - expected_bottom_svg).abs() < 0.2
-                && (span.1 - expected_top_svg).abs() < 0.2
+            (span.0 - expected_bottom_svg).abs() < 0.2 && (span.1 - expected_top_svg).abs() < 0.2
                 || (span.1 - expected_bottom_svg).abs() < 0.2
                     && (span.0 - expected_top_svg).abs() < 0.2,
             "vertical dimension spans the drawn outline height, not the 95 mm panel ({span:?} vs {expected_bottom_svg}..{expected_top_svg})"
