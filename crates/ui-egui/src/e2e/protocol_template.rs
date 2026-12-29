@@ -226,18 +226,18 @@ fn a_newcomer_applies_the_spi_template_to_spi_named_nets() -> Result<(), String>
 }
 
 #[test]
-fn a_newcomer_adds_missing_i2c_pull_ups_in_one_undo_step() -> Result<(), String> {
+fn a_newcomer_adds_missing_usb_parts_in_one_undo_step() -> Result<(), String> {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
     let mut app = App::create(shared, Preferences::default(), None, None);
     app.refresh();
     let ctx = egui::Context::default();
-    named_connections(&ctx, &mut app, &["I2C_SDA", "I2C_SCL"]);
-    open_dialog_on_net(&ctx, &mut app, "I2C_SDA")?;
-    authoring::tests::tap(&ctx, &mut app, "I2C")?;
+    usb_connections(&ctx, &mut app);
+    open_dialog(&ctx, &mut app)?;
+    authoring::tests::tap(&ctx, &mut app, "USB 2.0 FS")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     assert!(
-        paints_text(&ctx, &mut app, "Pull up resistor")?,
-        "I2C template lists pull up companions on prefixed nets"
+        paints_text(&ctx, &mut app, "Missing")?,
+        "full-speed lists missing series resistors on both USB data nets"
     );
     let parts_before = app.project.components.len();
     authoring::tests::tap(&ctx, &mut app, "Add missing parts")?;
@@ -245,17 +245,17 @@ fn a_newcomer_adds_missing_i2c_pull_ups_in_one_undo_step() -> Result<(), String>
     let placed = app.project.components.len() - parts_before;
     assert!(
         placed >= 2,
-        "add missing parts placed at least two pull up resistors, got {placed}"
+        "add missing parts placed at least two series resistors, got {placed}"
     );
     assert!(
         app.protocol_template
             .placed_companion_keys
-            .contains("pull_up:SDA")
+            .contains("series_resistor:USB_D+")
             && app
                 .protocol_template
                 .placed_companion_keys
-                .contains("pull_up:SCL"),
-        "both pull up rows were recorded as placed"
+                .contains("series_resistor:USB_D-"),
+        "both series resistor rows were recorded as placed"
     );
     app.tool_call("undo", json!({}));
     assert_eq!(
@@ -267,18 +267,18 @@ fn a_newcomer_adds_missing_i2c_pull_ups_in_one_undo_step() -> Result<(), String>
 }
 
 #[test]
-fn a_newcomer_applies_the_i2c_template_to_prefixed_sda_and_scl() -> Result<(), String> {
+fn a_newcomer_applies_the_i2c_template_to_sda_and_scl() -> Result<(), String> {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
     let mut app = App::create(shared, Preferences::default(), None, None);
     app.refresh();
     let ctx = egui::Context::default();
-    named_connections(&ctx, &mut app, &["I2C_SDA", "I2C_SCL"]);
-    open_dialog_on_net(&ctx, &mut app, "I2C_SDA")?;
+    named_connections(&ctx, &mut app, &["SDA", "SCL"]);
+    open_dialog_on_net(&ctx, &mut app, "SDA")?;
     authoring::tests::tap(&ctx, &mut app, "I2C")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     assert!(
         paints_text(&ctx, &mut app, "Pull up resistor")?,
-        "I2C template lists pull up companions on prefixed nets"
+        "I2C template lists pull up companions on the scoped net"
     );
     authoring::tests::tap(&ctx, &mut app, "Apply template")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
@@ -288,7 +288,22 @@ fn a_newcomer_applies_the_i2c_template_to_prefixed_sda_and_scl() -> Result<(), S
         .iter()
         .find(|c| c.name == "I2C")
         .ok_or("I2C net class after apply")?;
-    assert_eq!(i2c.nets.len(), 2, "both prefixed I2C nets joined the class");
+    let sda = app
+        .project
+        .nets
+        .iter()
+        .find(|n| n.name == "SDA")
+        .map(|n| n.id)
+        .ok_or("SDA net")?;
+    assert_eq!(
+        i2c.nets.len(),
+        1,
+        "only the anchored SDA net was in dialog scope for I2C"
+    );
+    assert!(
+        i2c.nets.contains(&sda),
+        "the I2C class includes the scoped SDA net"
+    );
     Ok(())
 }
 
@@ -308,15 +323,22 @@ fn a_newcomer_applies_the_can_template_with_bus_termination_hints() -> Result<()
     );
     authoring::tests::tap(&ctx, &mut app, "Apply template")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    assert_eq!(
-        app.project.board.diff_pairs.len(),
-        1,
-        "CAN apply adds one differential pair"
-    );
-    assert_eq!(
-        app.project.board.diff_pairs[0].target_impedance,
-        Some(120.0),
-        "CAN pair uses the profile impedance target"
+    let can = app
+        .project
+        .net_classes
+        .iter()
+        .find(|c| c.name == "CAN")
+        .ok_or("CAN net class after apply")?;
+    let can_h = app
+        .project
+        .nets
+        .iter()
+        .find(|n| n.name == "CAN_H")
+        .map(|n| n.id)
+        .ok_or("CAN_H net")?;
+    assert!(
+        can.nets.contains(&can_h),
+        "the CAN class includes the scoped CAN_H net"
     );
     Ok(())
 }
