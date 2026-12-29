@@ -17990,6 +17990,9 @@ fn run_command_part_9(
                 .iter()
                 .position(|o| o.id == a.id)
                 .ok_or_else(missing)?;
+            if p.is_locked(a.id) {
+                return Err(Error::Invalid("the object is locked".into()));
+            }
             let sheet = a.sheet.unwrap_or_else(|| p.ports[index].sheet);
             if sheet != 0 && !p.sheets.iter().any(|s| s.id == sheet) {
                 return Err(Error::Invalid("the page does not exist".into()));
@@ -31183,6 +31186,31 @@ mod tests {
         Ok(())
     }
     #[test]
+    fn schematic_move_port_refuses_a_locked_port() -> Result<(), Error> {
+        let mut s = Session::default();
+        let net = s.execute("net.create", json!({"name":"CLK"}), None)?["result"]["id"]
+            .as_u64()
+            .ok_or_else(missing)?;
+        let port = s.execute(
+            "schematic.place_port",
+            json!({"name":"CLK","net":net,"sheet":0,"position":[20.0,15.0]}),
+            None,
+        )?["result"]["id"]
+            .as_u64()
+            .ok_or_else(missing)?;
+        s.execute("object.set_locked", json!({"id":port,"locked":true}), None)?;
+        assert!(
+            s.execute(
+                "schematic.move_port",
+                json!({"id":port,"position":[21.0,15.0]}),
+                None
+            )
+            .is_err(),
+            "schematic.move_port refuses a locked port"
+        );
+        Ok(())
+    }
+    #[test]
     fn graphic_group_still_round_trips_after_object_group_added() -> Result<(), Error> {
         let (mut s, fp, track, _) = group_fixture()?;
         s.execute("object.group", json!({"members":[fp,track]}), None)?;
@@ -33836,6 +33864,45 @@ mod tests {
         assert!(
             findings.iter().any(|f| f["code"] == "lib_pad_overlap"),
             "overlap fixture must report lib_pad_overlap: {findings:?}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn the_footprint_check_command_reports_clockwise_pins() -> Result<(), Error> {
+        let mut s = Session::default();
+        let params = pcbcraft_library::LandPatternParams {
+            name: "MirrorSoic".into(),
+            pitch: 1.27,
+            pin_count: 8,
+            body_length: 4.9,
+            body_width: 3.9,
+            ..Default::default()
+        };
+        let mut definition = pcbcraft_library::generate_footprint(
+            "soic",
+            pcbcraft_library::LandPatternDensity::Nominal,
+            &params,
+        )
+        .map_err(Error::Invalid)?;
+        for pad in &mut definition.pads {
+            pad.position.x = -pad.position.x;
+        }
+        definition.name = "MirrorSoic".into();
+        let out = s.execute(
+            "library.footprint.check",
+            json!({"definition": definition}),
+            None,
+        )?;
+        let findings = out["result"]["findings"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        assert!(
+            findings
+                .iter()
+                .any(|f| f["code"] == "lib_pin_order_clockwise"),
+            "mirrored SOIC must report clockwise numbering: {findings:?}"
         );
         Ok(())
     }
