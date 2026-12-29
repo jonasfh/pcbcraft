@@ -4301,6 +4301,24 @@ pub(super) fn run(
 
 const MAX_PLACED_PART_PARAMETERS: usize = 32;
 
+fn merge_placed_part_sidecar_fields(
+    existing: &mut Vec<pcbcraft_library::PartSidecarField>,
+    incoming: &[pcbcraft_library::PartSidecarField],
+) -> Result<(), Error> {
+    for field in incoming {
+        if let Some(slot) = existing.iter_mut().find(|f| f.key == field.key) {
+            slot.value.clone_from(&field.value);
+        } else if existing.len() >= MAX_PLACED_PART_PARAMETERS {
+            return Err(Error::Invalid(
+                "part sidecar supports at most 32 fields".into(),
+            ));
+        } else {
+            existing.push(field.clone());
+        }
+    }
+    Ok(())
+}
+
 fn validate_placed_part_parameters(
     parameters: &std::collections::BTreeMap<String, String>,
 ) -> Result<(), Error> {
@@ -4364,13 +4382,14 @@ fn store_placed_part_parameters(
         .iter_mut()
         .find(|part| part.symbol == symbol_name)
     {
-        existing.fields = sidecar.fields.clone();
+        merge_placed_part_sidecar_fields(&mut existing.fields, &sidecar.fields)?;
         if let Some(value) = value.filter(|v| !v.is_empty()) {
             existing.value = value.to_owned();
         }
         if !footprint_name.is_empty() {
             existing.footprint = footprint_name.to_owned();
         }
+        existing.validate().map_err(Error::Invalid)?;
     } else {
         p.library.part_sidecars.push(sidecar);
         p.library

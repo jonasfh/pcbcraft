@@ -280,12 +280,12 @@ mod tests {
     fn sub_micro_ohm_differences_still_get_distinct_catalog_names() -> Result<(), String> {
         let pinout = isolated_pinouts()[0];
         let base = NetworkRatings {
-            resistance_ohms: 1.000_000_5,
+            resistance_ohms: 1.000_000_1,
             tolerance_pct: 5,
             power_w: 0.125,
         };
         let other = NetworkRatings {
-            resistance_ohms: 1.000_000_4,
+            resistance_ohms: 1.000_000_2,
             ..base
         };
         let a = generate_isolated_network(pinout, &base)?;
