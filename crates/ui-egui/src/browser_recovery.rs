@@ -211,7 +211,7 @@ mod tests {
             json!({"kind":"resistor","position":{"x":40,"y":50}}),
         );
         eframe::App::save(&mut app, storage);
-        Ok(browser_app_matching_recovery(storage)?)
+        browser_app_matching_recovery(storage)
     }
 
     #[test]
