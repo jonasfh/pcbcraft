@@ -5,8 +5,9 @@
 //! # Rules
 //! - Decks refuse `.control`, shell lines and includes outside `fixtures/models/`.
 //! - `deck_sha256` and `numbers_sha256` in each golden must match the files on disk.
-//! - Tight compares use the engine with tight tolerances; transients on R, L and C
-//!   also run through the `Simulator` adapter at default options.
+//! - Engine compares use the reference simulator profile (`compat=spice3`);
+//!   transients on R, L and C also run through the `Simulator` adapter at default
+//!   options.
 
 use dune_core::{Circuit, Options};
 use dune_netlist::deck::IncludeLoader;
@@ -71,13 +72,23 @@ fn sha256_hex(bytes: &[u8]) -> String {
     digest.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-fn tight_options() -> Options {
+/// Options aligned with release 47 of the reference batch simulator
+/// (`compat=spice3`, trapezoidal transient, effective ITL4 100).
+fn reference_options_tight() -> Options {
     Options {
         reltol: 1e-6,
         vntol: 1e-9,
         abstol: 1e-15,
         chgtol: 1e-17,
-        ..Options::default()
+        itl4: 100,
+        ..Options::spice3()
+    }
+}
+
+fn reference_options_default() -> Options {
+    Options {
+        itl4: 100,
+        ..Options::spice3()
     }
 }
 
@@ -524,8 +535,8 @@ macro_rules! op_case {
         fn $name() -> Result<(), String> {
             let g = load_golden($case)?;
             let circuit = load_circuit($case)?;
-            let tight = tight_options();
-            let loose = Options::default();
+            let tight = reference_options_tight();
+            let loose = reference_options_default();
             $(
                 let want = field_f64(&g, &format!("node.{}", $node))?;
                 tol_junction_tight(op_volt(&circuit, &tight, $node)?, want)?;
@@ -593,7 +604,7 @@ fn tran_case(case: &str, adapter: Option<fn() -> Result<Netlist, String>>) -> Re
         .map(String::as_str)
         .unwrap_or("linear");
     let circuit = load_circuit_tran(case)?;
-    let got_tight = tran_volt(&circuit, &tight_options(), node, step, end, at)?;
+    let got_tight = tran_volt(&circuit, &reference_options_tight(), node, step, end, at)?;
     if curve == "linear" {
         tol_linear_tran_tight(got_tight, want, swing)?;
     } else {
