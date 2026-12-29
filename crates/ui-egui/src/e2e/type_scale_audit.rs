@@ -17,7 +17,7 @@ fn sample_app(tab: Option<&str>) -> App {
     app
 }
 
-fn point_sizes(output: &egui::FullOutput, canvas: egui::Rect) -> HashSet<f32> {
+fn point_sizes(output: &egui::FullOutput, canvas: egui::Rect) -> HashSet<u32> {
     let mut out = HashSet::new();
     for shape in &output.shapes {
         let egui::Shape::Text(text) = &shape.shape else {
@@ -27,7 +27,7 @@ fn point_sizes(output: &egui::FullOutput, canvas: egui::Rect) -> HashSet<f32> {
             continue;
         }
         for section in &text.galley.job.sections {
-            out.insert(section.format.font_id.size);
+            out.insert(section.format.font_id.size.to_bits());
         }
     }
     out
@@ -58,7 +58,8 @@ fn screenshot_audit_uses_only_the_five_sizes() -> Result<(), String> {
         listed_walk_controls(&ctx, &mut app, name);
         let canvas = app.canvas_rect;
         let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-        for size in point_sizes(&output, canvas) {
+        for bits in point_sizes(&output, canvas) {
+            let size = f32::from_bits(bits);
             if !ALLOWED.contains(&size) {
                 problems.push(format!("{name}: unexpected font size {size}"));
             }
