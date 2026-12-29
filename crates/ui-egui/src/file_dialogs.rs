@@ -748,8 +748,7 @@ impl App {
                         .show(ui, |ui| {
                             ui.vertical(columns);
                         })
-                        .response
-                        .rect
+                        .inner_rect
                 } else {
                     ui.horizontal_top(columns).response.rect
                 };
