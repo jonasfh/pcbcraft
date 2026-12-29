@@ -1961,6 +1961,20 @@ pub fn commands() -> Vec<CommandSpec> {
             ),
         ),
         (
+            "board.layer_connection.set",
+            "Set how the two board sides connect at vias: plated holes, hollow rivets or soldered wire",
+            schema(
+                json!({
+                    "method":{"type":"string","enum":["plated","rivet","soldered_wire"]},
+                    "via_rivet":{"type":["string","null"]},
+                    "rivet_clearance_mm":{"type":["number","null"]},
+                    "rivet_flare_mm":{"type":["number","null"]},
+                    "rivet":{"type":"array"}
+                }),
+                &[],
+            ),
+        ),
+        (
             "track.move",
             "Translate an existing copper segment by a delta; both ends move together",
             schema(
@@ -12897,6 +12911,7 @@ fn run_command(
         | "track.set_end"
         | "track.drag"
         | "board.set_via_covering_default"
+        | "board.layer_connection.set"
         | "via.set_size"
         | "text.place"
         | "text.move"
@@ -25906,6 +25921,13 @@ fn run_command_part_23(
             let a: ViaCoveringDefaultParams = parse(params)?;
             p.board.via_covering_default = a.covering;
             Ok(json!({"covering":p.board.via_covering_default}))
+        }
+        "board.layer_connection.set" => {
+            let next: pcbcraft_doc::LayerConnection = parse(params)?;
+            next.validate().map_err(Error::Invalid)?;
+            p.board.layer_connection = next;
+            Ok(serde_json::to_value(&p.board.layer_connection)
+                .map_err(|e| Error::Invalid(e.to_string()))?)
         }
         "via.set_size" => {
             let a: ViaSizeParams = parse(params)?;
@@ -49208,9 +49230,22 @@ mod tests {
     }
 
     #[test]
-    fn a_rivet_laser_on_the_design_sizes_new_vias() -> Result<(), Error> {
+    fn board_rivet_rules_size_new_vias_without_a_laser_profile() -> Result<(), Error> {
         let mut s = Session::sample()?;
-        s.execute("machine.add", json!({"preset":"commarker-b6-mopa"}), None)?;
+        s.execute(
+            "board.layer_connection.set",
+            json!({
+                "method": "rivet",
+                "via_rivet": "M0.9x2.5",
+                "rivet": [{
+                    "name": "M0.9x2.5",
+                    "barrel_mm": 0.9,
+                    "length_mm": 2.5,
+                    "pad_mm": 1.8
+                }]
+            }),
+            None,
+        )?;
         let net = s.project.nets.first().map(|n| n.id).ok_or_else(missing)?;
         s.execute(
             "via.place",
@@ -49219,6 +49254,58 @@ mod tests {
         )?;
         let via = s.project.board.vias.last().ok_or_else(missing)?;
         assert_eq!((via.diameter, via.drill), (1.8, 0.95));
+        Ok(())
+    }
+
+    #[test]
+    fn adding_a_laser_profile_does_not_resize_new_vias() -> Result<(), Error> {
+        let mut s = Session::sample()?;
+        s.execute(
+            "board.layer_connection.set",
+            json!({
+                "method": "rivet",
+                "via_rivet": "M0.9x2.5",
+                "rivet": [{
+                    "name": "M0.9x2.5",
+                    "barrel_mm": 0.9,
+                    "length_mm": 2.5,
+                    "pad_mm": 1.8
+                }]
+            }),
+            None,
+        )?;
+        s.execute("machine.add", json!({"preset":"commarker-b6-mopa"}), None)?;
+        let net = s.project.nets.first().map(|n| n.id).ok_or_else(missing)?;
+        s.execute(
+            "via.place",
+            json!({"net": net, "position": {"x": 6.0, "y": 6.0}}),
+            None,
+        )?;
+        let via = s.project.board.vias.last().ok_or_else(missing)?;
+        assert_eq!((via.diameter, via.drill), (1.8, 0.95));
+        Ok(())
+    }
+
+    #[test]
+    fn laser_rivets_on_an_old_file_move_to_board_rules_on_load() -> Result<(), Error> {
+        let mut s = Session::sample()?;
+        let mut profile =
+            pcbcraft_io::builtin_machine_profile("commarker-b6-mopa").map_err(Error::Invalid)?;
+        profile.laser.via_rivet = Some("M0.9x2.5".into());
+        profile.laser.rivet = vec![pcbcraft_doc::ViaRivet {
+            name: "M0.9x2.5".into(),
+            barrel_mm: 0.9,
+            length_mm: 2.5,
+            head_mm: None,
+            pad_mm: Some(1.8),
+        }];
+        s.project.machine_profiles.push(profile);
+        let text = serde_json::to_string(&s.project).map_err(|e| Error::Invalid(e.to_string()))?;
+        let mut back: pcbcraft_doc::Project =
+            serde_json::from_str(&text).map_err(|e| Error::Invalid(e.to_string()))?;
+        pcbcraft_io::migrate_loaded_project(&mut back).map_err(Error::Invalid)?;
+        assert_eq!(back.rivet_via_size(), Some((1.8, 0.95)));
+        assert!(back.machine_profiles[0].laser.via_rivet.is_none());
         Ok(())
     }
 
