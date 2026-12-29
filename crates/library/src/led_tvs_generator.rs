@@ -309,29 +309,37 @@ struct TvsLand {
 
 fn tvs_land(package: &str) -> Result<TvsLand, String> {
     match package {
-        // JEDEC MO-236AA (SOD-323) land: 2.1 mm pad pitch, 0.8 mm × 0.7 mm pads.
+        // Nexperia SOD323 package information, 27 May 2022, Fig. 2 sod323_fr reflow footprint.
+        // Body D/E nominal 1.7 mm x 1.25 mm; Cu pads 0.6 mm x 0.5 mm; land pitch 2.1 mm.
+        // https://assets.nexperia.com/documents/package-information/SOD323.pdf
         "SOD-323" => Ok(TvsLand {
             body_length: 1.7,
             body_width: 1.25,
             pad_pitch: 2.1,
-            pad_length: 0.8,
-            pad_width: 0.7,
+            pad_length: 0.6,
+            pad_width: 0.5,
         }),
-        // JEDEC DO-219AA (SOD-123) outline: 2.7 mm body, 3.2 mm pad pitch.
+        // Nexperia SOD123 package information, 27 May 2022, Fig. 2 sod123_fr reflow footprint.
+        // Body length D 2.55 to 2.80 mm (midpoint 2.675); width E 1.5 to 1.7 mm; e pitch 3.27 mm;
+        // Cu pads 0.81 mm x 1.12 mm.
+        // https://assets.nexperia.com/documents/package-information/SOD123.pdf
         "SOD-123" => Ok(TvsLand {
-            body_length: 2.7,
+            body_length: 2.675,
             body_width: 1.6,
-            pad_pitch: 3.2,
-            pad_length: 1.1,
-            pad_width: 0.9,
+            pad_pitch: 3.27,
+            pad_length: 0.81,
+            pad_width: 1.12,
         }),
-        // JEDEC DO-214AC (SMA): 4.3 mm molded body length; 4.6 mm pad pitch on the tab land.
+        // Diodes Incorporated DO-214AC package file, 2019-10-14, outline and suggested pad layout.
+        // Body length E 3.99 to 4.75 mm (midpoint 4.37); width D 2.40 to 2.83 mm (midpoint 2.615);
+        // pads G gap 1.6 mm, X 2.0 mm along axis, Y 2.1 mm across; pitch G + X = 3.6 mm.
+        // https://www.diodes.com/assets/Package-Files/DO-214AC.pdf
         "SMA" => Ok(TvsLand {
-            body_length: 4.3,
-            body_width: 2.6,
-            pad_pitch: 4.6,
+            body_length: 4.37,
+            body_width: 2.615,
+            pad_pitch: 3.6,
             pad_length: 2.0,
-            pad_width: 2.2,
+            pad_width: 2.1,
         }),
         _ => Err(format!("unknown TVS package {package}")),
     }
@@ -753,8 +761,8 @@ mod tests {
 
     #[test]
     fn sma_tvs_fab_outline_uses_cited_body_length_not_lead_span() -> Result<(), String> {
-        // JEDEC DO-214AC (SMA) outline dimension A: 4.3 mm molded body (not 5.2 mm lead tip span).
-        const CITED_SMA_BODY_MM: f64 = 4.3;
+        // Diodes Inc. DO-214AC package file (2019-10-14): outline E midpoint 4.37 mm body length.
+        const CITED_SMA_BODY_MM: f64 = 4.37;
         let part = generate_tvs(5.0, TvsTopology::OneWay, "SMA", POLAR_PINOUTS[0].id)?;
         let half = footprint_fab_half_length(&part.footprint)?;
         let expected = CITED_SMA_BODY_MM / 2.0;
@@ -768,17 +776,24 @@ mod tests {
 
     #[test]
     fn each_tvs_package_uses_its_named_land_pattern() -> Result<(), String> {
-        // Independent mm literals from JEDEC reflow lands (not from `tvs_land`).
-        // SOD-323 / MO-236AA: 2.1 mm terminal span, 0.8 × 0.7 mm pads.
-        // SOD-123 / DO-219AA: 3.2 mm pad pitch, 1.1 × 0.9 mm pads.
-        // SMA / DO-214AC: 4.6 mm pad pitch, 2.0 × 2.2 mm tab pads.
-        const EXPECTED: [(&str, f64, f64, f64); 3] = [
-            ("SOD-323", 1.05, 0.8, 0.7),
-            ("SOD-123", 1.6, 1.1, 0.9),
-            ("SMA", 2.3, 2.0, 2.2),
+        // Independent literals typed from the same datasheets as `tvs_land` (not read from it).
+        // SOD-323: Nexperia SOD323 Fig. 2 sod323_fr, land pitch 2.1 mm, pads 0.6 x 0.5 mm, D nom 1.7 mm.
+        // SOD-123: Nexperia SOD123 Fig. 2 sod123_fr, e 3.27 mm pitch, pads 0.81 x 1.12 mm, D midpoint 2.675 mm.
+        // SMA: Diodes DO-214AC suggested layout, pitch 1.6 + 2.0 = 3.6 mm (G + X), pads 2.0 x 2.1 mm,
+        // body E midpoint 4.37 mm.
+        const EXPECTED: [(&str, f64, f64, f64, f64); 3] = [
+            ("SOD-323", 1.05, 0.6, 0.5, 0.85),
+            ("SOD-123", 1.635, 0.81, 1.12, 1.3375),
+            ("SMA", 1.8, 2.0, 2.1, 2.185),
         ];
-        for (package, half, pad_l, pad_w) in EXPECTED {
+        for (package, half, pad_l, pad_w, fab_half) in EXPECTED {
             let part = generate_tvs(5.0, TvsTopology::OneWay, package, POLAR_PINOUTS[0].id)?;
+            let outline_half = footprint_fab_half_length(&part.footprint)?;
+            if (outline_half - fab_half).abs() > 1e-6 {
+                return Err(format!(
+                    "{package} fab half length {outline_half} expected {fab_half}"
+                ));
+            }
             for (number, expected_x) in [("1", -half), ("2", half)] {
                 let pad = part
                     .footprint
