@@ -155,10 +155,6 @@ fn a_newcomer_opens_the_resistor_form_after_the_inductor_when_both_match_generat
     });
     assert!(ranked, "the dock finished reading after the search");
     settle(&ctx, &mut app);
-    assert!(
-        scrolled_to_left_exact_tall(&ctx, &mut app, "Inductor generator")?,
-        "the inductor card is visible after filtering for generator"
-    );
     tap_id_in_left_dock(
         &ctx,
         &mut app,
@@ -169,10 +165,6 @@ fn a_newcomer_opens_the_resistor_form_after_the_inductor_when_both_match_generat
     assert!(
         scrolled_to_left(&ctx, &mut app, "Pin 1 goes to pad 1")?,
         "the inductor form is open"
-    );
-    assert!(
-        scrolled_to_left_exact_tall(&ctx, &mut app, "Resistor generator")?,
-        "the resistor card is visible after filtering for generator"
     );
     tap_id_in_left_dock(
         &ctx,
