@@ -3147,8 +3147,13 @@ pub fn commands() -> Vec<CommandSpec> {
             schema(json!({"id":{"type":"integer","minimum":1}}), &[]),
         ),
         (
+            "bring_up.preview",
+            "Bring-up probe coverage findings for nets without a qualifying pad; changes nothing in the project",
+            schema(json!({}), &[]),
+        ),
+        (
             "cam.isolation",
-            "Generate isolation milling G-code for one copper side without editing the project; returns named file bodies and a time estimate",
+            "Generate isolation milling G-code for one copper side without editing the project; returns named file bodies, a time estimate and toolpath gap findings",
             schema(
                 json!({
                     "side":{"type":"string","enum":["top","bottom"]},
@@ -3163,7 +3168,7 @@ pub fn commands() -> Vec<CommandSpec> {
         ),
         (
             "cam.isolation_paths",
-            "Preview isolation toolpaths for one copper side without editing the project; returns linearised paths in board space and the same time estimate as cam.isolation",
+            "Preview isolation toolpaths for one copper side without editing the project; returns linearised paths in board space, the same time estimate as cam.isolation and toolpath gap findings",
             schema(
                 json!({
                     "side":{"type":"string","enum":["top","bottom"]},
@@ -12140,8 +12145,15 @@ pub(crate) fn cam_isolation_command(command: &str) -> bool {
     command == "cam.isolation" || command == "cam.isolation_paths"
 }
 
+fn bring_up_preview(p: &Project) -> Result<Value, String> {
+    p.validate()?;
+    let findings = pcbcraft_rules::testpoint::coverage_findings(p);
+    Ok(json!({"findings": findings}))
+}
+
 fn run_read_only(p: &Project, command: &str, params: &Value) -> Result<Value, Error> {
     match command {
+        "bring_up.preview" => bring_up_preview(p).map_err(Error::Invalid),
         "cam.isolation" => cam_isolation(p, params).map_err(Error::Invalid),
         "cam.isolation_paths" => cam_isolation_paths(p, params).map_err(Error::Invalid),
         "sim.dc" => sim::run_read(p, params),
@@ -12299,6 +12311,7 @@ fn cam_isolation(p: &Project, params: &Value) -> Result<Value, String> {
         mirror_axis,
         alignment_holes,
     };
+    let findings = toolpath_gap_findings(p, &opts)?;
     let out = pcbcraft_io::isolation_gcode(p, &opts, &pcbcraft_io::CncProfile::default())?;
     let files: Vec<Value> = out
         .files
@@ -12309,6 +12322,7 @@ fn cam_isolation(p: &Project, params: &Value) -> Result<Value, String> {
         "files":files,
         "estimate_s":out.estimate_s,
         "alignment":out.alignment,
+        "findings": findings,
     }))
 }
 
@@ -12401,6 +12415,7 @@ fn run_command(
         || layout::handles(command)
         || command == "sim.dc"
         || command == "sim.tran"
+        || command == "bring_up.preview"
         || probe::handles_read(command)
         || scope_cmd::handles_read(command)
         || publication::handles(command)
@@ -44277,6 +44292,39 @@ mod tests {
     }
 
     #[test]
+    fn bring_up_preview_lists_coverage_findings() -> Result<(), Error> {
+        let mut s = Session::default();
+        s.project.parameters.insert(
+            "probe_min_pad_mm".into(),
+            pcbcraft_doc::Parameter {
+                value: 0.8,
+                note: String::new(),
+            },
+        );
+        s.project.nets.push(pcbcraft_doc::Net {
+            id: 2,
+            name: "SIG".into(),
+            ..Default::default()
+        });
+        s.execute(
+            "track.add",
+            json!({"net":2,"start":[1.0,1.0],"end":[5.0,1.0],"width":0.3,"layer":"F.Cu"}),
+            None,
+        )?;
+        let out = s.execute("bring_up.preview", json!({}), None)?;
+        let findings = out["result"]["findings"]
+            .as_array()
+            .ok_or_else(|| Error::Invalid("expected findings".into()))?;
+        assert!(
+            findings
+                .iter()
+                .any(|f| { f.get("code").and_then(Value::as_str) == Some("testpoint_coverage") }),
+            "{findings:?}"
+        );
+        Ok(())
+    }
+
+    #[test]
     fn uv_print_artifact_refuses_oversize_board() -> Result<(), Error> {
         let mut s = Session::sample()?;
         s.project.board.width = 400.0;
@@ -50453,6 +50501,10 @@ mod tests {
             out["result"]["estimate_s"]
                 .as_f64()
                 .is_some_and(|v| v > 0.0)
+        );
+        assert!(
+            out["result"]["findings"].is_array(),
+            "isolation returns toolpath gap findings"
         );
         Ok(())
     }
