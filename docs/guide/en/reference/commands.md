@@ -9,6 +9,10 @@ The commands the engine accepts. The command line and the assistant server use t
 
 | Command | What it does | Parameters |
 | --- | --- | --- |
+| `assumption.add` | Record an assumed value or choice on a component field or project-library part with source text and optional document page; replaces any record for the same object and field | `field`, `object`, `page` (optional), `source`, `value` |
+| `assumption.list` | List assumption records with computed verified or unverified state from the live field values |  |
+| `assumption.remove` | Remove one assumption record; refused for the agent actor | `field`, `object` |
+| `assumption.verify` | Mark the current field value as verified by the app person with an optional note; refused for the agent actor | `field`, `note` (optional), `object` |
 | `align.distribute` | Align or evenly distribute components or board footprints along an axis, named by id or selected by reference/value/kind filter | `filter` (optional), `ids` (optional), `mode` |
 | `artifact.add` | Record a regenerable fabrication output with a known kind, relative path under the make folder, optional layer list and settings | `job` (optional), `kind`, `layers` (optional), `machine` (optional), `name`, `path`, `settings` (optional) |
 | `artifact.export` | Generate one recorded output and write it under a directory, recording revision and content hash in the same undo step | `directory`, `id` |
@@ -41,7 +45,7 @@ The commands the engine accepts. The command line and the assistant server use t
 | `board.enclosure.import` | Attach a SolidCraft enclosure or assembly for the 3D view from a file on disk; it never enters fabrication output | `path` |
 | `board.enclosure.set_transform` | Move, rotate or scale a foreign enclosure in one undo step; offset and rotate are millimetres and degrees | `offset` (optional), `rotate` (optional), `scale` (optional) |
 | `board.enclosure.set_view` | Show or hide the enclosure layer in 3D and set its opacity from 0 to 1 | `opacity` (optional), `visible` (optional) |
-| `board.fab_limits.set` | Set fabrication minimums recorded on the board without changing copper clearance | `courtyard_excess` (optional), `edge_routed` (optional), `edge_vscore` (optional), `hole_to_copper_npth` (optional), `hole_to_copper_pth` (optional), `hole_to_copper_via` (optional), `hole_to_hole_pad` (optional), `hole_to_hole_via` (optional), `mask_dam` (optional), `max_aspect_ratio` (optional), `min_drill` (optional), `min_npth` (optional), `min_ring_pth` (optional), `min_ring_via` (optional), `min_space` (optional), `min_track` (optional), `plating_allowance` (optional), `preset` (optional), `retrieved` (optional), `silk_line` (optional), `silk_text_height` (optional), `silk_to_pad` (optional), `source_url` (optional) |
+| `board.fab_limits.set` | Set fabrication minimums recorded on the board without changing copper clearance | `courtyard_excess` (optional), `edge_routed` (optional), `edge_vscore` (optional), `hole_to_copper_npth` (optional), `hole_to_copper_pth` (optional), `hole_to_copper_via` (optional), `hole_to_hole_pad` (optional), `hole_to_hole_via` (optional), `mask_dam` (optional), `max_aspect_ratio` (optional), `min_drill` (optional), `min_npth` (optional), `min_ring_pth` (optional), `min_ring_via` (optional), `min_space` (optional), `min_track` (optional), `mounting_hardware_position_tolerance` (optional), `plating_allowance` (optional), `preset` (optional), `retrieved` (optional), `silk_line` (optional), `silk_text_height` (optional), `silk_to_pad` (optional), `source_url` (optional) |
 | `board.fiducial_move` | Move a fiducial mark to a new position | `id`, `position` |
 | `board.fiducial_place` | Place an optical assembly mark: a bare copper disc the pick-and-place camera locates the board by, on either copper layer | `diameter`, `layer` (optional), `position` |
 | `board.fiducial_remove` | Remove a fiducial mark | `id` |
@@ -49,8 +53,10 @@ The commands the engine accepts. The command line and the assistant server use t
 | `board.hole_move` | Move a drilled unplated hole to a new position; its diameter is kept | `id`, `position` |
 | `board.hole_place` | Drill an unplated through hole at a position: mounting or clearance drills carry no copper and belong to no net | `diameter`, `position` |
 | `board.hole_set_size` | Resize the drill of an unplated hole in millimetres; for a slot this is its width | `diameter`, `id` |
+| `board.hole_set_hardware` | Record screw head, washer or standoff diameters on a mounting hole in millimetres | `id`, `screw_head_diameter` (optional), `standoff_diameter` (optional), `washer_diameter` (optional) |
 | `board.layer_add` | Add a layer the designer draws for their own machines: a named cut line, perforation, silk screen, solder mask or reference layer that a laser, mill or UV printer follows beside the copper | `dot_pitch` (optional), `dot_size` (optional), `kind` (optional), `name` |
 | `board.layer_circle_add` | Draw a circle outline on a drawn layer | `layer`, `radius`, `x`, `y` |
+| `board.layer_connection.set` | Set how the two board sides connect at vias: plated holes, hollow rivets or soldered wire | `method` (optional), `rivet` (optional), `rivet_clearance_mm` (optional), `rivet_flare_mm` (optional), `via_rivet` (optional) |
 | `board.layer_delete` | Delete a drawn layer and every figure on it | `layer` |
 | `board.layer_dotted_set` | Draw a drawn layer as evenly spaced dots, the look of a perforation a board snaps along, or as a solid line again | `layer`, `on` |
 | `board.layer_kind_set` | Change what a drawn layer tells a machine to do: cut, perforation, silk, mask, engrave, fabrication or other | `kind`, `layer` |
@@ -82,7 +88,7 @@ The commands the engine accepts. The command line and the assistant server use t
 | `board.repeat_layout` | Copy footprint placement and instance-local copper from one sheet instance onto others relative to an anchor reference on the template page | `anchor_reference`, `source_instance`, `targets` |
 | `board.reset_drill_origin` | Return the drill origin to the board's lower-left corner |  |
 | `board.resize` | Replace the shape with a rectangle of this size. A template to start from, not the definition of the board. | `height`, `width` |
-| `board.rules.set` | Set the board default copper clearance and recorded fabrication minimums in millimetres | `clearance` (optional), `courtyard_excess` (optional), `edge_routed` (optional), `edge_vscore` (optional), `hole_to_copper_npth` (optional), `hole_to_copper_pth` (optional), `hole_to_copper_via` (optional), `hole_to_hole_pad` (optional), `hole_to_hole_via` (optional), `mask_dam` (optional), `max_aspect_ratio` (optional), `min_drill` (optional), `min_npth` (optional), `min_ring_pth` (optional), `min_ring_via` (optional), `min_space` (optional), `min_track` (optional), `plating_allowance` (optional), `preset` (optional), `retrieved` (optional), `silk_line` (optional), `silk_text_height` (optional), `silk_to_pad` (optional), `source_url` (optional) |
+| `board.rules.set` | Set the board default copper clearance and recorded fabrication minimums in millimetres | `clearance` (optional), `courtyard_excess` (optional), `edge_routed` (optional), `edge_vscore` (optional), `hole_to_copper_npth` (optional), `hole_to_copper_pth` (optional), `hole_to_copper_via` (optional), `hole_to_hole_pad` (optional), `hole_to_hole_via` (optional), `mask_dam` (optional), `max_aspect_ratio` (optional), `min_drill` (optional), `min_npth` (optional), `min_ring_pth` (optional), `min_ring_via` (optional), `min_space` (optional), `min_track` (optional), `mounting_hardware_position_tolerance` (optional), `plating_allowance` (optional), `preset` (optional), `retrieved` (optional), `silk_line` (optional), `silk_text_height` (optional), `silk_to_pad` (optional), `source_url` (optional) |
 | `board.select_connected` | Select the copper connected to a track or via: follow shared track ends, vias and pads of the same net across layers, and return the track and via ids plus the pads reached, capped at 512 ids | `id` |
 | `board.select_net` | Select every track and via of one net, returned as ids capped at 512 | `net` |
 | `board.set_conformal_coat_keepout` | Point conformal coating keep-out export at one drawn layer and record the Gerber plot name, assembly side and image polarity | `layer`, `plot_name`, `polarity`, `side` |
@@ -472,7 +478,9 @@ The commands the engine accepts. The command line and the assistant server use t
 | `rules.preset_apply` | Apply a named fabrication capability preset to the board rules in one undo step | `name` |
 | `rules.preset_list` | List the built-in fabrication capability presets |  |
 | `rules.profile_apply` | Apply a built-in profile by id or a profile TOML file from disk; optional dry run returns the plan without changing the design | `dry_run` (optional), `id` (optional), `limits` (optional), `nets_override` (optional), `path` (optional), `text` (optional) |
-| `rules.profile_list` | List built-in interface rule profiles with id, name, category and summary |  |
+| `rules.profile_add` | Add one interface rule profile to the project library from TOML text | `toml` |
+| `rules.profile_list` | List built-in, user and project interface rule profiles with origin, metadata and content counts |  |
+| `rules.profile_remove` | Remove one interface rule profile from the project library by id | `confirm` (optional), `id` |
 | `rules.profile_read` | Read one interface rule profile by built-in id or file path: the nets it catches, its pairs, every value with its source, its bus template name and unsupported fields | `id` (optional), `nets_override` (optional), `path` (optional), `text` (optional) |
 | `rules.severity` | Change how one check code reports: error, warning, info, or off to silence it; null or omitting severity restores its default | `code`, `severity` (optional) |
 | `rules.stitch_distance_mm` | Set how close in millimetres a ground stitching via must sit to a layer change on a fast net for the return_path check; the default is 2 | `distance_mm` |
