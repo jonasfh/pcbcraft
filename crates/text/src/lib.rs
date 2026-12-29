@@ -1556,8 +1556,8 @@ pub mod scan {
                 continue;
             }
             if skip {
-                depth += line.chars().filter(|c| c == '{').count() as i32;
-                depth -= line.chars().filter(|c| c == '}').count() as i32;
+                depth += line.chars().filter(|c| *c == '{').count() as i32;
+                depth -= line.chars().filter(|c| *c == '}').count() as i32;
                 if depth <= 0 && trimmed.ends_with(';') {
                     skip = false;
                 }
@@ -1603,7 +1603,7 @@ pub mod scan {
         let code = without_cfg_test_items(source);
         let mut found = Vec::new();
         for call in UI_TEXT_CALLS {
-            let mut rest = code;
+            let mut rest: &str = code.as_str();
             while let Some(at) = rest.find(call) {
                 let after = &rest[at + call.len()..];
                 if let Some(lit) = first_string_literal(after)
@@ -1615,7 +1615,7 @@ pub mod scan {
                 rest = &rest[at + call.len()..];
             }
         }
-        let mut rest = code;
+        let mut rest: &str = code.as_str();
         const WINDOW: &str = "Window::new(";
         while let Some(at) = rest.find(WINDOW) {
             let after = &rest[at + WINDOW.len()..];
