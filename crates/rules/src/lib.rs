@@ -4158,6 +4158,7 @@ mod tests {
                 number: "1".into(),
                 net: Some(10),
                 offset: Point::new(-5.08, 0.0),
+                direction: Some(0.0),
                 unit: 1,
                 ..Default::default()
             }],

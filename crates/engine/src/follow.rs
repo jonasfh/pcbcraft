@@ -81,7 +81,8 @@ fn repair_of(command: &str, before: &Project, after: &Project) -> Option<WiringR
         | "selection.paste"
         | "object.duplicate"
         | "schematic.import_sheet"
-        | "schematic.import_design_block" => Some(WiringRepair::Added),
+        | "schematic.import_design_block"
+        | "schematic.instance_add" => Some(WiringRepair::Added),
         "net.disconnect" => Some(WiringRepair::Deleted),
         _ => after
             .components
