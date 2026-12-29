@@ -1715,7 +1715,7 @@ fn copper_outside_edge_overshoot(board: &Board, a: &Copper) -> f64 {
         Some(outline) => outline.clone(),
         None => vec![a.start, a.end],
     };
-    let mut max_out = 0.0;
+    let mut max_out: f64 = 0.0;
     for p in points {
         let signed = board_edge_distance(board, p, p);
         if signed < -1e-6 {
@@ -6285,7 +6285,8 @@ mod tests {
             .find(|f| f.code == "board_edge")
             .ok_or("track past the edge should fail board_edge")?;
         assert!(
-            hit.message.contains("Copper reaches 2.100 mm past the board edge"),
+            hit.message
+                .contains("Copper reaches 2.100 mm past the board edge"),
             "message quotes the centreline overshoot past the edge: {}",
             hit.message
         );
