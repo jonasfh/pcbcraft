@@ -1,5 +1,8 @@
 # Interface rule profile schema (excerpt, schema = 1)
 
+Optional `[record]` fields `version` and `date` label the file for library listings. Omitted
+`kind`, `license` and `source` keys load with empty or default values so older files still parse.
+
 Known `value_source.field` keys:
 
 - `net_class.clearance`

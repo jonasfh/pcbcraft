@@ -78,16 +78,27 @@ fn reference_plane_ok(s: &str) -> bool {
     matches!(s, "required" | "recommended" | "optional")
 }
 
+fn default_record_kind() -> String {
+    INTERFACE_PROFILE_RECORD_KIND.to_string()
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 #[serde(default, deny_unknown_fields)]
 /// Library record header for a shipped profile file.
 pub struct ProfileRecordMeta {
     /// Record kind.
+    #[serde(default = "default_record_kind")]
     pub kind: String,
     /// License SPDX or name.
     pub license: String,
     /// Provenance note.
     pub source: String,
+    /// Optional file format version label.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    /// Optional ISO date or provenance timestamp.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub date: Option<String>,
     /// Optional SHA-256 hex digest.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub content_hash: Option<String>,
@@ -105,6 +116,18 @@ pub struct ProfileMeta {
     pub category: String,
     /// Short description.
     pub summary: String,
+    /// Optional record kind when the `[record]` table is omitted.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    /// Optional version label.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    /// Optional provenance note.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    /// Optional ISO date or provenance timestamp.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub date: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
@@ -451,8 +474,29 @@ impl InterfaceProfileDocument {
         if !bounded(&self.profile.summary, MAX_SUMMARY) {
             return Err("profile summary must be 1 to 512 bytes".into());
         }
+        if let Some(kind) = self.profile.kind.as_deref()
+            && !optional_bounded(kind, MAX_CATEGORY)
+        {
+            return Err("profile kind must be at most 64 bytes".into());
+        }
+        for (label, value) in [
+            ("profile version", self.profile.version.as_deref()),
+            ("profile source", self.profile.source.as_deref()),
+            ("profile date", self.profile.date.as_deref()),
+        ] {
+            if let Some(text) = value
+                && !optional_bounded(text, MAX_SOURCE_NOTE)
+            {
+                return Err(format!("{label} must be at most 512 bytes"));
+            }
+        }
         if let Some(record) = &self.record {
-            if record.kind != INTERFACE_PROFILE_RECORD_KIND {
+            let kind = if record.kind.is_empty() {
+                INTERFACE_PROFILE_RECORD_KIND
+            } else {
+                record.kind.as_str()
+            };
+            if kind != INTERFACE_PROFILE_RECORD_KIND {
                 return Err(format!(
                     "record kind must be {INTERFACE_PROFILE_RECORD_KIND}"
                 ));
@@ -460,8 +504,18 @@ impl InterfaceProfileDocument {
             if !optional_bounded(&record.license, MAX_LICENSE) {
                 return Err("record license must be at most 128 bytes".into());
             }
-            if !bounded(&record.source, MAX_SOURCE_NOTE) {
-                return Err("record source must be 1 to 512 bytes".into());
+            if !optional_bounded(&record.source, MAX_SOURCE_NOTE) {
+                return Err("record source must be at most 512 bytes".into());
+            }
+            for (label, value) in [
+                ("record version", record.version.as_deref()),
+                ("record date", record.date.as_deref()),
+            ] {
+                if let Some(text) = value
+                    && !optional_bounded(text, MAX_SOURCE_NOTE)
+                {
+                    return Err(format!("{label} must be at most 512 bytes"));
+                }
             }
             if let Some(hash) = &record.content_hash
                 && (hash.len() != 64 || !hash.bytes().all(|b| b.is_ascii_hexdigit()))
