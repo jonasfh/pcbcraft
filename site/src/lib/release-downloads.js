@@ -19,6 +19,27 @@ const LINUX_SUFFIXES = [
 ];
 
 /**
+ * Linux version-less names the release draft attaches (build-dist linux arches and packaging/linux outputs).
+ * Used only by the link gate; must not reuse LINUX_ARCHES or LINUX_SUFFIXES.
+ */
+const ATTACHED_LINUX_VERSIONLESS_NAMES = [
+  'pcbcraft-linux-x86_64.tar.gz',
+  'pcbcraft-linux-x86_64.AppImage',
+  'pcbcraft-linux-x86_64.AppImage.zsync',
+  'pcbcraft-linux-x86_64.deb',
+  'pcbcraft-linux-x86_64.rpm',
+  'pcbcraft-linux-x86_64.flatpak',
+  'pcbcraft-linux-x86_64.snap',
+  'pcbcraft-linux-aarch64.tar.gz',
+  'pcbcraft-linux-aarch64.AppImage',
+  'pcbcraft-linux-aarch64.AppImage.zsync',
+  'pcbcraft-linux-aarch64.deb',
+  'pcbcraft-linux-aarch64.rpm',
+  'pcbcraft-linux-aarch64.flatpak',
+  'pcbcraft-linux-aarch64.snap',
+];
+
+/**
  * @typedef {{ label: string, name: string }} DownloadItem
  * @typedef {{ title: string, items: DownloadItem[] }} DownloadGroup
  */
@@ -97,19 +118,26 @@ function versionlessCopySuffixesFromReleaseWorkflow(releaseWorkflowYaml) {
   return new Set([...line.matchAll(/\*(\.[A-Za-z0-9.]+)/g)].map((m) => m[1]));
 }
 
+function linuxSuffixFromVersionlessName(name) {
+  const m = name.match(/^pcbcraft-linux-(?:x86_64|aarch64)(.+)$/);
+  if (!m) throw new Error(`not a linux version-less package name: ${name}`);
+  return m[1];
+}
+
 /**
  * Linux package names the release draft attaches (case copy step plus Linux packaging outputs).
  * @param {string} releaseWorkflowYaml
  */
 export function linuxVersionlessNamesFromReleaseWorkflow(releaseWorkflowYaml) {
   const copied = versionlessCopySuffixesFromReleaseWorkflow(releaseWorkflowYaml);
-  const missing = LINUX_SUFFIXES.filter((suffix) => !copied.has(suffix));
+  const suffixes = [
+    ...new Set(ATTACHED_LINUX_VERSIONLESS_NAMES.map((name) => linuxSuffixFromVersionlessName(name))),
+  ];
+  const missing = suffixes.filter((suffix) => !copied.has(suffix));
   if (missing.length) {
     throw new Error(`release.yml case pattern does not copy linux suffixes: ${missing.join(', ')}`);
   }
-  return LINUX_ARCHES.flatMap((arch) =>
-    LINUX_SUFFIXES.map((suffix) => `pcbcraft-linux-${arch}${suffix}`),
-  );
+  return [...ATTACHED_LINUX_VERSIONLESS_NAMES];
 }
 
 /**
@@ -118,8 +146,19 @@ export function linuxVersionlessNamesFromReleaseWorkflow(releaseWorkflowYaml) {
  */
 export function versionlessPackageNamesFromReleaseWorkflow(releaseWorkflowYaml) {
   const explicit = requiredVersionlessFromReleaseWorkflow(releaseWorkflowYaml);
+  const linuxFromWorkflow = explicit.filter((name) => name.startsWith('pcbcraft-linux-'));
+  const linuxAttached = linuxVersionlessNamesFromReleaseWorkflow(releaseWorkflowYaml);
+  const linuxTarballs = linuxAttached.filter((name) => name.endsWith('.tar.gz'));
+  const missingWorkflow = linuxTarballs.filter((name) => !linuxFromWorkflow.includes(name));
+  if (missingWorkflow.length) {
+    throw new Error(`release.yml required list missing linux tarballs: ${missingWorkflow.join(', ')}`);
+  }
+  const extraWorkflow = linuxFromWorkflow.filter((name) => !linuxTarballs.includes(name));
+  if (extraWorkflow.length) {
+    throw new Error(`release.yml required list has unexpected linux names: ${extraWorkflow.join(', ')}`);
+  }
   const nonLinux = explicit.filter((name) => !name.startsWith('pcbcraft-linux-'));
-  return [...linuxVersionlessNamesFromReleaseWorkflow(releaseWorkflowYaml), ...nonLinux];
+  return [...linuxAttached, ...nonLinux];
 }
 
 /** Catalog and release workflow version-less package names must match exactly. */
