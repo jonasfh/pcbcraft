@@ -55,6 +55,8 @@ pub mod registry;
 mod route;
 mod route_auto;
 pub mod scope;
+mod scope_cmd;
+mod scope_probe;
 mod selection_clip;
 mod sim;
 pub mod sim_cache;
@@ -206,6 +208,8 @@ fn pin_schema() -> Value {
 /// - crates/engine/src/sim.rs
 /// - crates/engine/src/sim_tran.rs
 /// - crates/engine/src/probe.rs
+/// - crates/engine/src/scope_cmd.rs
+/// - crates/engine/src/scope_probe.rs
 ///
 /// # Do not
 /// - Add an id here without a handler in one of the listed files.
@@ -712,9 +716,9 @@ pub fn commands() -> Vec<CommandSpec> {
         ),
         (
             "net.set_length",
-            "Set a target routed length and tolerance for one net, or clear the target by omitting it; nets in a class follow their own target when they have one",
+            "Set a target routed length and tolerance, a maximum routed length, or both for one net, or clear them by omitting them; nets in a class follow their own target and ceiling when they have one",
             schema(
-                json!({"id":id_schema(),"target":{"type":["number","null"],"exclusiveMinimum":0,"maximum":100000},"tolerance":{"type":["number","null"],"minimum":0,"maximum":100000}}),
+                json!({"id":id_schema(),"target":{"type":["number","null"],"exclusiveMinimum":0,"maximum":100000},"tolerance":{"type":["number","null"],"minimum":0,"maximum":100000},"max_length":{"type":["number","null"],"exclusiveMinimum":0,"maximum":10000,"description":"largest routed length allowed, millimetres"}}),
                 &["id"],
             ),
         ),
@@ -3186,6 +3190,8 @@ pub fn commands() -> Vec<CommandSpec> {
         .chain(sim::commands())
         .chain(sim_tran::commands())
         .chain(probe::commands())
+        .chain(scope_cmd::commands())
+        .chain(scope_probe::commands())
         .chain(datasheet_annotations::commands())
         .chain(datasheet_extract::commands())
         .chain(via_protection::commands())
@@ -7116,10 +7122,11 @@ struct ClassSetParams {
 struct ClassRemoveParams {
     class: Id,
 }
-/// Parameters of `net.set_length`: set routed-length target and tolerance on one net.
+/// Parameters of `net.set_length`: set routed-length target, tolerance or ceiling on one net.
 ///
 /// # Rules
 /// - Target and tolerance are finite millimetre values up to 100000 when set; tolerance needs a target.
+/// - Max length is finite, above zero and at most 10000 mm; a ceiling does not need a target.
 ///
 /// # Dependencies
 /// - crates/doc/src/lib.rs
@@ -7131,6 +7138,8 @@ struct NetLengthParams {
     target: Option<f64>,
     #[serde(default)]
     tolerance: Option<f64>,
+    #[serde(default)]
+    max_length: Option<f64>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -12109,6 +12118,7 @@ fn run_read_only(p: &Project, command: &str, params: &Value) -> Result<Value, Er
         "sim.dc" => sim::run_read(p, params),
         "sim.tran" => sim_tran::run_read(p, params),
         c if probe::handles_read(c) => probe::run_read(p, c, params),
+        c if scope_cmd::handles_read(c) => scope_cmd::run_read(p, c, params),
         c if snapmaker::handles(c) => snapmaker::run(p, c, params).map_err(Error::Invalid),
         c if layout::handles(c) => layout::run(p, c, params),
         c if publication::handles(c) => publication::run(p, params).map_err(Error::Invalid),
@@ -12363,12 +12373,19 @@ fn run_command(
         || command == "sim.dc"
         || command == "sim.tran"
         || probe::handles_read(command)
+        || scope_cmd::handles_read(command)
         || publication::handles(command)
         || firmware_plugin_handles(command)
     {
         return run_read_only(p, command, params);
     }
     if let Some(result) = probe::run(p, next, command, params) {
+        return result;
+    }
+    if let Some(result) = scope_cmd::run(p, command, params) {
+        return result;
+    }
+    if let Some(result) = scope_probe::run(p, command, params) {
         return result;
     }
     if let Some(result) = authoring::run(p, next, command, params) {
@@ -14870,6 +14887,14 @@ fn run_command_part_4(
                     "a length tolerance needs a length target".into(),
                 ));
             }
+            if a.max_length
+                .is_some_and(|m| !m.is_finite() || m <= 0.0 || m > 10_000.0)
+            {
+                return Err(Error::Invalid(
+                    "the longest allowed length must be above 0 and at most 10000 millimetres"
+                        .into(),
+                ));
+            }
             let net = p
                 .nets
                 .iter_mut()
@@ -14881,10 +14906,14 @@ fn run_command_part_4(
             } else {
                 None
             };
+            if a.max_length.is_some() {
+                net.max_length = a.max_length;
+            }
             Ok(json!({
                 "id":a.id,
                 "target":net.target_length,
                 "tolerance":net.length_tolerance.unwrap_or(0.0),
+                "max_length":net.max_length,
             }))
         }
         "net.set_impedance" => {
