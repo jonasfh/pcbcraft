@@ -580,7 +580,7 @@ mod tests {
         };
         let mut draw = |outcome: &mut Outcome| {
             frame(&ctx, vec![], |ui| {
-                *outcome = show_with_extra(ui.ctx(), &spec, &mut tab, None, true, |ui| {
+                *outcome = show_with_extra(ui.ctx(), &spec, &mut tab, None, true, |ui, _| {
                     ui.label("Body");
                 })
                 .0;
@@ -591,7 +591,7 @@ mod tests {
         assert_eq!(outcome, Outcome::Open);
         outcome = Outcome::Open;
         frame(&ctx, key(Key::Enter), |ui| {
-            outcome = show_with_extra(ui.ctx(), &spec, &mut tab, None, true, |ui| {
+            outcome = show_with_extra(ui.ctx(), &spec, &mut tab, None, true, |ui, _| {
                 ui.label("Body");
             })
             .0;
@@ -618,7 +618,7 @@ mod tests {
         };
         let extra = Some(("Reset to defaults", "Reset the tab"));
         let mut draw = |ui: &mut Ui, suppress: bool| {
-            show_with_extra(ui.ctx(), &spec, &mut tab, extra, suppress, |ui| {
+            show_with_extra(ui.ctx(), &spec, &mut tab, extra, suppress, |ui, _| {
                 ui.label("Body");
             })
         };
@@ -674,7 +674,7 @@ mod tests {
         };
         let extra = Some(("Reset to defaults", "Reset the tab"));
         let mut draw = |ui: &mut Ui, suppress: bool| {
-            show_with_extra(ui.ctx(), &spec, &mut tab, extra, suppress, |ui| {
+            show_with_extra(ui.ctx(), &spec, &mut tab, extra, suppress, |ui, _| {
                 ui.label("Body");
             })
         };
@@ -730,7 +730,7 @@ mod tests {
             primary: ("Done", "Close"),
         };
         let mut draw = |ui: &mut Ui, suppress: bool| {
-            show_with_extra(ui.ctx(), &spec, &mut tab, None, suppress, |ui| {
+            show_with_extra(ui.ctx(), &spec, &mut tab, None, suppress, |ui, _| {
                 ui.label("Body");
             })
             .0
@@ -785,7 +785,7 @@ mod tests {
             primary: ("Done", "Close"),
         };
         let mut draw = |ui: &mut Ui, suppress: bool| {
-            show_with_extra(ui.ctx(), &spec, &mut tab, None, suppress, |ui| {
+            show_with_extra(ui.ctx(), &spec, &mut tab, None, suppress, |ui, _| {
                 ui.label("Body");
             })
             .0
@@ -840,7 +840,7 @@ mod tests {
             primary: ("Save", "Save"),
         };
         let mut draw = |ui: &mut Ui, suppress: bool| {
-            show_with_extra(ui.ctx(), &spec, &mut tab, None, suppress, |ui| {
+            show_with_extra(ui.ctx(), &spec, &mut tab, None, suppress, |ui, _| {
                 ui.label("Body");
             })
             .0
@@ -942,7 +942,7 @@ mod tests {
         };
         let extra = Some(("Reset to defaults", "Reset the tab"));
         frame(&ctx, vec![], |ui| {
-            let _ = show_with_extra(ui.ctx(), &spec, &mut tab, extra, false, |ui| {
+            let _ = show_with_extra(ui.ctx(), &spec, &mut tab, extra, false, |ui, _| {
                 ui.label("Body");
             });
         });
@@ -991,7 +991,7 @@ mod tests {
         };
         let extra = Some(("Reset to defaults", "Reset the tab"));
         frame(&ctx, vec![], |ui| {
-            let _ = show_with_extra(ui.ctx(), &spec, &mut tab, extra, false, |ui| {
+            let _ = show_with_extra(ui.ctx(), &spec, &mut tab, extra, false, |ui, _| {
                 ui.label("Body");
             });
         });
@@ -1039,7 +1039,7 @@ mod tests {
             primary: ("Save", "Save project settings"),
         };
         frame(&ctx, vec![], |ui| {
-            let _ = show_with_extra(ui.ctx(), &spec, &mut tab, None, false, |ui| {
+            let _ = show_with_extra(ui.ctx(), &spec, &mut tab, None, false, |ui, _| {
                 ui.label("Body");
             });
         });
