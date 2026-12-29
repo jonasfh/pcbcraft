@@ -322,7 +322,6 @@ fn spill_line(text: &str, end: f32) -> String {
 /// new spill and on a listed one that no longer happens, so the list shrinks as layouts are fixed.
 const KNOWN_REFLOW_DEFECTS: &[&str] = &[
     "Findings sheet: \"40\" ends at 327",
-    "Analyze dock: \"Cursors\" ends at 352",
     "Rules and checks dialog: \"Show\" ends at 346",
     "Preferences, Libraries: \"Searches look in every source \" ends at 370",
     "Preferences, Keys: \"Reset all\" ends at 357",
