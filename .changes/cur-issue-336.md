@@ -3,6 +3,6 @@ type: fix
 area: io
 issues: [336]
 user_visible: true
-docs: n/a: Gerber export contract only; issue #336 acceptance
-summary: Plane pours clear-polarity AntiPad flashes, ThermalReliefPad on via and pad copper only, top mask file functions count from the board outward, and MD5 covers drawn Gerber files.
+docs: n/a: Gerber export contract only; no guide page describes these attributes
+summary: Gerber plane and mixed layers name antipads and thermal reliefs without shorting the plane, top masks count outward from the board, and drawn layers carry an MD5.
 ---

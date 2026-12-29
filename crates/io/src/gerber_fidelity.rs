@@ -1,6 +1,6 @@
 //! Gerber X2 aperture and file functions for fabrication fidelity (issue #336).
-use pcbcraft_doc::{CopperZone, Footprint, Layer, Pad, Project, Via, ViaCovering, ZoneConnect};
-use pcbcraft_geom::Point;
+use pcbcraft_doc::{CopperZone, Footprint, Layer, Pad, Project, ViaCovering, ZoneConnect};
+use pcbcraft_geom::{Point, point_in_polygon};
 use std::collections::BTreeMap;
 
 /// MD5 hex digest of `body`, lowercase, for `%TF.MD5`.
@@ -101,35 +101,6 @@ pub(crate) fn copper_layer_is_back(p: &Project, layer: Layer) -> bool {
     layer.index() + 1 == p.copper_layer_count()
 }
 
-fn pour_net_uses_relief(p: &Project, layer: Layer, net: u64, for_vias: bool) -> bool {
-    if net == 0 {
-        return false;
-    }
-    p.board.zones.iter().any(|z| {
-        if !z.filled || z.layer != layer || z.net != net {
-            return false;
-        }
-        let settings = z.pour_settings();
-        if for_vias {
-            settings.via_connect == ZoneConnect::Relief
-        } else {
-            settings.pad_connect == ZoneConnect::Relief
-        }
-    })
-}
-
-pub(crate) fn via_copper_aperture_function(
-    p: &Project,
-    layer: Layer,
-    via: &Via,
-) -> Option<&'static str> {
-    if pour_net_uses_relief(p, layer, via.net, true) {
-        Some("ThermalReliefPad")
-    } else {
-        None
-    }
-}
-
 pub(crate) fn pad_copper_aperture_function(
     p: &Project,
     layer: Layer,
@@ -138,10 +109,6 @@ pub(crate) fn pad_copper_aperture_function(
 ) -> Option<&'static str> {
     if !fp.pad_on_copper(pad, layer) {
         return None;
-    }
-    let net = pad.net.unwrap_or(0);
-    if pour_net_uses_relief(p, layer, net, false) {
-        return Some("ThermalReliefPad");
     }
     let outer = layer.index() == 0 || copper_layer_is_back(p, layer);
     if pad_mask_defined(fp, pad) {
@@ -163,17 +130,46 @@ pub(crate) fn pad_copper_aperture_function(
     None
 }
 
-/// Clear-polarity antipad flashes for foreign copper on a poured zone.
+/// True when the stackup records that the layer carries plane or pour copper.
+fn layer_records_pours(p: &Project, layer: Layer) -> bool {
+    p.copper_layer_is_plane(layer)
+        || p.copper_layer_records()
+            .nth(usize::from(layer.index()))
+            .and_then(|r| r.copper_role.as_deref())
+            .is_some_and(|role| matches!(role, "plane" | "mixed" | "hatched"))
+}
+
+/// Antipad and thermal relief discs for the pads and vias inside one poured zone.
+///
+/// # Rules
+/// - A disc spans the gap the pour already leaves open. The caller writes it in
+///   clear polarity before any pour, so it names the gap and changes no copper.
+/// - Only layers recorded as plane, mixed or hatched copper get discs.
+///
+/// # Dependencies
+/// - crates/doc/src/fill.rs (`zone_fill` cuts the clearances and relief gaps)
 pub(crate) fn plane_pour_aperture_flashes(
     p: &Project,
     zone: &CopperZone,
 ) -> Result<Vec<(Point, f64, &'static str)>, String> {
+    if !layer_records_pours(p, zone.layer) {
+        return Ok(Vec::new());
+    }
+    let settings = zone.pour_settings();
+    let inside = |at: Point| {
+        point_in_polygon(at, &zone.outline)
+            && !zone.cutouts.iter().any(|cut| point_in_polygon(at, cut))
+    };
     let mut out = Vec::new();
     for v in &p.board.vias {
-        if !p.via_span_layers(v).contains(&zone.layer) {
+        if !inside(v.position) || !p.via_span_layers(v).contains(&zone.layer) {
             continue;
         }
         if v.net == zone.net {
+            if settings.via_connect == ZoneConnect::Relief {
+                let d = v.diameter + 2.0 * settings.relief_gap;
+                out.push((v.position, d, "ThermalReliefPad"));
+            }
             continue;
         }
         let clearance = p.required_clearance_at(
@@ -190,17 +186,24 @@ pub(crate) fn plane_pour_aperture_flashes(
             let Some(at) = f.pad_position(&pad.number) else {
                 continue;
             };
-            let net = pad.net.unwrap_or(0);
-            if net == zone.net {
+            if !inside(at) {
                 continue;
             }
-            let clearance = p.required_clearance_at(zone.net, net, at, at, zone.layer, zone.layer);
             let outline = pad.outline_points();
             let mut max_r = 0.0f64;
             for pt in &outline {
                 let d = at.distance(f.place(*pt));
                 max_r = max_r.max(d);
             }
+            let net = pad.net.unwrap_or(0);
+            if net == zone.net {
+                if settings.pad_connect == ZoneConnect::Relief {
+                    let d = (max_r * 2.0 + 2.0 * settings.relief_gap).max(0.001);
+                    out.push((at, d, "ThermalReliefPad"));
+                }
+                continue;
+            }
+            let clearance = p.required_clearance_at(zone.net, net, at, at, zone.layer, zone.layer);
             let d = (max_r * 2.0 + 2.0 * clearance).max(0.001);
             out.push((at, d, "AntiPad"));
         }

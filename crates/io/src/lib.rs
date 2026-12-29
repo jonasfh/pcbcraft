@@ -3965,7 +3965,7 @@ fn gerber_files_core(
         }
         fn code_fn(&mut self, ap: Ap, function: Option<&'static str>) -> Result<u32, String> {
             let ap = match (ap, function) {
-                (Ap::Circle(d), Some(f)) | (Ap::Via(d), Some(f)) => Ap::Named(d, f),
+                (Ap::Circle(d), Some(f)) => Ap::Named(d, f),
                 (other, _) => other,
             };
             if let Some(code) = self.apertures.get(&ap) {
@@ -4019,7 +4019,8 @@ fn gerber_files_core(
             ));
             Ok(())
         }
-        /// A clear-polarity flash: keeps a poured clearance open without LPD copper.
+        /// A clear-polarity flash. Write it before any dark copper, so it names
+        /// a gap in the pour and erases nothing.
         fn flash_clear(&mut self, code: u32, x: f64, y: f64) -> Result<(), String> {
             self.body.push_str("%LPC*%\n");
             self.flash(code, x, y)?;
@@ -4218,6 +4219,13 @@ fn gerber_files_core(
     for (index, zones) in pours {
         let file = &mut copper[index];
         let code = file.code(Ap::Circle(1))?;
+        // Antipad and relief discs come before every pour of the layer: a disc
+        // written later could cut a neighbouring zone or the thermal spokes.
+        for (_, at, diameter, function) in plane_flashes.iter().filter(|f| f.0 == index) {
+            let w = (diameter * 1_000.0).round() as u64;
+            let disc = file.code_fn(Ap::Circle(w.max(1)), Some(*function))?;
+            file.flash_clear(disc, at.x, at.y)?;
+        }
         // Every zone of the layer is thinned and checked against the layer
         // budget on its own, so one oversized pour cannot sink the rest.
         let mut layer_pieces: Vec<pcbcraft_geom::poly::Piece> = Vec::new();
@@ -4265,11 +4273,6 @@ fn gerber_files_core(
                 }
             }
         }
-    }
-    for (index, at, diameter, function) in plane_flashes {
-        let w = (diameter * 1_000.0).round() as u64;
-        let code = copper[index].code_fn(Ap::Circle(w.max(1)), Some(function))?;
-        copper[index].flash_clear(code, at.x, at.y)?;
     }
     for t in &p.board.tracks {
         let index = usize::from(t.layer.index()).min(bottom);
@@ -4335,8 +4338,7 @@ fn gerber_files_core(
         let ap = Ap::Via(d.max(1));
         for layer in p.via_span_layers(v) {
             let index = usize::from(layer.index()).min(bottom);
-            let function = gerber_fidelity::via_copper_aperture_function(p, layer, v);
-            let code = copper[index].code_fn(ap.clone(), function)?;
+            let code = copper[index].code(ap.clone())?;
             copper[index].flash(code, v.position.x, v.position.y)?;
         }
     }

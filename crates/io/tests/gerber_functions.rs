@@ -114,35 +114,53 @@ fn aperture_functions_for_polarity(
     Ok(map)
 }
 
-fn polarity_at_flash(text: &str, code: u32) -> Result<bool, String> {
-    let mut lpd = true;
+/// Count the flashes of one aperture function, and refuse any that could add
+/// copper (dark polarity) or erase it (written after a pour region).
+fn harmless_flashes(text: &str, function: &str) -> Result<usize, String> {
+    let functions = aperture_functions_for_polarity(text)?;
+    let mut dark = true;
+    let mut poured = false;
     let mut current = 0u32;
+    let mut count = 0;
     for line in text.lines() {
-        if line.contains("%LPC*%") {
-            lpd = false;
+        match line {
+            "%LPC*%" => dark = false,
+            "%LPD*%" => dark = true,
+            "G36*" => poured = true,
+            _ => {}
         }
-        if line.contains("%LPD*%") {
-            lpd = true;
-        }
-        if let Some(rest) = line.strip_prefix('D')
-            && let Some(num) = rest.strip_suffix('*')
-            && let Ok(parsed) = num.parse::<u32>()
-            && !line.contains('X')
+        if let Some(code) = line
+            .strip_prefix('D')
+            .and_then(|rest| rest.strip_suffix('*'))
+            .and_then(|num| num.parse::<u32>().ok())
         {
-            current = parsed;
+            current = code;
         }
-        if line.contains("D03*") {
-            let inline = line
-                .strip_prefix('D')
-                .and_then(|rest| rest.split('X').next())
-                .and_then(|num| num.parse::<u32>().ok());
-            let hit = inline.unwrap_or(current);
-            if hit == code {
-                return Ok(lpd);
+        if line.ends_with("D03*") && functions.get(&current).is_some_and(|f| f == function) {
+            if dark {
+                return Err(format!("{function} flash adds copper: {line}"));
             }
+            if poured {
+                return Err(format!("{function} flash can erase a pour: {line}"));
+            }
+            count += 1;
         }
     }
-    Err(format!("no flash for aperture {code}"))
+    Ok(count)
+}
+
+/// Whether the written pour regions leave copper at a point: the last region
+/// that covers it decides.
+fn poured_at(text: &str, x: f64, y: f64) -> Result<bool, String> {
+    let layer = pcbcraft_io::parse_gerber_layer(text, "pour")?;
+    let mut copper = false;
+    for (ring, clear) in layer.regions.iter().zip(&layer.region_clear) {
+        let ring: Vec<Point> = ring.iter().map(|(x, y)| Point::new(*x, *y)).collect();
+        if pcbcraft_geom::point_in_polygon(Point::new(x, y), &ring) {
+            copper = !clear;
+        }
+    }
+    Ok(copper)
 }
 
 fn six_layer_plane_board() -> Result<Project, String> {
@@ -250,29 +268,49 @@ fn plane_layers_write_antipad_and_thermal_relief_pad() -> Result<(), String> {
         l2.contains("%TA.AperFunction,ThermalReliefPad*%"),
         "same-net via uses thermal relief on plane layer"
     );
-    let functions = aperture_functions_for_polarity(l2)?;
-    let antipad_code = functions
-        .iter()
-        .find_map(|(code, f)| (f == "AntiPad").then_some(*code))
-        .ok_or("antipad aperture missing")?;
-    assert!(
-        !polarity_at_flash(l2, antipad_code)?,
-        "antipad must flash in clear polarity so clearance stays open"
+    assert_eq!(harmless_flashes(l2, "AntiPad")?, 1, "one foreign via");
+    assert_eq!(
+        harmless_flashes(l2, "ThermalReliefPad")?,
+        1,
+        "one via on spokes"
     );
-    let thermal_code = functions
-        .iter()
-        .find_map(|(code, f)| (f == "ThermalReliefPad").then_some(*code))
-        .ok_or("thermal relief aperture missing")?;
     assert!(
-        polarity_at_flash(l2, thermal_code)?,
-        "thermal relief tags pad copper, not the relief gap"
+        poured_at(l2, 25.0, 15.0)?,
+        "the plane is poured away from the vias"
+    );
+    assert!(
+        !poured_at(l2, 20.35, 15.0)?,
+        "the clearance round the foreign via holds no copper"
+    );
+    assert!(
+        !poured_at(l2, 12.375, 12.0)?,
+        "the relief gap between spokes holds no copper"
+    );
+    assert!(
+        poured_at(l2, 12.265, 12.265)?,
+        "a spoke still crosses the relief gap"
     );
     Ok(())
 }
 
 #[test]
-fn a_signal_layer_pour_writes_antipad_for_foreign_nets() -> Result<(), String> {
+fn a_mixed_layer_pour_writes_antipad_for_foreign_nets() -> Result<(), String> {
     let mut p = Project::default();
+    p.board.layer_records = vec![
+        LayerRecord {
+            name: "F.Cu".into(),
+            kind: "copper".into(),
+            thickness: 0.035,
+            copper_role: Some("mixed".into()),
+            ..Default::default()
+        },
+        LayerRecord {
+            name: "B.Cu".into(),
+            kind: "copper".into(),
+            thickness: 0.035,
+            ..Default::default()
+        },
+    ];
     p.nets.push(Net {
         id: 1,
         name: "GND".into(),
@@ -316,18 +354,14 @@ fn a_signal_layer_pour_writes_antipad_for_foreign_nets() -> Result<(), String> {
     p.validate()?;
     let files = pcbcraft_io::gerber_files(&p)?;
     let front = files.get("pcb-F.Cu.gbr").ok_or("missing front copper")?;
-    assert!(
-        front.contains("%TA.AperFunction,AntiPad*%"),
-        "pour on a signal layer tags foreign-net clearance"
+    assert_eq!(
+        harmless_flashes(front, "AntiPad")?,
+        1,
+        "a pour on a mixed layer tags foreign-net clearance"
     );
-    let functions = aperture_functions_for_polarity(front)?;
-    let antipad_code = functions
-        .iter()
-        .find_map(|(code, f)| (f == "AntiPad").then_some(*code))
-        .ok_or("antipad aperture missing on signal pour")?;
     assert!(
-        !polarity_at_flash(front, antipad_code)?,
-        "antipad must stay clear polarity on a signal pour"
+        !poured_at(front, 20.35, 15.0)?,
+        "the clearance round the foreign via holds no copper"
     );
     Ok(())
 }
@@ -488,11 +522,10 @@ fn every_gerber_file_carries_an_md5_the_reader_accepts() -> Result<(), String> {
     });
     p.validate()?;
     let files = pcbcraft_io::gerber_files(&p)?;
-    let drawn = files
-        .keys()
-        .find(|n| n.ends_with(".gbr") && **n != "pcb-F.Cu.gbr" && **n != "pcb-B.Cu.gbr")
-        .ok_or("drawn layer gerber missing from bundle")?;
-    pcbcraft_io::assert_gerber_md5_valid(files.get(drawn).ok_or("drawn layer file")?)?;
+    assert!(
+        files.contains_key("user-silk.gbr"),
+        "the drawn layer is in the bundle, so its MD5 is checked below"
+    );
     for (name, text) in &files {
         if !name.ends_with(".gbr") {
             continue;
