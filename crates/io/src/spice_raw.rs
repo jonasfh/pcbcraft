@@ -41,9 +41,9 @@ pub enum SpiceRawSample {
     Real(f64),
     /// A complex sample in rectangular form.
     Complex {
-        /// Real part.
+        /// Real component.
         re: f64,
-        /// Imaginary part.
+        /// Imaginary component.
         im: f64,
     },
 }
