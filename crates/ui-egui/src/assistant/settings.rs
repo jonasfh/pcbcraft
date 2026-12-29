@@ -24,9 +24,9 @@ use crate::ui_kit::select::select;
 use crate::ui_kit::table::{self, Column};
 use crate::{App, fonts, theme};
 use pcbcraft_assistant::{
-    Connection, HttpFn, KeptIn, Mode, ModelKeyStore, PRESETS, Protocol, ProviderKind,
-    RETRIEVAL_KEY_ID, RetrievalConfig, anthropic_model_list, key_safe_for, model_list, new_id,
-    normalize_url, test_anthropic_endpoint, test_retrieval,
+    Connection, HttpFn, KeptIn, Mode, PRESETS, Protocol, ProviderKind, RETRIEVAL_KEY_ID,
+    RetrievalConfig, anthropic_model_list, key_safe_for, model_list, new_id, normalize_url,
+    test_anthropic_endpoint, test_retrieval,
 };
 use pcbcraft_text::t;
 use std::sync::{Arc, Mutex};
@@ -690,12 +690,11 @@ fn apply_retrieval_test(app: &mut App) {
         app.assistant.knowledge_test_url = None;
         return;
     }
-    if let Some(key) = pending_key {
-        if let Some(keys) = keys_store {
-            if keys.set(RETRIEVAL_KEY_ID, &key).is_ok() {
-                cfg.has_key = true;
-            }
-        }
+    if let Some(key) = pending_key
+        && let Some(keys) = keys_store
+        && keys.set(RETRIEVAL_KEY_ID, &key).is_ok()
+    {
+        cfg.has_key = true;
     }
     if !same_offer {
         cfg.base_url = url;
