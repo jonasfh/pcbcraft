@@ -121,7 +121,21 @@ own card.
   (Saved Digi-Key answer from 2026-11-11), or says no saved answer exists for a search never made.
   Prices are cached values and may have changed since their date.
 - The web app keeps answers in memory only, until the page is closed. See the next section.
-- A distributor card lists stock and price. It has no symbol or footprint, so clicking it places nothing.
+- A distributor card lists stock and price and has no drawing of its own. Placing one (click, drag,
+  double-click or the card menu) opens a dialog. It shows what was matched from the category and
+  description: a symbol shape, a package and a pin count, and the value. Each can be changed, and a
+  symbol or footprint from the project, from the installed libraries (by name), from an imported file
+  or from typed package dimensions can be used instead. A part with nothing matched opens the same
+  dialog with nothing chosen.
+- A pin order is never chosen for you. Diodes, LEDs, polarised capacitors and transistors wait for one,
+  and every part other than a resistor, unpolarised capacitor or inductor waits for the tick that the
+  pins were compared with the datasheet.
+- Place runs `library.place_online` once. The part carries the maker, the maker's part number, the
+  distributor's number and link, the datasheet link, stock, the value, and a Price field with the unit
+  price at the smallest quantity.
+- Matching is in `crates/library/src/distributor_place.rs`. Footprints are generated for chip sizes,
+  SOT-23, SOD-123, SOD-323, narrow SOIC up to 16 pins, TSSOP, MSOP, DIP and pin headers whose rows and
+  pitch are stated. Other packages are named and left to you.
 - The sources are built by `configured_sources` in `crates/ui-egui/src/distributors.rs`, which is
   where the other distributors join the list.
 
