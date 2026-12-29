@@ -10424,6 +10424,9 @@ mod tests {
             position: Point::new(5.0, 5.0),
             diameter: 3.2,
             end: None,
+            screw_head_diameter: None,
+            washer_diameter: None,
+            standoff_diameter: None,
         });
         project.board.tracks.push(pcbcraft_doc::Track {
             id: 503,
@@ -10622,6 +10625,9 @@ mod tests {
             position: Point::new(1.5, 1.5),
             diameter: 3.2,
             end: None,
+            screw_head_diameter: None,
+            washer_diameter: None,
+            standoff_diameter: None,
         });
         project.board.machining = Some(pcbcraft_doc::MachiningNotes {
             edge_plating: None,
@@ -10661,18 +10667,27 @@ mod tests {
             position: Point::new(10.0, 10.0),
             diameter: 1.0,
             end: Some(Point::new(14.0, 10.0)),
+            screw_head_diameter: None,
+            washer_diameter: None,
+            standoff_diameter: None,
         });
         project.board.holes.push(pcbcraft_doc::Hole {
             id: 511,
             position: Point::new(10.0, 20.0),
             diameter: 1.0,
             end: Some(Point::new(14.0, 20.0)),
+            screw_head_diameter: None,
+            washer_diameter: None,
+            standoff_diameter: None,
         });
         project.board.holes.push(pcbcraft_doc::Hole {
             id: 512,
             position: Point::new(30.0, 10.0),
             diameter: 1.0,
             end: None,
+            screw_head_diameter: None,
+            washer_diameter: None,
+            standoff_diameter: None,
         });
         project.validate()?;
         let text = drill_chart_csv(&project)?;
@@ -10695,6 +10710,9 @@ mod tests {
             position: Point::new(10.0, 10.0),
             diameter: 1.0,
             end: Some(Point::new(14.0, 10.0)),
+            screw_head_diameter: None,
+            washer_diameter: None,
+            standoff_diameter: None,
         });
         project.validate()?;
         let files = gerber_files(&project)?;
@@ -13946,6 +13964,9 @@ mod tests {
             position: Point::new(2.0, 2.0),
             diameter: 3.0,
             end: Default::default(),
+            screw_head_diameter: None,
+            washer_diameter: None,
+            standoff_diameter: None,
         });
         project.validate()?;
         let text = ipc2581_text(&project)?;
@@ -16679,6 +16700,9 @@ mod tests {
             position: Point::new(0.5, 0.5),
             diameter: 3.0,
             end: Default::default(),
+            screw_head_diameter: None,
+            washer_diameter: None,
+            standoff_diameter: None,
         });
         project.board.texts.push(pcbcraft_doc::BoardText {
             id: 51,
@@ -17763,6 +17787,9 @@ mod tests {
             position: Point::new(3.2, 8.0),
             diameter: 1.0,
             end: None,
+            screw_head_diameter: None,
+            washer_diameter: None,
+            standoff_diameter: None,
         });
         project.bindings.push(pcbcraft_doc::Binding {
             object: 5,
@@ -18280,6 +18307,9 @@ mod tests {
             position: Point::new(15.0, 5.0),
             diameter: 3.0,
             end: None,
+            screw_head_diameter: None,
+            washer_diameter: None,
+            standoff_diameter: None,
         });
         project.validate()?;
         let files = gerber_files(&project)?;
@@ -18316,6 +18346,9 @@ mod tests {
             position: Point::new(5.0, 5.0),
             diameter: 3.2,
             end: None,
+            screw_head_diameter: None,
+            washer_diameter: None,
+            standoff_diameter: None,
         });
         project.validate()?;
         let files = gerber_files(&project)?;
@@ -18367,6 +18400,9 @@ mod tests {
             position: Point::new(15.0, 5.0),
             diameter: 3.0,
             end: None,
+            screw_head_diameter: None,
+            washer_diameter: None,
+            standoff_diameter: None,
         });
         project.validate()?;
         let map = drill_map_plot(&project)?;
