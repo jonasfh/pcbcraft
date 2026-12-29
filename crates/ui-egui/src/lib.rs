@@ -79,6 +79,7 @@ mod library_dock_part;
 mod library_dock_passive;
 mod library_dock_polar_cap;
 mod library_dock_series;
+mod library_dock_test_point;
 mod library_dock_timing;
 mod library_drop;
 mod library_online;

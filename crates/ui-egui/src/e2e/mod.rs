@@ -252,6 +252,8 @@ mod sourcing;
 #[cfg(test)]
 mod symbol_body;
 #[cfg(test)]
+mod test_point_cards;
+#[cfg(test)]
 mod timing_cards;
 #[cfg(test)]
 mod toolbar;
