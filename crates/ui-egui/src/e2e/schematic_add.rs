@@ -516,6 +516,31 @@ fn enter_key() -> egui::Event {
     }
 }
 
+/// Screen centre of the pressable control with this spoken label in `output`.
+fn pressable_label_center(output: &egui::FullOutput, label: &str) -> Result<egui::Pos2, String> {
+    use egui::accesskit::Role;
+    let update = output
+        .platform_output
+        .accesskit_update
+        .as_ref()
+        .ok_or_else(|| {
+            "the accessibility tree is missing while the Draw menu should be open".to_string()
+        })?;
+    for (_, node) in &update.nodes {
+        if node.role() != Role::Button || node.label().unwrap_or_default().trim() != label {
+            continue;
+        }
+        let Some(b) = node.bounds() else {
+            continue;
+        };
+        return Ok(egui::pos2(
+            ((b.x0 + b.x1) / 2.0) as f32,
+            ((b.y0 + b.y1) / 2.0) as f32,
+        ));
+    }
+    Err(format!("Draw menu row {label} is not on screen"))
+}
+
 /// Press Tab until the named control holds focus.
 fn tab_to_focus(ctx: &egui::Context, app: &mut App, name: &str) -> Result<(), String> {
     for _ in 0..250 {
@@ -556,15 +581,17 @@ fn a_newcomer_reaches_every_shape_tool_by_keyboard() -> Result<(), String> {
     }
     key(&ctx, &mut app, egui::Key::Escape);
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    ctx.style_mut(|style| {
+        style.interaction.tooltip_delay = 0.0;
+        style.interaction.tooltip_grace_time = 0.0;
+        style.interaction.show_tooltips_only_when_still = false;
+    });
     for (name, _, tip_bit) in cases {
         tab_to_focus(&ctx, &mut app, "Draw")?;
         frame(&ctx, &mut app, vec![enter_key()], egui::Modifiers::NONE);
-        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-        let pos = interactive_rects(&ctx, &mut app)
-            .into_iter()
-            .find(|(role_name, _)| role_name.starts_with("Button") && role_name.contains(name))
-            .map(|(_, rect)| rect.center());
-        if let Some(at) = pos {
+        let open = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+        let at = pressable_label_center(&open, name)?;
+        for _ in 0..2 {
             frame(
                 &ctx,
                 &mut app,
@@ -576,6 +603,8 @@ fn a_newcomer_reaches_every_shape_tool_by_keyboard() -> Result<(), String> {
             paints_text(&ctx, &mut app, tip_bit)?,
             "the {name} row has a tooltip that mentions {tip_bit}"
         );
+        key(&ctx, &mut app, egui::Key::Escape);
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
     for (name, kind, _) in cases {
         tab_to_focus(&ctx, &mut app, "Draw")?;
