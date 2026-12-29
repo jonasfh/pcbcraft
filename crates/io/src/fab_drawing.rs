@@ -910,10 +910,10 @@ mod tests {
                 let mut parts = pair.split(',');
                 let px = parts.next()?;
                 let py = parts.next()?;
-                if px == x {
-                    if let Ok(y) = py.parse::<f64>() {
-                        ys.push(y);
-                    }
+                if px == x
+                    && let Ok(y) = py.parse::<f64>()
+                {
+                    ys.push(y);
                 }
             }
             if ys.len() >= 2 {
