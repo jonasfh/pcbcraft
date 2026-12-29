@@ -6,7 +6,10 @@
 //! - Every control has a catalog tooltip. The Sourcing section lives in `sourcing_panel.rs`.
 //!
 //! # Dependencies
-//! - crates/ui-egui/src/ui_kit/section.rs, form_row.rs, number_field.rs, segmented.rs
+//! - crates/ui-egui/src/ui_kit/section.rs
+//! - crates/ui-egui/src/ui_kit/form_row.rs
+//! - crates/ui-egui/src/ui_kit/number_field.rs
+//! - crates/ui-egui/src/ui_kit/segmented.rs
 //! - crates/ui-egui/src/lib.rs (`run`, `duplicate_selection`, `delete_selection`)
 //!
 //! # Do not
@@ -59,6 +62,7 @@ pub(crate) fn kind_name(kind: &str) -> String {
         "crystal" => t!("kind.crystal"),
         "oscillator" => t!("kind.oscillator"),
         "mosfet" => t!("kind.mosfet"),
+        "transistor" => t!("kind.transistor"),
         "diode" => t!("kind.diode"),
         "tvs" => t!("kind.tvs"),
         "inductor" => t!("kind.inductor"),
@@ -753,7 +757,9 @@ impl App {
     /// - Refusals from the engine are shown in the status line and change nothing.
     ///
     /// # Dependencies
-    /// - crates/engine/src/layout.rs (`layout.rules_for`, `layout.place_suggest`, `layout.place_apply`)
+    /// - crates/engine/src/layout.rs for `layout.rules_for`
+    /// - crates/engine/src/layout.rs for `layout.place_suggest`
+    /// - crates/engine/src/layout.rs for `layout.place_apply`
     fn place_satellite_by_rule(&mut self, component: u64) {
         let revision = self.revision;
         let (rule, reference, position) = {

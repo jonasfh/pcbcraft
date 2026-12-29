@@ -1,4 +1,5 @@
-//! Draw wiring with the real controls, move parts (#1077).
+//! Draw wiring with the real controls, move and delete parts, and read the
+//! drawing against the netlist (#1077, #1079).
 
 use super::super::*;
 use super::modifiers::{click, drag, sample, screen_of};
@@ -89,6 +90,13 @@ fn pin_of(app: &App, part: Id) -> Result<Point, String> {
         .component(part)
         .and_then(|c| c.pin_position("1"))
         .ok_or_else(|| "pin 1 should still exist".into())
+}
+
+fn wiring_findings(app: &App) -> Vec<String> {
+    pcbcraft_doc::schematic_wiring_breaks(&app.project)
+        .into_iter()
+        .map(|b| b.message)
+        .collect()
 }
 
 #[test]
@@ -303,6 +311,184 @@ fn a_newcomer_wires_on_a_second_page_and_it_stays_there() -> Result<(), String> 
 }
 
 #[test]
+fn a_newcomer_group_move_slides_both_wired_parts_when_a_junction_in_the_selection_stays_behind()
+-> Result<(), String> {
+    let (mut app, _ctx) = sample(Tab::Schematic);
+    let (a, _) = resistor(&mut app, 0.0, 0.0)?;
+    let (b, _) = resistor(&mut app, 50.0, 18.0)?;
+    let from = app
+        .project
+        .component(a)
+        .and_then(|c| c.pin_position("2"))
+        .ok_or("pin 2 should exist on the first part")?;
+    let to = pin_of(&app, b)?;
+    app.run("net.create", json!({"name": "SIG"}));
+    let net = app
+        .project
+        .nets
+        .last()
+        .map(|n| n.id)
+        .ok_or("the net should be created")?;
+    let mid = Point::new((from.x + to.x) / 2.0, from.y);
+    let elbow = Point::new(mid.x, to.y);
+    app.run(
+        "wire.place",
+        json!({
+            "points": [from, mid, elbow, to],
+            "pins": [
+                {"component": a, "pin": "2"},
+                {"component": b, "pin": "1"}
+            ],
+            "net": net
+        }),
+    );
+    app.run(
+        "label.place",
+        json!({"kind": "junction", "net": net, "position": elbow}),
+    );
+    let junction = app
+        .project
+        .labels
+        .last()
+        .ok_or("the junction should be placed")?
+        .id;
+    let pos_a = app.project.component(a).ok_or("part a")?.position;
+    let pos_b = app.project.component(b).ok_or("part b")?.position;
+    let junction_at = app
+        .project
+        .labels
+        .iter()
+        .find(|l| l.id == junction)
+        .ok_or("junction")?
+        .position;
+    let dx = to.x - elbow.x;
+    assert!(
+        dx > 1.0,
+        "the elbow should sit before the far pin so the junction slide lands on that vertex: elbow={elbow:?} to={to:?}"
+    );
+    let Ok(session) = app.session.lock() else {
+        return Err("the engine session should be available".into());
+    };
+    let move_a = pcbcraft_engine::Command {
+        command: "component.move".into(),
+        params: json!({"id": a, "position": {"x": pos_a.x + dx, "y": pos_a.y}}),
+    };
+    let move_b = pcbcraft_engine::Command {
+        command: "component.move".into(),
+        params: json!({"id": b, "position": {"x": pos_b.x + dx, "y": pos_b.y}}),
+    };
+    let move_j = pcbcraft_engine::Command {
+        command: "label.move".into(),
+        params: json!({
+            "id": junction,
+            "position": {"x": junction_at.x + dx, "y": junction_at.y}
+        }),
+    };
+    assert!(
+        session
+            .peek("component.move", move_a.params.clone())
+            .is_ok()
+            && session
+                .peek("component.move", move_b.params.clone())
+                .is_ok()
+            && session.peek("label.move", move_j.params.clone()).is_ok(),
+        "each move should pass a lone peek before the parts slide"
+    );
+    assert!(
+        session
+            .preview(&[move_a.clone(), move_b.clone(), move_j.clone()])
+            .is_err(),
+        "the batch should refuse once the parts slide and the junction target is no longer on the wire"
+    );
+    assert!(
+        session.preview(&[move_a, move_b]).is_ok(),
+        "both parts should preflight together"
+    );
+    drop(session);
+    app.set_selection(vec![a, b, junction]);
+    let rev = app.revision;
+    app.move_selection(dx, 0.0);
+    assert_eq!(
+        app.revision,
+        rev + 1,
+        "the parts should commit when preflight accepts them: {}",
+        app.message
+    );
+    let after_a = app.project.component(a).ok_or("part a")?.position;
+    let after_b = app.project.component(b).ok_or("part b")?.position;
+    assert!(
+        (after_a.x - pos_a.x - dx).abs() < 1e-9 && (after_b.x - pos_b.x - dx).abs() < 1e-9,
+        "wired parts should move together: {:?} {:?}",
+        after_a,
+        after_b
+    );
+    let still = app
+        .project
+        .labels
+        .iter()
+        .find(|l| l.id == junction)
+        .ok_or("junction")?
+        .position;
+    assert!(
+        still.distance(junction_at) < 0.05,
+        "the junction should stay put when it cannot move yet: {:?}",
+        still
+    );
+    assert!(
+        app.message.contains("stayed") || app.message.contains("together"),
+        "the status should mention the refused junction: {}",
+        app.message
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_group_move_leaves_behind_only_the_parts_that_are_refused() -> Result<(), String> {
+    let (mut app, _ctx) = sample(Tab::Schematic);
+    let (a, _) = resistor(&mut app, 0.0, 0.0)?;
+    let (b, _) = resistor(&mut app, 50.0, 18.0)?;
+    // Parts at the edge of the coordinate range, which a nudge right leaves.
+    let mut stuck = Vec::new();
+    for y in [0.0, 20.0] {
+        let (id, _) = resistor(&mut app, 0.0, 40.0 + y)?;
+        app.run(
+            "component.move",
+            json!({"id": id, "position": {"x": 99_999.0, "y": y}}),
+        );
+        stuck.push(id);
+    }
+    let at = |app: &App, id: Id| -> Result<Point, String> {
+        Ok(app.project.component(id).ok_or("part")?.position)
+    };
+    for count in [1, 2] {
+        let mut picked = vec![a];
+        picked.extend(&stuck[..count]);
+        picked.push(b);
+        let before: Vec<Point> = picked
+            .iter()
+            .map(|id| at(&app, *id))
+            .collect::<Result<_, _>>()?;
+        app.set_selection(picked.clone());
+        app.move_selection(10.0, 0.0);
+        for (id, was) in picked.iter().zip(before) {
+            let moved = at(&app, *id)?.x - was.x;
+            let expected = if stuck.contains(id) { 0.0 } else { 10.0 };
+            assert!(
+                (moved - expected).abs() < 1e-6,
+                "part {id} of {count} refused moved {moved}: {}",
+                app.message
+            );
+        }
+        assert!(
+            app.message.contains("stayed") || app.message.contains("invalid component"),
+            "the status says why parts stayed: {}",
+            app.message
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn a_newcomer_group_moves_two_parts_and_the_z_wire_slides() -> Result<(), String> {
     let (mut app, _ctx) = sample(Tab::Schematic);
     let (a, _) = resistor(&mut app, 0.0, 0.0)?;
@@ -425,6 +611,41 @@ fn a_newcomer_group_moves_two_parts_with_the_wire_in_the_selection() -> Result<(
 }
 
 #[test]
+fn a_newcomer_group_move_counts_only_objects_that_slid() -> Result<(), String> {
+    let (mut app, _ctx) = sample(Tab::Schematic);
+    let (part, pin) = resistor(&mut app, 0.0, 0.0)?;
+    app.run("net.create", json!({"name": "FLOAT"}));
+    let net = app
+        .project
+        .nets
+        .last()
+        .map(|n| n.id)
+        .ok_or("the net should be created")?;
+    let loose = Point::new(pin.x + 40.0, pin.y + 30.0);
+    app.run(
+        "wire.place",
+        json!({
+            "points": [loose, Point::new(loose.x + 10.0, loose.y)],
+            "net": net
+        }),
+    );
+    let wire = app
+        .project
+        .drawn_wires
+        .last()
+        .ok_or("the loose wire should be placed")?
+        .id;
+    app.set_selection(vec![part, wire]);
+    app.move_selection(5.0, 0.0);
+    assert!(
+        app.message.contains("Moved 1 objects together"),
+        "only the part should count as moved when the wire is not attached: {}",
+        app.message
+    );
+    Ok(())
+}
+
+#[test]
 fn a_newcomer_places_a_lit_net_label_on_main_while_parts_sit_on_another_page() -> Result<(), String>
 {
     let (mut app, ctx) = sample(Tab::Schematic);
@@ -475,6 +696,120 @@ fn a_newcomer_places_a_lit_net_label_on_main_while_parts_sit_on_another_page() -
     assert!(
         !app.project.on_schematic_page(page, label.id),
         "the label must not jump to page Two"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_opens_a_broken_drawing_and_reads_why() -> Result<(), String> {
+    // Parts carry their nets while the wires stop short of everything.
+    let mut session = pcbcraft_engine::Session::default();
+    let mut run = |id: &str, params: serde_json::Value| {
+        session
+            .execute(id, params, None)
+            .map(|v| v["result"].clone())
+            .map_err(|e| e.to_string())
+    };
+    let r = run(
+        "component.add",
+        json!({"kind":"resistor","position":{"x":26.5,"y":1.0}}),
+    )?["id"]
+        .clone();
+    let net = run("net.create", json!({"name":"3V3"}))?["id"].clone();
+    run(
+        "net.connect",
+        json!({"net":net,"pins":[{"component":r,"pin":"1"}]}),
+    )?;
+    run(
+        "wire.draw",
+        json!({"net":net,"points":[{"x":22.0,"y":0.5},{"x":-4.5,"y":4.5}]}),
+    )?;
+    let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let path = dir.path().join("broken.pcbcraft");
+    pcbcraft_io::save(&session.project, &path)?;
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    let file = path.to_str().ok_or("the path is text")?;
+    assert!(app.tool_call("open", json!({ "path": file })), "it opens");
+    app.refresh();
+    let ctx = egui::Context::default();
+    frame(&ctx, &mut app, vec![], Modifiers::NONE);
+    authoring::tests::open_page(&ctx, &mut app, "Checks")?;
+    frame(&ctx, &mut app, vec![], Modifiers::NONE);
+    for message in wiring_findings(&app) {
+        assert!(
+            paints_text(&ctx, &mut app, &message)?,
+            "Findings should say: {message}"
+        );
+    }
+    assert_eq!(
+        wiring_findings(&app).len(),
+        2,
+        "connect repair labels the pin, so only the two loose wire ends report"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_shows_the_wire_a_wiring_finding_names() -> Result<(), String> {
+    let mut session = pcbcraft_engine::Session::default();
+    let mut run = |id: &str, params: serde_json::Value| {
+        session
+            .execute(id, params, None)
+            .map(|v| v["result"].clone())
+            .map_err(|e| e.to_string())
+    };
+    let r = run(
+        "component.add",
+        json!({"kind":"resistor","position":{"x":26.5,"y":1.0}}),
+    )?["id"]
+        .clone();
+    let net = run("net.create", json!({"name":"3V3"}))?["id"].clone();
+    run(
+        "net.connect",
+        json!({"net":net,"pins":[{"component":r,"pin":"1"}]}),
+    )?;
+    run(
+        "wire.draw",
+        json!({"net":net,"points":[{"x":22.0,"y":0.5},{"x":5.0,"y":4.5}]}),
+    )?;
+    let wire_id = session
+        .project
+        .drawn_wires
+        .first()
+        .map(|w| w.id)
+        .ok_or("the loose wire should exist")?;
+    let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let path = dir.path().join("loose.pcbcraft");
+    pcbcraft_io::save(&session.project, &path)?;
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    let file = path.to_str().ok_or("the path is text")?;
+    assert!(app.tool_call("open", json!({ "path": file })), "it opens");
+    app.refresh();
+    let ctx = egui::Context::default();
+    frame(&ctx, &mut app, vec![], Modifiers::NONE);
+    authoring::tests::open_page(&ctx, &mut app, "Checks")?;
+    frame(&ctx, &mut app, vec![], Modifiers::NONE);
+    let message = wiring_findings(&app)
+        .into_iter()
+        .find(|m| m.contains("wire ends"))
+        .ok_or("a loose wire finding should be listed")?;
+    app.selected = None;
+    frame(&ctx, &mut app, vec![], Modifiers::NONE);
+    assert!(
+        scrolled_to_at(&ctx, &mut app, &message, 700.0)?,
+        "the Findings row names the loose wire: {message}"
+    );
+    authoring::tests::tap(&ctx, &mut app, &message)?;
+    frame(&ctx, &mut app, vec![], Modifiers::NONE);
+    assert_eq!(app.tab, Tab::Schematic, "Show opens the schematic");
+    assert_eq!(
+        app.selected,
+        Some(wire_id),
+        "Show selects the wire the finding names"
     );
     Ok(())
 }

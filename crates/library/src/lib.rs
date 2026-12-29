@@ -73,6 +73,7 @@ mod validation;
 pub mod wall_clock;
 pub use component_kind::infer_component_kind;
 pub use drop_in_check::{DropInFinding, DropInPart, DropInPin, DropInReport, drop_in_check};
+pub mod builtin_part;
 pub mod connector_catalog;
 pub mod datasheet;
 pub mod datasheet_annotations;
@@ -99,6 +100,11 @@ pub mod service_api;
 pub mod service_client;
 pub mod starter_models;
 pub mod vendor_fields;
+pub use builtin_part::{
+    BuiltinPartListing, GeneratedBuiltinPart, LandBasis, LandPattern, LandStyle, PackagePin,
+    PackageVariant, PartFile, builtin_ids, catalog_listings, generate_builtin_part,
+    library_listings, listing_for, load_builtin, parse_part_file,
+};
 pub use connector_parametric::{
     ConnectorParametricSpec, PARAMETRIC_MODEL_PATH, body_fits_courtyard, housing_length_mm,
 };
@@ -155,7 +161,7 @@ pub use part_validation::{
 };
 pub use part_verify::{VerifyContext, verify_part};
 use pcbcraft_geom::Point;
-pub use pin_kind::{PinKind, pin_kind_from_library_string};
+pub use pin_kind::{PinKind, pin_electrical_type_for_kind, pin_kind_from_library_string};
 pub use pin_pad_map::{
     PadRole, PinPadFinding, PinPadMap, PinPadRow, auto_fill, footprint_pad_labels, pad_label,
     validate_pin_pad_map,
@@ -678,7 +684,7 @@ pub struct FootprintDefinition {
 ///
 /// # Dependencies
 /// - crates/engine/src/authoring.rs stores this on a project-library footprint.
-/// - `crates/io` reads it when building meshes and STEP bodies.
+/// - crates/io/src/part_bodies.rs reads it when building meshes beside STEP bodies
 ///
 /// # Do not
 /// - Use this for 2D courtyard or fab outlines; those stay in footprint graphics.
@@ -980,20 +986,37 @@ mod pin_graphical_tests {
         assert!(!pin.decoration_paths().is_empty());
     }
 }
+pub mod bipolar_generator;
+pub mod bjt_pinout;
 pub mod bridge_generator;
 pub mod bridge_pinout;
+/// Generic pin header and socket strip generators.
+pub mod header_generator;
 pub mod led_tvs_generator;
 pub mod passive_generator;
 pub mod passive_series;
+pub mod polarized_capacitor_generator;
 pub mod resistor_network_generator;
 pub mod resistor_network_pinout;
 #[cfg(feature = "vendor-integrations")]
 pub mod vendor_integrations;
+pub use bipolar_generator::{
+    BipolarRatings, GeneratedBipolar, bipolar_value_text, generate_bipolar,
+};
+pub use bjt_pinout::{
+    BipolarPackage, BipolarPolarity, BjtPinout, BjtTerminal, apply_terminal_names,
+    bjt_pinout_by_id, bjt_pinouts_for_package, symbol_matches_pinout, validate_bjt_geometry,
+};
 pub use bridge_generator::{BridgeRatings, GeneratedBridge, bridge_value_text, generate_bridge};
 pub use bridge_pinout::{
     BridgePackage, BridgePinout, BridgeTerminal,
     apply_terminal_names as apply_bridge_terminal_names, bridge_pinout_by_id, bridge_pinouts,
     validate_bridge_geometry,
+};
+pub use header_generator::{
+    GeneratedHeader, HeaderConnectorKind, HeaderGeneratorInput, HeaderPinout, PITCHES_MM,
+    POSITIONS_PER_ROW_MAX, POSITIONS_PER_ROW_MIN, generate_header, header_physical_pad_labels,
+    pin_pad_preview_rows, swap_pin_pad_on_strip,
 };
 pub use led_tvs_generator::{
     GeneratedLedTvs, LED_PACKAGES, LedTvsKind, POLAR_PINOUTS, PolarPinout, SYMMETRIC_PINOUT,
@@ -1001,6 +1024,10 @@ pub use led_tvs_generator::{
     pins_match_pads,
 };
 pub use passive_generator::{GeneratedPassive, generate_passive};
+pub use polarized_capacitor_generator::{
+    ELECTROLYTIC_PITCHES, GeneratedPolarCap, POLAR_CAP_PINOUTS, PolarCapKind, PolarCapPinout,
+    TANTALUM_CASES, generate_electrolytic, generate_tantalum,
+};
 pub use resistor_network_generator::{
     GeneratedResistorNetwork, NetworkPinoutChoice, NetworkRatings, generate_bussed_network,
     generate_isolated_network, network_value_text,

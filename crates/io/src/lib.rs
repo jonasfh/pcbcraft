@@ -345,8 +345,11 @@ pub use solidcraft_format::{
     read_solidcraft, read_solidcraft_container, read_solidcraft_json, write_solidcraft_container,
     write_solidcraft_json,
 };
+/// SPICE netlist writer, transient card, and plain exponent number formatting.
+/// # Dependencies
+/// - crates/io/src/spice_netlist.rs
 pub use spice_netlist::{TranCard, spice_number, write_spice_netlist};
-/// SPICE raw plot reader: bounded parse of ASCII Values and little endian Binary payloads.
+/// SPICE raw plot limits, parsed plot types, and `read_spice_raw`.
 /// # Dependencies
 /// - crates/io/src/spice_raw.rs
 pub use spice_raw::{
@@ -466,11 +469,28 @@ pub fn atomic_write(_path: &Path, _bytes: &[u8]) -> Result<(), String> {
     Err("host filesystem writes are unavailable in the browser; download support is planned".into())
 }
 /// Save a project to a JSON file at the given path.
+///
+/// When `previous_path` names another file and the new path sits in a different folder, the
+/// `companion-cad` tree beside the old design is copied beside the new one so folder-relative
+/// companion model paths keep working.
 /// # Rules
 /// - Validates the project before saving
 /// - Uses atomic write to prevent corruption
-pub fn save(project: &Project, path: &Path) -> Result<(), String> {
+pub fn save_project(
+    project: &Project,
+    path: &Path,
+    previous_path: Option<&Path>,
+) -> Result<(), String> {
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(previous) = previous_path {
+        companion_cad::copy_companion_folder_for_relocated_save(project, previous, path)?;
+    }
     atomic_write(path, &save_bytes(project)?)
+}
+
+/// Save a project without relocating companion CAD sidecars.
+pub fn save(project: &Project, path: &Path) -> Result<(), String> {
+    save_project(project, path, None)
 }
 
 /// Serialize a validated project to JSON bytes for upload and download round-trips.
@@ -2203,8 +2223,15 @@ pub fn odb_package(p: &Project) -> Result<Vec<u8>, String> {
 /// spans the board thickness. Written by hand, no dependency.
 const STEP_MAX_ENTITIES: u32 = 60_000;
 /// Polygon rings are thinned to at most this many corners so rounded pads
-/// stay affordable in one file. The board outline is never thinned.
+/// stay affordable in one file. Dense board outlines use
+/// [`thin_board_outline_for_step`].
 const STEP_MAX_RING: usize = 32;
+/// Board prism entities per outline vertex with shared edges between faces.
+const STEP_BOARD_PRISM_ENTITIES_PER_VERTEX: u32 = 29;
+/// Room in one file for headers, pads, parts, and merged vendor bodies.
+const STEP_BOARD_NON_OUTLINE_ENTITY_BUDGET: u32 = 25_000;
+/// Vertex cap for a board outline in [`Project::validate`].
+const STEP_BOARD_MAX_OUTLINE_VERTICES: usize = 64;
 
 type Coords = (f64, f64, f64);
 
@@ -2625,6 +2652,20 @@ fn thin_ring(points: &[Point]) -> Vec<Point> {
     ring
 }
 
+/// Halve a dense board outline until its prism fits the STEP entity budget.
+fn thin_board_outline_for_step(points: &[Point]) -> Vec<Point> {
+    let mut ring = prepare_ring(points);
+    let budget = STEP_MAX_ENTITIES.saturating_sub(STEP_BOARD_NON_OUTLINE_ENTITY_BUDGET);
+    while ring.len() > 3 {
+        let prism_entities = 16 + STEP_BOARD_PRISM_ENTITIES_PER_VERTEX * ring.len() as u32;
+        if prism_entities <= budget && ring.len() <= STEP_BOARD_MAX_OUTLINE_VERTICES {
+            break;
+        }
+        ring = ring.into_iter().step_by(2).collect();
+    }
+    ring
+}
+
 /// Result of a STEP export that may include vendor model bodies.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct StepExport {
@@ -2696,12 +2737,12 @@ pub fn step_board_with_models(
 ) -> Result<StepExport, String> {
     let mut for_validate = p.clone();
     if let Some(outline) = for_validate.board.outline.as_mut() {
-        *outline = prepare_ring(outline);
+        *outline = thin_board_outline_for_step(outline);
     }
     for_validate.validate()?;
     let depth = p.board.thickness;
     let outline: Vec<Point> = match &p.board.outline {
-        Some(o) if o.len() >= 3 => prepare_ring(o),
+        Some(o) if o.len() >= 3 => thin_board_outline_for_step(o),
         _ => vec![
             Point::new(0.0, 0.0),
             Point::new(p.board.width, 0.0),
@@ -4482,7 +4523,7 @@ pub fn fab_readme_text(
 /// With no request, the columns the project defines print under their labels.
 /// # Rules
 /// - Same columns as the Export dialog default flavour.
-/// - Parts the variant marks DNP are skipped; use [`bom_csv_with_dnp`] to list them.
+/// - Parts the variant marks DNP are skipped; use [`bom_artifact_csv`] to list them.
 /// - Property keys must be 1 to 64 bytes. At most 16 keys.
 /// # Dependencies
 /// - crates/io/src/bom_sheet.rs (rows, columns, reference ranges)
@@ -4496,14 +4537,20 @@ pub fn bom_csv(p: &Project, fields: &[String], variant: Option<&str>) -> Result<
 ///
 /// # Rules
 /// - Same columns and grouping as [`bom_csv`].
-/// - `BomDnp::List` keeps parts the variant marks DNP on the sheet.
-/// - `BomDnp::Exclude` skips them.
+/// - Only [`BomDnp::Exclude`] is supported; [`BomDnp::List`] is refused.
+/// - To list DNP parts in their own section, use [`bom_artifact_csv`].
 pub fn bom_csv_with_dnp(
     p: &Project,
     fields: &[String],
     variant: Option<&str>,
     dnp: BomDnp,
 ) -> Result<String, String> {
+    if dnp == BomDnp::List {
+        return Err(
+            "dnp: list is not supported for the plain bill CSV; use bom_artifact_csv or a grouped package"
+                .into(),
+        );
+    }
     let keys: Vec<String> = if fields.is_empty() {
         p.bom_fields.iter().map(|f| f.key.clone()).collect()
     } else {
@@ -4538,7 +4585,7 @@ pub fn bom_csv_with_dnp(
 /// - No panic paths: all arithmetic is checked or saturating.
 ///
 /// # Dependencies
-/// - `crates/doc/src/lib.rs` for `Component` and `Project`.
+/// - crates/doc/src/lib.rs for `Component` and `Project`
 ///
 /// # Do not
 /// - Do not reformat references here; `bom_reference_ranges` does that.
@@ -4605,7 +4652,7 @@ pub enum BomDnp {
 /// - `part_count` is the sum of quantities over `lines`.
 ///
 /// # Dependencies
-/// - `crates/doc/src/lib.rs` for `Component` and `Project`.
+/// - crates/doc/src/lib.rs for `Component` and `Project`
 ///
 /// # Do not
 /// - Do not mutate this after construction; it is immutable by convention.
@@ -4716,8 +4763,8 @@ fn split_reference(r: &str) -> (String, u64) {
 /// - No panic paths: all arithmetic is checked or saturating.
 ///
 /// # Dependencies
-/// - `crates/io/src/bom_sheet.rs` for validation and variant resolution.
-/// - `crates/doc/src/lib.rs` for `Component` and `Project`.
+/// - crates/io/src/bom_sheet.rs for validation and variant resolution
+/// - crates/doc/src/lib.rs for `Component` and `Project`
 ///
 /// # Do not
 /// - Do not change the grouping rule; it is part of the API.
@@ -4744,8 +4791,8 @@ pub fn bom_rows(
 /// - When `group` is false, each component becomes its own line with quantity 1.
 ///
 /// # Dependencies
-/// - `crates/io/src/bom_sheet.rs` for validation and variant resolution.
-/// - `crates/doc/src/lib.rs` for `Component` and `Project`.
+/// - crates/io/src/bom_sheet.rs for validation and variant resolution
+/// - crates/doc/src/lib.rs for `Component` and `Project`
 ///
 /// # Do not
 /// - Do not change the grouped key rule when `group` is true.
@@ -4899,8 +4946,9 @@ fn split_reference_key(r: &str) -> (String, u64, String) {
 ///
 /// # Dependencies
 ///
-/// - crates/io/src/bom_sheet.rs for bom_rows and bom_reference_ranges.
-/// - crates/doc/src/lib.rs for Project and BomDnp.
+/// - crates/io/src/bom_sheet.rs for bom_rows
+/// - crates/io/src/lib.rs for `bom_reference_ranges` and `BomDnp`
+/// - crates/doc/src/lib.rs for `Project`
 ///
 /// # Do not
 ///
@@ -4922,8 +4970,9 @@ pub fn bom_artifact_table(
 /// - Passes `group` through to `bom_rows_grouped`.
 ///
 /// # Dependencies
-/// - crates/io/src/bom_sheet.rs for bom_rows_grouped and bom_reference_ranges.
-/// - crates/doc/src/lib.rs for Project and BomDnp.
+/// - crates/io/src/bom_sheet.rs for bom_rows_grouped
+/// - crates/io/src/lib.rs for `bom_reference_ranges` and `BomDnp`
+/// - crates/doc/src/lib.rs for `Project`
 ///
 /// # Do not
 /// - Add formatting or escaping; callers do that per their format.
@@ -4999,8 +5048,9 @@ pub fn bom_artifact_table_grouped(
 ///
 /// # Dependencies
 ///
-/// - crates/io/src/bom_sheet.rs for bom_rows and bom_reference_ranges.
-/// - crates/doc/src/lib.rs for Project and BomDnp.
+/// - crates/io/src/bom_sheet.rs for bom_rows
+/// - crates/io/src/lib.rs for `bom_reference_ranges` and `BomDnp`
+/// - crates/doc/src/lib.rs for `Project`
 ///
 /// # Do not
 ///
@@ -5021,8 +5071,9 @@ pub fn bom_artifact_csv(
 /// - Same quoting, DNP section and summary line as `bom_artifact_csv`.
 ///
 /// # Dependencies
-/// - crates/io/src/bom_sheet.rs for bom_rows_grouped and bom_reference_ranges.
-/// - crates/doc/src/lib.rs for Project and BomDnp.
+/// - crates/io/src/bom_sheet.rs for bom_rows_grouped
+/// - crates/io/src/lib.rs for `bom_reference_ranges` and `BomDnp`
+/// - crates/doc/src/lib.rs for `Project`
 ///
 /// # Do not
 /// - Add a BOM or change the line ending.
@@ -5068,8 +5119,9 @@ pub fn bom_artifact_csv_grouped(
 ///
 /// # Dependencies
 ///
-/// - crates/io/src/bom_sheet.rs for bom_rows and bom_reference_ranges.
-/// - crates/doc/src/lib.rs for Project and BomDnp.
+/// - crates/io/src/bom_sheet.rs for bom_rows
+/// - crates/io/src/lib.rs for `bom_reference_ranges` and `BomDnp`
+/// - crates/doc/src/lib.rs for `Project`
 ///
 /// # Do not
 ///
@@ -5090,8 +5142,9 @@ pub fn bom_xlsx(
 /// - Same sheet limits, inline strings and zip entries as `bom_xlsx`.
 ///
 /// # Dependencies
-/// - crates/io/src/bom_sheet.rs for bom_rows_grouped and bom_reference_ranges.
-/// - crates/doc/src/lib.rs for Project and BomDnp.
+/// - crates/io/src/bom_sheet.rs for bom_rows_grouped
+/// - crates/io/src/lib.rs for `bom_reference_ranges` and `BomDnp`
+/// - crates/doc/src/lib.rs for `Project`
 ///
 /// # Do not
 /// - Add compression or change the zip entry order.
@@ -9776,6 +9829,24 @@ mod tests {
 
     use super::*;
     #[test]
+    fn examples_have_sound_schematic_wiring() -> Result<(), String> {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+        for entry in std::fs::read_dir(&dir).map_err(|e| e.to_string())? {
+            let path = entry.map_err(|e| e.to_string())?.path();
+            if path.extension().is_some_and(|e| e == "pcbcraft") {
+                let project = load(&path)?;
+                let breaks = pcbcraft_doc::schematic_wiring_breaks(&project);
+                assert!(
+                    breaks.is_empty(),
+                    "{} should have no schematic wiring breaks: {breaks:?}",
+                    path.file_name().and_then(|n| n.to_str()).unwrap_or("?")
+                );
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
     fn design_block_round_trip_preserves_template_sheet() -> Result<(), String> {
         let mut project = Project::default();
         let sheet = 3;
@@ -11612,6 +11683,75 @@ mod tests {
         assert_close3("vendor identity origin", vendor_origin_pt, [0.0, 0.0, 0.0])?;
         assert_close3("vendor identity z axis", vendor_z, [0.0, 0.0, 1.0])?;
         assert_close3("vendor identity x axis", vendor_x, [1.0, 0.0, 0.0])?;
+        Ok(())
+    }
+
+    #[test]
+    fn step_board_places_an_advanced_brep_vendor_model() -> Result<(), String> {
+        let mut project = two_part_project(false, 0.0)?;
+        if let Some(lib) = project
+            .components
+            .iter_mut()
+            .find(|c| c.reference == "R2")
+            .and_then(|c| c.library_footprint.as_mut())
+            && let Some(model) = lib.definition.model.as_mut()
+        {
+            model.path = "absr_vendor.step".into();
+        }
+        let bytes = fixture_bytes("absr_vendor.step");
+        let export = step_board_with_models(&project, &|path| {
+            if path.ends_with("absr_vendor.step") {
+                Some(bytes.clone())
+            } else {
+                None
+            }
+        })?;
+        assert!(
+            export.text.contains("NEXT_ASSEMBLY_USAGE_OCCURRENCE('R2'"),
+            "R2 is placed as an assembly occurrence"
+        );
+        assert!(
+            export.text.contains("ADVANCED_BREP_SHAPE_REPRESENTATION("),
+            "the vendor advanced brep representation stays in the export"
+        );
+        assert_eq!(
+            export.text.matches("MANIFOLD_SOLID_BREP('box',").count(),
+            1,
+            "the vendor brep solid must be embedded from the fixture"
+        );
+        assert!(
+            !export.notes.iter().any(|n| n.starts_with("R2:")),
+            "a loaded advanced brep vendor model must not fall back to a box: {:?}",
+            export.notes
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn step_board_exports_a_dense_outline_within_the_entity_limit() -> Result<(), String> {
+        let mut project = real_library_project()?;
+        let n = 4096usize;
+        let mut outline = Vec::with_capacity(n);
+        for i in 0..n {
+            let t = 2.0 * std::f64::consts::PI * (i as f64) / (n as f64);
+            outline.push(Point::new(50.0 + 40.0 * t.cos(), 50.0 + 40.0 * t.sin()));
+        }
+        project.board.width = 100.0;
+        project.board.height = 100.0;
+        project.board.outline = Some(outline);
+        let step = step_board(&project)?;
+        let entities = step_data_section(&step)?
+            .lines()
+            .filter(|line| line.starts_with('#'))
+            .count();
+        assert!(
+            entities as u32 <= STEP_MAX_ENTITIES,
+            "dense outline export used {entities} entities"
+        );
+        assert!(
+            step.contains("MANIFOLD_SOLID_BREP('BOARD',"),
+            "the thinned outline still closes a board solid"
+        );
         Ok(())
     }
 
@@ -15571,6 +15711,10 @@ mod tests {
         assert!(
             bom_csv(&project, &[], Some("")).is_ok(),
             "a blank variant name prints the plain bill"
+        );
+        assert!(
+            bom_csv_with_dnp(&project, &[], None, BomDnp::List).is_err(),
+            "the plain bill CSV refuses dnp: list"
         );
         Ok(())
     }

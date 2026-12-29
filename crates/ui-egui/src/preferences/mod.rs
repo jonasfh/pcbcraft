@@ -12,7 +12,12 @@
 //!
 //! # Dependencies
 //! - crates/ui-egui/src/ui_kit/dialog.rs (frame, tabs, footer, keys)
-//! - crates/ui-egui/src/ui_kit/form_row.rs, card.rs, segmented.rs, select.rs, swatch.rs, table.rs
+//! - crates/ui-egui/src/ui_kit/form_row.rs
+//! - crates/ui-egui/src/ui_kit/card.rs
+//! - crates/ui-egui/src/ui_kit/segmented.rs
+//! - crates/ui-egui/src/ui_kit/select.rs
+//! - crates/ui-egui/src/ui_kit/swatch.rs
+//! - crates/ui-egui/src/ui_kit/table.rs
 //! - crates/ui-egui/src/lib.rs (`Preferences`, `App::set_language`)
 //! - crates/ui-egui/src/assistant/settings.rs (connection cards)
 //! - crates/ui-egui/src/preferences/libraries_tab.rs (Libraries tab body)
@@ -110,7 +115,8 @@ impl App {
         let note_text = t!("prefs.note");
         let done = (t!("prefs.done"), t!("prefs.done.tip"));
         let reset = (t!("prefs.reset"), t!("prefs.reset.tip"));
-        let width = (ctx.content_rect().width() - 80.0).clamp(280.0, 1100.0);
+        let margin = 2.0 * f32::from(dialog::BODY_PADDING);
+        let width = (ctx.content_rect().width() - margin).clamp(margin, 1100.0);
         let spec = Dialog {
             id: "preferences",
             title: &title,
@@ -121,7 +127,6 @@ impl App {
             primary: (&done.0, &done.1),
         };
         let mut tab = self.prefs_ui.tab;
-        let shown = tab;
         let block_shortcuts = self.chooser_open();
         let (outcome, reset_pressed) = dialog::show_with_extra(
             ctx,
@@ -129,11 +134,11 @@ impl App {
             &mut tab,
             Some((&reset.0, &reset.1)),
             block_shortcuts,
-            |ui| self.preferences_body(ui, shown),
+            |ui, active| self.preferences_body(ui, active),
         );
         self.prefs_ui.tab = tab;
         if reset_pressed {
-            self.reset_preferences_tab(ctx, shown);
+            self.reset_preferences_tab(ctx, tab);
         }
         if outcome != Outcome::Open {
             self.prefs_ui.open = false;

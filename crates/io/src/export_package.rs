@@ -13,7 +13,7 @@
 //! # Do not
 //! - Add a writer id without a row in [`CONTENT_FORMATS`] and a branch in `render_content`.
 //! - Read the wall clock or the file system while building.
-use crate::package::{PackageEntry, package_manifest, package_zip};
+use crate::package::{PACKAGE_CREATION_DATE, PackageEntry, package_manifest, package_zip};
 use pcbcraft_doc::{PackageContent, PackageDef, Project, check_template};
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
@@ -144,6 +144,23 @@ pub fn content_format(id: &str) -> Option<&'static ContentFormat> {
     CONTENT_FORMATS.iter().find(|f| f.id == id)
 }
 
+/// Refuses writer option pairs that each value allows alone but not together.
+fn validate_content_option_pairs(
+    package_id: &str,
+    format_id: &str,
+    options: &BTreeMap<String, String>,
+) -> Result<(), String> {
+    if format_id == "bom_csv" {
+        let grouped = options.get("flavour").is_some_and(|v| v == "grouped");
+        if !grouped && options.get("dnp").is_some_and(|v| v == "list") {
+            return Err(format!(
+                "{package_id}: dnp: list is not supported for the plain bill flavour; use grouped flavour"
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// Whether a package can run, and if not why.
 ///
 /// # Rules
@@ -178,6 +195,7 @@ pub fn availability(def: &PackageDef) -> Result<Availability, String> {
                 return Err(format!("{}: {k} cannot be {v} for {}", def.id, f.id));
             }
         }
+        validate_content_option_pairs(&def.id, &c.format, &c.options)?;
         if let Status::Unavailable(why, issue) = f.status {
             let line = format!("{}: {why} (#{issue})", f.label);
             if !reasons.contains(&line) {
@@ -634,7 +652,7 @@ pub struct PackageOutput {
 /// - Same design, same record, same variant: same bytes.
 ///
 /// # Dependencies
-/// - crates/io/src/package.rs for the archive and manifest.
+/// - crates/io/src/package.rs for the archive manifest
 ///
 /// # Do not
 /// - Write to disk; the engine command does that.
@@ -693,7 +711,7 @@ pub fn build_package_with_previous(
         )
     });
     let gerbers = if needs_gerbers {
-        crate::gerber_files(p)?
+        crate::gerber_files_at(p, PACKAGE_CREATION_DATE)?
     } else {
         BTreeMap::new()
     };
@@ -1123,7 +1141,7 @@ mod tests {
                 ("dnp".into(), "list".into()),
             ]),
         }];
-        match build_package(&p, &def_list, Some("Build A")) {
+        match availability(&def_list) {
             Ok(_) => return Err("dnp: list on plain bill flavour should be refused".into()),
             Err(msg) => {
                 assert!(
@@ -1136,6 +1154,10 @@ mod tests {
                 );
             }
         }
+        assert!(
+            build_package(&p, &def_list, Some("Build A")).is_err(),
+            "build should stay refused after validation"
+        );
         Ok(())
     }
 }

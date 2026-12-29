@@ -133,20 +133,23 @@ impl App {
     /// # Rules
     /// - Reads go through the cached source; nothing is fetched without a query.
     /// - A browser search that left requests waiting is asked again next frame.
+    /// - The Open library switch hides the open library alone; each distributor has its own.
     ///
     /// # Dependencies
     /// - crates/library/src/open_library.rs
     /// - crates/library/src/sources.rs
     pub(super) fn online_parts(&mut self, ui: &mut egui::Ui) -> Vec<(PartResult, String)> {
         let mut parts = self.distributor_parts(ui);
-        parts.extend(self.open_parts(ui));
+        if !self.dock.hide_online {
+            parts.extend(self.open_parts(ui));
+        }
         parts
     }
     /// The open library's share of [`App::online_parts`].
     fn open_parts(&mut self, ui: &mut egui::Ui) -> Vec<(PartResult, String)> {
         let muted = self.muted();
         let note = |ui: &mut egui::Ui, text: &str| {
-            ui.label(egui::RichText::new(text).small().color(muted));
+            ui.label(crate::fonts::caption(text).color(muted));
         };
         {
             if let Some(why) = self.part_sources.web.as_ref().and_then(|w| w.blocked()) {
@@ -166,7 +169,7 @@ impl App {
                     self.use_open_source(Box::new(CacheOnly), None);
                 }
                 if !self.part_sources.notice.is_empty() {
-                    ui.label(egui::RichText::new(&self.part_sources.notice).small());
+                    ui.label(crate::fonts::caption(&self.part_sources.notice));
                 }
                 return Vec::new();
             }
@@ -245,7 +248,7 @@ impl App {
             } else {
                 line
             };
-            ui.label(egui::RichText::new(line).small().color(muted))
+            ui.label(crate::fonts::caption(line).color(muted))
                 .on_hover_text(t!("library.dock.cache_line.tip"));
             let name = PartSource::name(source.as_ref()).to_owned();
             let credit = format!(

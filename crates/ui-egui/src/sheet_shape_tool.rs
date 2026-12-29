@@ -1,13 +1,13 @@
 //! Schematic sheet shape tool: draw a line, rectangle or circle on the sheet.
 //!
-//! Context: the Schematic strip arms the tool. The first click stores the start
+//! Context: the Schematic Draw menu arms the tool. The first click stores the start
 //! point, the second click completes the shape with the engine command
 //! `graphic.add` on the schematic layer. The tool stays armed until Esc.
 //! Local rules: the start point lives on the app until the shape is placed;
 //! the document changes only on the second click.
 //!
 //! # Dependencies
-//! - crates/engine/src/lib.rs (`graphic.add`)
+//! - crates/engine/src/lib.rs for `graphic.add`
 //! - crates/ui-egui/src/canvas.rs (snap, preview painting)
 //! - crates/text/strings/en.json (every label and tooltip)
 //!
