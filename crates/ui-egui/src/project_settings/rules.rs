@@ -473,20 +473,25 @@ impl App {
                             places: 2,
                             width: control_width(ui, NUMBER_WIDTH),
                         };
-                        for r in &mut next.rivet {
-                            ui.label(&r.name);
+                        for i in 0..next.rivet.len() {
+                            let name = next.rivet[i].name.clone();
+                            ui.label(&name);
                             let tip = t!("laser.rivet.used.tip");
-                            let salt = ("ps-rivet-barrel", r.name.clone());
-                            if let Some(v) = num(ui, salt, r.barrel_mm, &rivet_mm, &r.name, &tip) {
-                                r.barrel_mm = v;
+                            let salt = ("ps-rivet-barrel", name.clone());
+                            if let Some(v) =
+                                num(ui, salt, next.rivet[i].barrel_mm, &rivet_mm, &name, &tip)
+                            {
+                                next.rivet[i].barrel_mm = v;
                                 self.push_layer_connection(next.clone());
                             }
-                            let salt = ("ps-rivet-length", r.name.clone());
-                            if let Some(v) = num(ui, salt, r.length_mm, &rivet_mm, &r.name, &tip) {
-                                r.length_mm = v;
+                            let salt = ("ps-rivet-length", name.clone());
+                            if let Some(v) =
+                                num(ui, salt, next.rivet[i].length_mm, &rivet_mm, &name, &tip)
+                            {
+                                next.rivet[i].length_mm = v;
                                 self.push_layer_connection(next.clone());
                             }
-                            let head = r.head_mm.unwrap_or(0.0);
+                            let head = next.rivet[i].head_mm.unwrap_or(0.0);
                             let head_spec = NumberSpec {
                                 unit: "mm",
                                 min: 0.0,
@@ -495,15 +500,17 @@ impl App {
                                 places: 2,
                                 width: control_width(ui, NUMBER_WIDTH),
                             };
-                            let salt = ("ps-rivet-head", r.name.clone());
-                            if let Some(v) = num(ui, salt, head, &head_spec, &r.name, &tip) {
-                                r.head_mm = (v > 0.0).then_some(v);
+                            let salt = ("ps-rivet-head", name.clone());
+                            if let Some(v) = num(ui, salt, head, &head_spec, &name, &tip) {
+                                next.rivet[i].head_mm = (v > 0.0).then_some(v);
                                 self.push_layer_connection(next.clone());
                             }
-                            let pad = r.pad_mm.unwrap_or(r.barrel_mm * 2.0);
-                            let salt = ("ps-rivet-pad", r.name.clone());
-                            if let Some(v) = num(ui, salt, pad, &rivet_mm, &r.name, &tip) {
-                                r.pad_mm = Some(v);
+                            let pad = next.rivet[i]
+                                .pad_mm
+                                .unwrap_or(next.rivet[i].barrel_mm * 2.0);
+                            let salt = ("ps-rivet-pad", name.clone());
+                            if let Some(v) = num(ui, salt, pad, &rivet_mm, &name, &tip) {
+                                next.rivet[i].pad_mm = Some(v);
                                 self.push_layer_connection(next.clone());
                             }
                             ui.end_row();
