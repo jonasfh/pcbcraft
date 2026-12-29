@@ -3065,7 +3065,7 @@ pub(crate) mod tests {
             .filter(|s| rect.intersects(s.clip_rect))
             .filter(|s| {
                 matches!(
-                    s.shape,
+                    &s.shape,
                     egui::Shape::Path(p)
                         if !p.closed && p.points.len() >= 2 && p.stroke.width > 0.0
                 )
