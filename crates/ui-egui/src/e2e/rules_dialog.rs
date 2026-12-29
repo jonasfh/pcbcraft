@@ -334,6 +334,33 @@ fn a_newcomer_uses_show_on_a_finding_in_a_narrow_window() -> Result<(), String> 
             "Show stays inside the window: {:?}",
             show.rect
         );
+        for name in [
+            "button:Run checks",
+            "button:Show",
+            "button:Hide",
+            "button:Mute",
+        ] {
+            let rect = super::audit::controls(&ctx, &app)
+                .into_iter()
+                .find(|c| c.id.as_deref() == Some(name))
+                .map(|c| c.rect)
+                .ok_or_else(|| format!("{name} is on screen"))?;
+            assert!(
+                rect.min.x >= -0.5 && rect.max.x <= narrow.x + 0.5,
+                "{name} stays inside the window: {rect:?}"
+            );
+        }
+        let out = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+        for clipped in &out.shapes {
+            if let egui::Shape::Text(text) = &clipped.shape {
+                let rect = text.galley.rect.translate(text.pos.to_vec2());
+                let words = text.galley.text();
+                assert!(
+                    !words.starts_with("Rules and checks") || rect.min.x >= -0.5,
+                    "the dialog starts inside the window: {words:?} at {rect:?}"
+                );
+            }
+        }
         tap_id(&ctx, &mut app, "button:Show")?;
         for _ in 0..2 {
             frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);

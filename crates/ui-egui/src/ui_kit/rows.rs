@@ -615,14 +615,14 @@ pub fn finding_row(ui: &mut Ui, finding: &Finding<'_>) -> FindingResponse {
     }
     text_ui.spacing_mut().item_spacing = Vec2::new(8.0, 0.0);
     text_ui.add(egui::Label::new(fonts::strong(finding.title).color(t.text)).truncate());
-    text_ui
-        .add(egui::Label::new(fonts::text(Role::Body, finding.detail).color(t.muted)).truncate());
+    // Before the detail, which takes the rest of a narrow line.
     if finding.stack_actions
         && let Some(text) = finding.chip
     {
-        text_ui.add_space(8.0);
         chip::chip(&mut text_ui, text, "The net or part this finding is about");
     }
+    text_ui
+        .add(egui::Label::new(fonts::text(Role::Body, finding.detail).color(t.muted)).truncate());
     FindingResponse {
         row: response,
         show,

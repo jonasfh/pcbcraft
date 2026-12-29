@@ -123,8 +123,12 @@ fn is_signal_integrity_rule(code: &str) -> bool {
 /// Most findings drawn at once; the rest are counted in a line under the list.
 const LIST_CAP: usize = 200;
 
-/// Below this body width, finding rows stack Show, Hide and Mute under the text.
+/// Below this dialog width, finding rows stack Show, Hide and Mute under the text.
 const STACK_FINDING_ACTIONS_BELOW: f32 = 400.0;
+
+/// Below this dialog width, the counts, Run checks and the areas wrap onto more lines.
+/// The five areas in one track are wider than this and would push the dialog off screen.
+const WRAP_RESULTS_BELOW: f32 = 560.0;
 
 /// Side inset for the dialog at narrow window sizes.
 const DIALOG_SIDE_INSET: f32 = 80.0;
@@ -195,7 +199,6 @@ impl App {
         let note = t!("rules.dialog.note");
         let done = (t!("rules.dialog.done"), t!("rules.dialog.done.tip"));
         let width = (ctx.content_rect().width() - DIALOG_SIDE_INSET).clamp(DIALOG_MIN_WIDTH, 980.0);
-        let stack_finding_actions = width < STACK_FINDING_ACTIONS_BELOW;
         let spec = Dialog {
             id: "rules-and-checks",
             title: &title,
@@ -212,7 +215,7 @@ impl App {
                 ui.label(fonts::text(fonts::Role::Body, error).color(red));
             }
             match active {
-                TAB_RESULTS => self.rules_results(ui, stack_finding_actions),
+                TAB_RESULTS => self.rules_results(ui, width),
                 _ => self.rules_rules(ui),
             }
         });
@@ -230,10 +233,12 @@ impl App {
     }
 
     /// The Results tab: summary cards, the areas, and the findings of the area in view.
-    fn rules_results(&mut self, ui: &mut egui::Ui, stack_finding_actions: bool) {
+    fn rules_results(&mut self, ui: &mut egui::Ui, width: f32) {
+        let stack_finding_actions = width < STACK_FINDING_ACTIONS_BELOW;
+        let wrap = width < WRAP_RESULTS_BELOW;
         let set = self.findings();
         let rows: Vec<Row> = set.visible(SeverityFilter::All).cloned().collect();
-        ui.horizontal(|ui| {
+        let header = |ui: &mut egui::Ui| {
             let (errors, warnings, notes) = tally(rows.iter());
             for (key, n) in [
                 ("rules.dialog.card.errors", errors),
@@ -247,8 +252,8 @@ impl App {
                     .on_hover_text(tip);
                 ui.add_space(theme::SPACE[2]);
             }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if button::secondary_button(
+            let run = |ui: &mut egui::Ui| {
+                button::secondary_button(
                     ui,
                     None,
                     &t!("rules.dialog.run"),
@@ -257,11 +262,22 @@ impl App {
                     true,
                 )
                 .clicked()
-                {
-                    self.rules_run_checks();
-                }
-            });
-        });
+            };
+            if wrap {
+                run(ui)
+            } else {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), run)
+                    .inner
+            }
+        };
+        let run_checks = if wrap {
+            ui.horizontal_wrapped(header).inner
+        } else {
+            ui.horizontal(header).inner
+        };
+        if run_checks {
+            self.rules_run_checks();
+        }
         ui.add_space(theme::SPACE[1]);
         let names: Vec<String> = DOMAINS
             .iter()
@@ -286,7 +302,20 @@ impl App {
             .map(|(label, tip)| Segment::text(label, tip))
             .collect();
         let mut at = self.rules_dialog.domain.min(DOMAINS.len() - 1);
-        segmented(ui, "rules-domain", &mut at, &items);
+        if wrap {
+            ui.horizontal_wrapped(|ui| {
+                for (index, (label, tip)) in names.iter().zip(&tips).enumerate() {
+                    let area = egui::Button::new(label.as_str())
+                        .selected(at == index)
+                        .min_size(egui::Vec2::splat(crate::targets::MIN_TARGET));
+                    if ui.add(area).on_hover_text(tip).clicked() {
+                        at = index;
+                    }
+                }
+            });
+        } else {
+            segmented(ui, "rules-domain", &mut at, &items);
+        }
         self.rules_dialog.domain = at;
         ui.add_space(theme::SPACE[1]);
         let domain = &DOMAINS[at];
