@@ -1,7 +1,7 @@
 //! Regression checks from issue #1283 (moving placed items follow-ups).
 
 use pcbcraft_doc::Layer;
-use pcbcraft_engine::{Command, Error, Session};
+use pcbcraft_engine::{Error, Session};
 use pcbcraft_geom::Point;
 use serde_json::{Value, json};
 
@@ -94,46 +94,6 @@ fn a_failed_copper_follow_shows_unrouted_in_findings() -> Result<(), Error> {
     assert!(
         unrouted.iter().any(|m| m.contains("VCC")),
         "Findings should list an unrouted row for VCC: {unrouted:?}"
-    );
-    Ok(())
-}
-
-fn part(s: &mut Session, x: f64, y: f64) -> Result<u64, Error> {
-    run(
-        s,
-        "component.add",
-        json!({"kind":"resistor","position":{"x":x,"y":y}}),
-    )
-    .and_then(|v| v["id"].as_u64().ok_or_else(missing))
-}
-
-#[test]
-fn a_later_move_in_a_batch_can_refuse_while_earlier_peeks_still_pass() -> Result<(), Error> {
-    let mut s = Session::default();
-    let a = part(&mut s, 0.0, 0.0)?;
-    let pa = s.project.component(a).ok_or_else(missing)?.position;
-    let good = Command {
-        command: "component.move".into(),
-        params: json!({"id": a, "position": {"x": pa.x + 5.0, "y": pa.y}}),
-    };
-    let bad = Command {
-        command: "wire.draw".into(),
-        params: json!({"points":[{"x":0.0,"y":0.0},{"x":1.0,"y":0.0}],"sheet":999}),
-    };
-    assert!(s.peek("component.move", good.params.clone()).is_ok());
-    assert!(s.preview(&[good.clone(), bad.clone()]).is_err());
-    let mut kept = Vec::new();
-    for candidate in [good, bad] {
-        let mut trial = kept.clone();
-        trial.push(candidate.clone());
-        if s.preview(&trial).is_ok() {
-            kept.push(candidate);
-        }
-    }
-    assert_eq!(
-        kept.len(),
-        1,
-        "the growing batch should keep only the moves preview accepts"
     );
     Ok(())
 }

@@ -477,8 +477,28 @@ impl App {
         if session.preview(&candidates).is_ok() {
             return (candidates, refused);
         }
-        let mut commands = Vec::new();
-        for candidate in candidates {
+        let schematic_group = self.tab == Tab::Schematic && ids.len() > 1;
+        let (mut commands, tail) = if schematic_group {
+            let (components, rest): (Vec<_>, Vec<_>) = candidates
+                .into_iter()
+                .partition(|c| c.command.as_str() == "component.move");
+            let mut commands = Vec::new();
+            if !components.is_empty() {
+                match session.preview(&components) {
+                    Ok(_) => commands = components.clone(),
+                    Err(err) => {
+                        commands = components;
+                        if refused.is_none() {
+                            refused = Some(err.to_string());
+                        }
+                    }
+                }
+            }
+            (commands, rest)
+        } else {
+            (Vec::new(), candidates)
+        };
+        for candidate in tail {
             let mut trial = commands.clone();
             trial.push(candidate.clone());
             match session.preview(&trial) {
