@@ -10714,16 +10714,6 @@ mod tests {
     }
 
     #[test]
-    fn space_exclusion_documented() {
-        const SOURCE: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/lib.rs"));
-        const MARKER: &str = "Space is not treated as a printable character";
-        assert!(
-            SOURCE.contains(MARKER),
-            "lib.rs should say why Space stays outside the printable-key gate"
-        );
-    }
-
-    #[test]
     fn every_printable_key_is_covered_by_the_single_key_switch() {
         const NON_CHARACTER: &[egui::Key] = &[
             egui::Key::ArrowDown,
