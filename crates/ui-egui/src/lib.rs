@@ -2403,6 +2403,7 @@ impl App {
         } else {
             tab
         };
+        #[cfg(not(test))]
         let suppress_unprompted_tours = capture.is_some();
         let mut app = Self {
             session,
