@@ -468,8 +468,10 @@ impl App {
         if let Some(asked) = self.distributors.asked.take() {
             match asked.rx.try_recv() {
                 // Part of the answer is still on its way; ask again when it is in.
-                Ok(Ok(done)) if done["partial"] == true && asked.query == query => {
-                    self.distributors.search_retry = true;
+                Ok(Ok(done)) if done["partial"] == true => {
+                    if asked.query == query {
+                        self.distributors.search_retry = true;
+                    }
                 }
                 Ok(done) => {
                     self.distributors.answer = Some(answer_of(asked.query, asked.offline, done));
