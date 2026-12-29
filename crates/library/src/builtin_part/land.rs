@@ -13,20 +13,25 @@
 //! - crates/library/src/footprint_generate/leaded.rs
 use crate::builtin_part::parse::{LandStyle, PackageVariant};
 
-const KEEP_OUT_LAYER: &str = "pcbcraft.courtyard";
 use crate::footprint_generate::{
     LandPatternDensity, base_footprint, bounds_from_pads, smd_roundrect, th_pad,
 };
 use crate::{FootprintDefinition, FootprintPad, Graphic};
 use pcbcraft_geom::Point;
 
+const KEEP_OUT_LAYER: &str = "pcbcraft.courtyard";
 const CORNER: f64 = 0.25;
 const MARK_GAP: f64 = 0.45;
 
 /// Fabrication rectangle axes after [`upright`], matching `leaded.rs`.
 fn outline_body(style: LandStyle, length: f64, width: f64) -> (f64, f64) {
     match style {
-        LandStyle::Dip | LandStyle::Dual | LandStyle::Sot223 | LandStyle::Sot25 => (width, length),
+        LandStyle::Dip
+        | LandStyle::Dual
+        | LandStyle::Sot223
+        | LandStyle::Sot25
+        | LandStyle::ModuleU
+        | LandStyle::Explicit => (width, length),
         _ => (length, width),
     }
 }
@@ -102,7 +107,6 @@ fn pads_for_package(pkg: &PackageVariant) -> Result<Vec<FootprintPad>, String> {
     let wrong_count = || Err(format!("package {} has the wrong pin count", pkg.id));
     let mut pads = Vec::with_capacity(count);
     match land.style {
-        LandStyle::Explicit => return explicit_pads(pkg),
         LandStyle::Single => {
             for i in 0..count {
                 let number = (i + 1).to_string();
@@ -157,35 +161,97 @@ fn pads_for_package(pkg: &PackageVariant) -> Result<Vec<FootprintPad>, String> {
             }
         }
         LandStyle::ModuleU => {
-            let left = 14_usize;
-            let bottom = 13_usize;
-            let right = 13_usize;
-            let perimeter = left + bottom + right;
-            if count != perimeter + 1
-                || !positive(land.tab_width_mm)
-                || !positive(land.tab_length_mm)
-            {
+            let left = land.module_left as usize;
+            let bottom = land.module_bottom as usize;
+            let right = land.module_right as usize;
+            let top = land.module_top as usize;
+            let corners = land.module_corner as usize;
+            let perimeter = left + bottom + right + top;
+            let thermal = positive(land.tab_width_mm) && positive(land.tab_length_mm);
+            if perimeter == 0 || count != perimeter + corners + usize::from(thermal) {
                 return wrong_count();
             }
-            let y_top = -at(left - 1, left);
+            let off_x = off;
+            let off_y = if positive(land.span_along_mm) {
+                land.span_along_mm / 2.0
+            } else {
+                off_x
+            };
+            let row_y = if top > 0 || corners > 0 {
+                pkg.body_length_mm / 2.0 - wide / 2.0
+            } else {
+                off_y
+            };
+            let mut number = 1_usize;
+            let y_top = -at(left.saturating_sub(1), left.max(1));
             for i in 0..left {
-                pads.push(smd(i + 1, -off, y_top + i as f64 * pitch, long, wide));
+                pads.push(smd(number, -off_x, y_top + i as f64 * pitch, long, wide));
+                number += 1;
             }
-            let x0 = at(0, bottom);
-            for j in 0..bottom {
-                pads.push(smd(left + j + 1, x0 + j as f64 * pitch, off, wide, long));
+            if top > 0 {
+                let xt = at(0, top.max(1));
+                for j in 0..top {
+                    pads.push(smd(number, xt + j as f64 * pitch, -row_y, wide, long));
+                    number += 1;
+                }
+                let y0 = at(0, right.max(1));
+                for k in 0..right {
+                    pads.push(smd(
+                        number,
+                        off_x,
+                        y0 + (right.saturating_sub(1) - k) as f64 * pitch,
+                        long,
+                        wide,
+                    ));
+                    number += 1;
+                }
+                let xb = at(0, bottom.max(1));
+                for j in 0..bottom {
+                    pads.push(smd(number, xb + j as f64 * pitch, row_y, wide, long));
+                    number += 1;
+                }
+            } else {
+                let x0 = at(0, bottom.max(1));
+                for j in 0..bottom {
+                    pads.push(smd(number, x0 + j as f64 * pitch, row_y, wide, long));
+                    number += 1;
+                }
+                let y0 = at(0, right.max(1));
+                for k in 0..right {
+                    pads.push(smd(
+                        number,
+                        off_x,
+                        y0 + (right.saturating_sub(1) - k) as f64 * pitch,
+                        long,
+                        wide,
+                    ));
+                    number += 1;
+                }
             }
-            let y0 = at(0, right);
-            for k in 0..right {
-                pads.push(smd(
-                    left + bottom + k + 1,
-                    off,
-                    y0 + (right - 1 - k) as f64 * pitch,
-                    long,
-                    wide,
-                ));
+            if corners > 0 {
+                if thermal {
+                    pads.push(smd(number, 0.0, 0.0, land.tab_width_mm, land.tab_length_mm));
+                    number += 1;
+                }
+                let corner = land.corner_pad_mm;
+                let past_x = off_x + long / 2.0 + corner / 2.0;
+                let past_y = row_y + long / 2.0 + corner / 2.0;
+                let corner_slots: [(f64, f64); 4] = [
+                    (-past_x, past_y),
+                    (-past_x, -past_y),
+                    (past_x, -past_y),
+                    (past_x, past_y),
+                ];
+                if corners != corner_slots.len() {
+                    return wrong_count();
+                }
+                for (x, y) in corner_slots {
+                    pads.push(smd(number, x, y, corner, corner));
+                    number += 1;
+                }
+            } else if thermal {
+                pads.push(smd(number, 0.0, 0.0, land.tab_width_mm, land.tab_length_mm));
             }
-            pads.push(smd(count, 0.0, 0.0, land.tab_width_mm, land.tab_length_mm));
         }
         LandStyle::Sot223 => {
             if count != 4 || !positive(land.tab_width_mm) || !positive(land.tab_length_mm) {
