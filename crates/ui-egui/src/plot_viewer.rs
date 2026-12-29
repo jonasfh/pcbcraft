@@ -336,10 +336,7 @@ pub fn ui(
         ui.horizontal_wrapped(|ui| {
             layers_column(ui, state, &package, catalog, theme.muted);
             ui.separator();
-            let canvas_w = ui
-                .available_width()
-                .min(CANVAS_MAX_WIDTH)
-                .max(SIDE_LIST_MAX);
+            let canvas_w = ui.available_width().clamp(SIDE_LIST_MAX, CANVAS_MAX_WIDTH);
             canvas_block(ui, state, &package, &theme, canvas_w, CANVAS_MIN_HEIGHT);
             ui.separator();
             apertures_column(ui, state, &package, catalog, theme.muted);
