@@ -82,7 +82,9 @@ fn footprint_params(package: BipolarPackage, name: &str) -> LandPatternParams {
             keywords: "generic to-92 transistor bjt".into(),
             pitch: 2.54,
             pin_count: 3,
-            body_width: 10.0,
+            // ON Semiconductor CASE 032AB TO-92 body outline.
+            body_length: 4.8,
+            body_width: 3.8,
             lead_diameter: 0.9,
             ..LandPatternParams::default()
         },
@@ -338,7 +340,7 @@ mod tests {
 
     #[test]
     fn to92_footprint_body_matches_the_nominal_package_width() -> Result<(), String> {
-        // Three leads on 2.54 mm pitch; 10.0 mm body width matches the land pattern table entry.
+        // ON Semiconductor CASE 032AB TO-92: 4.8 mm along the lead row, 3.8 mm across the body.
         let ratings = BipolarRatings {
             vceo_v: 40.0,
             ic_a: 0.2,
@@ -350,10 +352,15 @@ mod tests {
             bjt_pinouts_for_package(BipolarPackage::To92)[0],
             &ratings,
         )?;
-        let (_half_l, half_w) = fab_body_half_extents(&part.footprint)?;
-        if (half_w - 5.0).abs() > 0.05 {
+        let (half_l, half_w) = fab_body_half_extents(&part.footprint)?;
+        if (half_w - 1.9).abs() > 0.05 {
             return Err(format!(
-                "TO-92 F.Fab half width should be 5.0 mm for a 10.0 mm body, got {half_w}"
+                "TO-92 F.Fab half width should be 1.9 mm for a 3.8 mm body, got {half_w}"
+            ));
+        }
+        if (half_l - 2.4).abs() > 0.05 {
+            return Err(format!(
+                "TO-92 F.Fab half length should be 2.4 mm for a 4.8 mm body, got {half_l}"
             ));
         }
         Ok(())

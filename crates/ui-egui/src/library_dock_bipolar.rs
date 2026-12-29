@@ -138,7 +138,11 @@ pub(crate) fn bipolar_cards(query: &str) -> Vec<BipolarPolarity> {
         (BipolarPolarity::Npn, ["npn", "transistor", "bjt"]),
         (BipolarPolarity::Pnp, ["pnp", "transistor", "bjt"]),
     ] {
-        if q.is_empty() || words.iter().any(|w| q.contains(w)) {
+        if q.is_empty()
+            || words
+                .iter()
+                .any(|w| w.contains(q.as_str()) || q.contains(w))
+        {
             out.push(polarity);
         }
     }
@@ -218,7 +222,14 @@ impl App {
                             pad = label
                         );
                         let current = state.pinout().pad_for(terminal);
-                        if chip(ui, &label, &tip, current == pad) {
+                        let on = current == pad;
+                        let response = ui.add(
+                            egui::Button::new(&label)
+                                .selected(on)
+                                .min_size(egui::Vec2::splat(crate::targets::MIN_TARGET)),
+                        );
+                        crate::a11y::name_control(&response, &tip, Some(on));
+                        if response.on_hover_text(&tip).clicked() {
                             state.set_terminal_pad(terminal, pad);
                         }
                     }

@@ -213,6 +213,11 @@ fn a_newcomer_edits_pad_mapping_and_gets_a_second_library_symbol() -> Result<(),
     press(
         &ctx,
         &mut app,
+        "Button Connect terminal E to footprint pad 1",
+    )?;
+    press(
+        &ctx,
+        &mut app,
         "Button Connect terminal B to footprint pad 2",
     )?;
     tap_id(&ctx, &mut app, "button:Place on schematic")?;
