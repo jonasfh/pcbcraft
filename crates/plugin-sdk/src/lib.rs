@@ -52,8 +52,11 @@ pub struct PluginExportKind {
 /// One import kind a default plugin registers.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PluginImportKind {
+    /// Stable id passed to [`ImportPlugin::import`].
     pub id: &'static str,
+    /// Short label for menus and pickers.
     pub title: &'static str,
+    /// One line shown beside the title.
     pub summary: &'static str,
     /// Bytes too short to parse; used by import contract tests.
     pub contract_truncated: &'static [u8],
@@ -64,7 +67,9 @@ pub struct PluginImportKind {
 /// One engine command a plugin proposes; the engine validates and batches it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProposedChange {
+    /// Engine command id from the registry.
     pub command: String,
+    /// JSON object text validated before apply.
     pub params_json: String,
 }
 
@@ -96,7 +101,9 @@ impl ProposedChange {
 /// One labelled value returned when an import does not edit the design.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ImportResultItem {
+    /// Row label shown in the import preview.
     pub key: String,
+    /// Row text; need not be JSON.
     pub value: String,
 }
 
@@ -174,14 +181,15 @@ pub trait ExportPlugin: Send + Sync {
 /// # Rules
 /// - Refuses inputs over [`MAX_IMPORT_INPUT_BYTES`] and unknown kind ids.
 /// - Never mutates `project`; returns [`ImportOutcome::Changes`] or [`ImportOutcome::Results`].
-///
-/// # Rules
 /// - [`check_import_plugin`] must pass on every implementation.
 ///
 /// # Implementations
-/// - none on main yet
+/// - none yet
 pub trait ImportPlugin: Send + Sync {
+    /// Plugin metadata for registration and about boxes.
     fn manifest(&self) -> &PluginManifest;
+    /// Registered kinds; ids must stay stable for the plugin lifetime.
     fn import_kinds(&self) -> &[PluginImportKind];
+    /// Parses `bytes` for one kind without editing `project`.
     fn import(&self, kind: &str, bytes: &[u8], project: &Project) -> Result<ImportOutcome, String>;
 }

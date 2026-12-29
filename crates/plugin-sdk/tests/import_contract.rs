@@ -2,7 +2,8 @@
 use pcbcraft_doc::Project;
 use pcbcraft_plugin_sdk::{
     ImportOutcome, ImportPlugin, ImportResultItem, PluginImportKind, PluginManifest,
-    check_import_plugin, empty_truncated_and_oversized_bytes_are_errors,
+    check_import_plugin,
+    empty_truncated_and_oversized_bytes_are_errors as check_empty_truncated_and_oversized,
     import_kinds_are_stable_and_unique, unknown_import_kinds_are_refused,
 };
 
@@ -67,8 +68,8 @@ fn unknown_kinds_are_refused() -> Result<(), String> {
 }
 
 #[test]
-fn empty_truncated_and_oversized_bytes_are_errors() -> Result<(), String> {
-    empty_truncated_and_oversized_bytes_are_errors(&Stub, &Project::default())
+fn stub_rejects_empty_truncated_and_oversized_bytes() -> Result<(), String> {
+    check_empty_truncated_and_oversized(&Stub, &Project::default())
 }
 
 #[test]
