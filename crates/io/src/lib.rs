@@ -11114,9 +11114,13 @@ mod tests {
 
     /// Count board and part manifold solids, not per-pad prisms.
     fn step_board_and_part_solid_count(step: &str) -> usize {
-        step.lines()
-            .filter(|line| {
-                let Some(rest) = line.strip_prefix("MANIFOLD_SOLID_BREP('") else {
+        let Ok(data) = step_data_section(step) else {
+            return 0;
+        };
+        step_entity_map(data)
+            .values()
+            .filter(|body| {
+                let Some(rest) = body.strip_prefix("MANIFOLD_SOLID_BREP('") else {
                     return false;
                 };
                 let Some((name, _)) = rest.split_once('\'') else {
