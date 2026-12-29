@@ -456,13 +456,13 @@ fn relocated_save_same_design_folder(previous_design: &Path, new_design: &Path) 
     }) {
         return true;
     }
-    match (
-        canonicalize_existing_dir(&old_parent.join("companion-cad")),
-        canonicalize_existing_dir(&new_parent.join("companion-cad")),
-    ) {
-        (Some(old_cad), Some(new_cad)) if old_cad == new_cad => true,
-        _ => false,
-    }
+    matches!(
+        (
+            canonicalize_existing_dir(&old_parent.join("companion-cad")),
+            canonicalize_existing_dir(&new_parent.join("companion-cad")),
+        ),
+        (Some(old_cad), Some(new_cad)) if old_cad == new_cad,
+    )
 }
 
 fn companion_cad_relative_model_path(path: &str) -> bool {
