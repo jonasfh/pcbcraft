@@ -33841,6 +33841,45 @@ mod tests {
     }
 
     #[test]
+    fn the_footprint_check_command_reports_clockwise_pins() -> Result<(), Error> {
+        let mut s = Session::default();
+        let params = pcbcraft_library::LandPatternParams {
+            name: "MirrorSoic".into(),
+            pitch: 1.27,
+            pin_count: 8,
+            body_length: 4.9,
+            body_width: 3.9,
+            ..Default::default()
+        };
+        let mut definition = pcbcraft_library::generate_footprint(
+            "soic",
+            pcbcraft_library::LandPatternDensity::Nominal,
+            &params,
+        )
+        .map_err(Error::Invalid)?;
+        for pad in &mut definition.pads {
+            pad.position.x = -pad.position.x;
+        }
+        definition.name = "MirrorSoic".into();
+        let out = s.execute(
+            "library.footprint.check",
+            json!({"definition": definition}),
+            None,
+        )?;
+        let findings = out["result"]["findings"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        assert!(
+            findings
+                .iter()
+                .any(|f| f["code"] == "lib_pin_order_clockwise"),
+            "mirrored SOIC must report clockwise numbering: {findings:?}"
+        );
+        Ok(())
+    }
+
+    #[test]
     fn symbol_check_unspecified_pin_type_fixture() -> Result<(), Error> {
         let mut s = Session::default();
         let definition = pcbcraft_library::SymbolDefinition {

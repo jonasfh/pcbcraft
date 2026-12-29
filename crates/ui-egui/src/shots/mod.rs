@@ -67,6 +67,8 @@ pub fn shot_app() -> Result<(App, std::path::PathBuf), String> {
         App::create_with_recovery(shared, crate::Preferences::default(), None, None, None);
     app.recent_designs.clear();
     app.preferences.offer_tours = false;
+    // A first launch card would cover the canvas in every shot.
+    app.tour.set_unprompted_offers(false);
     app.refresh();
     Ok((app, folder))
 }
