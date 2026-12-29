@@ -2283,6 +2283,7 @@ pub(crate) fn show(ui: &mut Ui, env: &Env, view: &mut TreeView) -> Vec<Action> {
             scroll = scroll.vertical_scroll_offset((top - view.viewport / 2.0).max(0.0));
         }
     }
+    let tree_had_focus = view.has_focus;
     let mut has_focus = false;
     let spacing = ui.spacing().item_spacing.y;
     ui.spacing_mut().item_spacing.y = 0.0;
@@ -2310,7 +2311,7 @@ pub(crate) fn show(ui: &mut Ui, env: &Env, view: &mut TreeView) -> Vec<Action> {
         }
     }
     view.editing_drawn = false;
-    keep_cursor(view, &all, view.has_focus);
+    keep_cursor(view, &all, tree_had_focus);
     if ui.input(|i| i.time) - view.typeahead_at > TYPEAHEAD_SECONDS {
         view.typeahead.clear();
     }
@@ -4060,6 +4061,19 @@ fn typeahead_row(all: &[Row], at: usize, typed: &str) -> Option<usize> {
         .find(|&i| all[i].label.to_lowercase().starts_with(&typed))
 }
 
+fn typeahead_in_progress(view: &TreeView, now: f64) -> bool {
+    !view.typeahead.is_empty() && now - view.typeahead_at <= TYPEAHEAD_SECONDS
+}
+
+/// Drop text events that duplicate a shortcut key already handled this frame.
+fn drop_text_events(ui: &mut Ui, text: &str) {
+    let want = text.to_lowercase();
+    ui.input_mut(|i| {
+        i.events
+            .retain(|event| !matches!(event, Event::Text(t) if t.to_lowercase() == want));
+    });
+}
+
 fn take_typeahead(ui: &mut Ui) -> String {
     ui.input_mut(|i| {
         let mut typed = String::new();
@@ -4096,6 +4110,8 @@ fn keyboard(ui: &mut Ui, env: &Env, view: &mut TreeView, all: &[Row], actions: &
         view.scroll_to = Some(key);
     };
     let row = &all[current];
+    let now = ui.input(|i| i.time);
+    let typing = typeahead_in_progress(view, now);
     let mut moved = false;
     if press(ui, egui::Key::ArrowDown) {
         go(view, current + 1);
@@ -4129,7 +4145,7 @@ fn keyboard(ui: &mut Ui, env: &Env, view: &mut TreeView, all: &[Row], actions: &
         }
     } else if press(ui, egui::Key::Enter) {
         activate(view, row, actions);
-    } else if press(ui, egui::Key::Space) {
+    } else if !typing && press(ui, egui::Key::Space) {
         if let Some(ctl) = layer_of(all, current)
             && ctl.visibility != Visibility::None
         {
@@ -4148,24 +4164,28 @@ fn keyboard(ui: &mut Ui, env: &Env, view: &mut TreeView, all: &[Row], actions: &
                 }
                 Visibility::None => {}
             }
+            drop_text_events(ui, " ");
+            moved = true;
         }
-        moved = true;
-    } else if press(ui, egui::Key::L) {
+    } else if !typing && press(ui, egui::Key::L) {
         if let Some(ctl) = layer_of(all, current)
             && !ctl.key.is_empty()
-            && !view.locked.remove(&ctl.key)
         {
-            view.locked.insert(ctl.key);
+            if !view.locked.remove(&ctl.key) {
+                view.locked.insert(ctl.key);
+            }
+            drop_text_events(ui, "l");
+            moved = true;
         }
-        moved = true;
-    } else if press(ui, egui::Key::F) {
+    } else if !typing && press(ui, egui::Key::F) {
         if let Some(ctl) = layer_of(all, current)
             && ctl.focusable
         {
             let on = env.focus == Some(ctl.key.as_str());
             actions.push(Action::Focus(if on { None } else { Some(ctl.key) }));
+            drop_text_events(ui, "f");
+            moved = true;
         }
-        moved = true;
     }
     if moved {
         view.typeahead.clear();
@@ -4175,7 +4195,6 @@ fn keyboard(ui: &mut Ui, env: &Env, view: &mut TreeView, all: &[Row], actions: &
     if typed.is_empty() {
         return;
     }
-    let now = ui.input(|i| i.time);
     if now - view.typeahead_at > TYPEAHEAD_SECONDS {
         view.typeahead.clear();
     }
