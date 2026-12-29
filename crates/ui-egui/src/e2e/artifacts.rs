@@ -11,15 +11,19 @@
 use super::super::*;
 use super::support::*;
 use crate::plot_viewer::drill_tool_message;
-use pcbcraft_io::{PlotAperture, load_plot_folder};
+use pcbcraft_io::count_flashes_and_draws;
 
-/// One aperture table row as the viewer paints it.
-fn aperture_table_row(ap: &PlotAperture) -> String {
-    let func = ap.function.as_deref().unwrap_or("—");
-    format!(
-        "D{} · {} · {:.3}×{:.3} mm · {func}",
-        ap.code, ap.template, ap.width_mm, ap.height_mm
-    )
+/// Aperture table rows for the sample board front copper (`pcb-F.Cu.gbr` in the fabrication golden).
+fn sample_board_front_copper_aperture_rows() -> &'static [&'static str] {
+    &[
+        "D10 · C · 0.300×0.300 mm · —",
+        "D12 · C · 1.600×1.600 mm · —",
+    ]
+}
+
+/// Drill tool rows for the sample board plated drill file (`pcb-Plated.drl` in the fabrication golden).
+fn sample_board_drill_tool_rows(catalog: &pcbcraft_text::Catalog) -> Vec<String> {
+    vec![drill_tool_message(catalog, 1, 0.8, 7)]
 }
 
 /// Front copper flash colour from the plot reader.
@@ -476,12 +480,10 @@ fn a_newcomer_opens_their_factory_zip_and_hides_a_layer() -> Result<(), String> 
     tap_id(&ctx, &mut app, "tab:Manufacture")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     let zip_path = fabrication_zip_from(&directory)?;
-    let expected = load_plot_folder(&directory)?;
-    let front_expected = expected
-        .layers
-        .iter()
-        .find(|l| l.id == "pcb-F.Cu.gbr")
-        .ok_or_else(|| "the factory folder should include front copper".to_string())?;
+    let front_copper_path = directory.join("pcb-F.Cu.gbr");
+    let front_copper_text =
+        std::fs::read_to_string(&front_copper_path).map_err(|e| e.to_string())?;
+    let (front_flash_count, _) = count_flashes_and_draws(&front_copper_text)?;
     app.plot_viewer.folder_path = zip_path.to_string_lossy().into_owned();
     authoring::tests::tap(&ctx, &mut app, "Load")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
@@ -496,31 +498,34 @@ fn a_newcomer_opens_their_factory_zip_and_hides_a_layer() -> Result<(), String> 
         app.message
     );
     assert!(
-        front_expected.flash_count > 0,
+        front_flash_count > 0,
         "front copper should include flashes to draw"
     );
     assert_eq!(
         app.plot_viewer.layer_flash_count("pcb-F.Cu.gbr"),
-        front_expected.flash_count,
-        "the loaded viewer should match the folder flash count for front copper"
+        front_flash_count,
+        "the loaded viewer should match the exported front copper flash count"
     );
     let catalog = pcbcraft_text::Catalog::english();
-    for ap in &front_expected.apertures {
-        let row = aperture_table_row(ap);
+    let expected_apertures = sample_board_front_copper_aperture_rows();
+    assert!(
+        !expected_apertures.is_empty(),
+        "the sample board front copper should declare apertures to check"
+    );
+    for row in expected_apertures {
         assert!(
-            paints_text(&ctx, &mut app, &row)?,
+            paints_text(&ctx, &mut app, row)?,
             "the aperture table should list {row}"
         );
     }
-    for tool in &expected.drill_tools {
-        let row = drill_tool_message(
-            &catalog,
-            tool.number,
-            tool.diameter_mm,
-            tool.hit_count as u64,
-        );
+    let expected_drills = sample_board_drill_tool_rows(&catalog);
+    assert!(
+        !expected_drills.is_empty(),
+        "the sample board should declare drill tools to check"
+    );
+    for row in &expected_drills {
         assert!(
-            paints_text(&ctx, &mut app, &row)?,
+            paints_text(&ctx, &mut app, row)?,
             "the drill table should list {row}"
         );
     }
