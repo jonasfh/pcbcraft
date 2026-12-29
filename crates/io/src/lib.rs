@@ -11649,6 +11649,45 @@ mod tests {
     }
 
     #[test]
+    fn step_board_keeps_a_vendor_record_wrapped_over_several_lines() -> Result<(), String> {
+        let mut project = two_part_project(false, 0.0)?;
+        if let Some(lib) = project
+            .components
+            .iter_mut()
+            .find(|c| c.reference == "R2")
+            .and_then(|c| c.library_footprint.as_mut())
+            && let Some(model) = lib.definition.model.as_mut()
+        {
+            model.path = "wrapped_vendor.step".into();
+        }
+        let bytes = fixture_bytes("wrapped_vendor.step");
+        let export = step_board_with_models(&project, &|path| {
+            if path.ends_with("wrapped_vendor.step") {
+                Some(bytes.clone())
+            } else {
+                None
+            }
+        })?;
+        assert!(
+            export
+                .text
+                .contains("MANIFOLD_SOLID_BREP('wrapped_vendor_marker',#"),
+            "the board export must include the full wrapped vendor solid record"
+        );
+        assert_eq!(
+            export.text.matches("MANIFOLD_SOLID_BREP(").count(),
+            7,
+            "board solid, four pad solids, the R1 box, and the vendor solid for R2"
+        );
+        assert!(
+            !export.notes.iter().any(|n| n.starts_with("R2:")),
+            "a wrapped vendor model must not fall back to a box: {:?}",
+            export.notes
+        );
+        Ok(())
+    }
+
+    #[test]
     fn step_board_places_a_box_for_a_part_without_a_model() -> Result<(), String> {
         let project = two_part_project(false, 0.0)?;
         let step = step_board(&project)?;
