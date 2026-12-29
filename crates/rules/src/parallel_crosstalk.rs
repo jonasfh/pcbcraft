@@ -414,6 +414,23 @@ mod tests {
     }
 
     #[test]
+    fn parallel_run_finding_carries_parallel_mm_markers() -> Result<(), String> {
+        let p = clock_pair(0.2)?;
+        let finding = parallel_findings(&p)
+            .first()
+            .ok_or("one parallel finding")?;
+        let seg = finding
+            .markers
+            .parallel_mm
+            .ok_or("parallel_mm for the canvas bracket")?;
+        assert!(
+            seg[0][0] < seg[1][0],
+            "markers run along the shared direction"
+        );
+        Ok(())
+    }
+
+    #[test]
     fn three_width_gap_parallel_run_passes() -> Result<(), String> {
         let p = clock_pair(0.6)?;
         assert!(parallel_findings(&p).is_empty());

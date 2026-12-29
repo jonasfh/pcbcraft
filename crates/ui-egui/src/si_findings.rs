@@ -9,7 +9,9 @@
 //! - Selecting a row highlights its net and selects the object it names; a row
 //!   naming only the net selects a track of it.
 //! - The impedance status comes from `pcbcraft_rules`, never a second model.
-//! - Overlays draw only while `si_focus` matches the focused finding.
+//! - Overlays draw only while `si_focus` matches the focused finding; before
+//!   Properties or canvas paint, `sync_si_focus_from_findings` refreshes message
+//!   and markers from the live finding list.
 //!
 //! # Dependencies
 //! - crates/rules/src/finding_markers.rs
@@ -22,11 +24,15 @@
 //! # Do not
 //! - Add a top-level tab or a checks page outside the bottom sheet.
 
+use super::bottom_sheet::SeverityFilter;
 use super::finding_set::Row;
 use super::*;
 use crate::ui_kit::section::section;
 use pcbcraft_geom::Point;
 use pcbcraft_rules::is_signal_integrity;
+
+/// Widest width `impedance.apply_width` will assign, matching the engine command.
+const APPLY_WIDTH_MAX_MM: f64 = 100.0;
 
 /// Which findings the Findings tab lists by check family.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -57,6 +63,29 @@ pub(crate) struct SiFocus {
 }
 
 impl App {
+    /// Refreshes the focused finding's message and overlay markers from checks.
+    pub(crate) fn sync_si_focus_from_findings(&mut self) {
+        let Some(focus) = self.si_focus.as_ref() else {
+            return;
+        };
+        let key = focus.code.clone();
+        let objects = focus.objects.clone();
+        let live = self
+            .findings()
+            .visible(SeverityFilter::All)
+            .find(|r| r.code == key && r.objects == objects)
+            .cloned();
+        match live {
+            Some(row) => {
+                if let Some(f) = self.si_focus.as_mut() {
+                    f.message = row.message;
+                    f.markers = row.markers;
+                }
+            }
+            None => self.si_focus = None,
+        }
+    }
+
     pub(crate) fn si_group_label(g: FindingsGroup) -> String {
         match g {
             FindingsGroup::All => t!("sheet.group_all"),
@@ -123,6 +152,7 @@ impl App {
     /// The finding's sections at the head of Properties, for the selected
     /// track of its net or the via it named.
     pub(crate) fn si_focus_properties(&mut self, ui: &mut egui::Ui, id: Id) {
+        self.sync_si_focus_from_findings();
         let Some(focus) = self.si_focus.as_ref() else {
             return;
         };
@@ -191,7 +221,10 @@ impl App {
             "si-impedance",
             &t!("si.section.impedance"),
             &t!("si.section.impedance.tip"),
-            |ui| self.si_impedance_fields(ui, track, net),
+            |ui| {
+                self.si_impedance_fields(ui, track, net);
+                self.si_skipped_apply_width_list(ui, net);
+            },
         );
         section(
             ui,
@@ -288,6 +321,35 @@ impl App {
         {
             self.run("impedance.apply_width", json!({"net": net}));
         }
+    }
+
+    fn si_skipped_apply_width_list(&self, ui: &mut egui::Ui, net: Id) {
+        if self.project.impedance_target_for_net(net).is_none() {
+            return;
+        }
+        for (track_id, reason) in self.si_skipped_apply_width_tracks(net) {
+            ui.label(crate::fonts::text(
+                crate::fonts::Role::Caption,
+                t!("si.section.skipped_track", id = track_id, reason = reason),
+            ))
+            .on_hover_text(t!("si.section.skipped_track.tip"));
+        }
+    }
+
+    fn si_skipped_apply_width_tracks(&self, net: Id) -> Vec<(Id, String)> {
+        let reason = t!("si.section.skipped_track.reason");
+        self.project
+            .board
+            .tracks
+            .iter()
+            .filter(|t| t.net == net)
+            .filter_map(
+                |t| match pcbcraft_rules::suggested_width(&self.project, t.id) {
+                    Some(w) if w > 0.0 && w <= APPLY_WIDTH_MAX_MM => None,
+                    _ => Some((t.id, reason.to_string())),
+                },
+            )
+            .collect()
     }
 
     /// Canvas marks for the focused signal-integrity finding.
@@ -501,6 +563,67 @@ mod tests {
         assert!(FindingsGroup::SignalIntegrity.allows("return_path"));
         assert!(!FindingsGroup::SignalIntegrity.allows("clearance"));
         assert!(FindingsGroup::All.allows("clearance"));
+        Ok(())
+    }
+
+    #[test]
+    fn sync_replaces_stale_focus_text_and_markers_from_checks() -> Result<(), String> {
+        let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+        let mut app = App::create(shared, Preferences::default(), None, None);
+        app.checks = json!({
+            "drc": [{
+                "code": "return_path",
+                "severity": "warning",
+                "message": "live finding text",
+                "objects": [20],
+                "markers": {"gap_mm": [12.0, 20.0]}
+            }]
+        });
+        app.si_focus = Some(SiFocus {
+            code: "return_path".into(),
+            net: 2,
+            object: 20,
+            objects: vec![20],
+            message: "stale".into(),
+            markers: Default::default(),
+        });
+        app.sync_si_focus_from_findings();
+        let f = app.si_focus.ok_or("the finding still exists in checks")?;
+        assert_eq!(f.message, "live finding text");
+        assert_eq!(f.markers.gap_mm, Some([12.0, 20.0]));
+        Ok(())
+    }
+
+    #[test]
+    fn mute_spots_cover_a_net_only_finding() -> Result<(), String> {
+        let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+        let mut app = App::create(shared, Preferences::default(), None, None);
+        app.refresh();
+        app.run("project.set_auto_sync", json!({"auto_sync": false}));
+        let net = app.project.nets.first().ok_or("a net")?.id;
+        app.run(
+            "track.add",
+            json!({"net":net,"start":{"x":1.0,"y":2.0},"end":{"x":9.0,"y":2.0},"width":0.2,"layer":"F.Cu"}),
+        );
+        app.refresh();
+        let row = Row {
+            key: "drc",
+            code: "net_electrically_long".into(),
+            message: String::new(),
+            objects: vec![net],
+            loudness: crate::finding_set::Loudness::Warning,
+            footprint: None,
+            hint: String::new(),
+            markers: Default::default(),
+        };
+        let spots = app.mute_spots_for_finding(&row);
+        assert_eq!(spots.len(), 1, "the net's track midpoint is used for mute");
+        assert!(
+            (spots[0].x - 5.0).abs() < 1e-6 && (spots[0].y - 2.0).abs() < 1e-6,
+            "midpoint at ({:.3}, {:.3})",
+            spots[0].x,
+            spots[0].y
+        );
         Ok(())
     }
 }
