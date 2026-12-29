@@ -631,7 +631,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         read_text: &read_text,
     };
     let mut errors = problems(&input);
-    errors.extend(crate::guide_reference::check_fresh(&reference, &|p| {
+    errors.extend(crate::guide_reference::staleness_errors(&reference, &|p| {
         if exists(p) {
             std::fs::read_to_string(root.join(p)).ok()
         } else {
@@ -910,6 +910,38 @@ mod tests {
     fn a_dotted_filename_does_not_split_early() {
         let sentences = split_sentences("See file.md for details.");
         assert_eq!(sentences.len(), 1);
+    }
+
+    #[test]
+    fn a_stale_reference_page_fails_guide_check() {
+        let pairs = [
+            ("menu.file", "File"),
+            ("menu.file.tip", "Start, open, save."),
+            ("check.clearance", "Clearance"),
+        ]
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect::<Vec<_>>();
+        let disk = crate::guide_reference::generate(&pairs, &[]);
+        let read = |p: &str| disk.get(p).cloned();
+        let fresh = disk;
+        assert!(crate::guide_reference::staleness_errors(&fresh, &read).is_empty());
+        let commands = [crate::guide_reference::CommandRow {
+            id: "new.command".into(),
+            description: "A new one".into(),
+            params: vec![],
+        }];
+        let fresh = crate::guide_reference::generate(&pairs, &commands);
+        let stale = crate::guide_reference::staleness_errors(&fresh, &read);
+        assert_eq!(stale.len(), 1);
+        assert!(stale.iter().any(|e| e.contains("commands.md")));
+        assert!(fresh.values().any(|t| t.contains("new.command")));
+    }
+
+    #[test]
+    fn guide_check_run_reports_stale_reference_pages() {
+        let src = include_str!("guide_check.rs");
+        assert!(src.contains("staleness_errors"));
     }
 
     #[test]
