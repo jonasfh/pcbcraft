@@ -5,8 +5,8 @@ use std::path::PathBuf;
 
 #[test]
 fn fixture_record_round_trips_through_serde() -> Result<(), String> {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures/omitted_part/record.json");
+    let path =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/omitted_part/record.json");
     let text = std::fs::read_to_string(&path).map_err(|e| format!("{path:?}: {e}"))?;
     let record: OmittedPartRecord = serde_json::from_str(&text).map_err(|e| e.to_string())?;
     if !record.valid() {
