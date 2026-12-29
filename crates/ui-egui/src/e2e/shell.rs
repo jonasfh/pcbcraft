@@ -297,7 +297,7 @@ fn library_strings_are_all_catalog_keys() -> Result<(), String> {
 fn rules_strings_are_all_catalog_keys() -> Result<(), String> {
     let listed = pcbcraft_text::scan::converted_fns();
     for (file, function) in [
-        ("lib.rs", "rules_tab"),
+        ("analyze/rules.rs", "analyze_rule_sets_center"),
         ("lib.rs", "param_help"),
         ("lib.rs", "field_help"),
     ] {
@@ -1083,8 +1083,8 @@ fn a_newcomer_reads_plain_tool_names_and_closes_and_reopens_a_view() -> Result<(
     }
     authoring::tests::open_page(&ctx, &mut app, "Rules")?;
     assert!(
-        matches!(app.tab, Tab::Rules),
-        "View > Rules opens the rules page"
+        matches!(app.tab, Tab::Analyze) && app.analyze.entry == analyze::Entry::RuleSets,
+        "View > Rules opens Analyze > Rule sets"
     );
     authoring::tests::tap(&ctx, &mut app, "Files")?;
     assert!(
@@ -1447,7 +1447,7 @@ fn a_newcomer_narrows_the_window_and_the_canvas_buttons_stay_inside() -> Result<
         };
         for id in ids.iter().copied() {
             let rect = app
-                .icon_rects
+                .icon_rects()
                 .get(id)
                 .copied()
                 .ok_or_else(|| format!("{id} was not drawn at width {width}"))?;
@@ -1497,7 +1497,7 @@ fn a_newcomer_widens_the_right_dock_and_the_canvas_buttons_move_with_it() -> Res
         ctx.data_mut(|d| d.insert_persisted(egui::Id::new("inspector"), saved));
     };
     let fit = |app: &App, what: &str| {
-        app.icon_rects
+        app.icon_rects()
             .get("canvas-fit")
             .copied()
             .ok_or(format!("canvas-fit was not drawn at {what} dock width"))
@@ -1506,7 +1506,7 @@ fn a_newcomer_widens_the_right_dock_and_the_canvas_buttons_move_with_it() -> Res
         let canvas = app.canvas_rect;
         for id in ["canvas-fit", "handle-move", "handle-rotate"] {
             let icon = app
-                .icon_rects
+                .icon_rects()
                 .get(id)
                 .copied()
                 .ok_or_else(|| format!("{id} was not drawn at {label} dock width"))?;
@@ -1831,7 +1831,7 @@ fn a_newcomer_pans_near_the_right_edge_and_the_selection_handles_flip_left() -> 
     let part = app.project.components[0].position;
     let screen = app.schematic.screen(part, app.canvas_rect);
     let move_default = app
-        .icon_rects
+        .icon_rects()
         .get("handle-move")
         .copied()
         .ok_or("handle-move was not drawn before the pan")?;
@@ -1855,12 +1855,12 @@ fn a_newcomer_pans_near_the_right_edge_and_the_selection_handles_flip_left() -> 
         "the selected part sits near the right edge inside the canvas: {screen:?} in {canvas:?}"
     );
     let move_left = app
-        .icon_rects
+        .icon_rects()
         .get("handle-move")
         .copied()
         .ok_or("handle-move was not drawn after the pan")?;
     let rotate_left = app
-        .icon_rects
+        .icon_rects()
         .get("handle-rotate")
         .copied()
         .ok_or("handle-rotate was not drawn after the pan")?;
@@ -2218,11 +2218,12 @@ fn named_walk_nodes() -> Result<Vec<(u64, egui::accesskit::Role, String)>, Strin
             Tab::Schematic,
             Tab::Pcb,
             Tab::Board3d,
-            Tab::Rules,
+            Tab::Analyze,
             Tab::Settings,
         ] {
             let (ctx, mut app) = practice_app();
             app.preferences.aside_lower_tab = lower;
+            app.analyze.entry = analyze::Entry::RuleSets;
             app.change_tab(tab);
             frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
             let out = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
@@ -2315,7 +2316,7 @@ fn every_interactive_accesskit_node_has_a_name_on_each_tab() -> Result<(), Strin
             Tab::Schematic,
             Tab::Pcb,
             Tab::Board3d,
-            Tab::Rules,
+            Tab::Analyze,
             Tab::Settings,
         ] {
             let (ctx, mut app) = practice_app();
@@ -2323,6 +2324,7 @@ fn every_interactive_accesskit_node_has_a_name_on_each_tab() -> Result<(), Strin
             if lower == 1 {
                 seed_assistant_connection_picker(&mut app);
             }
+            app.analyze.entry = analyze::Entry::RuleSets;
             app.change_tab(tab);
             if tab == Tab::Pcb {
                 select_first_via(&mut app)?;
@@ -2645,12 +2647,12 @@ fn a_newcomer_never_meets_a_control_too_small_to_hit() -> Result<(), String> {
         Tab::Schematic,
         Tab::Pcb,
         Tab::Board3d,
-        Tab::Rules,
         Tab::Analyze,
         Tab::Settings,
         Tab::PlotFiles,
         Tab::Library,
     ] {
+        app.analyze.entry = analyze::Entry::RuleSets;
         app.change_tab(tab);
         let rects = interactive_rects(&ctx, &mut app);
         seen += rects.len();
