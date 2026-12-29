@@ -443,6 +443,78 @@ const PIN_FAMILIES: [&str; 14] = [
     "soic", "tssop", "ssop", "msop", "qfn", "dfn", "qfp", "lqfp", "tqfp", "dip", "bga", "lga",
     "wlcsp", "sop",
 ];
+/// Families that carry a body width suffix on the listing key.
+const WIDTH_FAMILIES: [&str; 3] = ["soic", "sop", "ssop"];
+
+/// Body width match tolerance for listing package keys, in millimetres.
+pub const LISTING_PACKAGE_WIDTH_TOLERANCE_MM: f64 = 0.2;
+
+/// How two listing package keys compare when width may be unknown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ListingPackageKeyCompare {
+    /// Same family, pins and width when both sides state one.
+    Same,
+    /// Conflicting family, pins or width.
+    Different,
+    /// One or both keys omit width, so width is not decided.
+    WidthUnknown,
+}
+
+/// Compare two listing package keys from `package_key`.
+///
+/// # Rules
+/// Keys match when equal. Same base with two width suffixes match within
+/// `LISTING_PACKAGE_WIDTH_TOLERANCE_MM`. A key without a `-w` suffix does
+/// not decide width against another key.
+/// # Dependencies
+/// None.
+/// # Do not
+/// Treat unknown width as a match to a stated width.
+pub fn compare_listing_package_keys(a: &str, b: &str) -> ListingPackageKeyCompare {
+    if a == b {
+        return ListingPackageKeyCompare::Same;
+    }
+    let (base_a, width_a) = split_listing_width_suffix(a);
+    let (base_b, width_b) = split_listing_width_suffix(b);
+    if base_a != base_b {
+        return ListingPackageKeyCompare::Different;
+    }
+    match (width_a, width_b) {
+        (Some(wa), Some(wb)) if (wa - wb).abs() <= LISTING_PACKAGE_WIDTH_TOLERANCE_MM => {
+            ListingPackageKeyCompare::Same
+        }
+        (Some(_), Some(_)) => ListingPackageKeyCompare::Different,
+        _ => ListingPackageKeyCompare::WidthUnknown,
+    }
+}
+
+fn split_listing_width_suffix(key: &str) -> (&str, Option<f64>) {
+    let Some(at) = key.rfind("-w") else {
+        return (key, None);
+    };
+    if at == 0 {
+        return (key, None);
+    }
+    let tail = &key[at + 2..];
+    if tail.is_empty() {
+        return (key, None);
+    }
+    if tail.bytes().all(|b| b.is_ascii_digit())
+        && let Ok(w) = tail.parse::<f64>()
+    {
+        return (&key[..at], Some(w));
+    }
+    if let Some((int, frac)) = tail.split_once('.')
+        && !int.is_empty()
+        && !frac.is_empty()
+        && int.bytes().all(|b| b.is_ascii_digit())
+        && frac.bytes().all(|b| b.is_ascii_digit())
+        && let Ok(w) = tail.parse::<f64>()
+    {
+        return (&key[..at], Some(w));
+    }
+    (key, None)
+}
 
 /// Turn package text into a key. Chip sizes key as `chip-<imperial>`.
 ///
@@ -450,8 +522,9 @@ const PIN_FAMILIES: [&str; 14] = [
 /// A bare chip code is imperial. Metric is read only when the word `metric`
 /// sits next to the code (`1608 Metric`, `0402 metric`), then converted, so
 /// `0603 (1608 Metric)` and `1608 Metric` are one key and `0402 metric`
-/// differs from bare `0402`. Other packages key by family, pin count, `ep`
-/// and pitch (`soic-8`, `qfn-32-ep`, `to-220`). Unknown text gives an empty
+/// differs from bare `0402`. Other packages key by family, pin count, optional
+/// body width for SOIC, SOP and SSOP, then `ep` and pitch (`soic-8-w3.9`,
+/// `qfn-32-ep`, `to-220`). Unknown text gives an empty
 /// key and keeps the text.
 /// # Dependencies
 /// None.
@@ -534,7 +607,116 @@ fn family_key(tokens: &[&str]) -> Option<String> {
         key.push_str("-p");
         key.push_str(&p);
     }
+    if WIDTH_FAMILIES.contains(&family)
+        && let Some(w) = body_width_mm_from_tokens(tokens, family)
+    {
+        key.push_str(&format_listing_width_suffix(w));
+    }
     Some(key)
+}
+
+fn format_listing_width_suffix(width_mm: f64) -> String {
+    if !width_mm.is_finite() {
+        return String::new();
+    }
+    let rounded = (width_mm * 10.0).round() / 10.0;
+    format!("-w{rounded:.1}")
+}
+
+fn mil_to_mm(mils: f64) -> f64 {
+    mils * 0.0254
+}
+
+fn body_width_mm_from_tokens(tokens: &[&str], family: &str) -> Option<f64> {
+    if !WIDTH_FAMILIES.contains(&family) {
+        return None;
+    }
+    for (i, t) in tokens.iter().enumerate() {
+        if let Some((w, _l)) = parse_w_by_l_mm_token(t) {
+            return Some(w.min(_l));
+        }
+        if let Some(mils) = t.strip_suffix("mil")
+            && let Ok(n) = mils.parse::<f64>()
+            && n.is_finite()
+            && n > 0.0
+        {
+            return Some(mil_to_mm(n));
+        }
+        if let Some(mm) = t.strip_suffix("mm")
+            && let Ok(n) = mm.parse::<f64>()
+            && n.is_finite()
+            && n > 0.0
+            && matches!(tokens.get(i + 1), Some(&"width" | &"wide" | &"body"))
+        {
+            return Some(n);
+        }
+    }
+    None
+}
+
+fn parse_w_by_l_mm_token(token: &str) -> Option<(f64, f64)> {
+    let lower = token.to_lowercase();
+    let lower = lower.strip_suffix("mm")?;
+    let (w, l) = lower.split_once('x')?;
+    let w: f64 = w.parse().ok()?;
+    let l: f64 = l.parse().ok()?;
+    if w.is_finite() && l.is_finite() && w > 0.0 && l > 0.0 {
+        Some((w, l))
+    } else {
+        None
+    }
+}
+
+/// Listing package key for a footprint name or pad pattern.
+///
+/// # Rules
+/// The footprint name is parsed first; pad measurement fills in when the name
+/// omits width for SOIC, SOP and SSOP.
+/// # Dependencies
+/// crates/library/src/package_key.rs (`PackageKey::from_footprint`)
+/// # Do not
+/// Invent a key when both name and pads fail.
+pub fn package_key_for_footprint(fp: &crate::FootprintDefinition) -> PackageKey {
+    let from_name = package_key(&fp.name);
+    if !from_name.key.is_empty() {
+        return from_name;
+    }
+    let Ok(measured) = crate::package_key::PackageKey::from_footprint(fp) else {
+        return PackageKey {
+            key: String::new(),
+            text: fp.name.clone(),
+        };
+    };
+    listing_key_from_measured(&measured, &fp.name)
+}
+
+fn listing_key_from_measured(pk: &crate::package_key::PackageKey, text: &str) -> PackageKey {
+    let family = measured_listing_family(pk);
+    let mut key = format!("{family}-{}", pk.pin_count);
+    if WIDTH_FAMILIES.contains(&family.as_str())
+        && pk.body_width_mm.is_finite()
+        && pk.body_width_mm > 0.0
+    {
+        key.push_str(&format_listing_width_suffix(pk.body_width_mm));
+    }
+    PackageKey {
+        key,
+        text: text.to_string(),
+    }
+}
+
+fn measured_listing_family(pk: &crate::package_key::PackageKey) -> &'static str {
+    use crate::package_key::PackageFamily;
+    match pk.family {
+        PackageFamily::GullWing if (pk.pitch_mm - 0.635).abs() < 0.06 => "ssop",
+        PackageFamily::GullWing if (pk.pitch_mm - 0.65).abs() < 0.06 => "msop",
+        PackageFamily::GullWing => "soic",
+        PackageFamily::Sot => "sot",
+        PackageFamily::Qfn => "qfn",
+        PackageFamily::Dip => "dip",
+        PackageFamily::Chip => "chip",
+        _ => "other",
+    }
 }
 
 /// Map a source's lifecycle text to the fixed list.
@@ -1104,7 +1286,14 @@ impl PartFilter {
 fn package_matches(wanted: &str, listing: &PartListing) -> bool {
     let wanted = package_key(wanted);
     if !wanted.key.is_empty() {
-        return listing.package_key == wanted.key;
+        let (_base, filter_width) = split_listing_width_suffix(&wanted.key);
+        if filter_width.is_none() {
+            let (listing_base, _) = split_listing_width_suffix(&listing.package_key);
+            let (wanted_base, _) = split_listing_width_suffix(&wanted.key);
+            return wanted_base == listing_base;
+        }
+        return compare_listing_package_keys(&wanted.key, &listing.package_key)
+            == ListingPackageKeyCompare::Same;
     }
     let text = wanted.text.trim().to_lowercase();
     !text.is_empty() && listing.package_text.trim().to_lowercase() == text
@@ -1150,7 +1339,9 @@ mod tests {
             ("TSSOP-16", "tssop-16"),
             ("SOT-23-5", "sot-23-5"),
             ("TO-220", "to-220"),
-            ("8-SOIC (3.9mm Width)", "soic-8"),
+            ("8-SOIC (3.90mm Width)", "soic-8-w3.9"),
+            ("16-SOIC (7.50mm Width)", "soic-16-w7.5"),
+            ("SOIC-8-208mil", "soic-8-w5.3"),
             ("Mystery", ""),
         ];
         for (text, key) in keys {

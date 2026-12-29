@@ -58,6 +58,9 @@ impl PackageKey {
     }
 
     pub fn from_footprint(fp: &FootprintDefinition) -> Result<Self, String> {
+        if let Ok(key) = Self::from_footprint_name(&fp.name) {
+            return Ok(key);
+        }
         if fp.pads.is_empty() {
             return Err("footprint has no pads".into());
         }
@@ -174,6 +177,55 @@ fn courtyard_extents(fp: &FootprintDefinition) -> (Option<f64>, Option<f64>) {
     (None, None)
 }
 
+/// Map pad row centre span to a standard SOIC or SOP body width.
+fn infer_soic_sop_body_width_mm(row_centres_mm: f64) -> Option<f64> {
+    if !row_centres_mm.is_finite() {
+        return None;
+    }
+    if row_centres_mm < 6.4 {
+        Some(3.9)
+    } else if row_centres_mm <= 8.4 {
+        Some(5.3)
+    } else {
+        Some(7.5)
+    }
+}
+
+fn parse_w_by_l_mm_compact(tail: &str) -> Option<(f64, f64)> {
+    let cleaned: String = tail
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '.')
+        .map(|c| c.to_ascii_uppercase())
+        .collect();
+    let x_at = cleaned.find('X')?;
+    let w: f64 = cleaned[..x_at].parse().ok()?;
+    let after_x = &cleaned[x_at + 1..];
+    let mm_at = after_x.find("MM").unwrap_or(after_x.len());
+    let l: f64 = after_x[..mm_at].parse().ok()?;
+    if w.is_finite() && l.is_finite() && w > 0.0 && l > 0.0 {
+        Some((w.min(l), w.max(l)))
+    } else {
+        None
+    }
+}
+
+fn parse_mil_width_suffix_compact(tail: &str) -> Option<f64> {
+    let upper: String = tail.chars().map(|c| c.to_ascii_uppercase()).collect();
+    let digits: String = upper
+        .chars()
+        .take_while(|c| c.is_ascii_digit() || *c == '.')
+        .collect();
+    if digits.is_empty() {
+        return None;
+    }
+    let mils: f64 = digits.parse().ok()?;
+    if upper[digits.len()..].starts_with("MIL") && mils.is_finite() && mils > 0.0 {
+        Some(mils * 0.0254)
+    } else {
+        None
+    }
+}
+
 fn estimate_pitch(pads: &[&crate::FootprintPad]) -> Result<f64, String> {
     let mut pitches = Vec::new();
     for a in pads {
@@ -249,6 +301,12 @@ fn classify(
     }
     if on_left > 0 && on_right > 0 && (on_top == 0 && on_bottom == 0) {
         let soic = pitch_mm >= 1.0 && span_y > 3.0;
+        let row_centres_mm = span_x;
+        let body_width_mm = if soic && (pitch_mm - 1.27).abs() < 0.15 {
+            infer_soic_sop_body_width_mm(row_centres_mm).unwrap_or(span_y.max(1.0))
+        } else {
+            span_y.max(1.0)
+        };
         return Ok((
             if soic {
                 PackageFamily::GullWing
@@ -256,7 +314,7 @@ fn classify(
                 PackageFamily::Sot
             },
             span_x.max(1.0),
-            span_y.max(1.0),
+            body_width_mm,
             span_y,
         ));
     }
@@ -424,32 +482,40 @@ fn parse_package_name(name: &str) -> Result<PackageShape, String> {
     if let Some(prefix) = starts_with_any(&work, &["MSOP", "SSOP", "TSSOP", "SOIC", "SOP", "SO"]) {
         let after_prefix = prefix.len();
         let (pin_count, pitch, width, span, length, height) =
-            if let Some((pins, _)) = first_digits(&work, after_prefix) {
+            if let Some((pins, pin_digits)) = first_digits(&work, after_prefix) {
                 if pins % 2 != 0 || !(2..=56).contains(&pins) {
                     return Err("invalid pin count for SOIC/SOP/SO/MSOP/SSOP/TSSOP".to_string());
                 }
-                match prefix {
+                let tail = &work[after_prefix + pin_digits..];
+                let (mut width, mut length, span, pitch, height) = match prefix {
                     "SOIC" | "SOP" | "SO" => {
                         let length = ((pins / 2) as f64 - 1.0) * 1.27 + 2.4;
-                        (pins, 1.27, 3.9, 6.0, length, 1.5)
+                        (3.9, length, 6.0, 1.27, 1.5)
                     }
                     "MSOP" => {
                         let length = ((pins / 2) as f64 - 1.0) * 0.65 + 2.0;
-                        (pins, 0.65, 3.0, 5.0, length, 1.0)
+                        (3.0, length, 5.0, 0.65, 1.0)
                     }
                     "TSSOP" => {
                         let length = ((pins / 2) as f64 - 1.0) * 0.65 + 3.0;
-                        (pins, 0.65, 4.4, 6.4, length, 1.0)
+                        (4.4, length, 6.4, 0.65, 1.0)
                     }
                     "SSOP" => {
                         let length = ((pins / 2) as f64 - 1.0) * 0.635 + 2.4;
-                        (pins, 0.635, 3.9, 6.0, length, 1.1)
+                        (3.9, length, 6.0, 0.635, 1.1)
                     }
                     _ => {
                         let length = ((pins / 2) as f64 - 1.0) * 1.27 + 2.4;
-                        (pins, 1.27, 3.9, 6.0, length, 1.5)
+                        (3.9, length, 6.0, 1.27, 1.5)
                     }
+                };
+                if let Some((body_w, body_l)) = parse_w_by_l_mm_compact(tail) {
+                    width = body_w;
+                    length = body_l;
+                } else if let Some(w_mm) = parse_mil_width_suffix_compact(tail) {
+                    width = w_mm;
                 }
+                (pins, pitch, width, span, length, height)
             } else {
                 return Err("missing pin count for SOIC/SOP/SO/MSOP/SSOP/TSSOP".to_string());
             };

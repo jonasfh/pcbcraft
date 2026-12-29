@@ -1,3 +1,6 @@
+use pcbcraft_library::listing::{
+    ListingPackageKeyCompare, compare_listing_package_keys, package_key, package_key_for_footprint,
+};
 use pcbcraft_library::{LandPatternDensity, LandPatternParams, PackageKey, generate_footprint};
 
 #[test]
@@ -55,6 +58,59 @@ fn chip_0603_fixture_key() -> Result<(), String> {
     let fp = pcbcraft_library::read_footprint(text).map_err(|e| e.to_string())?;
     let key = PackageKey::from_footprint(&fp)?;
     assert_eq!(key.pin_count, 2);
+    Ok(())
+}
+
+#[test]
+fn each_footprint_width_matches_only_its_listing() -> Result<(), String> {
+    let listings = [
+        ("8-SOIC (0.154\", 3.90mm Width)", "SOIC-8_3.9x4.9mm_P1.27mm"),
+        (
+            "16-SOIC (0.295\", 7.50mm Width)",
+            "SOIC-16_7.5x10.3mm_P1.27mm",
+        ),
+        (
+            "20-SSOP (0.209\", 5.30mm Width)",
+            "SSOP-20_5.3x7.2mm_P0.635mm",
+        ),
+    ];
+    for (text, footprint_name) in listings {
+        let listing_key = package_key(text);
+        let fp_key = package_key(footprint_name);
+        assert_eq!(
+            compare_listing_package_keys(&listing_key.key, &fp_key.key),
+            ListingPackageKeyCompare::Same,
+            "{text} vs {footprint_name}"
+        );
+    }
+    let narrow_listing = package_key("8-SOIC (0.154\", 3.90mm Width)");
+    let wide_fp = package_key("SOIC-8_5.3x6.2mm_P1.27mm");
+    assert_eq!(
+        compare_listing_package_keys(&narrow_listing.key, &wide_fp.key),
+        ListingPackageKeyCompare::Different
+    );
+    let mut p = LandPatternParams {
+        name: "SOIC-8_3.9x4.9mm_P1.27mm".into(),
+        description: String::new(),
+        keywords: String::new(),
+        pitch: 1.27,
+        pin_count: 8,
+        body_length: 4.9,
+        body_width: 3.9,
+        row_spacing: 0.0,
+        lead_width: 0.0,
+        pad_length: 0.0,
+        lead_diameter: 0.0,
+        grid_rows: 0,
+        grid_cols: 0,
+        thermal_size: 0.0,
+    };
+    let fp = generate_footprint("soic", LandPatternDensity::Nominal, &p)?;
+    let measured = package_key_for_footprint(&fp);
+    assert_eq!(
+        compare_listing_package_keys(&narrow_listing.key, &measured.key),
+        ListingPackageKeyCompare::Same
+    );
     Ok(())
 }
 
