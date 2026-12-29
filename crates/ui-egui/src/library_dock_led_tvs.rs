@@ -31,7 +31,13 @@ const LED_TVS_SEARCH: [(LedTvsKind, &[&str]); 2] = [
     (
         LedTvsKind::Tvs,
         &[
-            "tvs", "tv", "esd", "transil", "suppressor", "diode", "generator",
+            "tvs",
+            "tv",
+            "esd",
+            "transil",
+            "suppressor",
+            "diode",
+            "generator",
         ],
     ),
 ];
@@ -61,10 +67,7 @@ fn led_query_matches(query: &str) -> bool {
 }
 
 fn tvs_query_matches(query: &str, words: &[&str]) -> bool {
-    query.is_empty()
-        || words
-            .iter()
-            .any(|w| w.contains(query) || query.contains(w))
+    query.is_empty() || words.iter().any(|w| w.contains(query) || query.contains(w))
 }
 
 /// Cards a search keeps for LED and TVS generators.

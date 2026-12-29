@@ -383,10 +383,7 @@ fn strip_default_pin1_silk_dot(footprint: &mut FootprintDefinition) {
 fn courtyard_half_extents(footprint: &FootprintDefinition) -> Option<(f64, f64)> {
     footprint.graphics.iter().find_map(|g| {
         if let Graphic::Rectangle {
-            start,
-            end,
-            layer,
-            ..
+            start, end, layer, ..
         } = g
             && layer == "pcbcraft.courtyard"
         {
@@ -413,9 +410,8 @@ fn apply_cathode_mark(
     let half_w = pad.size.x / 2.0;
     let half_h = pad.size.y / 2.0;
     let inset = 0.1;
-    let (courtyard_hx, _) = courtyard_half_extents(footprint).ok_or(
-        "footprint is missing a courtyard rectangle before the cathode mark",
-    )?;
+    let (courtyard_hx, _) = courtyard_half_extents(footprint)
+        .ok_or("footprint is missing a courtyard rectangle before the cathode mark")?;
     let line_x = if cx >= 0.0 {
         (cx + half_w + 0.25).min(courtyard_hx - inset)
     } else {
@@ -763,12 +759,13 @@ mod tests {
     }
 
     #[test]
-    fn tvs_land_table_matches_cited_drawings() {
+    fn tvs_land_table_matches_cited_drawings() -> Result<(), String> {
         for cited in CITED_TVS_LANDS {
-            let land = tvs_land(cited.package).expect("package land");
+            let land = tvs_land(cited.package)?;
             assert_eq!(land.body_length, cited.body_length, "{}", cited.package);
             assert_eq!(land.pad_pitch, cited.pad_pitch, "{}", cited.package);
         }
+        Ok(())
     }
 
     #[test]
@@ -824,11 +821,7 @@ mod tests {
     #[test]
     fn standoff_volts_drop_trailing_zeros() -> Result<(), String> {
         let part = generate_tvs(3.3, TvsTopology::OneWay, "SOD-323", POLAR_PINOUTS[0].id)?;
-        assert!(
-            part.value.starts_with("3.3 "),
-            "value was {}",
-            part.value
-        );
+        assert!(part.value.starts_with("3.3 "), "value was {}", part.value);
         assert!(!part.value.starts_with("3.30 "));
         Ok(())
     }
