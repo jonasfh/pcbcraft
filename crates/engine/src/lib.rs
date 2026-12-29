@@ -55,6 +55,8 @@ pub mod registry;
 mod route;
 mod route_auto;
 pub mod scope;
+mod scope_cmd;
+mod scope_probe;
 mod selection_clip;
 mod sim;
 pub mod sim_cache;
@@ -206,6 +208,8 @@ fn pin_schema() -> Value {
 /// - crates/engine/src/sim.rs
 /// - crates/engine/src/sim_tran.rs
 /// - crates/engine/src/probe.rs
+/// - crates/engine/src/scope_cmd.rs
+/// - crates/engine/src/scope_probe.rs
 ///
 /// # Do not
 /// - Add an id here without a handler in one of the listed files.
@@ -3186,6 +3190,8 @@ pub fn commands() -> Vec<CommandSpec> {
         .chain(sim::commands())
         .chain(sim_tran::commands())
         .chain(probe::commands())
+        .chain(scope_cmd::commands())
+        .chain(scope_probe::commands())
         .chain(datasheet_annotations::commands())
         .chain(datasheet_extract::commands())
         .chain(via_protection::commands())
@@ -12110,6 +12116,7 @@ fn run_read_only(p: &Project, command: &str, params: &Value) -> Result<Value, Er
         "sim.dc" => sim::run_read(p, params),
         "sim.tran" => sim_tran::run_read(p, params),
         c if probe::handles_read(c) => probe::run_read(p, c, params),
+        c if scope_cmd::handles_read(c) => scope_cmd::run_read(p, c, params),
         c if snapmaker::handles(c) => snapmaker::run(p, c, params).map_err(Error::Invalid),
         c if layout::handles(c) => layout::run(p, c, params),
         c if publication::handles(c) => publication::run(p, params).map_err(Error::Invalid),
@@ -12364,12 +12371,19 @@ fn run_command(
         || command == "sim.dc"
         || command == "sim.tran"
         || probe::handles_read(command)
+        || scope_cmd::handles_read(command)
         || publication::handles(command)
         || firmware_plugin_handles(command)
     {
         return run_read_only(p, command, params);
     }
     if let Some(result) = probe::run(p, next, command, params) {
+        return result;
+    }
+    if let Some(result) = scope_cmd::run(p, command, params) {
+        return result;
+    }
+    if let Some(result) = scope_probe::run(p, command, params) {
         return result;
     }
     if let Some(result) = authoring::run(p, next, command, params) {
