@@ -181,6 +181,7 @@ impl App {
             self.dock.network.close();
             self.dock.led_tvs.close();
             self.dock.inductor.close();
+            self.dock.header.close();
             self.dock.polar_cap.start(kind);
         }
     }
