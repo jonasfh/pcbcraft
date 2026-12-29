@@ -30,6 +30,9 @@ pub(crate) enum RecoveryStoreOutcome {
 }
 
 /// Write the open project into page storage when it fits and the store accepts it.
+///
+/// When page storage is tight, cached datasheet PDFs are yielded first. If recovery still
+/// does not stick after clearing the cache and retrying, the prior cache snapshot is put back.
 pub(crate) fn store_recovery(
     storage: &mut dyn eframe::Storage,
     project: &pcbcraft_doc::Project,
@@ -40,10 +43,22 @@ pub(crate) fn store_recovery(
     if text.len() > crate::pcbcraft_io_limit() {
         return RecoveryStoreOutcome::TooLarge;
     }
+    let cache_snap = crate::browser::snapshot_datasheet_cache().ok();
+    let _ = crate::browser::yield_storage_for_recovery(text.len());
     storage.set_string("recovery", text.clone());
+    if storage.get_string("recovery").as_deref() != Some(text.as_str()) {
+        let _ = crate::browser::clear_datasheet_cache();
+        let _ = crate::browser::yield_storage_for_recovery(text.len());
+        storage.set_string("recovery", text.clone());
+    }
     match storage.get_string("recovery") {
         Some(read) if read == text => RecoveryStoreOutcome::Stored,
-        _ => RecoveryStoreOutcome::NotStored,
+        _ => {
+            if let Some(snap) = cache_snap {
+                let _ = crate::browser::restore_datasheet_cache(&snap);
+            }
+            RecoveryStoreOutcome::NotStored
+        }
     }
 }
 
