@@ -279,7 +279,7 @@ fn shows_tooltip_on_tall_screen(ctx: &egui::Context, app: &mut App, control: &Co
 }
 
 /// The Analyze entry a walk page name stands for, so each of the ten pages is listed.
-fn analyze_entry(name: &str) -> Option<analyze::Entry> {
+pub(crate) fn analyze_entry(name: &str) -> Option<analyze::Entry> {
     use analyze::Entry;
     Some(match name {
         "analyze-scope" => Entry::Scope,
@@ -330,7 +330,7 @@ fn walk_page_specs() -> Vec<(&'static str, Option<&'static str>, Option<Tab>)> {
     ]
 }
 
-fn walk_ctx() -> egui::Context {
+pub(crate) fn walk_ctx() -> egui::Context {
     let ctx = egui::Context::default();
     ctx.all_styles_mut(|style| {
         style.interaction.tooltip_delay = 0.0;
@@ -341,7 +341,7 @@ fn walk_ctx() -> egui::Context {
 }
 
 /// Lists the enabled interactive controls the audit walk paints on one page.
-fn listed_walk_controls(ctx: &egui::Context, app: &mut App, name: &str) -> Vec<Control> {
+pub(crate) fn listed_walk_controls(ctx: &egui::Context, app: &mut App, name: &str) -> Vec<Control> {
     if name == "checks" {
         app.open_sheet(crate::bottom_sheet::SheetTab::Findings);
     }

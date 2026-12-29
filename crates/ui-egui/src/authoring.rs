@@ -1599,7 +1599,9 @@ impl App {
         self.collection_browser(ui);
     }
     fn project_library(&mut self, ui: &mut egui::Ui) {
-        ui.heading(t!("library.project_library.this_project_s_definitions"));
+        ui.label(crate::fonts::title(t!(
+            "library.project_library.this_project_s_definitions"
+        )));
         ui.label(t!("library.project_library.saved_here_live_with_the"));
         if let Some(notice) = &self.library.editor.notice {
             ui.colored_label(Color32::LIGHT_YELLOW, notice);
@@ -1621,7 +1623,7 @@ impl App {
             }
         });
         ui.separator();
-        ui.heading(t!("library.project_library.symbols"));
+        ui.label(crate::fonts::title(t!("library.project_library.symbols")));
         ui.vertical(|ui| {
             if !self.library.editor.export_symbol_path.is_empty() {
                 ui.label(t!(
@@ -1711,7 +1713,9 @@ impl App {
             });
         }
         ui.separator();
-        ui.heading(t!("library.project_library.footprints"));
+        ui.label(crate::fonts::title(t!(
+            "library.project_library.footprints"
+        )));
         ui.vertical(|ui| {
             if !self.library.editor.export_footprint_dir.is_empty() {
                 ui.label(t!(
@@ -1819,7 +1823,9 @@ impl App {
     pub(super) fn library_editor(&mut self, ui: &mut egui::Ui) {
         self.footprint_wizard(ui);
         let Some(mut draft) = self.library.editor.draft.take() else {
-            ui.heading(t!("library.library_editor.library_editor"));
+            ui.label(crate::fonts::title(t!(
+                "library.library_editor.library_editor"
+            )));
             ui.label(t!("library.library_editor.create_a_symbol_or_footprint"));
             return;
         };
@@ -1833,7 +1839,7 @@ impl App {
                 ui.set_max_width(400.0);
                 match &mut draft {
             Draft::Symbol(def) => {
-                ui.heading(t!("library.library_editor.symbol_editor"));
+                ui.label(crate::fonts::title(t!("library.library_editor.symbol_editor")));
                 text(ui, &t!("library.library_editor.name"), &mut def.name);
                 text(ui, &t!("library.library_editor.reference_prefix"), &mut def.reference);
                 text(ui, &t!("library.library_editor.default_value"), &mut def.value);
@@ -1860,7 +1866,7 @@ impl App {
                     save = Some(("library.symbol.upsert", json!({"definition":def})));
                 }
                 ui.separator();
-                ui.heading(t!("library.library_editor.pins"));
+                ui.label(crate::fonts::title(t!("library.library_editor.pins")));
                 if ui
                     .button(t!("library.library_editor.duplicate_preview_unit"))
                     .on_hover_text(t!("library.library_editor.duplicate_preview_unit.tip"))
@@ -1991,7 +1997,7 @@ impl App {
                     def.pins.remove(i);
                 }
                 ui.separator();
-                ui.heading(t!("library.library_editor.drawing"));
+                ui.label(crate::fonts::title(t!("library.library_editor.drawing")));
                 if let Some(primitive) = add_graphic(ui, "") {
                     def.graphics.push(UnitGraphic {
                         unit: self.library.preview_unit.max(1),
@@ -2026,7 +2032,7 @@ impl App {
                 }
             }
             Draft::Footprint(def) => {
-                ui.heading(t!("library.library_editor.footprint_editor"));
+                ui.label(crate::fonts::title(t!("library.library_editor.footprint_editor")));
                 text(ui, &t!("library.library_editor.name"), &mut def.name);
                 text(ui, &t!("library.library_editor.description"), &mut def.description);
                 let mut has_body = def.box_body.is_some();
@@ -2061,7 +2067,7 @@ impl App {
                     save = Some(("library.footprint.upsert", json!({"definition":def})));
                 }
                 ui.separator();
-                ui.heading(t!("library.library_editor.pads"));
+                ui.label(crate::fonts::title(t!("library.library_editor.pads")));
                 if ui
                     .button(t!("library.library_editor.add_pad"))
                     .on_hover_text(t!("library.library_editor.add_pad.tip"))
@@ -2144,7 +2150,7 @@ impl App {
                     def.pads.remove(i);
                 }
                 ui.separator();
-                ui.heading(t!("library.library_editor.drawing"));
+                ui.label(crate::fonts::title(t!("library.library_editor.drawing")));
                 if let Some(g) = add_graphic(ui, "F.SilkS") {
                     def.graphics.push(g);
                 }

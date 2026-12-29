@@ -1047,7 +1047,7 @@ impl App {
                 rect.left_top() + Vec2::new(20.0, 20.0),
                 Align2::LEFT_TOP,
                 text,
-                FontId::monospace(10.0),
+                crate::fonts::Role::Mono.font(),
                 self.muted(),
             );
         }
@@ -1061,7 +1061,7 @@ impl App {
                 rect.left_top() + Vec2::new(20.0, 40.0),
                 Align2::LEFT_TOP,
                 t!("board.canvas.focused_on_label_tap_the", label = label),
-                FontId::monospace(10.0),
+                crate::fonts::Role::Mono.font(),
                 self.accent(),
             );
         }
@@ -1074,7 +1074,7 @@ impl App {
                 rect.left_top() + Vec2::new(20.0, 38.0),
                 Align2::LEFT_TOP,
                 t!("board.canvas.release_to_place_name_where", name = name),
-                FontId::monospace(10.0),
+                crate::fonts::Role::Mono.font(),
                 self.accent(),
             );
         }
@@ -1140,7 +1140,7 @@ impl App {
                                     camera.screen(snapped, rect),
                                     Align2::LEFT_TOP,
                                     &self.art_text,
-                                    FontId::proportional(11.0),
+                                    crate::fonts::Role::Caption.font(),
                                     self.accent(),
                                 );
                             }
@@ -1165,7 +1165,7 @@ impl App {
                                         b + Vec2::new(10.0, -14.0),
                                         Align2::LEFT_BOTTOM,
                                         reading,
-                                        FontId::monospace(11.0),
+                                        crate::fonts::Role::Mono.font(),
                                         self.accent(),
                                     );
                                 }
@@ -1423,13 +1423,10 @@ impl App {
                             } else {
                                 11.0
                             };
-                            ui.label(
-                                egui::RichText::new(format!(
-                                    "{}%",
-                                    (zoom_now / base * 100.0).round() as i32
-                                ))
-                                .size(12.0),
-                            )
+                            ui.label(crate::fonts::mono(format!(
+                                "{}%",
+                                (zoom_now / base * 100.0).round() as i32
+                            )))
                             .on_hover_text(t!("board.footer.zoom_pct.tip"));
                             if self
                                 .canvas_icon(
@@ -2551,14 +2548,14 @@ impl App {
                 rect.center() - Vec2::new(0.0, 25.0),
                 Align2::CENTER_CENTER,
                 t!("schematic.paint_schematic.start_your_circuit"),
-                FontId::proportional(28.0),
+                crate::fonts::Role::Display.font(),
                 self.ink(),
             );
             painter.text(
                 rect.center() + Vec2::new(0.0, 20.0),
                 Align2::CENTER_CENTER,
                 t!("schematic.paint_schematic.press_a_to_add_a"),
-                FontId::proportional(14.0),
+                crate::fonts::Role::Body.font(),
                 self.muted(),
             );
         }
@@ -3255,7 +3252,7 @@ impl App {
                 at,
                 Align2::LEFT_BOTTOM,
                 &t.text,
-                FontId::proportional((t.size as f32 * camera.zoom).max(1.0)),
+                crate::fonts::scaled(false, (t.size as f32 * camera.zoom).max(1.0)),
                 color,
             );
         }

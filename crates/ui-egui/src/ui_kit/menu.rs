@@ -34,8 +34,6 @@ const PANEL_MARGIN: i8 = 4;
 const SEPARATOR_HEIGHT: f32 = 9.0;
 /// How long typed letters keep adding to the type-ahead search, in seconds.
 const TYPE_AHEAD_SECONDS: f64 = 1.0;
-/// Shortcut text size: Mono 11.
-const SHORTCUT_SIZE: f32 = 11.0;
 
 /// One choosable row.
 ///
@@ -441,7 +439,7 @@ fn panel_frame(t: &Tokens) -> Frame {
 }
 
 fn shortcut_font() -> FontId {
-    FontId::new(SHORTCUT_SIZE, FontFamily::Monospace)
+    Role::Mono.font()
 }
 
 /// Panel width for a list: the widest label plus shortcut, clamped.

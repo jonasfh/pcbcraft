@@ -416,15 +416,20 @@ mod tests {
         out
     }
 
-    /// A call site that passes a raw font size fails, unless it is on the migration list.
+    /// A call site that passes a raw font size fails.
     #[test]
     fn no_new_call_site_passes_a_raw_font_size() -> Result<(), String> {
         let exempt = exemptions()?;
         let mut bad = Vec::new();
         for (path, n) in counts() {
             let allowed = exempt.get(&path).copied().unwrap_or(0);
-            if n > allowed {
-                bad.push(format!("{path}: {n} ad hoc font calls, {allowed} allowed"));
+            if allowed != 0 {
+                bad.push(format!(
+                    "{path}: font-size-exemptions.txt still allows {allowed} calls; remove the entry"
+                ));
+            }
+            if n > 0 {
+                bad.push(format!("{path}: {n} ad hoc font calls"));
             }
         }
         if bad.is_empty() {
