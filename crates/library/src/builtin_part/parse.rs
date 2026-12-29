@@ -263,15 +263,15 @@ pub fn validate_part_file(file: &PartFile) -> Result<(), String> {
                 pkg.pin_count
             )));
         }
-        if matches!(pkg.land.style, LandStyle::Explicit) {
-            if pkg.land_pad.len() != pkg.pin_count as usize {
-                return Err(bad(format!(
-                    "package {} lists {} explicit pads but pin_count is {}",
-                    pkg.id,
-                    pkg.land_pad.len(),
-                    pkg.pin_count
-                )));
-            }
+        if matches!(pkg.land.style, LandStyle::Explicit)
+            && pkg.land_pad.len() != pkg.pin_count as usize
+        {
+            return Err(bad(format!(
+                "package {} lists {} explicit pads but pin_count is {}",
+                pkg.id,
+                pkg.land_pad.len(),
+                pkg.pin_count
+            )));
         }
         let mut numbers = std::collections::BTreeSet::new();
         for p in &pkg.pin {
