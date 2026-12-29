@@ -904,24 +904,28 @@ fn a_newcomer_picks_a_next_step_card() -> Result<(), String> {
     Ok(())
 }
 
+/// The folder of the programs the story starts: the one xtask names (`build_story_programs`
+/// in xtask/src/lib.rs), or the build folder this test runs from.
 #[cfg(not(target_arch = "wasm32"))]
-fn acp_debug_dir() -> std::path::PathBuf {
-    std::env::var_os("CARGO_TARGET_DIR")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target"))
-        .join("debug")
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn acp_built_exe(env_key: &str, file_name: &str) -> Result<std::path::PathBuf, String> {
-    std::env::var_os(env_key)
-        .map(std::path::PathBuf::from)
-        .filter(|p| p.is_file())
-        .or_else(|| {
-            let p = acp_debug_dir().join(file_name);
-            p.is_file().then_some(p)
-        })
-        .ok_or_else(|| format!("{file_name} was not built"))
+fn story_program(file_name: &str) -> Result<std::path::PathBuf, String> {
+    let folder = match std::env::var_os("PCBCRAFT_STORY_PROGRAMS") {
+        Some(named) => std::path::PathBuf::from(named),
+        None => std::env::current_exe()
+            .map_err(|e| e.to_string())?
+            .ancestors()
+            .nth(2)
+            .ok_or("the test program has no build folder")?
+            .to_path_buf(),
+    };
+    let program = folder.join(file_name);
+    if program.is_file() {
+        Ok(program)
+    } else {
+        Err(format!(
+            "{} was not built; cargo xtask e2e builds it before the stories",
+            program.display()
+        ))
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -936,8 +940,8 @@ fn acp_bin_fixture() -> Result<(std::path::PathBuf, std::path::PathBuf), String>
     } else {
         "pcbcraft-cli"
     };
-    let agent = acp_built_exe("CARGO_BIN_EXE_acp_test_agent", agent_name)?;
-    let cli = acp_built_exe("CARGO_BIN_EXE_pcbcraft-cli", cli_name)?;
+    let agent = story_program(agent_name)?;
+    let cli = story_program(cli_name)?;
     let dir = std::env::temp_dir().join(format!("pcbcraft-acp-e2e-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;

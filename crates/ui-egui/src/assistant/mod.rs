@@ -1032,7 +1032,7 @@ impl App {
         };
     }
 
-    /// Undo the last message's changes with one `undo` (the Undo button of a finished message).
+    /// Sign in to the running agent with one of the methods it offered.
     pub(crate) fn assistant_authenticate(&mut self, method: &str) {
         if let Some(b) = self.assistant.backend.as_mut() {
             b.authenticate(method);
@@ -1046,6 +1046,7 @@ impl App {
         self.assistant.backend = None;
     }
 
+    /// Undo the last message's changes with one `undo` (the Undo button of a finished message).
     pub(crate) fn assistant_undo(&mut self) {
         let _: Value = pcbcraft_mcp::call_tool(&self.session, "undo", &json!({}));
         for item in self.assistant.transcript.items.iter_mut().rev() {
