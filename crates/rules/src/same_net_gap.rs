@@ -10,7 +10,9 @@
 //! - Net ties (`bridge`) are skipped like in clearance checks.
 //! - Arc track samples with the same id on one layer are not compared.
 //! - A pair is skipped when other same-net copper on that layer fills the space
-//!   between the two pieces along the full facing length of the narrow gap.
+//!   between the two pieces wherever that space is narrower than the limit.
+//! - Copper that joins two pieces may leave a notch beside it no longer than the
+//!   limit. A longer open stretch is a slot and is reported.
 //! - One finding per pair that violates the limit.
 //!
 //! # Dependencies
@@ -19,9 +21,20 @@
 //!
 //! # Do not
 //! - Reuse `min_space` findings for different nets; that check stays separate.
-use super::{Copper, Finding, FindingMarkers, Grid, copper, copper_covers_witness_segment, gap};
+use super::{Copper, Finding, FindingMarkers, Grid, copper, gap, region_point_distance};
 use pcbcraft_doc::Project;
-use pcbcraft_geom::Point;
+use pcbcraft_geom::{Point, point_segment};
+
+/// Distances closer than this count as equal, in millimetres, as in the other copper checks.
+const TOLERANCE: f64 = 1e-6;
+/// Boundary samples per length of the spacing limit, so a slot longer than the limit spans several.
+const SAMPLES_PER_LIMIT: f64 = 4.0;
+/// Shortest boundary step in millimetres; it bounds the work when the limit is tiny.
+const SHORTEST_STEP: f64 = 0.01;
+/// Points tested for copper across the space at each boundary sample.
+const CROSSING_STEPS: usize = 8;
+/// Chords per half circle when a round end is walked; the error is about 0.1% of the radius.
+const HALF_CIRCLE_CHORDS: usize = 32;
 
 /// Same-net gap findings when disjoint copper sits below `min_space`.
 ///
@@ -63,40 +76,36 @@ pub(crate) fn same_net_gap_findings(project: &Project) -> Vec<Finding> {
                 continue;
             }
             let separation = gap(a, b);
-            if separation <= 1e-6 {
+            if separation <= TOLERANCE || separation + TOLERANCE >= min {
                 continue;
             }
-            if separation + 1e-6 < min
-                && same_net_copper_fills_gap(
-                    a,
-                    b,
+            // Copper between the two lies within the limit of `a`, so the grid
+            // already lists it as a neighbour of `a`.
+            let fillers: Vec<&Copper> = candidates
+                .iter()
+                .filter(|k| **k != j)
+                .filter_map(|k| items.get(*k))
+                .filter(|piece| piece.net == a.net && piece.layer == a.layer)
+                .collect();
+            if space_is_filled(a, b, min, &fillers) {
+                continue;
+            }
+            result.push(Finding {
+                code: "same_net_gap",
+                severity: project.rule_severity("same_net_gap", "warning"),
+                message: format!(
+                    "{} has disjoint copper {:.3} mm apart; fabrication needs at least {:.3} mm between same-net pieces",
+                    project.net_name(a.net),
                     separation,
-                    &items,
-                    (i, j),
-                    candidates,
-                    grid.near.get(j),
-                )
-            {
-                continue;
-            }
-            if separation + 1e-6 < min {
-                result.push(Finding {
-                    code: "same_net_gap",
-                    severity: project.rule_severity("same_net_gap", "warning"),
-                    message: format!(
-                        "{} has disjoint copper {:.3} mm apart; fabrication needs at least {:.3} mm between same-net pieces",
-                        project.net_name(a.net),
-                        separation,
-                        min
-                    ),
-                    objects: vec![a.id, b.id],
-                    hint: Some(
-                        "Merge the copper, move it apart, or lower the spacing floor only if the maker allows it."
-                            .into(),
-                    ),
-                    markers: FindingMarkers::default(),
-                });
-            }
+                    min
+                ),
+                objects: vec![a.id, b.id],
+                hint: Some(
+                    "Merge the copper, move it apart, or lower the spacing floor only if the maker allows it."
+                        .into(),
+                ),
+                markers: FindingMarkers::default(),
+            });
         }
     }
     result
@@ -107,134 +116,151 @@ fn track_arc_samples(a: &Copper, b: &Copper) -> bool {
     a.id == b.id && a.layer == b.layer && !a.pad && !b.pad
 }
 
-fn same_net_copper_fills_gap(
-    a: &Copper,
-    b: &Copper,
-    separation: f64,
-    items: &[Copper],
-    pair: (usize, usize),
-    near_a: &[usize],
-    near_b: Option<&Vec<usize>>,
-) -> bool {
-    let (i, j) = pair;
-    let witnesses = gap_witness_samples(a, b, separation);
-    if witnesses.is_empty() {
+/// True when `fillers` close the space between `a` and `b` wherever it is below `min`.
+///
+/// # Rules
+/// - Walks the edge of whichever piece has the shorter one, so tracks, pads,
+///   vias and zones are all measured the same way.
+/// - An open stretch longer than `min` is a slot, whatever joins the pieces elsewhere.
+/// - A shorter open stretch is the notch any joint leaves beside it: at a square
+///   corner between two tracks it is never longer than `min`.
+/// - A pair that nothing joins is never filled, however short the facing length.
+fn space_is_filled(a: &Copper, b: &Copper, min: f64, fillers: &[&Copper]) -> bool {
+    if fillers.is_empty() {
         return false;
     }
-    let filler_indices: Vec<usize> = near_a
-        .iter()
-        .chain(near_b.into_iter().flat_map(|list| list.iter()))
-        .copied()
-        .filter(|k| *k != i && *k != j)
-        .collect();
-    witnesses.iter().all(|(witness_a, witness_b)| {
-        filler_indices.iter().any(|k| {
-            items.get(*k).is_some_and(|piece| {
-                piece.net == a.net
-                    && piece.layer == a.layer
-                    && copper_covers_witness_segment(piece, *witness_a, *witness_b)
-            })
-        })
+    let (a_edges, b_edges) = (boundary(a), boundary(b));
+    let (a_length, b_length) = (total_length(&a_edges), total_length(&b_edges));
+    let (walked, other, edges, perimeter) = if a_length <= b_length {
+        (a, b, a_edges, a_length)
+    } else {
+        (b, a, b_edges, b_length)
+    };
+    let step = (min / SAMPLES_PER_LIMIT).max(SHORTEST_STEP);
+    // Going a little past one full turn keeps a slot across the start whole.
+    let stop = perimeter + 2.0 * min;
+    let mut at = 0.0;
+    let mut edge_start = 0.0;
+    let mut open_from: Option<f64> = None;
+    let mut joined = false;
+    for edge in edges.iter().chain(edges.iter()) {
+        let length = edge[0].distance(edge[1]);
+        while at < edge_start + length {
+            if at > stop {
+                return joined;
+            }
+            let p = lerp(edge[0], edge[1], (at - edge_start) / length);
+            let nearest = closest_on_copper(other, p);
+            let to_surface = p.distance(nearest) - reach(other);
+            let local_gap = to_surface - walked.outline_error;
+            if local_gap + TOLERANCE >= min {
+                open_from = None;
+                // The gap shrinks no faster than the walk advances, so nothing
+                // below the limit is jumped over.
+                at += step.max(local_gap - min);
+                continue;
+            }
+            if crossing_is_copper(p, nearest, to_surface, walked, other, fillers) {
+                joined = true;
+                open_from = None;
+            } else {
+                let from = *open_from.get_or_insert(at);
+                if at - from > min + TOLERANCE {
+                    return false;
+                }
+            }
+            at += step;
+        }
+        edge_start += length;
+    }
+    joined
+}
+
+/// True when copper covers the straight way from `p` towards `nearest` for `to_surface`.
+///
+/// # Rules
+/// - Several pieces may cover it together, the two measured ones included.
+fn crossing_is_copper(
+    p: Point,
+    nearest: Point,
+    to_surface: f64,
+    walked: &Copper,
+    other: &Copper,
+    fillers: &[&Copper],
+) -> bool {
+    let distance = p.distance(nearest);
+    if distance <= TOLERANCE {
+        return true;
+    }
+    let end = lerp(p, nearest, (to_surface / distance).clamp(0.0, 1.0));
+    (0..=CROSSING_STEPS).all(|i| {
+        let q = lerp(p, end, i as f64 / CROSSING_STEPS as f64);
+        on_copper(walked, q) || on_copper(other, q) || fillers.iter().any(|f| on_copper(f, q))
     })
 }
 
-/// Surface witness pairs sampled along the facing length where the gap matches `separation`.
-fn gap_witness_samples(a: &Copper, b: &Copper, separation: f64) -> Vec<(Point, Point)> {
-    if gap_spine(a).is_some() {
-        witness_along_spine(a, b, separation)
-    } else if gap_spine(b).is_some() {
-        witness_along_spine(b, a, separation)
-            .into_iter()
-            .map(|(wa, wb)| (wb, wa))
-            .collect()
+fn on_copper(piece: &Copper, p: Point) -> bool {
+    let distance = match &piece.outline {
+        Some(outline) => region_point_distance(outline, &piece.cutouts, p),
+        None => point_segment(p, piece.start, piece.end),
+    };
+    distance <= reach(piece) + TOLERANCE
+}
+
+/// How far the copper extends past its outline, or past its centre line when it has none.
+fn reach(c: &Copper) -> f64 {
+    if c.outline.is_some() {
+        c.outline_error
     } else {
-        vec![]
+        c.radius
     }
 }
 
-fn witness_along_spine(carrier: &Copper, other: &Copper, separation: f64) -> Vec<(Point, Point)> {
-    let Some(spine) = gap_spine(carrier) else {
-        return vec![];
-    };
-    let count = facing_sample_count(&spine);
-    let mut result = vec![];
-    for i in 0..=count {
-        let t = i as f64 / count as f64;
-        let pa = lerp(spine[0], spine[1], t);
-        let (qb, _) = closest_on_copper(other, pa);
-        let Some((wa, wb)) = surface_witness(carrier, pa, other, qb) else {
-            continue;
-        };
-        let sample_gap = wa.distance(wb);
-        if sample_gap + 1e-6 >= separation && sample_gap <= separation + 1e-6 {
-            result.push((wa, wb));
+/// The closed outer edge of a piece as segments; round ends become short chords.
+fn boundary(c: &Copper) -> Vec<[Point; 2]> {
+    if let Some(points) = &c.outline {
+        return points.windows(2).map(|edge| [edge[0], edge[1]]).collect();
+    }
+    let along = (c.end.y - c.start.y).atan2(c.end.x - c.start.x);
+    let mut ring = Vec::with_capacity(2 * HALF_CIRCLE_CHORDS + 3);
+    for (centre, facing) in [(c.end, along), (c.start, along + std::f64::consts::PI)] {
+        for i in 0..=HALF_CIRCLE_CHORDS {
+            let turn = i as f64 / HALF_CIRCLE_CHORDS as f64 - 0.5;
+            let angle = facing + turn * std::f64::consts::PI;
+            ring.push(Point::new(
+                centre.x + c.radius * angle.cos(),
+                centre.y + c.radius * angle.sin(),
+            ));
         }
     }
-    result
+    ring.extend(ring.first().copied());
+    ring.windows(2).map(|edge| [edge[0], edge[1]]).collect()
 }
 
-fn gap_spine(c: &Copper) -> Option<[Point; 2]> {
-    if c.outline.is_some() || c.start.distance(c.end) < 1e-9 {
-        return None;
-    }
-    Some([c.start, c.end])
-}
-
-fn facing_sample_count(spine: &[Point; 2]) -> usize {
-    let length = spine[0].distance(spine[1]);
-    let along = (length / 0.5).ceil() as usize;
-    along.clamp(3, 24)
+fn total_length(edges: &[[Point; 2]]) -> f64 {
+    edges.iter().map(|edge| edge[0].distance(edge[1])).sum()
 }
 
 fn lerp(a: Point, b: Point, t: f64) -> Point {
     Point::new(a.x + t * (b.x - a.x), a.y + t * (b.y - a.y))
 }
 
-fn closest_on_copper(c: &Copper, p: Point) -> (Point, f64) {
-    match &c.outline {
-        Some(points) => {
-            let mut best = f64::INFINITY;
-            let mut closest = p;
-            for edge in points.windows(2) {
-                let q = closest_on_segment(p, edge[0], edge[1]);
-                let dist = p.distance(q);
-                if dist < best {
-                    best = dist;
-                    closest = q;
-                }
-            }
-            (closest, best)
-        }
-        None => {
-            let q = closest_on_segment(p, c.start, c.end);
-            (q, p.distance(q))
+/// The point nearest `p` on the outline, or on the centre line when there is no outline.
+fn closest_on_copper(c: &Copper, p: Point) -> Point {
+    let Some(points) = &c.outline else {
+        return closest_on_segment(p, c.start, c.end);
+    };
+    let mut best = f64::INFINITY;
+    let mut closest = c.start;
+    for edge in points.windows(2) {
+        let q = closest_on_segment(p, edge[0], edge[1]);
+        let distance = p.distance(q);
+        if distance < best {
+            best = distance;
+            closest = q;
         }
     }
-}
-
-fn surface_witness(a: &Copper, pa: Point, b: &Copper, qb: Point) -> Option<(Point, Point)> {
-    let dx = qb.x - pa.x;
-    let dy = qb.y - pa.y;
-    let length = (dx * dx + dy * dy).sqrt();
-    if length < 1e-9 {
-        return None;
-    }
-    let ux = dx / length;
-    let uy = dy / length;
-    let a_out = a
-        .outline
-        .as_ref()
-        .map(|_| a.outline_error)
-        .unwrap_or(a.radius);
-    let b_in = b
-        .outline
-        .as_ref()
-        .map(|_| b.outline_error)
-        .unwrap_or(b.radius);
-    Some((
-        Point::new(pa.x + ux * a_out, pa.y + uy * a_out),
-        Point::new(qb.x - ux * b_in, qb.y - uy * b_in),
-    ))
+    closest
 }
 
 fn closest_on_segment(point: Point, a: Point, b: Point) -> Point {
@@ -245,5 +271,5 @@ fn closest_on_segment(point: Point, a: Point, b: Point) -> Point {
         return a;
     }
     let t = (((point.x - a.x) * dx + (point.y - a.y) * dy) / length_sq).clamp(0.0, 1.0);
-    Point::new(a.x + t * dx, a.y + t * dy)
+    lerp(a, b, t)
 }

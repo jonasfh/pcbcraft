@@ -202,8 +202,91 @@ fn same_net_u_shaped_parallel_tracks_still_report_the_long_slot() -> Result<(), 
 }
 
 #[test]
-fn same_net_gap_skipped_when_track_reaches_rect_pad_through_another_segment() -> Result<(), String>
-{
+fn same_net_u_shape_out_of_parallel_still_reports_the_long_slot() {
+    let mut p = board_with_limit(0.15);
+    p.board.tracks.extend([
+        track(50, Point::new(0.0, 0.0), Point::new(10.0, 0.0)),
+        track(51, Point::new(0.0, 0.3), Point::new(10.0, 0.31)),
+        track(52, Point::new(0.0, 0.0), Point::new(0.0, 0.3)),
+    ]);
+    let findings = drc(&p);
+    let hits = same_net(&findings);
+    assert_eq!(
+        hits.len(),
+        1,
+        "a connector at the closest end must not hide the slot that widens slightly: {hits:?}"
+    );
+    assert_eq!(
+        hits[0].objects,
+        [50, 51],
+        "the two long tracks are reported"
+    );
+}
+
+#[test]
+fn same_net_gap_skipped_at_a_square_jog_between_two_tracks() {
+    let mut p = board_with_limit(0.15);
+    p.board.tracks.extend([
+        track(50, Point::new(0.0, 0.0), Point::new(10.0, 0.0)),
+        track(51, Point::new(10.0, 0.0), Point::new(10.0, 0.3)),
+        track(52, Point::new(10.0, 0.3), Point::new(20.0, 0.3)),
+    ]);
+    let findings = drc(&p);
+    let hits = same_net(&findings);
+    assert!(
+        hits.is_empty(),
+        "the corners of a short jog are continuous copper, not a slot: {hits:?}"
+    );
+}
+
+/// Two pads of net 1 with edges 0.1 mm apart, joined by a 0.2 mm track between their centres.
+fn joined_pads(shape: &str, size: Point) -> Result<Project, String> {
+    let mut p = board_with_limit(0.15);
+    let second = Point::new(size.x + 0.1, 0.0);
+    add_pad(&mut p, 60, 3, Point::default(), shape, size)?;
+    add_pad(&mut p, 61, 4, second, shape, size)?;
+    p.board.tracks.push(track(62, Point::default(), second));
+    Ok(p)
+}
+
+#[test]
+fn same_net_gap_skipped_when_a_track_fills_the_space_between_two_pads() -> Result<(), String> {
+    for (shape, size) in [
+        ("rect", Point::new(1.0, 0.3)),
+        ("circle", Point::new(0.6, 0.6)),
+    ] {
+        let mut p = joined_pads(shape, size)?;
+        let findings = drc(&p);
+        let hits = same_net(&findings);
+        assert!(
+            hits.is_empty(),
+            "a track across the space joins two {shape} pads: {hits:?}"
+        );
+        p.board.tracks.clear();
+        assert_eq!(
+            same_net(&drc(&p)).len(),
+            1,
+            "without the track the same two {shape} pads have a real gap"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn same_net_gap_reports_open_slots_beside_a_narrow_track_between_wide_pads() -> Result<(), String> {
+    let p = joined_pads("rect", Point::new(1.0, 2.0))?;
+    let findings = drc(&p);
+    let hits = same_net(&findings);
+    assert_eq!(
+        hits.len(),
+        1,
+        "0.9 mm of open slot remains on each side of the joining track: {hits:?}"
+    );
+    assert_eq!(hits[0].objects, [60, 61], "the two pads are reported");
+    Ok(())
+}
+
+fn board_with_limit(min_space: f64) -> Project {
     let mut p = Project::default();
     p.nets.push(Net {
         id: 1,
@@ -211,21 +294,50 @@ fn same_net_gap_skipped_when_track_reaches_rect_pad_through_another_segment() ->
         ..Default::default()
     });
     p.board.rules = Some(FabRules {
-        min_space: Some(0.15),
+        min_space: Some(min_space),
         ..FabRules::default()
     });
-    let pad_centre = Point::new(11.1, 0.0);
-    let mut component =
-        component_template("resistor", 3, "U1".into(), pad_centre).ok_or("component template")?;
+    p
+}
+
+fn track(id: u64, start: Point, end: Point) -> Track {
+    Track {
+        id,
+        net: 1,
+        start,
+        end,
+        width: WIDTH,
+        layer: Layer::Front,
+        arc: None,
+        preserved: pcbcraft_doc::PreservedSource::default(),
+    }
+}
+
+/// Place a one-pad surface part of net 1.
+fn add_pad(
+    p: &mut Project,
+    id: u64,
+    component_id: u64,
+    pad_centre: Point,
+    shape: &str,
+    size: Point,
+) -> Result<(), String> {
+    let mut component = component_template(
+        "resistor",
+        component_id,
+        format!("U{component_id}"),
+        pad_centre,
+    )
+    .ok_or("component template")?;
     component.pins.truncate(1);
     component.pins[0].net = Some(1);
     let geometry = FootprintPad {
         number: "1".into(),
-        shape: "rect".into(),
+        shape: shape.into(),
         pad_type: "smd".into(),
         position: Point::default(),
         rotation: 0.0,
-        size: Point::new(2.0, 2.0),
+        size,
         layers: vec!["F.Cu".into()],
         drill: None,
         roundrect_ratio: None,
@@ -243,8 +355,8 @@ fn same_net_gap_skipped_when_track_reaches_rect_pad_through_another_segment() ->
     });
     p.components.push(component);
     p.board.footprints.push(Footprint {
-        id: 60,
-        component: 3,
+        id,
+        component: component_id,
         position: pad_centre,
         rotation: 0.0,
         locked: None,
@@ -259,16 +371,21 @@ fn same_net_gap_skipped_when_track_reaches_rect_pad_through_another_segment() ->
         }],
         preserved: pcbcraft_doc::PreservedSource::default(),
     });
-    let track = |id: u64, start: Point, end: Point| Track {
-        id,
-        net: 1,
-        start,
-        end,
-        width: 0.2,
-        layer: Layer::Front,
-        arc: None,
-        preserved: pcbcraft_doc::PreservedSource::default(),
-    };
+    Ok(())
+}
+
+#[test]
+fn same_net_gap_skipped_when_track_reaches_rect_pad_through_another_segment() -> Result<(), String>
+{
+    let mut p = board_with_limit(0.15);
+    add_pad(
+        &mut p,
+        60,
+        3,
+        Point::new(11.1, 0.0),
+        "rect",
+        Point::new(2.0, 2.0),
+    )?;
     p.board
         .tracks
         .push(track(61, Point::new(0.0, 0.0), Point::new(9.9, 0.0)));
