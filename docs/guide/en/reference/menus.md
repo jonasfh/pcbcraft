@@ -63,7 +63,7 @@ What each menu entry does.
 | Label | What it does |
 | --- | --- |
 | {{ui:menu.view.checks}} | Show every problem and warning the checks found. |
-| {{ui:menu.view.rules}} | Set the clearances, widths and other rules the board is checked against. |
+| {{ui:menu.view.rules}} | Open the Analyze tab on Rule sets to set clearances, widths and other board rules. |
 | {{ui:menu.view.reset_layout}} | Put the side panels and the bottom panel back to how they started. |
 | {{ui:menu.view.board_settings}} | Open the page for the board shape, copper pour, make files and panels. |
 | {{ui:menu.view.analyze}} | Open the Analyze tab: checks, signal and power analysis, instruments and rules. |
