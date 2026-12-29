@@ -9,10 +9,6 @@ The commands the engine accepts. The command line and the assistant server use t
 
 | Command | What it does | Parameters |
 | --- | --- | --- |
-| `assumption.add` | Record an assumed value or choice on a component field or project-library part with source text and optional document page; replaces any record for the same object and field | `field`, `object`, `page` (optional), `source`, `value` |
-| `assumption.list` | List assumption records with computed verified or unverified state from the live field values |  |
-| `assumption.remove` | Remove one assumption record; refused for the agent actor | `field`, `object` |
-| `assumption.verify` | Mark the current field value as verified by the app person with an optional note; refused for the agent actor | `field`, `note` (optional), `object` |
 | `align.distribute` | Align or evenly distribute components or board footprints along an axis, named by id or selected by reference/value/kind filter | `filter` (optional), `ids` (optional), `mode` |
 | `artifact.add` | Record a regenerable fabrication output with a known kind, relative path under the make folder, optional layer list and settings | `job` (optional), `kind`, `layers` (optional), `machine` (optional), `name`, `path`, `settings` (optional) |
 | `artifact.export` | Generate one recorded output and write it under a directory, recording revision and content hash in the same undo step | `directory`, `id` |
@@ -20,6 +16,10 @@ The commands the engine accepts. The command line and the assistant server use t
 | `artifact.remove` | Remove a recorded output by id | `id` |
 | `artifact.set` | Replace fields on a recorded output; unknown kinds and settings over 4 KiB are refused | `id`, `job` (optional), `kind` (optional), `layers` (optional), `machine` (optional), `name` (optional), `path` (optional), `settings` (optional) |
 | `artifact.stale` | List output ids whose stored hash no longer matches a fresh generation | `ids` (optional) |
+| `assumption.add` | Record an assumed value or choice on a component field or project-library part with source text and optional document page; replaces any record for the same object and field | `field`, `object`, `page` (optional), `source`, `value` |
+| `assumption.list` | List assumption records with computed verified or unverified state from the live field values |  |
+| `assumption.remove` | Remove one assumption record; refused for the agent actor | `field`, `object` |
+| `assumption.verify` | Mark the current field value as verified by the app person with an optional note; refused for the agent actor | `field`, `note` (optional), `object` |
 | `barcode.place` | Draw a Code 39 barcode of up to 48 characters as bar graphics at a position, with optional height in millimetres, module width in millimetres and layer | `height` (optional), `layer` (optional), `module` (optional), `position`, `text` |
 | `board.bounds` | Report the bounding box in millimetres of the board outline and of placed objects, overall and per copper side, from object anchors, pad and via extents and zone outlines |  |
 | `board.clear_conformal_coat_keepout` | Stop exporting a conformal coating keep-out plot from the board |  |
@@ -52,8 +52,8 @@ The commands the engine accepts. The command line and the assistant server use t
 | `board.fiducial_set` | Resize a fiducial mark, move it to the other copper layer, or both at once; the mark keeps its identity and its place in the pick-and-place file, so a panel tune or a back-side build adjusts the existing mark instead of replacing it | `diameter` (optional), `id`, `layer` (optional) |
 | `board.hole_move` | Move a drilled unplated hole to a new position; its diameter is kept | `id`, `position` |
 | `board.hole_place` | Drill an unplated through hole at a position: mounting or clearance drills carry no copper and belong to no net | `diameter`, `position` |
-| `board.hole_set_size` | Resize the drill of an unplated hole in millimetres; for a slot this is its width | `diameter`, `id` |
 | `board.hole_set_hardware` | Record screw head, washer or standoff diameters on a mounting hole in millimetres | `id`, `screw_head_diameter` (optional), `standoff_diameter` (optional), `washer_diameter` (optional) |
+| `board.hole_set_size` | Resize the drill of an unplated hole in millimetres; for a slot this is its width | `diameter`, `id` |
 | `board.layer_add` | Add a layer the designer draws for their own machines: a named cut line, perforation, silk screen, solder mask or reference layer that a laser, mill or UV printer follows beside the copper | `dot_pitch` (optional), `dot_size` (optional), `kind` (optional), `name` |
 | `board.layer_circle_add` | Draw a circle outline on a drawn layer | `layer`, `radius`, `x`, `y` |
 | `board.layer_connection.set` | Set how the two board sides connect at vias: plated holes, hollow rivets or soldered wire | `method` (optional), `rivet` (optional), `rivet_clearance_mm` (optional), `rivet_flare_mm` (optional), `via_rivet` (optional) |
@@ -477,11 +477,11 @@ The commands the engine accepts. The command line and the assistant server use t
 | `rules.include_region` | Lift rectangular region exclusions for one check code; omit index to lift every region of that code | `code`, `index` (optional) |
 | `rules.preset_apply` | Apply a named fabrication capability preset to the board rules in one undo step | `name` |
 | `rules.preset_list` | List the built-in fabrication capability presets |  |
-| `rules.profile_apply` | Apply a built-in profile by id or a profile TOML file from disk; optional dry run returns the plan without changing the design | `dry_run` (optional), `id` (optional), `limits` (optional), `nets_override` (optional), `path` (optional), `text` (optional) |
 | `rules.profile_add` | Add one interface rule profile to the project library from TOML text | `toml` |
+| `rules.profile_apply` | Apply a built-in profile by id or a profile TOML file from disk; optional dry run returns the plan without changing the design | `dry_run` (optional), `id` (optional), `limits` (optional), `nets_override` (optional), `path` (optional), `text` (optional) |
 | `rules.profile_list` | List built-in, user and project interface rule profiles with origin, metadata and content counts |  |
-| `rules.profile_remove` | Remove one interface rule profile from the project library by id | `confirm` (optional), `id` |
 | `rules.profile_read` | Read one interface rule profile by built-in id or file path: the nets it catches, its pairs, every value with its source, its bus template name and unsupported fields | `id` (optional), `nets_override` (optional), `path` (optional), `text` (optional) |
+| `rules.profile_remove` | Remove one interface rule profile from the project library by id | `confirm` (optional), `id` |
 | `rules.severity` | Change how one check code reports: error, warning, info, or off to silence it; null or omitting severity restores its default | `code`, `severity` (optional) |
 | `rules.stitch_distance_mm` | Set how close in millimetres a ground stitching via must sit to a layer change on a fast net for the return_path check; the default is 2 | `distance_mm` |
 | `schematic.cleanup` | Tidy the schematic in one undoable step: merge junctions that repeat the same net at the same point, drop vertices where a wire repeats itself or runs straight through, and leave any vertex a junction still depends on exactly where it is |  |
