@@ -688,34 +688,31 @@ fn parse_w_by_l_mm_token(token: &str) -> Option<(f64, f64)> {
 /// # Do not
 /// Invent a key when both name and pads fail.
 pub fn package_key_for_footprint(fp: &crate::FootprintDefinition) -> PackageKey {
-    let from_name = package_key(&fp.name);
-    if !from_name.key.is_empty() {
-        let (base, width) = split_listing_width_suffix(&from_name.key);
-        if width.is_none() {
-            if let Some(family) = base.split_once('-').map(|(f, _)| f) {
-                if WIDTH_FAMILIES.contains(&family) {
-                    if let Some(pin_count) = pin_count_from_listing_base(base) {
-                        if let Some(metrics) = two_row_pad_metrics(fp) {
-                            if metrics.pin_count == pin_count {
-                                if let Some(w) = crate::package_key::infer_soic_sop_body_width_mm(
-                                    metrics.row_distance_mm,
-                                ) {
-                                    let mut key = from_name.key.clone();
-                                    key.push_str(&format_listing_width_suffix(w));
-                                    return PackageKey {
-                                        key,
-                                        text: from_name.text,
-                                    };
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        return from_name;
+    let mut from_name = package_key(&fp.name);
+    if from_name.key.is_empty() {
+        return listing_key_from_measured(fp);
     }
-    listing_key_from_measured(fp)
+    if let Some(width_mm) = missing_width_from_pads(&from_name.key, fp) {
+        from_name
+            .key
+            .push_str(&format_listing_width_suffix(width_mm));
+    }
+    from_name
+}
+
+/// Body width read from the pad rows when a width family key has none.
+///
+/// # Rules
+/// Answers only when the pads hold as many pins as the key says.
+fn missing_width_from_pads(key: &str, fp: &crate::FootprintDefinition) -> Option<f64> {
+    let (base, width) = split_listing_width_suffix(key);
+    let (family, _) = base.split_once('-')?;
+    if width.is_some() || !WIDTH_FAMILIES.contains(&family) {
+        return None;
+    }
+    let pin_count = pin_count_from_listing_base(base)?;
+    let metrics = two_row_pad_metrics(fp).filter(|m| m.pin_count == pin_count)?;
+    crate::package_key::infer_soic_sop_body_width_mm(metrics.row_distance_mm)
 }
 
 /// Pin count from a listing key base such as `soic-8` or `qfn-32-ep`.

@@ -1,6 +1,6 @@
 {
   "name": "Narrow and wide package samples",
-  "note": "Package strings in narrow-wide-attributes.json were captured from public distributor product pages on 2025-12-29 (LM358DR, SN74HC595DWR, SN74LV245ADBR). Listing rows stay synthetic; only attribute text is live.",
+  "note": "The three package texts with a width in narrow-wide-attributes.json repeat what public distributor pages showed for LM358DR2G, SN74HC595DWR and SN74LV245ADBR when issue 1303 was researched. The text without a width and the listing rows are made up.",
   "parts": [
     {
       "source": "Sample parts",
