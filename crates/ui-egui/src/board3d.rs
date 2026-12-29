@@ -951,137 +951,81 @@ pub(crate) fn pad_halo_half_extents(
     ))
 }
 
+/// How far one colour channel must move to count as a change between two probe pictures.
 #[cfg(test)]
-const COPPER_DIFF_CHANNEL_DELTA: i16 = 40;
+const COPPER_DIFF_CHANNEL_DELTA: u8 = 40;
 
+/// The board slab with or without its top copper: mask, ink and part bodies are left out so
+/// nothing covers a pad.
 #[cfg(test)]
-fn copper_diff_probe_look() -> raster::Look {
-    raster::Look {
-        gold: false,
-        selected: None,
-        ss: 2,
-        mask: raster::MASK_SRGB,
-        silk: raster::SILK_SRGB,
-    }
-}
-
-#[cfg(test)]
-fn mesh_for_copper_diff_probe(mesh: &BoardMesh, with_top_copper: bool) -> BoardMesh {
+fn copper_probe_mesh(mesh: &BoardMesh, with_top_copper: bool) -> BoardMesh {
     let mut filtered = mesh.clone();
-    filtered.parts.retain(|part| {
-        if matches!(
-            part.kind,
-            PartKind::Body
-                | PartKind::Lead
-                | PartKind::MaskTop
-                | PartKind::MaskBottom
-                | PartKind::SilkTop
-                | PartKind::SilkBottom
-        ) {
-            return false;
-        }
-        !(part.kind == PartKind::CopperTop && !with_top_copper)
+    filtered.parts.retain(|part| match part.kind {
+        PartKind::Board | PartKind::CopperBottom => true,
+        PartKind::CopperTop => with_top_copper,
+        _ => false,
     });
     filtered
 }
 
+/// Pixels in the window around a board point where top copper changes the software picture.
 #[cfg(test)]
-fn copper_diff_probe_images(
-    view: &View3d,
-    mesh: &BoardMesh,
+struct CopperProbe<'a> {
+    view: &'a View3d,
     rect: Rect,
-) -> (usize, usize, egui::ColorImage, egui::ColorImage) {
-    let max_side = 400usize;
-    let (w, h) = raster_probe_pixels(rect, max_side);
-    let basis = view.basis();
-    let with_copper = mesh_for_copper_diff_probe(mesh, true);
-    let without_top_copper = mesh_for_copper_diff_probe(mesh, false);
-    let look = copper_diff_probe_look();
-    let lit = raster::render(&with_copper, &basis, w, h, &look);
-    let bare = raster::render(&without_top_copper, &basis, w, h, &look);
-    (w, h, lit, bare)
+    size: (usize, usize),
+    with_copper: egui::ColorImage,
+    without_copper: egui::ColorImage,
 }
 
 #[cfg(test)]
-fn count_tin_copper_pixels_in_image(
-    image: &egui::ColorImage,
-    rect: Rect,
-    w: usize,
-    h: usize,
-    at: Pos2,
-    half_dx: usize,
-    half_dy: usize,
-) -> usize {
-    let (x0, y0) = screen_to_raster_pixel(rect, w, h, at);
-    let mut count = 0usize;
-    let half_dx = half_dx.min(w);
-    let half_dy = half_dy.min(h);
-    for dy in -(half_dy as i32)..=(half_dy as i32) {
-        for dx in -(half_dx as i32)..=(half_dx as i32) {
-            let x = x0 as i32 + dx;
-            let y = y0 as i32 + dy;
-            if x < 0 || y < 0 || x as usize >= w || y as usize >= h {
-                continue;
-            }
-            let [r, g, b, a] = image[(x as usize, y as usize)].to_srgba_unmultiplied();
-            if raster::pixel_reads_as_tin_copper(r, g, b, a) {
-                count += 1;
-            }
+impl<'a> CopperProbe<'a> {
+    fn new(view: &'a View3d, mesh: &BoardMesh, rect: Rect) -> Self {
+        let (w, h) = raster_probe_pixels(rect, 800);
+        let look = raster::Look {
+            gold: false,
+            selected: None,
+            ss: 2,
+            mask: raster::MASK_SRGB,
+            silk: raster::SILK_SRGB,
+        };
+        let basis = view.basis();
+        Self {
+            view,
+            rect,
+            size: (w, h),
+            with_copper: raster::render(&copper_probe_mesh(mesh, true), &basis, w, h, &look),
+            without_copper: raster::render(&copper_probe_mesh(mesh, false), &basis, w, h, &look),
         }
     }
-    count
-}
 
-#[cfg(test)]
-fn count_copper_diff_pixels(
-    rect: Rect,
-    w: usize,
-    h: usize,
-    lit: &egui::ColorImage,
-    bare: &egui::ColorImage,
-    at: Pos2,
-    half_dx: usize,
-    half_dy: usize,
-) -> usize {
-    let (x0, y0) = screen_to_raster_pixel(rect, w, h, at);
-    let mut count = 0usize;
-    let half_dx = half_dx.min(w);
-    let half_dy = half_dy.min(h);
-    for dy in -(half_dy as i32)..=(half_dy as i32) {
-        for dx in -(half_dx as i32)..=(half_dx as i32) {
-            let x = x0 as i32 + dx;
-            let y = y0 as i32 + dy;
-            if x < 0 || y < 0 || x as usize >= w || y as usize >= h {
-                continue;
-            }
-            let [lr, lg, lb, _] = lit[(x as usize, y as usize)].to_srgba_unmultiplied();
-            let [br, bg, bb, _] = bare[(x as usize, y as usize)].to_srgba_unmultiplied();
-            if i16::from(lr).abs_diff(i16::from(br)) > COPPER_DIFF_CHANNEL_DELTA
-                || i16::from(lg).abs_diff(i16::from(bg)) > COPPER_DIFF_CHANNEL_DELTA
-                || i16::from(lb).abs_diff(i16::from(bb)) > COPPER_DIFF_CHANNEL_DELTA
-            {
-                count += 1;
-            }
-        }
+    /// Changed pixels within `half_mm` of `board`, measured along both board axes.
+    fn copper_pixels(&self, board: V, half_mm: f64) -> Result<usize, String> {
+        let (w, h) = self.size;
+        let (screen, _) = self
+            .view
+            .project_point(self.rect, board)
+            .ok_or("a board point should project in the top view")?;
+        let (half_dx, half_dy) =
+            pad_halo_half_extents(self.view, self.rect, w, h, board, half_mm, half_mm)?;
+        let (x0, y0) = screen_to_raster_pixel(self.rect, w, h, screen);
+        let columns = x0.saturating_sub(half_dx)..=(x0 + half_dx).min(w - 1);
+        let rows = y0.saturating_sub(half_dy)..=(y0 + half_dy).min(h - 1);
+        Ok(rows
+            .flat_map(|y| columns.clone().map(move |x| (x, y)))
+            .filter(|&at| {
+                let lit = self.with_copper[at].to_array();
+                let bare = self.without_copper[at].to_array();
+                lit.iter()
+                    .zip(&bare)
+                    .any(|(l, b)| l.abs_diff(*b) > COPPER_DIFF_CHANNEL_DELTA)
+            })
+            .count())
     }
-    count
 }
 
-/// Count pixels where top copper changes the lit picture inside a screen window.
-#[cfg(test)]
-pub(crate) fn copper_halo_pixels(
-    view: &View3d,
-    mesh: &BoardMesh,
-    rect: Rect,
-    at: Pos2,
-    half_dx: usize,
-    half_dy: usize,
-) -> usize {
-    let (w, h, lit, _) = copper_diff_probe_images(view, mesh, rect);
-    count_tin_copper_pixels_in_image(&lit, rect, w, h, at, half_dx, half_dy)
-}
-
-/// Pin-one layout probes on the software 3D top view using a copper difference render.
+/// Check in the software 3D top view that pad 1 (1 mm) and pad 2 (2 mm) paint copper where
+/// they sit, and that the two mirrored corners stay bare.
 #[cfg(test)]
 pub(crate) fn assert_skewed_pad_copper_halos_on_top_view(
     view: &View3d,
@@ -1091,57 +1035,24 @@ pub(crate) fn assert_skewed_pad_copper_halos_on_top_view(
     two: pcbcraft_geom::Point,
     copper_z: f64,
 ) -> Result<(), String> {
-    let (image_w, image_h) = raster_probe_pixels(rect, 400);
-    let (w, h, lit, bare) = copper_diff_probe_images(view, mesh, rect);
-    let tin_at = |board: V, half_mm: f64| -> Result<usize, String> {
-        let (screen, _) = view
-            .project_point(rect, board)
-            .ok_or("pad sample point should project in the top view")?;
-        let (half_dx, half_dy) =
-            pad_halo_half_extents(view, rect, image_w, image_h, board, half_mm, half_mm)?;
-        Ok(count_tin_copper_pixels_in_image(
-            &lit, rect, w, h, screen, half_dx, half_dy,
-        ))
-    };
-    let diff_at = |board: V, half_mm: f64| -> Result<usize, String> {
-        let (screen, _) = view
-            .project_point(rect, board)
-            .ok_or("pad sample point should project in the top view")?;
-        let (half_dx, half_dy) =
-            pad_halo_half_extents(view, rect, image_w, image_h, board, half_mm, half_mm)?;
-        Ok(count_copper_diff_pixels(
-            rect, w, h, &lit, &bare, screen, half_dx, half_dy,
-        ))
-    };
-    let center_one = [one.x, one.y, copper_z];
-    let center_two = [two.x, two.y, copper_z];
-    let (half_one_x, half_one_y) =
-        pad_halo_half_extents(view, rect, image_w, image_h, center_one, 1.0, 1.0)?;
-    let (half_two_x, half_two_y) =
-        pad_halo_half_extents(view, rect, image_w, image_h, center_two, 1.0, 1.0)?;
-    let (s1, _) = view
-        .project_point(rect, center_one)
-        .ok_or("pad 1 should project in the top view")?;
-    let (s2, _) = view
-        .project_point(rect, center_two)
-        .ok_or("pad 2 should project in the top view")?;
-    let halo_one = count_tin_copper_pixels_in_image(&lit, rect, w, h, s1, half_one_x, half_one_y);
-    let halo_two = count_tin_copper_pixels_in_image(&lit, rect, w, h, s2, half_two_x, half_two_y);
+    let probe = CopperProbe::new(view, mesh, rect);
+    let halo_one = probe.copper_pixels([one.x, one.y, copper_z], 1.0)?;
+    let halo_two = probe.copper_pixels([two.x, two.y, copper_z], 1.0)?;
     assert!(
         halo_one > 0 && halo_two > halo_one * 2,
-        "exposed top copper under pad 2 should cover more pixels than pad 1: {halo_one} vs {halo_two}"
+        "drawn copper at pad 2 should cover over twice the pixels of pad 1: {halo_one} vs {halo_two}"
     );
-    let centre_one = tin_at(center_one, 0.2)?;
-    let centre_two = tin_at(center_two, 0.2)?;
+    let centre_one = probe.copper_pixels([one.x, one.y, copper_z], 0.2)?;
+    let centre_two = probe.copper_pixels([two.x, two.y, copper_z], 0.2)?;
     assert!(
         centre_one > 0 && centre_two > 0,
-        "each pad centre should show exposed top copper: {centre_one} vs {centre_two}"
+        "each pad centre should show top copper: {centre_one} vs {centre_two}"
     );
-    let empty_one = diff_at([one.x, two.y, copper_z], 0.2)?;
-    let empty_two = diff_at([two.x, one.y, copper_z], 0.2)?;
+    let empty_one = probe.copper_pixels([one.x, two.y, copper_z], 0.2)?;
+    let empty_two = probe.copper_pixels([two.x, one.y, copper_z], 0.2)?;
     assert!(
         empty_one == 0 && empty_two == 0,
-        "empty board corners should not show top copper: {empty_one} vs {empty_two}"
+        "the mirrored corners should not show top copper: {empty_one} vs {empty_two}"
     );
     Ok(())
 }
