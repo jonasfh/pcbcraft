@@ -191,7 +191,7 @@ pub(crate) struct Dock {
     /// Parameters for `library.import_online`, waiting on a name clash choice.
     import_conflict: Option<ImportConflictPending>,
     /// Last successful `library.import_online` parameters per open-library sku.
-    online_import_params: BTreeMap<String, Value>,
+    pub(crate) online_import_params: BTreeMap<String, Value>,
     pub(super) online_update: crate::library_online_update::OnlineUpdateState,
 }
 
