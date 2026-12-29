@@ -895,7 +895,7 @@ library.library_editor.delete_pad.tip = Quita este pad del footprint que estás 
 library.library_editor.graphic_v0 = Gráfico {v0}
 
 library.project_library.this_project_s_definitions = Definiciones de este proyecto
-library.project_library.saved_here_live_with_the = Se guardan aquí, en vivo con el diseño; todo lo de arriba son colecciones compartidas. Los componentes colocados conservan sus copias integradas.
+library.project_library.saved_here_live_with_the = Se guardan aquí, con el diseño. Los componentes colocados conservan sus propias copias.
 library.project_library.save_library = Guardar biblioteca
 library.project_library.save_library.tip = Elige dónde escribir la biblioteca del proyecto como archivo de colección. En el navegador se descarga.
 library.project_library.load_library = Cargar biblioteca

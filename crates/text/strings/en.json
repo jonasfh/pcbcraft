@@ -781,7 +781,7 @@
   "library.library_editor.delete_pad.tip": "Take this pad out of the footprint you are drawing. Add pad puts a new one back.",
   "library.library_editor.graphic_v0": "Graphic {v0}",
   "library.project_library.this_project_s_definitions": "This project's definitions",
-  "library.project_library.saved_here_live_with_the": "Saved here, live with the design; everything above is shared collections. Placed components retain their embedded copies.",
+  "library.project_library.saved_here_live_with_the": "Saved here, with the design. Placed components keep their own copies.",
   "library.project_library.save_library": "Save library",
   "library.project_library.save_library.tip": "Choose where to write the project library as a collection file. In the browser it downloads.",
   "library.project_library.load_library": "Load library",
