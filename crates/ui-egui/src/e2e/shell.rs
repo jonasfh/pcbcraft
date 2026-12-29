@@ -2163,10 +2163,7 @@ fn layout_with_selected_datum_screen(_ctx: &egui::Context, app: &mut App) -> Res
         .map(|hole| hole.id)
         .ok_or_else(|| "board.hole_place left no hole".to_owned())?;
     let revision = app.revision;
-    app.run(
-        "board.datum_add",
-        json!({"name":"MH1","hole":hole_id}),
-    );
+    app.run("board.datum_add", json!({"name":"MH1","hole":hole_id}));
     if app.revision == revision {
         return Err(format!("board.datum_add: {}", app.message));
     }
@@ -2245,9 +2242,21 @@ fn named_walk_nodes() -> Result<Vec<(u64, egui::accesskit::Role, String)>, Strin
         return Err("the start page exposes no controls to a screen reader".to_owned());
     }
     nodes.extend(screen_nodes);
-    push_named_walk_screen(&mut nodes, "footprint editor", footprint_editor_with_expanded_pad)?;
-    push_named_walk_screen(&mut nodes, "generate footprint wizard", footprint_generate_wizard)?;
-    push_named_walk_screen(&mut nodes, "selected datum", layout_with_selected_datum_screen)?;
+    push_named_walk_screen(
+        &mut nodes,
+        "footprint editor",
+        footprint_editor_with_expanded_pad,
+    )?;
+    push_named_walk_screen(
+        &mut nodes,
+        "generate footprint wizard",
+        footprint_generate_wizard,
+    )?;
+    push_named_walk_screen(
+        &mut nodes,
+        "selected datum",
+        layout_with_selected_datum_screen,
+    )?;
     Ok(nodes)
 }
 
