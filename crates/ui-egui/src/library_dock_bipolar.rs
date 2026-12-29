@@ -1,8 +1,8 @@
 //! NPN and PNP bipolar generators in the Library dock (issue #974).
 //!
 //! Context: `generate_bipolar` builds a generic footprint and symbol from ratings,
-//! package and a named pinout. The form shows each terminal to pad mapping and
-//! Place uses `part.place` like the passive generator.
+//! package and a named pinout. The form shows each terminal to pad mapping.
+//! Place passes symbol, footprint, value and rating parameters through `part.place`.
 //!
 //! # Rules
 //! - Only pinouts listed for the package may be picked; custom maps stay a permutation of pads 1 to 3.
@@ -66,6 +66,10 @@ impl BipolarState {
         self.open == Some(polarity)
     }
 
+    pub(crate) fn close(&mut self) {
+        self.open = None;
+    }
+
     fn ratings(&self) -> BipolarRatings {
         BipolarRatings {
             vceo_v: self.vceo_v,
@@ -75,8 +79,13 @@ impl BipolarState {
     }
 
     fn pinout(&self) -> BjtPinout {
+        if let Some(id) = self.preset_id
+            && let Some(preset) = bjt_pinout_by_id(self.package, id)
+        {
+            return preset;
+        }
         BjtPinout {
-            id: self.preset_id.unwrap_or("custom"),
+            id: "custom",
             label: "custom",
             base_pad: self.base_pad,
             emitter_pad: self.emitter_pad,
@@ -129,7 +138,11 @@ pub(crate) fn bipolar_cards(query: &str) -> Vec<BipolarPolarity> {
         (BipolarPolarity::Npn, ["npn", "transistor", "bjt"]),
         (BipolarPolarity::Pnp, ["pnp", "transistor", "bjt"]),
     ] {
-        if q.is_empty() || words.iter().any(|w| q.contains(w)) {
+        if q.is_empty()
+            || words
+                .iter()
+                .any(|w| w.contains(q.as_str()) || q.contains(w))
+        {
             out.push(polarity);
         }
     }
@@ -149,8 +162,9 @@ impl App {
 
     pub(crate) fn dock_bipolar_toggle(&mut self, polarity: BipolarPolarity) {
         if self.dock.bipolar.is_open(polarity) {
-            self.dock.bipolar.open = None;
+            self.dock.bipolar.close();
         } else {
+            self.dock.inductor.close();
             self.dock.bipolar.start(polarity);
         }
     }
@@ -208,7 +222,14 @@ impl App {
                             pad = label
                         );
                         let current = state.pinout().pad_for(terminal);
-                        if chip(ui, &label, &tip, current == pad) {
+                        let on = current == pad;
+                        let response = ui.add(
+                            egui::Button::new(&label)
+                                .selected(on)
+                                .min_size(egui::Vec2::splat(crate::targets::MIN_TARGET)),
+                        );
+                        crate::a11y::name_control(&response, &tip, Some(on));
+                        if response.on_hover_text(&tip).clicked() {
                             state.set_terminal_pad(terminal, pad);
                         }
                     }
@@ -308,6 +329,7 @@ impl App {
                 "footprint": part.footprint,
                 "notice": t!("library.dock.bipolar.notice", name = part.catalog_name),
                 "value": value,
+                "parameters": part.parameters,
             }),
             sheet,
         );
@@ -327,6 +349,29 @@ mod tests {
         assert_eq!(state.open_for_test(), Some(BipolarPolarity::Npn));
         let part = state.make(BipolarPolarity::Npn)?;
         assert!(part.catalog_name.contains("NPN"));
+        Ok(())
+    }
+
+    #[test]
+    fn a_partial_transistor_search_keeps_both_polarity_cards() {
+        let cards = bipolar_cards("transist");
+        assert_eq!(cards.len(), 2);
+        assert!(cards.contains(&BipolarPolarity::Npn));
+        assert!(cards.contains(&BipolarPolarity::Pnp));
+    }
+
+    #[test]
+    fn a_named_preset_keeps_its_label_in_the_generated_description() -> Result<(), String> {
+        let mut state = BipolarState::default();
+        state.start(BipolarPolarity::Npn);
+        state.set_package(BipolarPackage::To92);
+        state.set_preset("to92-ebc");
+        let part = state.make(BipolarPolarity::Npn)?;
+        assert!(
+            part.symbol.description.contains("TO-92 E B C"),
+            "description names the preset: {}",
+            part.symbol.description
+        );
         Ok(())
     }
 
