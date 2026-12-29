@@ -406,8 +406,10 @@ fn text_without_a_width_compares_unknown() -> Result<(), SourceError> {
         compare_listing_package_keys(&bare.package_key, &stated.package_key),
         ListingPackageKeyCompare::WidthUnknown
     );
-    let mut filter = PartFilter::default();
-    filter.packages = vec!["SOIC-8".into()];
+    let filter = PartFilter {
+        packages: vec!["SOIC-8".into()],
+        ..Default::default()
+    };
     assert!(filter.matches(&stated));
     assert!(filter.matches(&bare));
     Ok(())
