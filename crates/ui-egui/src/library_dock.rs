@@ -164,6 +164,8 @@ pub(crate) struct Dock {
     thumb_theme: [Color32; 3],
     /// The card being dragged toward the drawing.
     dragged: Option<Card>,
+    /// Pointer position in world millimetres when the drag started, for angle snap.
+    dragged_from: Option<Point>,
     pending: Option<Pending>,
     pub(super) online_update: crate::library_online_update::OnlineUpdateState,
 }
@@ -264,6 +266,7 @@ impl Default for Dock {
             thumbs: BTreeMap::new(),
             thumb_theme: [Color32::TRANSPARENT; 3],
             dragged: None,
+            dragged_from: None,
             pending: None,
             online_update: Default::default(),
         }
@@ -279,6 +282,11 @@ impl Dock {
     /// The library card being dragged toward the canvas, if any.
     pub(crate) fn dragged_card(&self) -> Option<&Card> {
         self.dragged.as_ref()
+    }
+
+    /// World position where the current library drag began, for angle snap.
+    pub(crate) fn dragged_from(&self) -> Option<Point> {
+        self.dragged_from
     }
 }
 
@@ -1986,6 +1994,7 @@ impl App {
     pub(crate) fn dock_drag_clear_stale(&mut self, ctx: &egui::Context) {
         if self.dock.dragged.is_some() && !Self::dock_part_dnd_active(ctx) {
             self.dock.dragged = None;
+            self.dock.dragged_from = None;
         }
     }
 
@@ -2459,6 +2468,13 @@ impl App {
         }
         if response.drag_started() {
             self.dock.dragged = Some(card.clone());
+            self.dock.dragged_from = ui.ctx().input(|i| i.pointer.interact_pos()).map(|p| {
+                if self.tab == Tab::Pcb {
+                    self.pcb.world(p, self.canvas_rect)
+                } else {
+                    self.schematic.world(p, self.canvas_rect)
+                }
+            });
         }
         if response.dragged() {
             response.dnd_set_drag_payload(json!({"kind": "dock_part", "name": facts.name}));
@@ -2787,7 +2803,22 @@ impl App {
             "schematic"
         };
         self.dock_place(ctx, &card, target, world);
+        self.dock.dragged_from = None;
         true
+    }
+
+    /// Grid-snapped drop position for a card placement.
+    ///
+    /// # Rules
+    /// - Angle snap with Shift applies only when the schematic paints the
+    ///   library drag ghost for this card, the same gate as the pill fallback.
+    pub(crate) fn dock_place_position(&self, card: &Card, target: &str, at: Point) -> Point {
+        let at = canvas::snap(at);
+        if target == "schematic" && self.library_dock_schematic_ghost_will_paint(card) {
+            self.constrained(at)
+        } else {
+            at
+        }
     }
 
     /// Put a part on the drawing: the symbol on the schematic, or the
@@ -2797,7 +2828,7 @@ impl App {
     /// - One undo step per part (`part.place`).
     /// - An installed part is read on a worker first, then placed.
     fn dock_place(&mut self, ctx: &egui::Context, card: &Card, target: &str, at: Point) {
-        let at = canvas::snap(at);
+        let at = self.dock_place_position(card, target, at);
         let sheet = self.dock_sheet(target);
         match card {
             Card::Project(d) => {
