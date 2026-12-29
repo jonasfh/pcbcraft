@@ -83,6 +83,8 @@ pub(crate) struct Draft {
     pub(crate) installed_footprints: Vec<FootprintDefinition>,
     symbol_search: Option<Reply>,
     footprint_search: Option<Reply>,
+    /// The symbol and footprint names the person's server holds for this part.
+    server_names: Option<Reply>,
     note: String,
     error: String,
 }
@@ -173,6 +175,7 @@ impl Draft {
             installed_footprints: Vec::new(),
             symbol_search: None,
             footprint_search: None,
+            server_names: None,
             note: String::new(),
             error: String::new(),
         }
@@ -363,6 +366,13 @@ impl App {
                 .collect();
             Ok(Value::Array(found))
         }));
+        // A server the person runs may name the symbol and footprint of this part.
+        if let Some(source) = self.distributor_source(&draft.part.source) {
+            let mpn = draft.part.mpn.clone();
+            draft.server_names = Some(spawn_read(ctx, move || {
+                serde_json::to_value(source.attributes(&mpn)).map_err(|e| e.to_string())
+            }));
+        }
         self.distributor_place.draft = Some(draft);
     }
 
@@ -405,6 +415,36 @@ impl App {
                     ctx.request_repaint_after(std::time::Duration::from_millis(100));
                 }
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => draft.symbol_search = None,
+            }
+        }
+        if let Some(rx) = &draft.server_names {
+            match rx.try_recv() {
+                Ok(found) => {
+                    let names: std::collections::BTreeMap<String, String> = found
+                        .ok()
+                        .and_then(|v| serde_json::from_value(v).ok())
+                        .unwrap_or_default();
+                    // Names are written as library:name; the name alone is searched for.
+                    let short = |key: &str| {
+                        names
+                            .get(key)
+                            .map(|n| n.rsplit(':').next().unwrap_or(n).to_owned())
+                    };
+                    if let Some(footprint) = short("Footprint") {
+                        draft.note = t!(
+                            "library.place.server_names",
+                            symbol = short("Symbol").unwrap_or_default(),
+                            footprint = footprint
+                        );
+                        draft.installed_name = footprint;
+                    }
+                    draft.server_names = None;
+                    ctx.request_repaint();
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                    ctx.request_repaint_after(std::time::Duration::from_millis(100));
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => draft.server_names = None,
             }
         }
         if let Some(rx) = &draft.footprint_search {

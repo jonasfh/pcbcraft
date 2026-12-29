@@ -252,3 +252,21 @@ The app keeps a note of the source with the project library.
 The import reads current text symbol files, footprint files and STEP models from any folder of the archive.
 Older symbol and footprint forms beside them are ignored.
 The command is `library.import_part_archive`, with `path` or `data` (base64), and optional `service`, `part_number` and `notice`.
+
+## Your own part servers
+
+The Sources page has a card for Part-DB, InvenTree and a parts database, beside the distributor cards.
+Each takes the server's address and an access token, kept like a distributor key.
+The address starts with `https://`; `http://` is accepted for this computer and private network addresses only.
+Their parts show in the part list under the distributors' rows.
+
+| Card | Address | Interface used |
+| --- | --- | --- |
+| Part-DB | The server's base address | [Its REST interface](https://docs.part-db.de/api/intro.html), with a read-only token |
+| InvenTree | The server's base address | [Its REST interface](https://docs.inventree.org/en/latest/api/) |
+| Parts database | The interface root, ending in `v1` | [The HTTP parts library interface](https://dev-docs.kicad.org/en/apis-and-binding/http-libraries/), which a database web service can publish |
+
+A Part-DB or parts database server can name the symbol and footprint of a part.
+The Place a distributor part dialog shows those names and fills the footprint search; it fetches no drawing from the server.
+The parts database search lists up to 40 categories and filters them on this computer.
+The web app cannot reach your own server: its page may only call a fixed list of hosts, and each of these cards says so.
