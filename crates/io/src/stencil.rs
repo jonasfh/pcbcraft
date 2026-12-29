@@ -88,8 +88,11 @@ pub fn validate_stencil_options(o: &StencilOptions) -> Result<(), String> {
 /// One stencil cut SVG with the board side it belongs to.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StencilCutFile {
+    /// Relative file name inside the stencil package.
     pub name: String,
+    /// Board face the openings were taken from.
     pub side: Layer,
+    /// SVG text of the laser cut paths.
     pub text: String,
 }
 
