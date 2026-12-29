@@ -4019,6 +4019,13 @@ fn gerber_files_core(
             ));
             Ok(())
         }
+        /// A clear-polarity flash: keeps a poured clearance open without LPD copper.
+        fn flash_clear(&mut self, code: u32, x: f64, y: f64) -> Result<(), String> {
+            self.body.push_str("%LPC*%\n");
+            self.flash(code, x, y)?;
+            self.body.push_str("%LPD*%\n");
+            Ok(())
+        }
         fn stroke(&mut self, code: u32, points: &[(f64, f64)], closed: bool) -> Result<(), String> {
             self.ops += points.len();
             if self.ops > self.limit {
@@ -4262,7 +4269,11 @@ fn gerber_files_core(
     for (index, at, diameter, function) in plane_flashes {
         let w = (diameter * 1_000.0).round() as u64;
         let code = copper[index].code_fn(Ap::Circle(w.max(1)), Some(function))?;
-        copper[index].flash(code, at.x, at.y)?;
+        if function == "AntiPad" {
+            copper[index].flash_clear(code, at.x, at.y)?;
+        } else {
+            copper[index].flash(code, at.x, at.y)?;
+        }
     }
     for t in &p.board.tracks {
         let index = usize::from(t.layer.index()).min(bottom);

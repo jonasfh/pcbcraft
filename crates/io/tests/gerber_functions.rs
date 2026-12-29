@@ -1,7 +1,7 @@
 //! Gerber X2 aperture and file function fidelity (issue #336).
 use pcbcraft_doc::{
-    Component, CopperZone, Footprint, Layer, LayerRecord, Net, Pad, Project, Via, ViaCovering,
-    ZoneConnect, ZonePour,
+    ArtKind, ArtLayer, ArtShape, Component, CopperZone, Footprint, Layer, LayerRecord, Net, Pad,
+    Project, Via, ViaCovering, ZoneConnect, ZonePour,
 };
 use pcbcraft_geom::Point;
 use pcbcraft_library::{Drill, FootprintPad};
@@ -86,6 +86,63 @@ fn a_mask_defined_pad_uses_smdef_for_copper_and_mask() -> Result<(), String> {
         "mask names mask-defined pad"
     );
     Ok(())
+}
+
+fn aperture_functions_for_polarity(
+    text: &str,
+) -> Result<std::collections::BTreeMap<u32, String>, String> {
+    let mut map = std::collections::BTreeMap::new();
+    let mut pending: Option<String> = None;
+    for line in text.lines() {
+        if let Some(rest) = line.strip_prefix("%TA.AperFunction,") {
+            let f = rest.trim_end_matches("*%").to_string();
+            pending = Some(f);
+            continue;
+        }
+        if let Some(rest) = line.strip_prefix("%ADD") {
+            let code = rest
+                .chars()
+                .take_while(|c| c.is_ascii_digit())
+                .collect::<String>()
+                .parse::<u32>()
+                .map_err(|_| "aperture code in ADD")?;
+            if let Some(f) = pending.take() {
+                map.insert(code, f);
+            }
+        }
+    }
+    Ok(map)
+}
+
+fn polarity_at_flash(text: &str, code: u32) -> Result<bool, String> {
+    let mut lpd = true;
+    let mut current = 0u32;
+    for line in text.lines() {
+        if line.contains("%LPC*%") {
+            lpd = false;
+        }
+        if line.contains("%LPD*%") {
+            lpd = true;
+        }
+        if let Some(rest) = line.strip_prefix('D')
+            && let Some(num) = rest.strip_suffix('*')
+            && let Ok(parsed) = num.parse::<u32>()
+            && !line.contains('X')
+        {
+            current = parsed;
+        }
+        if line.contains("D03*") {
+            let inline = line
+                .strip_prefix('D')
+                .and_then(|rest| rest.split('X').next())
+                .and_then(|num| num.parse::<u32>().ok());
+            let hit = inline.unwrap_or(current);
+            if hit == code {
+                return Ok(lpd);
+            }
+        }
+    }
+    Err(format!("no flash for aperture {code}"))
 }
 
 fn six_layer_plane_board() -> Result<Project, String> {
@@ -193,6 +250,76 @@ fn plane_layers_write_antipad_and_thermal_relief_pad() -> Result<(), String> {
         l2.contains("%TA.AperFunction,ThermalReliefPad*%"),
         "same-net via uses thermal relief on plane layer"
     );
+    let functions = aperture_functions_for_polarity(l2)?;
+    let antipad_code = functions
+        .iter()
+        .find_map(|(code, f)| (f == "AntiPad").then_some(*code))
+        .ok_or("antipad aperture missing")?;
+    assert!(
+        !polarity_at_flash(l2, antipad_code)?,
+        "antipad must flash in clear polarity so clearance stays open"
+    );
+    let thermal_code = functions
+        .iter()
+        .find_map(|(code, f)| (f == "ThermalReliefPad").then_some(*code))
+        .ok_or("thermal relief aperture missing")?;
+    assert!(
+        polarity_at_flash(l2, thermal_code)?,
+        "thermal relief tags pad copper, not the relief gap"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_signal_layer_pour_writes_antipad_for_foreign_nets() -> Result<(), String> {
+    let mut p = Project::default();
+    p.nets.push(Net {
+        id: 1,
+        name: "GND".into(),
+        ..Default::default()
+    });
+    p.nets.push(Net {
+        id: 2,
+        name: "SIG".into(),
+        ..Default::default()
+    });
+    p.board.zones.push(CopperZone {
+        id: 11,
+        net: 1,
+        layer: Layer::Front,
+        outline: vec![
+            Point::new(0.0, 0.0),
+            Point::new(40.0, 0.0),
+            Point::new(40.0, 30.0),
+            Point::new(0.0, 30.0),
+            Point::new(0.0, 0.0),
+        ],
+        cutouts: vec![],
+        filled: true,
+        kind: None,
+        pour: Some(ZonePour::default()),
+        preserved: Default::default(),
+    });
+    p.board.vias.push(Via {
+        id: 12,
+        net: 2,
+        position: Point::new(20.0, 15.0),
+        diameter: 0.6,
+        drill: 0.3,
+        from_layer: None,
+        to_layer: None,
+        covering: None,
+        backdrill: Default::default(),
+        covering_bottom: Default::default(),
+        preserved: Default::default(),
+    });
+    p.validate()?;
+    let files = pcbcraft_io::gerber_files(&p)?;
+    let front = files.get("pcb-F.Cu.gbr").ok_or("missing front copper")?;
+    assert!(
+        front.contains("%TA.AperFunction,AntiPad*%"),
+        "pour on a signal layer tags foreign-net clearance"
+    );
     Ok(())
 }
 
@@ -277,15 +404,15 @@ fn each_mask_variant_gets_its_file_function_and_outward_index() -> Result<(), St
             ..Default::default()
         },
         LayerRecord {
-            name: "F.Mask".into(),
-            kind: "soldermask".into(),
+            name: "F.Peel".into(),
+            kind: "peelable_mask".into(),
             thickness: 0.01,
             side: Some("top".into()),
             ..Default::default()
         },
         LayerRecord {
-            name: "F.Peel".into(),
-            kind: "peelable_mask".into(),
+            name: "F.Mask".into(),
+            kind: "soldermask".into(),
             thickness: 0.01,
             side: Some("top".into()),
             ..Default::default()
@@ -336,8 +463,27 @@ fn every_gerber_file_carries_an_md5_the_reader_accepts() -> Result<(), String> {
         arc: None,
         preserved: Default::default(),
     });
+    p.board.user_layers.push(ArtLayer {
+        id: 20,
+        name: "User.Silk".into(),
+        kind: ArtKind::Silk,
+        dotted: false,
+        dot_pitch: 1.0,
+        dot_size: 0.5,
+        visible: true,
+        side: Default::default(),
+        shapes: vec![ArtShape::Line {
+            start: Point::new(1.0, 1.0),
+            end: Point::new(2.0, 2.0),
+        }],
+    });
     p.validate()?;
     let files = pcbcraft_io::gerber_files(&p)?;
+    let drawn = files
+        .keys()
+        .find(|n| n.ends_with(".gbr") && **n != "pcb-F.Cu.gbr" && **n != "pcb-B.Cu.gbr")
+        .ok_or("drawn layer gerber missing from bundle")?;
+    pcbcraft_io::assert_gerber_md5_valid(files.get(drawn).ok_or("drawn layer file")?)?;
     for (name, text) in &files {
         if !name.ends_with(".gbr") {
             continue;

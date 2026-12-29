@@ -149,15 +149,15 @@ fn fidelity_export_project() -> Result<Project, String> {
             ..Default::default()
         },
         LayerRecord {
-            name: "F.Mask".into(),
-            kind: "soldermask".into(),
+            name: "F.Peel".into(),
+            kind: "peelable_mask".into(),
             thickness: 0.01,
             side: Some("top".into()),
             ..Default::default()
         },
         LayerRecord {
-            name: "F.Peel".into(),
-            kind: "peelable_mask".into(),
+            name: "F.Mask".into(),
+            kind: "soldermask".into(),
             thickness: 0.01,
             side: Some("top".into()),
             ..Default::default()

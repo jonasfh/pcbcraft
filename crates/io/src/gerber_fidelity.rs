@@ -130,27 +130,11 @@ pub(crate) fn pad_copper_aperture_function(
     None
 }
 
-pub(crate) fn layer_copper_role(p: &Project, layer: Layer) -> Option<&str> {
-    let name = p.layer_name(layer);
-    p.board
-        .layer_records
-        .iter()
-        .find(|r| r.name == name)
-        .and_then(|r| r.copper_role.as_deref())
-}
-
-pub(crate) fn layer_is_plane(p: &Project, layer: Layer) -> bool {
-    layer_copper_role(p, layer) == Some("plane")
-}
-
-/// Foreign-net clearance discs and same-net thermal pads to tag on plane pours.
+/// Clearance and thermal tags for one poured zone (plane or signal pour).
 pub(crate) fn plane_pour_aperture_flashes(
     p: &Project,
     zone: &CopperZone,
 ) -> Result<Vec<(Point, f64, &'static str)>, String> {
-    if !layer_is_plane(p, zone.layer) {
-        return Ok(Vec::new());
-    }
     let settings = zone.pour_settings();
     let mut out = Vec::new();
     for v in &p.board.vias {
@@ -159,8 +143,8 @@ pub(crate) fn plane_pour_aperture_flashes(
         }
         if v.net == zone.net {
             if settings.via_connect == ZoneConnect::Relief {
-                let r = v.diameter / 2.0 + settings.relief_gap;
-                out.push((v.position, r * 2.0, "ThermalReliefPad"));
+                let d = v.diameter.max(0.001);
+                out.push((v.position, d, "ThermalReliefPad"));
             }
             continue;
         }
@@ -187,7 +171,7 @@ pub(crate) fn plane_pour_aperture_flashes(
                         let d = at.distance(f.place(*pt));
                         max_r = max_r.max(d);
                     }
-                    let d = (max_r * 2.0 + 2.0 * settings.relief_gap).max(0.001);
+                    let d = (max_r * 2.0).max(0.001);
                     out.push((at, d, "ThermalReliefPad"));
                 }
                 continue;
@@ -206,7 +190,7 @@ pub(crate) fn plane_pour_aperture_flashes(
     Ok(out)
 }
 
-/// Gerber file function for a mask-family stack row and its outward index (1 is outermost).
+/// Gerber file function for a mask-family stack row and its outward index (1 is next to the board).
 pub(crate) fn mask_row_file_function(kind: &str, side: &str, outward_index: u8) -> Option<String> {
     let face = if side == "bottom" { "Bot" } else { "Top" };
     let base = match kind {
@@ -263,34 +247,40 @@ pub fn mask_stack_gerber_files(p: &Project) -> Result<BTreeMap<String, String>, 
     if rows.is_empty() {
         return Ok(BTreeMap::new());
     }
-    rows.sort_by_key(|(i, r)| {
-        let side = mask_side(r);
-        (side, *i)
-    });
-    let mut top_count = 0u8;
-    let mut bot_count = 0u8;
+    let mut top_rows: Vec<(usize, &pcbcraft_doc::LayerRecord)> = Vec::new();
+    let mut bot_rows: Vec<(usize, &pcbcraft_doc::LayerRecord)> = Vec::new();
+    for row in rows {
+        if mask_side(row.1) == "bottom" {
+            bot_rows.push(row);
+        } else {
+            top_rows.push(row);
+        }
+    }
+    top_rows.sort_by_key(|(i, _)| *i);
+    bot_rows.sort_by_key(|(i, _)| *i);
     let mut files = BTreeMap::new();
-    for (_, rec) in rows {
-        let side = mask_side(rec);
-        let outward = if side == "bottom" {
-            bot_count = bot_count.saturating_add(1);
-            bot_count
-        } else {
-            top_count = top_count.saturating_add(1);
-            top_count
-        };
-        let Some(function) = mask_row_file_function(mask_kind(rec), side, outward) else {
-            continue;
-        };
-        let layer = if side == "bottom" {
-            Layer::from_index(p.copper_layer_count().saturating_sub(1))?
-        } else {
-            Layer::Front
-        };
-        let stem = rec.name.replace('.', "-");
-        let name = format!("pcb-{stem}.gbr");
-        let text = gerber_mask_for_stack_row(p, layer, &function, DEFAULT_MASK_MARGIN)?;
-        files.insert(name, text);
+    for (side_rows, count_from_board) in [(top_rows, false), (bot_rows, true)] {
+        let n = side_rows.len();
+        for (rank, (_, rec)) in side_rows.iter().enumerate() {
+            let side = mask_side(rec);
+            let outward = if count_from_board {
+                (rank + 1) as u8
+            } else {
+                (n - rank) as u8
+            };
+            let Some(function) = mask_row_file_function(mask_kind(rec), side, outward) else {
+                continue;
+            };
+            let layer = if side == "bottom" {
+                Layer::from_index(p.copper_layer_count().saturating_sub(1))?
+            } else {
+                Layer::Front
+            };
+            let stem = rec.name.replace('.', "-");
+            let name = format!("pcb-{stem}.gbr");
+            let text = gerber_mask_for_stack_row(p, layer, &function, DEFAULT_MASK_MARGIN)?;
+            files.insert(name, text);
+        }
     }
     Ok(files)
 }
