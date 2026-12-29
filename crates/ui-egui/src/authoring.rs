@@ -330,7 +330,7 @@ fn pad_type_label(pad_type: &str) -> String {
         "smd" => t!("library.library_editor.front_smd"),
         "thru_hole" => t!("library.library_editor.plated_through_hole"),
         "unplated" => t!("library.library_editor.unplated_hole"),
-        other => pad_type.to_string(),
+        _ => pad_type.to_string(),
     }
 }
 /// Shape list for one pad, with extra controls per shape.
