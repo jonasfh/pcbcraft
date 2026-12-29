@@ -220,6 +220,11 @@ fn a_newcomer_hardens_the_junctions_for_the_etcher() -> Result<(), String> {
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     authoring::tests::open_page(&ctx, &mut app, "Rules")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert!(
+        scrolled_to_at(&ctx, &mut app, "TEARDROPS", 720.0)?,
+        "Rule sets should offer teardrops in the center column: {}",
+        app.message
+    );
     authoring::tests::tap(&ctx, &mut app, "Harden junctions")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     app.refresh();
