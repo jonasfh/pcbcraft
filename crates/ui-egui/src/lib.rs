@@ -9196,7 +9196,6 @@ impl App {
         self.header(ui);
         self.browser_recovery_banner(ui);
         self.browser_recovery_store_warning_banner(ui);
-        self.footer(ui);
         self.renumber_window(&ctx);
         self.rules_dialog_window(&ctx);
         self.protocol_template_dialog_window(&ctx);
@@ -9206,9 +9205,11 @@ impl App {
         self.setup_wizard_window(&ctx);
         if self.home_open {
             self.start_home(ui);
+            self.footer(ui);
         } else {
             self.workbench_tabs(ui);
             self.toolbar_panel(ui);
+            self.footer(ui);
             self.browser(ui);
             self.inspector(ui);
             egui::CentralPanel::default()
