@@ -8446,7 +8446,7 @@ impl App {
                 .default_size(220.0)
                 .show(ui, |ui| {
                     let query = self.command_query.clone();
-                    let matches: Vec<_> = pcbcraft_engine::commands()
+                    let mut matches: Vec<_> = pcbcraft_engine::commands()
                         .into_iter()
                         .chain(std::iter::once(board_side::view_command()))
                         .filter(|spec| {
@@ -8455,6 +8455,18 @@ impl App {
                                 || fuzzy_match(&query, spec.description)
                         })
                         .collect();
+                    if !query.is_empty() {
+                        // Stable sort: the exact id first, then id matches, then description-only matches.
+                        matches.sort_by_key(|spec| {
+                            if spec.id.eq_ignore_ascii_case(&query) {
+                                0u8
+                            } else if fuzzy_match(&query, spec.id) {
+                                1
+                            } else {
+                                2
+                            }
+                        });
+                    }
                     ui.set_width(ui.available_width());
                     let row_w = ui.available_width();
                     ui.label(crate::fonts::caption(t!("board.footer.search")).color(self.accent()));

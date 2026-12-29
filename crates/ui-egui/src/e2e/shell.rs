@@ -2827,12 +2827,16 @@ fn a_newcomer_places_a_part_with_the_keyboard_only() -> Result<(), String> {
     };
     frame(&ctx, &mut app, vec![key_event(egui::Key::K, ctrl)], ctrl);
     assert!(app.command_open, "Ctrl+K opens the command console");
-    send_text(&ctx, &mut app, "led or connector");
+    send_text(&ctx, &mut app, "component.add");
     frame(
         &ctx,
         &mut app,
         vec![key_event(egui::Key::Enter, egui::Modifiers::NONE)],
         egui::Modifiers::NONE,
+    );
+    assert_eq!(
+        app.command, "component.add",
+        "Enter loads the command that was typed"
     );
     let params =
         r#"{"kind":"resistor","reference":"R1","value":"1k","position":{"x":50.0,"y":40.0}}"#;
@@ -2937,7 +2941,143 @@ fn layer_and_net_colours_carry_a_second_cue_on_canvas_and_in_the_tree() -> Resul
         paints_exact_text_on_board(&app, &output, &net_cue),
         "the layout canvas paints a net digit on the board besides track colour"
     );
+    let board = layout_board_rect(&app);
+    let ink = app.colours().ink;
+    let mut digit_alpha = None;
+    for clipped in &output.shapes {
+        if let egui::Shape::Text(text) = &clipped.shape {
+            if text.galley.text() == net_cue && board.contains(text.pos) {
+                let [r, g, b, a] = text.fallback_color.to_srgba_unmultiplied();
+                let [ir, ig, ib, _] = ink.to_srgba_unmultiplied();
+                assert!(
+                    r.abs_diff(ir) > 3 || g.abs_diff(ig) > 3 || b.abs_diff(ib) > 3,
+                    "the net digit is not painted in silkscreen ink"
+                );
+                digit_alpha = Some(a);
+            }
+        }
+    }
+    let _ = digit_alpha.ok_or("the net digit should be painted on the board")?;
+    app.run(
+        "via.place",
+        json!({
+            "net": gnd.id,
+            "position": {"x": 30.0, "y": 25.0},
+            "diameter": 0.6,
+            "drill": 0.3
+        }),
+    );
+    app.refresh();
+    let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let via_at = canvas_screen(&app, pcbcraft_geom::Point::new(30.0, 25.0));
+    let mut via_idx = None;
+    let mut text_idx = None;
+    for (i, clipped) in output.shapes.iter().enumerate() {
+        if let egui::Shape::Text(text) = &clipped.shape {
+            if text.galley.text() == net_cue && board.contains(text.pos) {
+                text_idx = Some(i);
+            }
+        }
+        if let egui::Shape::Circle(c) = &clipped.shape {
+            if board.contains(c.center) && c.center.distance(via_at) <= 4.0 {
+                via_idx = Some(i);
+            }
+        }
+    }
+    let via_idx = via_idx.ok_or("a via circle should be painted on the board")?;
+    let text_idx = text_idx.ok_or("the net digit should be painted on the board")?;
+    assert!(
+        text_idx > via_idx,
+        "the net digit is painted above the via, not under it"
+    );
+    let bottom_longest = longest_copper_dash_near_y(&app, &output, rgb, 25.0)?;
+    press_on(&ctx, &mut app, "side:top/copper", egui::Key::F);
+    let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let marks = canvas_marks_of(&app, &output, rgb);
+    let ghosted: Vec<u8> = marks.iter().copied().filter(|a| *a < 255).collect();
+    assert!(
+        !ghosted.is_empty(),
+        "bottom copper ghosts when another layer is focused"
+    );
+    let dash_alpha = ghosted[0];
+    let digit_alpha = output
+        .shapes
+        .iter()
+        .find_map(|clipped| {
+            if let egui::Shape::Text(text) = &clipped.shape {
+                (text.galley.text() == net_cue && board.contains(text.pos))
+                    .then(|| text.fallback_color.to_srgba_unmultiplied()[3])
+            } else {
+                None
+            }
+        })
+        .ok_or("the net digit should still be visible when the layer is ghosted")?;
+    assert_eq!(
+        digit_alpha, dash_alpha,
+        "the net digit fades with its ghosted track"
+    );
+    app.run("board.stackup_add_pair", json!({"after": "F.Cu"}));
+    app.refresh();
+    app.run(
+        "track.add",
+        json!({
+            "net": gnd.id,
+            "start": {"x": 15.0, "y": 10.0},
+            "end": {"x": 45.0, "y": 10.0},
+            "width": 0.25,
+            "layer": "In1.Cu"
+        }),
+    );
+    app.refresh();
+    let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let inner_longest = longest_copper_dash_near_y(&app, &output, rgb, 10.0)?;
+    assert!(
+        inner_longest < bottom_longest,
+        "inner copper dashes are shorter than bottom dashes: inner {inner_longest}, bottom {bottom_longest}"
+    );
     Ok(())
+}
+
+/// Longest on-screen dash segment for bottom copper near a world y.
+fn longest_copper_dash_near_y(
+    app: &App,
+    output: &egui::FullOutput,
+    rgb: [u8; 3],
+    world_y: f64,
+) -> Result<f32, String> {
+    fn near(c: egui::Color32, rgb: [u8; 3]) -> bool {
+        let [r, g, b, a] = c.to_srgba_unmultiplied();
+        let close = |x: u8, y: u8| x.abs_diff(y) <= 3;
+        a > 0 && close(r, rgb[0]) && close(g, rgb[1]) && close(b, rgb[2])
+    }
+    let canvas = app.canvas_rect;
+    let mut best = 0.0f32;
+    for clipped in &output.shapes {
+        if let egui::Shape::LineSegment { stroke, points } = &clipped.shape {
+            if !near(stroke.color, rgb) {
+                continue;
+            }
+            let mid = app.pcb.world(
+                egui::pos2(
+                    (points[0].x + points[1].x) * 0.5,
+                    (points[0].y + points[1].y) * 0.5,
+                ),
+                canvas,
+            );
+            if (mid.y - world_y).abs() > 1.0 {
+                continue;
+            }
+            let len = points[0].distance(points[1]);
+            if len > best {
+                best = len;
+            }
+        }
+    }
+    if best > 0.0 {
+        Ok(best)
+    } else {
+        Err(format!("no copper dash segments near y={world_y}"))
+    }
 }
 
 #[test]

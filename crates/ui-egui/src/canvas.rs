@@ -2976,6 +2976,7 @@ impl App {
                 _ => groups.push((k, vec![(t.start, t.end)])),
             }
         }
+        let mut net_cues: Vec<(Pos2, String, f32)> = Vec::new();
         for ((layer, net, width), segs) in &groups {
             let colour = if *layer == Layer::Front {
                 self.copper(Some(*net), self.colours().canvas.front)
@@ -2988,13 +2989,26 @@ impl App {
                 colour,
             );
             let cue = crate::theme::colour_digit_cue(*net);
-            let font = crate::fonts::Role::Caption.font();
-            let mut cue_at: Option<Pos2> = None;
+            let mut best_len = 0.0f64;
+            let mut anchor_world: Option<Point> = None;
+            for (start, end) in segs.iter().copied() {
+                let dx = end.x - start.x;
+                let dy = end.y - start.y;
+                let len = dx.hypot(dy);
+                if len > best_len {
+                    best_len = len;
+                    anchor_world =
+                        Some(Point::new((start.x + end.x) * 0.5, (start.y + end.y) * 0.5));
+                }
+            }
+            if let Some(world) = anchor_world {
+                let alpha = f32::from(colour.a()) / 255.0;
+                if alpha > 0.0 {
+                    net_cues.push((camera.screen(world, rect), cue, alpha));
+                }
+            }
             for run in crate::track_runs::assemble(segs) {
                 let points: Vec<Pos2> = run.iter().map(|q| camera.screen(*q, rect)).collect();
-                if cue_at.is_none() {
-                    cue_at = points.first().copied();
-                }
                 if *layer == Layer::Front {
                     painter.add(egui::Shape::line(points, stroke));
                 } else if p.is_bottom(*layer) {
@@ -3006,23 +3020,6 @@ impl App {
                         painter.add(shape);
                     }
                 }
-            }
-            if let Some(at) = cue_at {
-                let ink = self.ink();
-                let galley = painter.layout_no_wrap(cue, font, ink);
-                let pad = 2.0;
-                let bg = egui::Rect::from_center_size(
-                    at,
-                    galley.size() + egui::vec2(pad * 2.0, pad * 2.0),
-                );
-                painter.rect_filled(bg, 2.0, self.surface());
-                painter.galley(
-                    egui::Align2::CENTER_CENTER
-                        .anchor_size(at, galley.size())
-                        .min,
-                    galley,
-                    ink,
-                );
             }
         }
         for t in &ordered {
@@ -3298,6 +3295,25 @@ impl App {
         self.draw_user_layers(painter, rect, camera, p);
         self.paint_board_graphics(painter, rect, camera, p);
         self.paint_rule_areas(painter, rect, camera, p);
+        for (at, cue, alpha) in net_cues {
+            if alpha <= 0.0 {
+                continue;
+            }
+            let font = crate::fonts::Role::Caption.font();
+            let ink = self.muted().linear_multiply(alpha);
+            let galley = painter.layout_no_wrap(&cue, font, ink);
+            let pad = 2.0;
+            let bg =
+                egui::Rect::from_center_size(at, galley.size() + egui::vec2(pad * 2.0, pad * 2.0));
+            painter.rect_filled(bg, 2.0, self.surface().linear_multiply(alpha));
+            painter.galley(
+                egui::Align2::CENTER_CENTER
+                    .anchor_size(at, galley.size())
+                    .min,
+                galley,
+                ink,
+            );
+        }
         if self.board_edge_shown() {
             self.paint_board_dimensions(painter, rect, camera, p);
         }
