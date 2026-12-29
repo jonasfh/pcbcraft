@@ -12454,15 +12454,23 @@ mod tests {
         let mut vertices = Vec::new();
         for edge_id in oriented {
             let edge_body = map.get(&edge_id).ok_or("oriented edge missing")?;
+            let forward = edge_body.contains(".T.)");
+            let backward = edge_body.contains(".F.)");
+            if forward == backward {
+                return Err("oriented edge record has an ambiguous sense".into());
+            }
             let curve = step_entity_refs(edge_body)
                 .last()
                 .copied()
                 .ok_or("oriented edge curve missing")?;
             let curve_body = map.get(&curve).ok_or("edge curve missing")?;
-            let vertex = step_entity_refs(curve_body)
+            let curve_ends = step_entity_refs(curve_body);
+            let v_start = curve_ends
                 .first()
                 .copied()
                 .ok_or("edge curve start missing")?;
+            let v_end = curve_ends.get(1).copied().ok_or("edge curve end missing")?;
+            let vertex = if forward { v_start } else { v_end };
             let vertex_body = map.get(&vertex).ok_or("vertex missing")?;
             let point = step_entity_refs(vertex_body)
                 .first()
