@@ -182,8 +182,8 @@ fn pin_schema() -> Value {
 /// Every command the engine accepts: id, description and JSON input schema.
 ///
 /// # Rules
-/// - A command is a string id plus JSON params; inputs are bounded and an invalid batch leaves state untouched.
-/// - No handler opens a dialog; the UI, the CLI and MCP all call the same ids.
+/// - A command is a string id plus bounded JSON params; an invalid batch leaves state untouched.
+/// - No handler opens a dialog; the UI, the CLI and MCP call the same ids.
 ///
 /// # Implementations
 /// - crates/engine/src/lib.rs (`run_command`, `run_command_part_1` through `run_command_part_23`)
@@ -4760,13 +4760,12 @@ struct BoardClearanceParams {
 struct BoardTrackWidthParams {
     track_width: f64,
 }
-/// Move one object by (dx, dy) millimetres: a part, footprint, track, via,
-/// zone, cutout, mounting hole, assembly mark, net tie, rule area, datum, board
-/// text, drawn graphic, schematic label or port. Shared by `object.nudge`
-/// and `object.group_translate` so both honour the same lock and range rules.
+/// Move by (dx, dy) mm: part, footprint, track, via, zone, cutout, mounting hole,
+/// assembly mark, net tie, rule area, datum, board text, graphic, label or port.
+/// `object.nudge` and `object.group_translate` share these lock and range rules.
 ///
 /// # Rules
-/// - A locked object (`Project::is_locked`) is refused, never skipped.
+/// - A locked object (`Project::is_locked`) is refused.
 /// - A result outside the valid coordinate range is refused.
 /// - A junction label must land on a vertex of a drawn wire of its net.
 /// - A board cut-out must still pass `Cutout::check` after the move.
@@ -27556,24 +27555,21 @@ mod tests {
         Ok(())
     }
 
-    /// Build the copper chain the inner-layer tests measure: a via pad, a
-    /// front-layer track, optionally a through via at the bend, an inner-layer
-    /// track and a second via pad. The two outer vias stand in for pads because
-    /// a through via conducts on every copper layer of its span, which is what
-    /// makes the front and inner copper one island.
+    /// Build the inner-layer test chain: a via pad, a front-layer track, an
+    /// optional through via at the bend, an inner-layer track, a second via pad.
+    /// The outer vias act as pads: a through via conducts on every layer it spans.
     ///
     /// # Rules
-    /// A through via must sit at the end of the front-layer track to carry the
-    /// net onto the inner layer; without it the inner track is stranded and an
-    /// airwire remains.
+    /// - The bend needs a through via to carry the net onto the inner layer.
+    /// - Without that via the inner track is stranded and one airwire remains.
     ///
     /// # Dependencies
-    /// crates/engine/src/lib.rs
-    /// crates/rules/src/lib.rs
+    /// - crates/engine/src/lib.rs
+    /// - crates/rules/src/lib.rs
     ///
     /// # Do not
-    /// Use this pattern for power distribution, and do not assume a via conducts
-    /// on a layer outside its span.
+    /// - Use this pattern for power distribution.
+    /// - Assume a via conducts on a layer outside its span.
     fn layer_chain(
         session: &mut Session,
         net: pcbcraft_doc::Id,
@@ -38417,6 +38413,178 @@ mod tests {
             .is_err()
         );
         s.execute("library.import_part", json!({"symbol":symbol}), None)?;
+        Ok(())
+    }
+    #[test]
+    fn two_custom_bipolar_mappings_keep_distinct_library_symbols() -> Result<(), Error> {
+        use pcbcraft_library::{
+            BipolarPackage, BipolarPolarity, BipolarRatings, BjtPinout,
+            bipolar_generator::generate_bipolar, bjt_pinout::symbol_matches_pinout,
+        };
+        let mut s = Session::default();
+        let ratings = BipolarRatings {
+            vceo_v: 40.0,
+            ic_a: 0.2,
+            gain: 100.0,
+        };
+        let first_pinout = BjtPinout {
+            id: "custom",
+            label: "custom",
+            base_pad: 1,
+            emitter_pad: 2,
+            collector_pad: 3,
+        };
+        let second_pinout = BjtPinout {
+            id: "custom",
+            label: "custom",
+            base_pad: 3,
+            emitter_pad: 2,
+            collector_pad: 1,
+        };
+        let first = generate_bipolar(
+            BipolarPolarity::Npn,
+            BipolarPackage::Sot23,
+            first_pinout,
+            &ratings,
+        )?;
+        let second = generate_bipolar(
+            BipolarPolarity::Npn,
+            BipolarPackage::Sot23,
+            second_pinout,
+            &ratings,
+        )?;
+        if first.catalog_name == second.catalog_name {
+            return Err(Error::Invalid(
+                "each custom pad map needs its own project-library symbol name".into(),
+            ));
+        }
+        let place = |part: &pcbcraft_library::GeneratedBipolar, x: f64| {
+            json!({
+                "target": "schematic",
+                "position": {"x": x, "y": 20.0},
+                "symbol": part.symbol,
+                "footprint": part.footprint,
+                "notice": "test fixture",
+            })
+        };
+        s.execute("part.place", place(&first, 10.0), None)?;
+        s.execute("part.place", place(&second, 40.0), None)?;
+        assert_eq!(s.project.library.symbols.len(), 2);
+        let sym_a = s
+            .project
+            .library
+            .symbols
+            .iter()
+            .find(|sym| sym.name == first.catalog_name)
+            .ok_or_else(missing)?;
+        let sym_b = s
+            .project
+            .library
+            .symbols
+            .iter()
+            .find(|sym| sym.name == second.catalog_name)
+            .ok_or_else(missing)?;
+        if !symbol_matches_pinout(sym_a, first_pinout) {
+            return Err(Error::Invalid(
+                "the first library symbol must keep pin names from its pad map".into(),
+            ));
+        }
+        if !symbol_matches_pinout(sym_b, second_pinout) {
+            return Err(Error::Invalid(
+                "the second library symbol must keep pin names from its pad map".into(),
+            ));
+        }
+        Ok(())
+    }
+    #[test]
+    fn generated_bipolar_part_place_accepts_each_polarity_and_package() -> Result<(), Error> {
+        use pcbcraft_library::{
+            BipolarPackage, BipolarPolarity, BipolarRatings, bipolar_generator::generate_bipolar,
+            bjt_pinouts_for_package,
+        };
+        let mut s = Session::default();
+        let ratings = BipolarRatings {
+            vceo_v: 45.0,
+            ic_a: 0.3,
+            gain: 150.0,
+        };
+        let cases = [
+            (
+                BipolarPolarity::Npn,
+                BipolarPackage::Sot23,
+                bjt_pinouts_for_package(BipolarPackage::Sot23)[0],
+                10.0,
+            ),
+            (
+                BipolarPolarity::Pnp,
+                BipolarPackage::To92,
+                bjt_pinouts_for_package(BipolarPackage::To92)[0],
+                40.0,
+            ),
+        ];
+        for (polarity, package, pinout, x) in cases {
+            let part = generate_bipolar(polarity, package, pinout, &ratings)?;
+            s.execute(
+                "part.place",
+                json!({
+                    "target": "schematic",
+                    "position": {"x": x, "y": 20.0},
+                    "symbol": part.symbol,
+                    "footprint": part.footprint,
+                    "notice": "test fixture",
+                }),
+                None,
+            )?;
+        }
+        s.project.validate().map_err(Error::Invalid)?;
+        for c in &s.project.components {
+            if c.kind != "transistor" {
+                return Err(Error::Invalid(format!(
+                    "placed bipolar must have kind transistor, got {}",
+                    c.kind
+                )));
+            }
+        }
+        assert_eq!(s.project.components.len(), 2);
+        Ok(())
+    }
+    #[test]
+    fn two_bipolar_ratings_keep_distinct_library_symbols() -> Result<(), Error> {
+        use pcbcraft_library::{
+            BipolarPackage, BipolarPolarity, BipolarRatings, bipolar_generator::generate_bipolar,
+            bjt_pinouts_for_package,
+        };
+        let mut s = Session::default();
+        let pinout = bjt_pinouts_for_package(BipolarPackage::Sot23)[0];
+        let low = BipolarRatings {
+            vceo_v: 40.0,
+            ic_a: 0.2,
+            gain: 100.0,
+        };
+        let high = BipolarRatings {
+            vceo_v: 100.0,
+            ic_a: 0.2,
+            gain: 100.0,
+        };
+        let first = generate_bipolar(BipolarPolarity::Npn, BipolarPackage::Sot23, pinout, &low)?;
+        let second = generate_bipolar(BipolarPolarity::Npn, BipolarPackage::Sot23, pinout, &high)?;
+        if first.catalog_name == second.catalog_name {
+            return Err(Error::Invalid(
+                "two ratings must not share one project-library symbol name".into(),
+            ));
+        }
+        let place = |part: &pcbcraft_library::GeneratedBipolar, x: f64| {
+            json!({
+                "target": "schematic",
+                "position": {"x": x, "y": 20.0},
+                "symbol": part.symbol,
+                "footprint": part.footprint,
+                "notice": "test fixture",
+            })
+        };
+        s.execute("part.place", place(&first, 10.0), None)?;
+        s.execute("part.place", place(&second, 40.0), None)?;
+        assert_eq!(s.project.library.symbols.len(), 2);
         Ok(())
     }
     #[test]
