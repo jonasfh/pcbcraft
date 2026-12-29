@@ -1,4 +1,4 @@
-//! Gerber X2 aperture and file function fidelity (issue #655).
+//! Gerber X2 aperture and file function fidelity (issue #336).
 use pcbcraft_doc::{
     Component, CopperZone, Footprint, Layer, LayerRecord, Net, Pad, Project, Via, ViaCovering,
     ZoneConnect, ZonePour,

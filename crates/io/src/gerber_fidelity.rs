@@ -1,4 +1,4 @@
-//! Gerber X2 aperture and file functions for fabrication fidelity (issue #655).
+//! Gerber X2 aperture and file functions for fabrication fidelity (issue #336).
 use pcbcraft_doc::{CopperZone, Footprint, Layer, Pad, Project, ViaCovering, ZoneConnect};
 use pcbcraft_geom::Point;
 use std::collections::BTreeMap;
@@ -37,7 +37,7 @@ pub(crate) fn attach_gerber_md5_in_header(text: String) -> String {
     )
 }
 
-/// Check `%TF.MD5` against the file body (reader acceptance for issue #655).
+/// Check `%TF.MD5` against the file body (reader acceptance for issue #336).
 pub fn verify_gerber_md5(text: &str) -> Result<(), String> {
     let marker = "M02*\n";
     let Some(full) = text.strip_suffix(marker) else {
