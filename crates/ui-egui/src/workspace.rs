@@ -288,16 +288,16 @@ impl Workspace for LayoutWorkspace {
     }
     fn center(&self, app: &mut App, ui: &mut egui::Ui) {
         if app.tab == Tab::Board3d {
-            // Paint the viewport before the floating cards so Tab matches main's
-            // geometry: docks and viewport, then presets, the view card and fab.
+            // Tab order: toolbar and docks, then top floating chrome, the viewport,
+            // then the lower-right fab. Positions use last frame's viewport rect.
             let ctx = ui.ctx().clone();
             let placed_on = app.view3d.rect;
             let chrome_rect = app.drawing_rect_for_layout_chrome(&ctx);
+            app.layout_view_toggles(&ctx, chrome_rect);
             app.board3d_tab(ui);
             if app.view3d.rect != placed_on {
                 ctx.request_repaint();
             }
-            app.layout_view_toggles(&ctx, chrome_rect);
             app.view3d_viewport_chrome(&ctx, app.view3d.rect);
         } else {
             let ctx = ui.ctx().clone();
@@ -460,8 +460,8 @@ impl App {
 
     /// Last frame's drawing rect, or the content rect on the first pass.
     ///
-    /// Why: floating Layout chrome is built before the side docks so Tab order
-    /// follows top-left to bottom-right, while positions still track the viewport.
+    /// Why: on 3D, top floating chrome is painted before the viewport so Tab
+    /// visits it before the canvas; positions still track the last viewport rect.
     fn drawing_rect_for_layout_chrome(&self, ctx: &egui::Context) -> egui::Rect {
         let stored = if self.tab == Tab::Board3d {
             self.view3d.rect
