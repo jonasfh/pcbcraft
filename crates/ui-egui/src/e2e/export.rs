@@ -121,10 +121,33 @@ fn export_dialog_fits(ctx: &egui::Context, width: f32, height: f32) -> Result<()
     Ok(())
 }
 
+/// Run frames until the open dialog has kept one place and size for three
+/// frames. The window grows over a dozen frames after it opens and its Export
+/// button moves with it, so a press aimed at a frame in between misses it.
+fn dialog_at_rest(ctx: &egui::Context, app: &mut App) -> Result<(), String> {
+    let mut last = None;
+    let mut still = 0;
+    for _ in 0..120 {
+        frame(ctx, app, vec![], egui::Modifiers::NONE);
+        let rect = ctx.memory(|m| m.area_rect(egui::Id::new("file-dialog")));
+        if rect.is_some() && rect == last {
+            still += 1;
+            if still == 3 {
+                return Ok(());
+            }
+        } else {
+            still = 0;
+        }
+        last = rect;
+    }
+    Err("the export dialog never came to rest".into())
+}
+
 pub(crate) fn file_export(ctx: &egui::Context, app: &mut App, entry: &str) -> Result<(), String> {
     authoring::tests::tap(ctx, app, "File")?;
     authoring::tests::tap(ctx, app, "Export")?;
-    authoring::tests::tap(ctx, app, entry)
+    authoring::tests::tap(ctx, app, entry)?;
+    dialog_at_rest(ctx, app)
 }
 
 /// When fabrication export is blocked on the sample board, press Export anyway.
