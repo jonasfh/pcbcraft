@@ -957,6 +957,9 @@ mod tests {
         let english = Catalog::english();
         for (tag, body) in [("de", GERMAN_DE), ("es", SPANISH_ES), ("fr", FRENCH_FR)] {
             let locale = Catalog::english().with_language(tag, body);
+            for key in keys {
+                locale.get(key);
+            }
             let missing = locale.missing_keys();
             for key in keys {
                 assert!(
