@@ -3,7 +3,7 @@ schema = 1
 [datasheet]
 url = "https://www.ti.com/lit/ds/symlink/lm311-n.pdf"
 revision = "SNOSBJ1E"
-retrieved = "2026-12-27"
+retrieved = "2026-12-28"
 
 [part]
 id = "lm311"
@@ -23,8 +23,8 @@ label = "DIP-8"
 pin_count = 8
 body_length_mm = 10.16
 body_width_mm = 6.35
-pinout = "connection diagrams and pin functions, page 3"
-drawing = "NS package drawing, page 3"
+pinout = "pin configuration, page 20"
+drawing = "P package drawing, page 33"
 
 [package.land]
 style = "dip"
@@ -80,8 +80,8 @@ label = "SOIC-8"
 pin_count = 8
 body_length_mm = 4.9
 body_width_mm = 3.9
-pinout = "connection diagrams and pin functions, page 3"
-drawing = "D package drawing, page 3"
+pinout = "pin configuration, page 20"
+drawing = "D package drawing, page 30"
 
 [package.land]
 style = "dual"

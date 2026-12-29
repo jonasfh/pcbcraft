@@ -4,35 +4,42 @@ use super::super::*;
 use super::audit;
 use super::support::*;
 
-fn frame_sized(
-    ctx: &egui::Context,
-    app: &mut App,
-    size: egui::Vec2,
-    events: Vec<egui::Event>,
-) -> egui::FullOutput {
-    ctx.enable_accesskit();
-    let mut output = ctx.run_ui(
-        egui::RawInput {
-            screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, size)),
-            events,
-            ..Default::default()
-        },
-        |ui| app.show(ui),
-    );
-    audit::remember_labels(&output);
-    output.textures_delta.clear();
-    output
+fn library_tab_ctx() -> egui::Context {
+    let ctx = egui::Context::default();
+    ctx.all_styles_mut(|style| {
+        style.interaction.tooltip_delay = 0.0;
+        style.interaction.tooltip_grace_time = 0.0;
+        style.interaction.show_tooltips_only_when_still = false;
+    });
+    ctx
 }
 
-fn library_open() -> (egui::Context, App) {
+fn library_aside_sample(width: f32, main_tab: Tab) -> (egui::Context, App) {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
     let mut app = App::create(shared, Preferences::default(), None, None);
     app.refresh();
     app.tool_call("sample_design", json!({}));
+    if main_tab != app.tab {
+        app.change_tab(main_tab);
+    }
     app.region().left_tab = "library".to_owned();
-    let ctx = egui::Context::default();
+    let ctx = library_tab_ctx();
+    set_library_aside_width(&ctx, width);
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     (ctx, app)
+}
+
+/// Library in the left aside while the main tab stays Schematic (place parts, Properties).
+fn library_aside_on_schematic() -> (egui::Context, App) {
+    library_aside_sample(400.0, Tab::Schematic)
+}
+
+fn library_open_with_aside(width: f32) -> (egui::Context, App) {
+    library_aside_sample(width, Tab::Library)
+}
+
+fn library_open() -> (egui::Context, App) {
+    library_open_with_aside(400.0)
 }
 
 fn library_view_strip(ctx: &egui::Context, app: &App) -> Result<Rect, String> {
@@ -53,8 +60,35 @@ fn tap_library_view(ctx: &egui::Context, app: &mut App, slot: usize) -> Result<(
     tap_at(ctx, app, egui::pos2(x, rect.center().y))
 }
 
+fn hover_at(ctx: &egui::Context, app: &mut App, pos: egui::Pos2) {
+    for _ in 0..6 {
+        frame(
+            ctx,
+            app,
+            vec![egui::Event::PointerMoved(pos)],
+            egui::Modifiers::NONE,
+        );
+    }
+}
+
+fn set_library_aside_width(ctx: &egui::Context, width: f32) {
+    let saved = egui::containers::panel::PanelState {
+        outer_rect: Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, 900.0)),
+    };
+    ctx.data_mut(|d| d.insert_persisted(egui::Id::new("left-aside-library"), saved));
+}
+
+fn paints_count_on_symbols(ctx: &egui::Context, app: &mut App) -> Result<bool, String> {
+    for _ in 0..3 {
+        if let Ok(true) = paints_text(ctx, app, "Symbols (") {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 #[test]
-fn a_newcomer_switches_the_library_between_symbols_footprints_and_both() -> Result<(), String> {
+fn a_newcomer_switches_the_library_between_symbols_and_footprints() -> Result<(), String> {
     let (ctx, mut app) = library_open();
 
     // The segmented control is on screen with all three options.
@@ -96,48 +130,153 @@ fn a_newcomer_switches_the_library_between_symbols_footprints_and_both() -> Resu
         })
         .collect::<Vec<_>>();
     assert_eq!(radios.len(), 1, "the view switch is one radio group");
+
+    assert!(
+        paints_count_on_symbols(&ctx, &mut app)?,
+        "the Symbols segment shows a live count"
+    );
+    tap_library_view(&ctx, &mut app, 1)?;
+    settle(&ctx, &mut app);
+    assert_eq!(app.dock.view, library_dock::ViewKind::Footprints);
+    assert!(
+        paints_text(&ctx, &mut app, "Footprints (")?,
+        "the Footprints segment shows its count when selected"
+    );
     Ok(())
+}
+
+#[test]
+fn a_newcomer_reads_the_disabled_footprints_tooltip() -> Result<(), String> {
+    let (ctx, mut app) = library_open();
+    type_into(
+        &ctx,
+        &mut app,
+        "textinput:Keyword or part number",
+        "zzzznomatch",
+    )?;
+    settle(&ctx, &mut app);
+    let rect = library_view_strip(&ctx, &app)?;
+    let pos = egui::pos2(
+        rect.min.x + rect.width() / 3.0 + rect.width() / 6.0,
+        rect.center().y,
+    );
+    hover_at(&ctx, &mut app, pos);
+    assert!(
+        waits_for_text(&ctx, &mut app, "No part with a board footprint")?,
+        "a Footprints segment with nothing to show explains itself in the tooltip"
+    );
+    tap_library_view(&ctx, &mut app, 1)?;
+    settle(&ctx, &mut app);
+    assert_eq!(
+        app.dock.view,
+        library_dock::ViewKind::Both,
+        "Footprints stays off while the filter hides every footprint"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_leaves_footprints_when_a_search_hides_every_footprint() -> Result<(), String> {
+    let (ctx, mut app) = library_open();
+    tap_library_view(&ctx, &mut app, 1)?;
+    settle(&ctx, &mut app);
+    assert_eq!(app.dock.view, library_dock::ViewKind::Footprints);
+    type_into(
+        &ctx,
+        &mut app,
+        "textinput:Keyword or part number",
+        "zzzznomatch",
+    )?;
+    settle(&ctx, &mut app);
+    assert_eq!(
+        app.dock.view,
+        library_dock::ViewKind::Symbols,
+        "the switch moves to Symbols when the search leaves no part with a board footprint"
+    );
+    Ok(())
+}
+
+fn library_view_key(ctx: &egui::Context, app: &mut App, key: egui::Key) {
+    frame(
+        ctx,
+        app,
+        vec![egui::Event::Key {
+            key,
+            physical_key: Some(key),
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }],
+        egui::Modifiers::NONE,
+    );
 }
 
 #[test]
 fn a_newcomer_uses_the_arrow_keys_on_the_filter() -> Result<(), String> {
     let (ctx, mut app) = library_open();
-    // Tab moves the keys onto the strip; it changes nothing by itself.
-    ctx.memory_mut(|m| m.request_focus(egui::Id::new("library-view")));
-    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    frame(
-        &ctx,
-        &mut app,
-        vec![egui::Event::Key {
-            key: egui::Key::ArrowRight,
-            physical_key: Some(egui::Key::ArrowRight),
-            pressed: true,
-            repeat: false,
-            modifiers: egui::Modifiers::NONE,
-        }],
-        egui::Modifiers::NONE,
-    );
     assert_eq!(
         app.dock.view,
-        library_dock::ViewKind::Footprints,
-        "Right should move to Footprints"
+        library_dock::ViewKind::Both,
+        "the Library tab opens with Both selected"
     );
-    frame(
-        &ctx,
-        &mut app,
-        vec![egui::Event::Key {
-            key: egui::Key::Home,
-            physical_key: Some(egui::Key::Home),
-            pressed: true,
-            repeat: false,
-            modifiers: egui::Modifiers::NONE,
-        }],
-        egui::Modifiers::NONE,
+    ctx.memory_mut(|m| m.request_focus(egui::Id::new("library-view")));
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    library_view_key(&ctx, &mut app, egui::Key::ArrowRight);
+    assert_eq!(
+        app.dock.view,
+        library_dock::ViewKind::Both,
+        "Right cannot move past the last enabled segment"
     );
+    library_view_key(&ctx, &mut app, egui::Key::Home);
     assert_eq!(
         app.dock.view,
         library_dock::ViewKind::Symbols,
         "Home should jump back to Symbols"
+    );
+    library_view_key(&ctx, &mut app, egui::Key::End);
+    assert_eq!(
+        app.dock.view,
+        library_dock::ViewKind::Both,
+        "End should jump to Both"
+    );
+    library_view_key(&ctx, &mut app, egui::Key::Home);
+    library_view_key(&ctx, &mut app, egui::Key::ArrowRight);
+    assert_eq!(
+        app.dock.view,
+        library_dock::ViewKind::Footprints,
+        "Right should move to Footprints when it is enabled"
+    );
+    library_view_key(&ctx, &mut app, egui::Key::ArrowRight);
+    assert_eq!(
+        app.dock.view,
+        library_dock::ViewKind::Both,
+        "Right should move from Footprints to Both when every segment is enabled"
+    );
+    library_view_key(&ctx, &mut app, egui::Key::ArrowLeft);
+    assert_eq!(
+        app.dock.view,
+        library_dock::ViewKind::Footprints,
+        "Left should step back through enabled segments"
+    );
+    type_into(
+        &ctx,
+        &mut app,
+        "textinput:Keyword or part number",
+        "zzzznomatch",
+    )?;
+    settle(&ctx, &mut app);
+    assert_eq!(
+        app.dock.view,
+        library_dock::ViewKind::Symbols,
+        "empty footprints drop the filter off Footprints before the keys run"
+    );
+    ctx.memory_mut(|m| m.request_focus(egui::Id::new("library-view")));
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    library_view_key(&ctx, &mut app, egui::Key::ArrowRight);
+    assert_eq!(
+        app.dock.view,
+        library_dock::ViewKind::Both,
+        "Right should skip a disabled Footprints segment"
     );
     Ok(())
 }
@@ -170,7 +309,7 @@ fn a_newcomer_narrows_the_library_with_the_chips_and_clears_them() -> Result<(),
 
 #[test]
 fn a_newcomer_places_a_built_in_part_from_its_card() -> Result<(), String> {
-    let (ctx, mut app) = library_open();
+    let (ctx, mut app) = library_aside_on_schematic();
     assert!(
         scrolled_to_left(&ctx, &mut app, "Light emitting diode")?,
         "the LED card says what the part is"
@@ -190,7 +329,7 @@ fn a_newcomer_places_a_built_in_part_from_its_card() -> Result<(), String> {
 
 #[test]
 fn a_newcomer_reads_the_properties_tab_beside_the_drawing() -> Result<(), String> {
-    let (ctx, mut app) = library_open();
+    let (ctx, mut app) = library_aside_on_schematic();
     tap_id(&ctx, &mut app, "tab:Properties")?;
     assert!(
         paints_text(&ctx, &mut app, "Nothing selected")?,
@@ -201,28 +340,35 @@ fn a_newcomer_reads_the_properties_tab_beside_the_drawing() -> Result<(), String
 
 #[test]
 fn the_library_view_switch_fits_a_narrow_aside() -> Result<(), String> {
-    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
-    let mut app = App::create(shared, Preferences::default(), None, None);
-    app.refresh();
-    app.tool_call("sample_design", json!({}));
-    app.region().left_tab = "library".to_owned();
-    let ctx = egui::Context::default();
-    // Below `aside::is_narrow` the whole dock steps aside (reflow), so the narrow case is
-    // the smallest aside: the switch must stay inside it at the smallest windows that
-    // still draw it.
-    for width in [800.0_f32, 1000.0] {
-        // The first passes install the fonts; the dock draws on a later one.
-        let mut output = frame_sized(&ctx, &mut app, egui::Vec2::new(width, 640.0), vec![]);
-        for _ in 0..3 {
-            output = frame_sized(&ctx, &mut app, egui::Vec2::new(width, 640.0), vec![]);
+    let (ctx, mut app) = library_open_with_aside(380.0);
+    for width in [380.0_f32, 319.0_f32] {
+        set_library_aside_width(&ctx, width);
+        for _ in 0..5 {
+            frame_at(
+                &ctx,
+                &mut app,
+                egui::vec2(1200.0, 640.0),
+                vec![],
+                egui::Modifiers::NONE,
+            );
         }
         let strip = library_view_strip(&ctx, &app)?;
         assert!(
-            strip.max.x <= 321.0,
-            "view switch should not spill out of the aside in a {width} px window, got {:.0}",
+            strip.max.x <= width + 1.0,
+            "view switch should not spill past a {width} px library aside, got {:.0}",
             strip.max.x
         );
-        let _ = output;
+        if width < 320.0 {
+            assert!(
+                !paints_text(&ctx, &mut app, "Footprints")?,
+                "below 320 px the segments show icons, not text labels"
+            );
+        } else {
+            assert!(
+                paints_text(&ctx, &mut app, "Footprints")?,
+                "at 380 px the segments keep their text labels"
+            );
+        }
     }
     Ok(())
 }
@@ -398,13 +544,24 @@ fn a_newcomer_picks_a_stack_height_for_a_board_to_board_series() -> Result<(), S
     Ok(())
 }
 
-/// Search for the part, so its row is on screen, then open it.
-fn builtin_part_open(mpn: &str, maker: &str) -> Result<(egui::Context, App), String> {
-    let (ctx, mut app) = library_open();
-    let row_id = format!("button:{mpn}, {maker}");
-    app.part_search = mpn.to_owned();
+/// Search for the part in the search box, so its row is on screen, then open it.
+/// `row_id` is the row's spoken name with each run of digits written as `#`.
+fn builtin_part_open(
+    main_tab: Tab,
+    mpn: &str,
+    row_id: &str,
+) -> Result<(egui::Context, App), String> {
+    let (ctx, mut app) = library_aside_sample(400.0, main_tab);
     settle(&ctx, &mut app);
-    tap_id(&ctx, &mut app, &row_id)?;
+    type_into(&ctx, &mut app, "textinput:Keyword or part number", mpn)?;
+    let steady = waits_until(&ctx, &mut app, |app| {
+        app.dock.applied == app.dock.requests_sent
+    });
+    assert!(steady, "the dock finished searching for {mpn}");
+    // The list draws only the rows in view, so the row can take a few frames to appear.
+    let shown = (0..10).any(|_| controls_tall(&ctx, &mut app).iter().any(|c| c == row_id));
+    assert!(shown, "the search lists {row_id}");
+    tap_id(&ctx, &mut app, row_id)?;
     settle(&ctx, &mut app);
     assert!(
         app.dock.builtin_part.open_for_test().is_some(),
@@ -413,9 +570,19 @@ fn builtin_part_open(mpn: &str, maker: &str) -> Result<(egui::Context, App), Str
     Ok((ctx, app))
 }
 
+/// How many project footprints carry `name` in their own name.
+fn footprints_named(app: &App, name: &str) -> usize {
+    app.project
+        .library
+        .footprints
+        .iter()
+        .filter(|f| f.name.contains(name))
+        .count()
+}
+
 #[test]
 fn a_newcomer_places_a_dual_op_amp_from_the_builtin_catalog() -> Result<(), String> {
-    let (ctx, mut app) = builtin_part_open("LM358", "Texas Instruments")?;
+    let (ctx, mut app) = builtin_part_open(Tab::Library, "LM358", "button:LM#, Texas Instruments")?;
     assert!(
         paints_text(&ctx, &mut app, "Package")?,
         "the op amp opens its package choices"
@@ -447,7 +614,8 @@ fn a_newcomer_places_a_dual_op_amp_from_the_builtin_catalog() -> Result<(), Stri
 
 #[test]
 fn a_newcomer_places_a_fixed_regulator_from_the_builtin_catalog() -> Result<(), String> {
-    let (ctx, mut app) = builtin_part_open("LM7805", "Texas Instruments")?;
+    let (ctx, mut app) =
+        builtin_part_open(Tab::Library, "LM7805", "button:LM#, Texas Instruments")?;
     assert!(
         paints_text(&ctx, &mut app, "Package")?,
         "the regulator opens its package choices"
@@ -466,12 +634,9 @@ fn a_newcomer_places_a_fixed_regulator_from_the_builtin_catalog() -> Result<(), 
         placed.value, "LM7805",
         "the part carries the maker part number"
     );
-    assert!(
-        app.project
-            .library
-            .footprints
-            .iter()
-            .any(|f| f.name.contains("LM7805")),
+    assert_eq!(
+        footprints_named(&app, "LM7805"),
+        1,
         "its footprint joined the project library"
     );
     Ok(())
@@ -479,7 +644,8 @@ fn a_newcomer_places_a_fixed_regulator_from_the_builtin_catalog() -> Result<(), 
 
 #[test]
 fn a_newcomer_places_a_pic_microcontroller_from_the_builtin_catalog() -> Result<(), String> {
-    let (ctx, mut app) = builtin_part_open("PIC16F628A", "Microchip")?;
+    let (ctx, mut app) =
+        builtin_part_open(Tab::Library, "PIC16F628A", "button:PIC#F#A, Microchip")?;
     assert!(
         paints_text(&ctx, &mut app, "Package")?,
         "the microcontroller opens its package choices"
@@ -498,14 +664,83 @@ fn a_newcomer_places_a_pic_microcontroller_from_the_builtin_catalog() -> Result<
         placed.value, "PIC16F628A",
         "the part carries the maker part number"
     );
-    assert!(
-        app.project
-            .library
-            .footprints
-            .iter()
-            .any(|f| f.name.contains("PIC16F628A")),
+    assert_eq!(
+        footprints_named(&app, "PIC16F628A"),
+        1,
         "its footprint joined the project library"
     );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_places_the_other_built_in_parts_from_their_cards() -> Result<(), String> {
+    for (mpn, row_id) in [
+        ("AP2112K-3.3", "button:AP#K-#.#, Diodes Incorporated"),
+        ("LM1117-3.3", "button:LM#-#.#, Texas Instruments"),
+        ("PIC12F675", "button:PIC#F#, Microchip"),
+    ] {
+        let (ctx, mut app) = builtin_part_open(Tab::Library, mpn, row_id)?;
+        let before = app.project.components.len();
+        tap_id(&ctx, &mut app, "button:Place on schematic")?;
+        settle(&ctx, &mut app);
+        assert_eq!(
+            app.project.components.len(),
+            before + 1,
+            "{mpn} is placed: {}",
+            app.message
+        );
+        let placed = app.project.components.last().ok_or("a part was placed")?;
+        assert_eq!(placed.value, mpn, "the part carries the maker part number");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_still_finds_a_placed_chip_with_the_integrated_circuit_chip_on() -> Result<(), String>
+{
+    for (mpn, row_id, placed_card) in [
+        (
+            "PIC12F675",
+            "button:PIC#F#, Microchip",
+            "button:PIC#F#_dip#, From this project",
+        ),
+        (
+            "PIC16F628A",
+            "button:PIC#F#A, Microchip",
+            "button:PIC#F#A_dip#, From this project",
+        ),
+        (
+            "TL072",
+            "button:TL#, Texas Instruments",
+            "button:TL#_dip#, From this project",
+        ),
+    ] {
+        let (ctx, mut app) = builtin_part_open(Tab::Library, mpn, row_id)?;
+        tap_id(&ctx, &mut app, "button:Place on schematic")?;
+        settle(&ctx, &mut app);
+        // Hide the built in cards, so only the project's own copy can answer.
+        tap_id(
+            &ctx,
+            &mut app,
+            "button:Show or hide the common parts that ship with the app.",
+        )?;
+        tap_id(
+            &ctx,
+            &mut app,
+            "button:Show only integrated circuits and transistors. Click again t",
+        )?;
+        settle(&ctx, &mut app);
+        let shown = (0..10).any(|_| {
+            controls_tall(&ctx, &mut app)
+                .iter()
+                .any(|c| c == placed_card)
+        });
+        assert!(
+            shown,
+            "{mpn} stays in the project list under the IC chip: {:?}",
+            controls_tall(&ctx, &mut app)
+        );
+    }
     Ok(())
 }
 

@@ -2,8 +2,8 @@ schema = 1
 
 [datasheet]
 url = "https://www.ti.com/lit/ds/symlink/lm324.pdf"
-revision = "SLOS066W"
-retrieved = "2026-12-27"
+revision = "SLOS066AE"
+retrieved = "2026-12-28"
 
 [part]
 id = "lm324"
@@ -15,7 +15,7 @@ dock_category = "ic_analog"
 
 [limits]
 vdd_min = "3 V"
-vdd_max = "32 V"
+vdd_max = "30 V"
 
 [[package]]
 id = "dip14"
@@ -23,8 +23,8 @@ label = "DIP-14"
 pin_count = 14
 body_length_mm = 19.05
 body_width_mm = 6.35
-pinout = "connection diagrams, page 3"
-drawing = "N package drawing, page 3"
+pinout = "pin configuration, page 3"
+drawing = "N package drawing, page 61"
 
 [package.land]
 style = "dip"
@@ -110,8 +110,8 @@ label = "SOIC-14"
 pin_count = 14
 body_length_mm = 8.7
 body_width_mm = 3.9
-pinout = "connection diagrams, page 3"
-drawing = "D package drawing, page 3"
+pinout = "pin configuration, page 3"
+drawing = "D package drawing, page 49"
 
 [package.land]
 style = "dual"

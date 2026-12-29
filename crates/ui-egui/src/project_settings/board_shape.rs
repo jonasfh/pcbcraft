@@ -156,11 +156,22 @@ fn paint_shape(ui: &egui::Ui, rect: Rect, board: &Board, facts: &Facts) {
         Stroke::new(1.5, edge),
     ));
     for cut in &board.cutouts {
-        painter.circle_stroke(
-            to_screen(cut.center),
-            (cut.radius as f32 * scale).max(2.0),
-            Stroke::new(1.0, edge),
-        );
+        match cut.as_circle() {
+            Some((centre, radius)) => {
+                painter.circle_stroke(
+                    to_screen(centre),
+                    (radius as f32 * scale).max(2.0),
+                    Stroke::new(1.0, edge),
+                );
+            }
+            None => {
+                let ring = cut.ring(pcbcraft_doc::CUTOUT_CHORD_ERROR);
+                painter.add(egui::Shape::closed_line(
+                    ring.into_iter().map(to_screen).collect(),
+                    Stroke::new(1.0, edge),
+                ));
+            }
+        }
     }
     for hole in &board.holes {
         let radius = (hole.diameter as f32 / 2.0 * scale).max(2.5);
@@ -204,11 +215,12 @@ fn fill_path(painter: &egui::Painter, ring: &[egui::Pos2], color: Color32) {
 fn fact_row(ui: &mut egui::Ui, label: &str, hint: Option<&str>, value: &str, mono: bool) {
     form_row(ui, FormWidth::Page, label, hint, None, |ui| {
         let text = theme::tokens(ui.ctx()).text;
-        if mono {
-            ui.label(fonts::mono(value).color(text));
+        let rich = if mono {
+            fonts::mono(value).color(text)
         } else {
-            ui.label(fonts::text(fonts::Role::Body, value).color(text));
-        }
+            fonts::text(fonts::Role::Body, value).color(text)
+        };
+        ui.add(egui::Label::new(rich).wrap());
     });
 }
 
@@ -249,8 +261,8 @@ impl App {
                 );
             },
             |ui| {
-                ui.horizontal_top(|ui| {
-                    ui.spacing_mut().item_spacing.x = theme::SPACE[3];
+                let stack_preview = ui.available_width() < PREVIEW_WIDTH + theme::SPACE[3] + 48.0;
+                let draw_preview = |ui: &mut egui::Ui| {
                     let (rect, response) =
                         ui.allocate_exact_size(vec2(PREVIEW_WIDTH, PREVIEW_HEIGHT), Sense::hover());
                     response.widget_info(|| {
@@ -261,6 +273,8 @@ impl App {
                         )
                     });
                     paint_shape(ui, rect, &board, &facts);
+                };
+                let mut draw_facts = |ui: &mut egui::Ui| {
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = theme::SPACE[0];
                         let name = if facts.rectangle {
@@ -303,26 +317,42 @@ impl App {
                             true,
                         );
                         ui.add_space(theme::SPACE[1]);
-                        ui.horizontal(|ui| {
-                            replace = button::secondary_button(
-                                ui,
-                                Some(icons::DOWNLOAD),
-                                &t!("settings.project.shape.replace"),
-                                &t!("settings.project.shape.replace.tip"),
-                                Size::Normal,
-                                true,
-                            )
-                            .clicked();
-                            rectangle = secondary(
-                                ui,
-                                &t!("settings.project.shape.rectangle"),
-                                &t!("settings.project.shape.rectangle.tip"),
-                                true,
-                            )
-                            .clicked();
-                        });
+                        ui.with_layout(
+                            egui::Layout::left_to_right(egui::Align::TOP).with_main_wrap(true),
+                            |ui| {
+                                replace = button::secondary_button(
+                                    ui,
+                                    Some(icons::DOWNLOAD),
+                                    &t!("settings.project.shape.replace"),
+                                    &t!("settings.project.shape.replace.tip"),
+                                    Size::Normal,
+                                    true,
+                                )
+                                .clicked();
+                                rectangle = secondary(
+                                    ui,
+                                    &t!("settings.project.shape.rectangle"),
+                                    &t!("settings.project.shape.rectangle.tip"),
+                                    true,
+                                )
+                                .clicked();
+                            },
+                        );
                     });
-                });
+                };
+                if stack_preview {
+                    ui.vertical(|ui| {
+                        draw_preview(ui);
+                        ui.add_space(theme::SPACE[3]);
+                        draw_facts(ui);
+                    });
+                } else {
+                    ui.horizontal_top(|ui| {
+                        ui.spacing_mut().item_spacing.x = theme::SPACE[3];
+                        draw_preview(ui);
+                        draw_facts(ui);
+                    });
+                }
             },
         );
         if rectangle {

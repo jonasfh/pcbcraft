@@ -2,8 +2,8 @@ schema = 1
 
 [datasheet]
 url = "https://www.ti.com/lit/ds/symlink/tl072.pdf"
-revision = "SLOS080D"
-retrieved = "2026-12-27"
+revision = "SLOS080W"
+retrieved = "2026-12-28"
 
 [part]
 id = "tl072"
@@ -14,8 +14,8 @@ keywords = "TL072 dual op amp"
 dock_category = "ic_analog"
 
 [limits]
-vdd_min = "7 V"
-vdd_max = "36 V"
+vdd_min = "4.5 V"
+vdd_max = "40 V"
 
 [[package]]
 id = "dip8"
@@ -23,8 +23,8 @@ label = "DIP-8"
 pin_count = 8
 body_length_mm = 10.16
 body_width_mm = 6.35
-pinout = "connection diagrams, page 3"
-drawing = "P package drawing, page 3"
+pinout = "pin configuration, page 5"
+drawing = "P package drawing, page 81"
 
 [package.land]
 style = "dip"
@@ -80,8 +80,8 @@ label = "SOIC-8"
 pin_count = 8
 body_length_mm = 4.9
 body_width_mm = 3.9
-pinout = "connection diagrams, page 3"
-drawing = "D package drawing, page 3"
+pinout = "pin configuration, page 5"
+drawing = "D package drawing, page 76"
 
 [package.land]
 style = "dual"

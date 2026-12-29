@@ -2,8 +2,8 @@ schema = 1
 
 [datasheet]
 url = "https://www.ti.com/lit/ds/symlink/tl074.pdf"
-revision = "SLOS080D"
-retrieved = "2026-12-27"
+revision = "SLOS080W"
+retrieved = "2026-12-28"
 
 [part]
 id = "tl074"
@@ -14,8 +14,8 @@ keywords = "TL074 quad op amp"
 dock_category = "ic_analog"
 
 [limits]
-vdd_min = "7 V"
-vdd_max = "36 V"
+vdd_min = "4.5 V"
+vdd_max = "40 V"
 
 [[package]]
 id = "dip14"
@@ -23,8 +23,8 @@ label = "DIP-14"
 pin_count = 14
 body_length_mm = 19.05
 body_width_mm = 6.35
-pinout = "connection diagrams, page 3"
-drawing = "N package drawing, page 3"
+pinout = "pin configuration, page 8"
+drawing = "N package drawing, page 82"
 
 [package.land]
 style = "dip"
@@ -110,8 +110,8 @@ label = "SOIC-14"
 pin_count = 14
 body_length_mm = 8.7
 body_width_mm = 3.9
-pinout = "connection diagrams, page 3"
-drawing = "D package drawing, page 3"
+pinout = "pin configuration, page 8"
+drawing = "D package drawing, page 58"
 
 [package.land]
 style = "dual"
