@@ -11,7 +11,7 @@
 //! - `crates/ui-egui/src/canvas.rs` pads use [`Footprint::pad_world_position`] and the board
 //!   view [`Camera::screen`] (`crates/ui-egui/src/lib.rs`, y up, no mirror or quarter turns).
 use gerber_parser::gerber_types::{Command, DCode, FunctionCode, Operation};
-use pcbcraft_doc::LibraryFootprint;
+use pcbcraft_doc::{LibraryFootprint, Pin};
 use pcbcraft_engine::Session;
 use pcbcraft_geom::Point;
 use pcbcraft_io::{gerber_files_at, kicad_board, placement_rows, read_board_interchange};
@@ -179,19 +179,33 @@ fn rotation_is_counter_clockwise_in_copper_and_placement_on_both_sides() -> T {
 fn place_generated(family: &str, params: LandPatternParams) -> Result<Session, String> {
     let name = params.name.clone();
     let def = generate_footprint(family, LandPatternDensity::Nominal, &params)?;
+    let pad_numbers: std::collections::BTreeSet<_> = def
+        .pads
+        .iter()
+        .filter(|p| !p.number.is_empty())
+        .map(|p| p.number.as_str())
+        .collect();
     let mut s = Session::sample().map_err(|e| e.to_string())?;
     run(
         &mut s,
         "library.footprint.upsert",
         json!({"definition": def}),
     )?;
-    let component = s
+    let part = s
         .project
         .components
-        .iter()
+        .iter_mut()
         .find(|c| c.reference == "R1")
-        .ok_or("no R1")?
-        .id;
+        .ok_or("no R1")?;
+    part.pins = pad_numbers
+        .into_iter()
+        .map(|number| {
+            let mut pin = Pin::default();
+            pin.number = number.into();
+            pin
+        })
+        .collect();
+    let component = part.id;
     run(
         &mut s,
         "footprint.assign_custom",
