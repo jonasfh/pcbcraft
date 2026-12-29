@@ -332,7 +332,7 @@ fn bench() -> Result<(), String> {
         "--lib",
         "--",
         "--ignored",
-        "stays_within",
+        "label_layout_stays_within",
     ])
 }
 
