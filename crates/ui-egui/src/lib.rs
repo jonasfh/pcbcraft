@@ -122,9 +122,11 @@ mod schematic_port;
 mod selection;
 mod setup_wizard;
 mod shape_preview;
+mod sheet_dimension_tool;
 mod sheet_lit;
 mod sheet_rows;
 mod sheet_shape_tool;
+mod sheet_table_tool;
 mod sheet_text_tool;
 #[cfg(feature = "shots")]
 mod shots;
@@ -621,6 +623,8 @@ fn tool_hint(tool: &Tool) -> String {
             name = kind.name(),
             common = common
         ),
+        Tool::SheetDimension => t!("board.tool_hint.lmb_place_sheet_dimension", common = common),
+        Tool::SheetPartTable => t!("board.tool_hint.lmb_place_part_table", common = common),
     }
 }
 
@@ -1319,6 +1323,8 @@ enum Tool {
     Pad,
     SheetShape(sheet_shape_tool::SheetShapeKind),
     SheetText,
+    SheetDimension,
+    SheetPartTable,
 }
 /// The figure the machine-layer draw tool places next.
 #[derive(Clone, Copy, PartialEq, Default)]
@@ -8034,7 +8040,10 @@ impl App {
                             .show(ui, |ui| self.draw_tool_options(ui));
                     }
                     if self.tab == Tab::Schematic
-                        && matches!(self.tool, Tool::SheetShape(_) | Tool::SheetText)
+                        && matches!(
+                            self.tool,
+                            Tool::SheetShape(_) | Tool::SheetText | Tool::SheetDimension
+                        )
                     {
                         egui::Frame::NONE
                             .inner_margin(egui::Margin::ZERO)

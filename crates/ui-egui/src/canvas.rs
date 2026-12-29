@@ -1045,6 +1045,8 @@ impl App {
             Tool::Pad => t!("board.canvas.pad_click_to_place"),
             Tool::SheetText => t!("board.canvas.click_to_place_text"),
             Tool::SheetShape(_) => t!("board.canvas.click_to_draw_shape"),
+            Tool::SheetDimension => t!("board.canvas.click_to_place_dimension"),
+            Tool::SheetPartTable => t!("board.canvas.click_to_place_part_table"),
         };
         if !matches!(self.tool, Tool::Select) {
             painter.text(
@@ -1194,6 +1196,14 @@ impl App {
                         }
                     }
                 }
+                Tool::SheetDimension => {
+                    if let Some(start) = self.sheet_shape_start {
+                        let stroke = Stroke::new(1.0, self.accent());
+                        let a = camera.screen(start, rect);
+                        let b = camera.screen(snapped, rect);
+                        painter.line_segment([a, b], stroke);
+                    }
+                }
                 Tool::SheetShape(kind) => {
                     if let Some(start) = self.sheet_shape_start {
                         let stroke = Stroke::new(1.0, self.accent());
@@ -1267,6 +1277,7 @@ impl App {
                 Tool::SheetShape(sheet_shape_tool::SheetShapeKind::Line)
                     | Tool::SheetShape(sheet_shape_tool::SheetShapeKind::Rect)
                     | Tool::SheetShape(sheet_shape_tool::SheetShapeKind::Circle)
+                    | Tool::SheetDimension
             )
             && let Some(p) = ui.input(|i| i.pointer.press_origin())
         {
@@ -1284,17 +1295,23 @@ impl App {
             self.end_route_drag(pos, camera.zoom);
         }
         if response.drag_stopped_by(egui::PointerButton::Primary)
-            && let Tool::SheetShape(kind) = self.tool
-            && matches!(
-                kind,
-                sheet_shape_tool::SheetShapeKind::Line
-                    | sheet_shape_tool::SheetShapeKind::Rect
-                    | sheet_shape_tool::SheetShapeKind::Circle
-            )
             && let (Some(from), Some(to)) = (self.sheet_shape_start, cursor)
             && from.distance(to) >= 0.5 / f64::from(camera.zoom)
         {
-            self.sheet_shape_place_two(kind, from, to);
+            match self.tool {
+                Tool::SheetShape(kind)
+                    if matches!(
+                        kind,
+                        sheet_shape_tool::SheetShapeKind::Line
+                            | sheet_shape_tool::SheetShapeKind::Rect
+                            | sheet_shape_tool::SheetShapeKind::Circle
+                    ) =>
+                {
+                    self.sheet_shape_place_two(kind, from, to);
+                }
+                Tool::SheetDimension => self.sheet_dimension_place_two(from, to),
+                _ => {}
+            }
         }
         let pressed_at = ui
             .input(|i| i.pointer.press_origin())
@@ -2239,6 +2256,8 @@ impl App {
             Tool::Port => self.place_hierarchy_port(pos),
             Tool::SheetText => self.place_sheet_text(pos),
             Tool::SheetShape(kind) => self.sheet_shape_click(kind, pos),
+            Tool::SheetDimension => self.sheet_dimension_click(pos),
+            Tool::SheetPartTable => self.sheet_table_click(pos),
             Tool::BusEntry => self.place_bus_entry(pos),
             Tool::Pad => self.place_pad_click(pos),
             Tool::Keepout => {}
