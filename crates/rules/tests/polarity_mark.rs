@@ -354,6 +354,7 @@ fn a_u_shaped_diode_silk_with_a_cathode_bar_passes() -> T {
 #[test]
 fn a_visible_polarity_mark_passes_the_check() -> T {
     let mut pad1 = smd_pad("1", -0.8, 0.0);
+    pad1.shape = "chamfered".into();
     pad1.chamfer = Some(PadChamfer {
         ratio: 0.3,
         corners: ChamferCorners {
