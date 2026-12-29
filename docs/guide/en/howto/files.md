@@ -57,4 +57,4 @@ Added parts show in green and changed parts in amber. Removed items appear only 
 - It stays grey until you add outputs on the {{ui:docks.workbench_tabs.manufacture}} tab.
 - {{ui:menu.file.project_settings}} opens the settings that travel with this design.
 
-![](shot:start-tabs)
+![The top of the window with the main menus and workbench tabs, with Schematic selected.](shot:start-tabs)
