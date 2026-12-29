@@ -3400,16 +3400,15 @@ impl Session {
         }
         let mut candidate = self.project.clone();
         let mut next = self.next_id;
-        let result = run(
-            &self.config,
-            &mut candidate,
-            &mut next,
-            id,
-            &params,
-            self.revision,
-            false,
-            SessionActor::Default,
-        )?;
+        let mut dispatch = CommandDispatch {
+            config: &self.config,
+            p: &mut candidate,
+            next: &mut next,
+            record_revision: self.revision,
+            mutating: false,
+            actor: SessionActor::Default,
+        };
+        let result = run(&mut dispatch, id, &params)?;
         Ok(json!({"revision": self.revision, "result": result}))
     }
     pub fn batch(&mut self, commands: &[Command], expected: Option<u64>) -> Result<Value, Error> {
@@ -3586,16 +3585,15 @@ impl Session {
     pub fn peek(&self, id: &str, params: Value) -> Result<Value, Error> {
         let mut candidate = self.project.clone();
         let mut next = self.next_id;
-        run(
-            &self.config,
-            &mut candidate,
-            &mut next,
-            id,
-            &params,
-            self.revision,
-            false,
-            SessionActor::Default,
-        )
+        let mut dispatch = CommandDispatch {
+            config: &self.config,
+            p: &mut candidate,
+            next: &mut next,
+            record_revision: self.revision,
+            mutating: false,
+            actor: SessionActor::Default,
+        };
+        run(&mut dispatch, id, &params)
     }
     fn commit(&mut self, p: Project) {
         self.undo.push_back(std::mem::replace(&mut self.project, p));
@@ -12129,20 +12127,21 @@ fn resolve_wire_place_net(
     Ok(Some(resolved))
 }
 
-/// Run one command with named parameters resolved, then record what it bound.
-/// A plain number written where a parameter could stand releases that field,
-/// so a later parameter change never overrides a deliberate edit.
-fn run(
-    config: &user_config::UserConfig,
-    p: &mut Project,
-    next: &mut Id,
-    command: &str,
-    params: &Value,
+/// Project, ids and session metadata passed into [`run`] and [`run_command`].
+struct CommandDispatch<'a> {
+    config: &'a user_config::UserConfig,
+    p: &'a mut Project,
+    next: &'a mut Id,
     record_revision: u64,
     mutating: bool,
     actor: SessionActor,
-) -> Result<Value, Error> {
-    let resolved = resolve_parameters(p, command, params)?;
+}
+
+/// Run one command with named parameters resolved, then record what it bound.
+/// A plain number written where a parameter could stand releases that field,
+/// so a later parameter change never overrides a deliberate edit.
+fn run(dispatch: &mut CommandDispatch<'_>, command: &str, params: &Value) -> Result<Value, Error> {
+    let resolved = resolve_parameters(dispatch.p, command, params)?;
     let target = BindingTarget::of(command);
     let object = match target {
         BindingTarget::Placed => None,
@@ -12159,7 +12158,7 @@ fn run(
             }
         }
         if !writes.is_empty() {
-            p.bindings.retain(|b| {
+            dispatch.p.bindings.retain(|b| {
                 let stale = b.object == object && writes.contains(&b.field);
                 if stale {
                     released.push(json!({"object": b.object, "field": b.field}));
@@ -12168,17 +12167,8 @@ fn run(
             });
         }
     }
-    let mut result = run_command(
-        config,
-        p,
-        next,
-        command,
-        &resolved.params,
-        record_revision,
-        mutating,
-        actor,
-    )?;
-    p.prune_bindings();
+    let mut result = run_command(dispatch, command, &resolved.params)?;
+    dispatch.p.prune_bindings();
     if !resolved.bound.is_empty() {
         let placed = match target {
             BindingTarget::Placed => result.get("id").and_then(Value::as_u64),
@@ -12186,7 +12176,7 @@ fn run(
         };
         if let Some(placed) = placed {
             for (field, name) in &resolved.bound {
-                p.bindings.push(Binding {
+                dispatch.p.bindings.push(Binding {
                     object: placed,
                     field: field.field(),
                     parameter: name.clone(),
@@ -12469,15 +12459,16 @@ fn toolpath_gap_findings(
 }
 
 fn run_command(
-    config: &user_config::UserConfig,
-    p: &mut Project,
-    next: &mut Id,
+    dispatch: &mut CommandDispatch<'_>,
     command: &str,
     params: &Value,
-    record_revision: u64,
-    mutating: bool,
-    actor: SessionActor,
 ) -> Result<Value, Error> {
+    let config = dispatch.config;
+    let p = &mut *dispatch.p;
+    let next = &mut *dispatch.next;
+    let record_revision = dispatch.record_revision;
+    let mutating = dispatch.mutating;
+    let actor = dispatch.actor;
     if cam_isolation_command(command)
         || snapmaker::handles(command)
         || layout::handles(command)

@@ -44,27 +44,49 @@ fn bounded_optional(label: &str, value: &str, max: usize) -> Result<(), String> 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum AssumptionObject {
-    Component { id: Id },
-    Symbol { name: String },
-    Footprint { name: String },
+    /// A placed schematic component.
+    Component {
+        /// Stable component id on the design.
+        id: Id,
+    },
+    /// A symbol definition in the project library.
+    Symbol {
+        /// Library symbol name.
+        name: String,
+    },
+    /// A footprint definition in the project library.
+    Footprint {
+        /// Library footprint name.
+        name: String,
+    },
 }
 
 /// Which field the assumption covers.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum AssumptionField {
+    /// Component value text.
     Value,
+    /// Assigned library footprint on a component.
     Footprint,
+    /// Symbol or footprint pin map text.
     PinMap,
+    /// Part identity (component part id or symbol name).
     Part,
-    Named { key: String },
+    /// A named component field key.
+    Named {
+        /// Field key on the component.
+        key: String,
+    },
 }
 
 /// Who recorded the assumption.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum AssumptionAuthor {
+    /// Recorded from the app person or default session actor.
     Person,
+    /// Recorded from the agent actor on add.
     Assistant,
 }
 
@@ -72,16 +94,23 @@ pub enum AssumptionAuthor {
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct AssumptionRecord {
+    /// What the assumption applies to.
     pub object: AssumptionObject,
+    /// Which field on that object is assumed.
     pub field: AssumptionField,
     /// Value that was assumed when the record was written.
     pub value: String,
+    /// Who wrote the assumption record.
     pub author: AssumptionAuthor,
+    /// Citation or note naming where the assumption came from.
     pub source: String,
+    /// Optional document page in the source.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page: Option<u32>,
+    /// Note from the app person on verify, when set.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub verify_note: String,
+    /// Field value snapshot from the last successful verify.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub verified_value: Option<String>,
 }
@@ -90,7 +119,9 @@ pub struct AssumptionRecord {
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum AssumptionState {
+    /// Live field value differs from the verified snapshot or verify never ran.
     Unverified,
+    /// Live field value matches `verified_value`.
     Verified,
 }
 

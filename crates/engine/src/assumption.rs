@@ -24,9 +24,12 @@ use serde_json::{Value, json};
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SessionActor {
+    /// Ordinary UI and batch commands; assumption add counts as person.
     #[default]
     Default,
+    /// Explicit app person for verify and remove commands.
     AppPerson,
+    /// Assistant agent; assumption add counts as assistant.
     Agent,
 }
 
