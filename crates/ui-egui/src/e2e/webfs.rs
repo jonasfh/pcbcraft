@@ -63,17 +63,19 @@ const DESIGN_OPEN_STATUS_LINES: [&str; 4] = [
     "Drawing",
 ];
 
-/// The status line painted on the loading view this frame, if any.
-fn painted_loading_status(
-    ctx: &egui::Context,
-    app: &mut App,
-) -> Result<Option<&'static str>, String> {
-    for line in DESIGN_OPEN_STATUS_LINES {
-        if paints_text(ctx, app, line)? {
-            return Ok(Some(line));
+/// The loading status line painted in these shapes, if any.
+fn loading_status_in_shapes(shapes: &[egui::ClippedShape]) -> Option<&'static str> {
+    for shape in shapes {
+        if let egui::Shape::Text(text) = &shape.shape {
+            let painted = text.galley.text();
+            for line in DESIGN_OPEN_STATUS_LINES {
+                if painted.contains(line) {
+                    return Some(line);
+                }
+            }
         }
     }
-    Ok(None)
+    None
 }
 
 /// The sample board as the bytes of a project file.
@@ -125,12 +127,12 @@ fn a_newcomer_sees_the_opening_loading_view_while_a_design_opens_in_the_browser(
     authoring::tests::tap(&ctx, &mut app, "Open…")?;
     let mut status_sequence: Vec<&str> = Vec::new();
     for _ in 0..12 {
-        if let Some(line) = painted_loading_status(&ctx, &mut app)?
+        let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+        if let Some(line) = loading_status_in_shapes(&output.shapes)
             && status_sequence.last() != Some(&line)
         {
             status_sequence.push(line);
         }
-        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
         if app.project == sample {
             break;
         }
@@ -175,13 +177,11 @@ fn a_newcomer_is_told_when_a_browser_open_is_dropped_because_the_design_changed_
     authoring::tests::tap(&ctx, &mut app, "Open…")?;
     let mut edited_during_open = false;
     for _ in 0..12 {
-        if !edited_during_open
-            && painted_loading_status(&ctx, &mut app)?.is_some_and(|line| line == "Drawing")
-        {
+        let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+        if !edited_during_open && loading_status_in_shapes(&output.shapes) == Some("Drawing") {
             app.run("component.value", json!({"id": r1_id, "value": "470"}));
             edited_during_open = true;
         }
-        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
         if app.files_home.loading_step.is_none() && edited_during_open {
             break;
         }
