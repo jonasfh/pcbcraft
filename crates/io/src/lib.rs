@@ -2199,9 +2199,14 @@ pub fn odb_package(p: &Project) -> Result<Vec<u8>, String> {
 /// shape representation. Coordinates are millimetres on the board plane; Z
 /// spans the board thickness. Written by hand, no dependency.
 const STEP_MAX_ENTITIES: u32 = 60_000;
-/// Polygon rings are thinned to at most this many corners so rounded pads and
-/// very dense board outlines stay within [`STEP_MAX_ENTITIES`].
+/// Polygon rings are thinned to at most this many corners so rounded pads
+/// stay affordable in one file. Dense board outlines use
+/// [`thin_board_outline_for_step`].
 const STEP_MAX_RING: usize = 32;
+/// Board prism entities per outline vertex with shared edges between faces.
+const STEP_BOARD_PRISM_ENTITIES_PER_VERTEX: u32 = 29;
+/// Room in one file for headers, pads, parts, and merged vendor bodies.
+const STEP_BOARD_NON_OUTLINE_ENTITY_BUDGET: u32 = 25_000;
 
 type Coords = (f64, f64, f64);
 
@@ -2622,6 +2627,20 @@ fn thin_ring(points: &[Point]) -> Vec<Point> {
     ring
 }
 
+/// Halve a dense board outline until its prism fits the STEP entity budget.
+fn thin_board_outline_for_step(points: &[Point]) -> Vec<Point> {
+    let mut ring = prepare_ring(points);
+    let budget = STEP_MAX_ENTITIES.saturating_sub(STEP_BOARD_NON_OUTLINE_ENTITY_BUDGET);
+    while ring.len() > 3 {
+        let prism_entities = 16 + STEP_BOARD_PRISM_ENTITIES_PER_VERTEX * ring.len() as u32;
+        if prism_entities <= budget {
+            break;
+        }
+        ring = ring.into_iter().step_by(2).collect();
+    }
+    ring
+}
+
 /// Result of a STEP export that may include vendor model bodies.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct StepExport {
@@ -2693,15 +2712,12 @@ pub fn step_board_with_models(
 ) -> Result<StepExport, String> {
     let mut for_validate = p.clone();
     if let Some(outline) = for_validate.board.outline.as_mut() {
-        *outline = prepare_ring(outline);
-        if outline.len() > STEP_MAX_RING {
-            *outline = thin_ring(outline);
-        }
+        *outline = thin_board_outline_for_step(outline);
     }
     for_validate.validate()?;
     let depth = p.board.thickness;
-    let mut outline: Vec<Point> = match &p.board.outline {
-        Some(o) if o.len() >= 3 => prepare_ring(o),
+    let outline: Vec<Point> = match &p.board.outline {
+        Some(o) if o.len() >= 3 => thin_board_outline_for_step(o),
         _ => vec![
             Point::new(0.0, 0.0),
             Point::new(p.board.width, 0.0),
@@ -2709,9 +2725,6 @@ pub fn step_board_with_models(
             Point::new(0.0, p.board.height),
         ],
     };
-    if outline.len() > STEP_MAX_RING {
-        outline = thin_ring(&outline);
-    }
     let mut doc = StepDoc::new();
     doc.add("PRODUCT('BOARD','pcbcraft board','',('Mechanical Design'))")?;
     doc.add("PRODUCT_DEFINITION_FORMATION_WITH_SPECIFIED_SOURCE('','',#1,.NOT_KNOWN.)")?;
