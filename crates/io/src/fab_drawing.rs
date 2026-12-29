@@ -793,7 +793,7 @@ mod tests {
     fn drill_groups_from_csv(text: &str) -> BTreeMap<usize, (f64, f64, bool, usize)> {
         let mut out = BTreeMap::new();
         for line in text.lines() {
-            if !line.starts_with('T') || line.starts_with("TOTAL") {
+            if !line.starts_with('T') || line.starts_with("TOTAL") || line.starts_with("TOOL,") {
                 continue;
             }
             let parts: Vec<&str> = line.split(',').collect();
@@ -987,10 +987,12 @@ mod tests {
             end: None,
         });
         project.nets.push(Net {
-            id: 1,
+            id: 4,
             name: "SIG".into(),
             ..Default::default()
         });
+        project.board.vias[0].net = 4;
+        project.board.vias[1].net = 4;
         project.validate()?;
         let svg = fab_drawing_svg(&project)?;
         let symbols = svg.matches("<polyline").count() + svg.matches("<circle").count();
@@ -1051,10 +1053,11 @@ mod tests {
             preserved: Default::default(),
         });
         project.nets.push(Net {
-            id: 1,
+            id: 2,
             name: "SIG".into(),
             ..Default::default()
         });
+        project.board.vias[0].net = 2;
         project.validate()?;
         let pdf = crate::pdf_document(&project, "fab")?;
         assert!(pdf.starts_with(b"%PDF-1.4"), "fab PDF opens");
@@ -1109,10 +1112,12 @@ mod tests {
             end: Some(Point::new(14.0, 10.0)),
         });
         project.nets.push(Net {
-            id: 1,
+            id: 5,
             name: "SIG".into(),
             ..Default::default()
         });
+        project.board.vias[0].net = 5;
+        project.board.vias[1].net = 5;
         project.validate()?;
         let chart = drill_groups_from_csv(&drill_chart_csv(&project)?);
         let file = drill_groups_from_tools(&crate::cam_drill::drill_tools(&project)?);
