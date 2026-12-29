@@ -40,7 +40,7 @@ pub(crate) fn name_control(response: &Response, name: &str, selected: Option<boo
 /// - Prefer a visible label in the row when there is room.
 ///
 /// # Dependencies
-/// - `crates/ui-egui/src/e2e/shell.rs` counts controls left without a name.
+/// - crates/ui-egui/src/e2e/shell.rs
 ///
 /// # Do not
 /// - Use on buttons; those use `name_control`.
@@ -57,7 +57,7 @@ pub(crate) fn name_combo(response: &Response, name: &str) {
 /// - Does nothing while no screen reader is attached.
 ///
 /// # Dependencies
-/// - `crates/ui-egui/src/e2e/shell.rs` gate counts controls left without a name.
+/// - crates/ui-egui/src/e2e/shell.rs
 ///
 /// # Do not
 /// - Use it on a button; buttons use `name_control`.
