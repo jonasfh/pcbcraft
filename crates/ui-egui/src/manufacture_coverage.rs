@@ -111,8 +111,8 @@ impl App {
         self.pad_draft.height = settings.min_pad_mm;
         self.pad_draft.shape = 0;
         self.highlight_net = Some(net);
-        self.tool = Tool::Pad;
         self.change_tab(Tab::Pcb);
+        self.tool = Tool::Pad;
         self.needs_fit = true;
         self.message = t!(
             "props.testpoint_add_pad.message",
