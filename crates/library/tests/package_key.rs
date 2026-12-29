@@ -1,7 +1,9 @@
 use pcbcraft_library::listing::{
     ListingPackageKeyCompare, compare_listing_package_keys, package_key, package_key_for_footprint,
 };
-use pcbcraft_library::{LandPatternDensity, LandPatternParams, PackageKey, generate_footprint};
+use pcbcraft_library::{
+    LandPatternDensity, LandPatternParams, PackageKey, ParamBody, generate_footprint,
+};
 
 #[test]
 fn soic8_package_key_from_generated_footprint() -> Result<(), String> {
@@ -120,5 +122,31 @@ fn dip8_fixture_key() -> Result<(), String> {
     let fp = pcbcraft_library::read_footprint(text).map_err(|e| e.to_string())?;
     let key = PackageKey::from_footprint(&fp)?;
     assert_eq!(key.pin_count, 8);
+    Ok(())
+}
+
+/// A wide or narrow body from the name still has leads that reach past it.
+#[test]
+fn a_named_body_width_keeps_the_leads_outside_the_body() -> Result<(), String> {
+    for (name, width) in [
+        ("SOIC-16W_7.5x10.3mm_P1.27mm", 7.5),
+        ("SOIC-16W-300mil", 7.62),
+        ("SOIC-8", 3.9),
+    ] {
+        let key = PackageKey::from_footprint_name(name)?;
+        assert!((key.body_width_mm - width).abs() < 0.01, "{name}: {key:?}");
+        assert!(
+            (key.lead_span_mm - key.body_width_mm - 2.1).abs() < 0.01,
+            "{name}: {key:?}"
+        );
+        let with_leads = ParamBody::from_key(&key, "ic").mesh();
+        let mut bare = key.clone();
+        bare.lead_span_mm = bare.body_width_mm;
+        let without = ParamBody::from_key(&bare, "ic").mesh();
+        assert!(
+            with_leads.vertices.len() > without.vertices.len(),
+            "{name} has no leads"
+        );
+    }
     Ok(())
 }

@@ -522,8 +522,8 @@ fn split_listing_width_suffix(key: &str) -> (&str, Option<f64>) {
 /// A bare chip code is imperial. Metric is read only when the word `metric`
 /// sits next to the code (`1608 Metric`, `0402 metric`), then converted, so
 /// `0603 (1608 Metric)` and `1608 Metric` are one key and `0402 metric`
-/// differs from bare `0402`. Other packages key by family, pin count, optional
-/// body width for SOIC, SOP and SSOP, then `ep` and pitch (`soic-8-w3.9`,
+/// differs from bare `0402`. Other packages key by family, pin count, `ep`,
+/// pitch, then body width for SOIC, SOP and SSOP (`soic-8-w3.9`,
 /// `qfn-32-ep`, `to-220`). Unknown text gives an empty
 /// key and keeps the text.
 /// # Dependencies

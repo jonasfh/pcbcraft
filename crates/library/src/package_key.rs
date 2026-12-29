@@ -486,7 +486,7 @@ fn parse_package_name(name: &str) -> Result<PackageShape, String> {
                 if pins % 2 != 0 || !(2..=56).contains(&pins) {
                     return Err("invalid pin count for SOIC/SOP/SO/MSOP/SSOP/TSSOP".to_string());
                 }
-                let (mut width, mut length, span, pitch, height) = match prefix {
+                let (mut width, mut length, mut span, pitch, height) = match prefix {
                     "SOIC" | "SOP" | "SO" => {
                         let length = ((pins / 2) as f64 - 1.0) * 1.27 + 2.4;
                         (3.9, length, 6.0, 1.27, 1.5)
@@ -508,12 +508,15 @@ fn parse_package_name(name: &str) -> Result<PackageShape, String> {
                         (3.9, length, 6.0, 1.27, 1.5)
                     }
                 };
+                // The leads reach as far past a named body as past the usual one.
+                let overhang = span - width;
                 if let Some((body_w, body_l)) = parse_w_by_l_from_name(name) {
                     width = body_w;
                     length = body_l;
                 } else if let Some(w_mm) = mil_width_from_name(name) {
                     width = w_mm;
                 }
+                span = width + overhang;
                 (pins, pitch, width, span, length, height)
             } else {
                 return Err("missing pin count for SOIC/SOP/SO/MSOP/SSOP/TSSOP".to_string());

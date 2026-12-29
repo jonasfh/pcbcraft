@@ -183,9 +183,12 @@ fn soic16_pad_measured_package_key_still_verifies() -> Result<(), String> {
     };
     let footprint = generate_footprint("soic", LandPatternDensity::Nominal, &p)?;
     let measured = pcbcraft_library::PackageKey::from_footprint(&footprint)?;
+    // The width saved parts already carry for this footprint: the distance between the pad rows.
+    const STORED_WIDTH_MM: f64 = 9.7;
     assert!(
-        measured.body_width_mm > 6.0,
-        "pad-measured body width must not be replaced by a catalog width"
+        (measured.body_width_mm - STORED_WIDTH_MM).abs() < 0.01,
+        "pad-measured body width changed: {}",
+        measured.body_width_mm
     );
     let symbol = pcbcraft_library::SymbolDefinition {
         name: "U16".into(),
@@ -226,6 +229,7 @@ fn soic16_pad_measured_package_key_still_verifies() -> Result<(), String> {
     )?;
     part.mpn_source = pcbcraft_library::MpnSource::Library;
     part.package_key = measured.clone();
+    part.package_key.body_width_mm = STORED_WIDTH_MM;
     part.pins = (1..=16)
         .map(|n| PinSpec {
             number: n.to_string(),
