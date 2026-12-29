@@ -18,7 +18,7 @@ use pcbcraft_doc::{Component, Id, Pin, Project};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// True for a net name that is a return path rather than a supply.
-fn is_ground_name(name: &str) -> bool {
+pub fn is_ground_name(name: &str) -> bool {
     let n = name.to_ascii_uppercase();
     ["GND", "VSS", "GROUND", "EARTH"]
         .iter()
@@ -68,7 +68,7 @@ fn caps_on_net(project: &Project, net: Id) -> Vec<Cap<'_>> {
 ///   suggested value, so a person can act on it without opening the part.
 ///
 /// # Dependencies
-/// - crates/doc/src/lib.rs `DecouplingRule` supplies distance and value.
+/// - crates/doc/src/lib.rs `DecouplingRule` supplies distance and value
 ///
 /// # Do not
 /// - Guess a distance for a part that is not on the board.
@@ -155,7 +155,7 @@ struct CapPath<'a> {
 ///   nothing, and the first capacitor pad reached wins.
 ///
 /// # Dependencies
-/// - crates/rules/src/lib.rs `copper`, `touching`, `Grid`, `Copper`.
+/// - crates/rules/src/lib.rs (`copper`, `touching`, `Grid`, `Copper`).
 ///
 /// # Do not
 /// - Fall back to a pad centre to pad centre straight line when nothing touches.

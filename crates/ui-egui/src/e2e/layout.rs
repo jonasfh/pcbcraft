@@ -8,6 +8,8 @@
 //!
 //! # Dependencies
 //! - crates/ui-egui/src/e2e/support.rs
+use std::collections::BTreeSet;
+
 use super::super::*;
 use super::support::*;
 use crate::file_dialogs::Mode;
@@ -773,6 +775,134 @@ fn a_newcomer_lets_the_app_arrange_the_unlocked_parts() -> Result<(), String> {
     Ok(())
 }
 
+fn decoupling_placement_session() -> Result<(pcbcraft_engine::Session, u64, u64), String> {
+    let mut s = pcbcraft_engine::Session::default();
+    s.project.auto_sync = false;
+    let id = |v: &serde_json::Value| -> Result<u64, String> {
+        v["result"]["id"]
+            .as_u64()
+            .ok_or_else(|| "command returned no id".into())
+    };
+    let u1 = id(&s
+        .execute(
+            "component.add",
+            json!({"kind":"resistor","reference":"U1","value":"MCU","position":{"x":10,"y":10}}),
+            None,
+        )
+        .map_err(|e| e.to_string())?)?;
+    let c1 = id(&s
+        .execute(
+            "component.add",
+            json!({"kind":"capacitor","reference":"C1","value":"100n","position":{"x":40,"y":10}}),
+            None,
+        )
+        .map_err(|e| e.to_string())?)?;
+    let vcc = id(&s
+        .execute("net.create", json!({"name":"VCC"}), None)
+        .map_err(|e| e.to_string())?)?;
+    let gnd = id(&s
+        .execute("net.create", json!({"name":"GND"}), None)
+        .map_err(|e| e.to_string())?)?;
+    for (net, a, ap, b, bp) in [(vcc, u1, "1", c1, "1"), (gnd, c1, "2", u1, "2")] {
+        s.execute(
+            "wire.connect",
+            json!({"net":net,"from":{"component":a,"pin":ap},"to":{"component":b,"pin":bp}}),
+            None,
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    for c in &mut s.project.components {
+        if c.id == u1 {
+            for p in &mut c.pins {
+                if p.number == "1" {
+                    p.electrical_type = "power_in".into();
+                }
+            }
+        }
+    }
+    s.execute("board.sync", json!({}), None)
+        .map_err(|e| e.to_string())?;
+    s.execute(
+        "rules.decoupling_set",
+        json!({"max_distance_mm": 5.0}),
+        None,
+    )
+    .map_err(|e| e.to_string())?;
+    let fp_c1 = s
+        .project
+        .board
+        .footprints
+        .iter()
+        .find(|f| f.component == c1)
+        .map(|f| f.id)
+        .ok_or("C1 has no footprint")?;
+    s.execute(
+        "footprint.move",
+        json!({"id":fp_c1,"position":{"x":40.0,"y":10.0}}),
+        None,
+    )
+    .map_err(|e| e.to_string())?;
+    let fp_u1 = s
+        .project
+        .board
+        .footprints
+        .iter()
+        .find(|f| f.component == u1)
+        .map(|f| f.id)
+        .ok_or("U1 has no footprint")?;
+    s.execute(
+        "footprint.move",
+        json!({"id":fp_u1,"position":{"x":10.0,"y":10.0}}),
+        None,
+    )
+    .map_err(|e| e.to_string())?;
+    Ok((s, fp_c1, u1))
+}
+
+#[test]
+fn a_newcomer_lets_the_app_place_a_decoupling_capacitor_next_to_its_pin() -> Result<(), String> {
+    let (session, c1_fp, u1) = decoupling_placement_session()?;
+    let shared = pcbcraft_mcp::shared(session);
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    app.change_tab(Tab::Pcb);
+    app.select(Some(c1_fp));
+    app.refresh();
+    let ctx = egui::Context::default();
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    tap_properties(&ctx, &mut app, "button:Place by rule")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    app.refresh();
+    let u1_pad = app
+        .project
+        .board
+        .footprints
+        .iter()
+        .find(|f| f.component == u1)
+        .and_then(|f| f.pad_position("1"))
+        .ok_or("U1 has no power pad")?;
+    let c1_pad = app
+        .project
+        .board
+        .footprints
+        .iter()
+        .find(|f| f.id == c1_fp)
+        .and_then(|f| f.pad_position("1"))
+        .ok_or("C1 has no supply pad")?;
+    let dist = u1_pad.distance(c1_pad);
+    assert!(
+        dist <= app.project.decoupling.max_distance_mm + 1e-3,
+        "the capacitor should sit beside the power pin, not at {dist} mm: {}",
+        app.message
+    );
+    assert!(
+        app.message.contains("decoupling"),
+        "the status line names the rule: {}",
+        app.message
+    );
+    Ok(())
+}
+
 #[test]
 fn a_newcomer_polishes_a_layout_without_breaking_any_rule() -> Result<(), String> {
     let (session, ids) = arrange_session()?;
@@ -789,14 +919,19 @@ fn a_newcomer_polishes_a_layout_without_breaking_any_rule() -> Result<(), String
             .map(|f| (f.id, f.position.x, f.position.y, f.rotation))
             .collect()
     };
-    let errors = |app: &App| -> usize {
+    let error_set = |app: &App| -> BTreeSet<(String, Vec<u64>)> {
         pcbcraft_rules::drc(&app.project)
-            .iter()
+            .into_iter()
             .filter(|f| f.severity == "error")
-            .count()
+            .map(|f| {
+                let mut o = f.objects;
+                o.sort_unstable();
+                (f.code.to_string(), o)
+            })
+            .collect()
     };
     let at = |list: &[(u64, f64, f64, f64)], id: u64| list.iter().copied().find(|p| p.0 == id);
-    let (before, errors_before) = (places(&app), errors(&app));
+    let (before, errors_before) = (places(&app), error_set(&app));
     tap_strip(&ctx, &mut app, "icon:tool-arrange")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     app.refresh();
@@ -806,11 +941,12 @@ fn a_newcomer_polishes_a_layout_without_breaking_any_rule() -> Result<(), String
         "Arrange moved at least one resistor: {}",
         app.message
     );
+    let after_errors = error_set(&app);
     assert!(
-        errors(&app) <= errors_before,
-        "polishing must not add a new error: {} -> {}",
-        errors_before,
-        errors(&app)
+        after_errors.is_subset(&errors_before),
+        "polishing must not add a new error code or object: {:?} not subset of {:?}",
+        after_errors,
+        errors_before
     );
     assert_eq!(
         at(&before, ids[2]),
