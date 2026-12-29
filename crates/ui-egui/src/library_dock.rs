@@ -2619,39 +2619,37 @@ impl App {
         let caption = crate::fonts::Role::Caption.font();
         let muted = self.muted();
         let used_on_meta = used_count.filter(|s| !s.is_empty());
-        if !meta.is_empty() || used_on_meta.is_some() {
-            if y + 12.0 < rect.bottom() {
-                let suffix = used_on_meta
-                    .map(|label| painter.layout_no_wrap(label.to_owned(), caption.clone(), muted));
-                let suffix_w = suffix.as_ref().map_or(0.0, |g| g.size().x);
-                let gap = if meta.is_empty() || suffix_w == 0.0 {
-                    0.0
-                } else {
-                    6.0
-                };
-                let mut row_h = 0.0_f32;
-                if !meta.is_empty() {
-                    let meta_width = (text_width - suffix_w - gap).max(20.0);
-                    let mut job = egui::text::LayoutJob::simple(
-                        meta.to_owned(),
-                        caption.clone(),
-                        muted,
-                        meta_width,
-                    );
-                    job.wrap.max_rows = 1;
-                    job.wrap.break_anywhere = true;
-                    job.wrap.overflow_character = Some('\u{2026}');
-                    let galley = painter.layout_job(job);
-                    row_h = row_h.max(galley.size().y);
-                    painter.galley(egui::pos2(text_left, y), galley, Color32::WHITE);
-                }
-                if let Some(galley) = suffix {
-                    row_h = row_h.max(galley.size().y);
-                    let x = rect.right() - 12.0 - galley.size().x;
-                    painter.galley(egui::pos2(x, y), galley, Color32::WHITE);
-                }
-                y += row_h + 1.0;
+        if (!meta.is_empty() || used_on_meta.is_some()) && y + 12.0 < rect.bottom() {
+            let suffix = used_on_meta
+                .map(|label| painter.layout_no_wrap(label.to_owned(), caption.clone(), muted));
+            let suffix_w = suffix.as_ref().map_or(0.0, |g| g.size().x);
+            let gap = if meta.is_empty() || suffix_w == 0.0 {
+                0.0
+            } else {
+                6.0
+            };
+            let mut row_h = 0.0_f32;
+            if !meta.is_empty() {
+                let meta_width = (text_width - suffix_w - gap).max(20.0);
+                let mut job = egui::text::LayoutJob::simple(
+                    meta.to_owned(),
+                    caption.clone(),
+                    muted,
+                    meta_width,
+                );
+                job.wrap.max_rows = 1;
+                job.wrap.break_anywhere = true;
+                job.wrap.overflow_character = Some('\u{2026}');
+                let galley = painter.layout_job(job);
+                row_h = row_h.max(galley.size().y);
+                painter.galley(egui::pos2(text_left, y), galley, Color32::WHITE);
             }
+            if let Some(galley) = suffix {
+                row_h = row_h.max(galley.size().y);
+                let x = rect.right() - 12.0 - galley.size().x;
+                painter.galley(egui::pos2(x, y), galley, Color32::WHITE);
+            }
+            y += row_h + 1.0;
         }
         for line in extra_lines.filter(|l| !l.is_empty()) {
             if y + 12.0 < rect.bottom() {
