@@ -878,20 +878,17 @@ fn run_improve(p: &mut Project, next: &mut Id, params: &Value) -> Result<Value, 
         Ok(o) => o,
     };
 
-    let mut restore = || {
+    if !out.failed.is_empty() {
         p.board = saved_board;
         *next = saved_next;
-    };
-
-    if !out.failed.is_empty() {
-        restore();
         return Err(Error::Invalid(
             "route.improve: re-route failed; nothing was changed".into(),
         ));
     }
 
     if !open_connections(p, "net", &net_list).is_empty() {
-        restore();
+        p.board = saved_board;
+        *next = saved_next;
         return Err(Error::Invalid(
             "route.improve: a net is still unrouted; nothing was changed".into(),
         ));
@@ -899,7 +896,8 @@ fn run_improve(p: &mut Project, next: &mut Id, params: &Value) -> Result<Value, 
 
     let after_errors = crate::route::errors(p);
     if let Some(code) = first_new_error(&before_errors, &after_errors) {
-        restore();
+        p.board = saved_board;
+        *next = saved_next;
         return Err(Error::Invalid(format!(
             "route.improve would break the {code} check; nothing was changed",
         )));
@@ -907,12 +905,14 @@ fn run_improve(p: &mut Project, next: &mut Id, params: &Value) -> Result<Value, 
 
     let after_cost = net_copper_cost(p, &nets);
     if after_cost + 1e-6 >= before_cost {
-        restore();
+        p.board = saved_board;
+        *next = saved_next;
         return Err(Error::Invalid(
             "route.improve: total route cost did not fall; nothing was changed".into(),
         ));
     }
 
+    drop((saved_board, saved_next));
     let mut result = run_outcome_json(&out);
     result["removed_tracks"] = json!(rip_tracks.len());
     result["nets"] = json!(net_list);
