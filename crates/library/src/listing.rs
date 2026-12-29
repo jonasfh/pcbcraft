@@ -693,8 +693,14 @@ pub fn package_key_for_footprint(fp: &crate::FootprintDefinition) -> PackageKey 
 fn listing_key_from_measured(pk: &crate::package_key::PackageKey, text: &str) -> PackageKey {
     let family = measured_listing_family(pk);
     let mut key = format!("{family}-{}", pk.pin_count);
-    if WIDTH_FAMILIES.contains(&family) && pk.body_width_mm.is_finite() && pk.body_width_mm > 0.0 {
-        key.push_str(&format_listing_width_suffix(pk.body_width_mm));
+    let listing_width_mm = if WIDTH_FAMILIES.contains(&family) {
+        crate::package_key::infer_soic_sop_body_width_mm(pk.body_length_mm)
+            .unwrap_or(pk.body_width_mm)
+    } else {
+        pk.body_width_mm
+    };
+    if listing_width_mm.is_finite() && listing_width_mm > 0.0 {
+        key.push_str(&format_listing_width_suffix(listing_width_mm));
     }
     PackageKey {
         key,

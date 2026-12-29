@@ -174,8 +174,8 @@ fn courtyard_extents(fp: &FootprintDefinition) -> (Option<f64>, Option<f64>) {
     (None, None)
 }
 
-/// Map pad row centre span to a standard SOIC or SOP body width.
-fn infer_soic_sop_body_width_mm(row_centres_mm: f64) -> Option<f64> {
+/// Map pad row centre span to a standard SOIC or SOP body width for listings.
+pub(crate) fn infer_soic_sop_body_width_mm(row_centres_mm: f64) -> Option<f64> {
     if !row_centres_mm.is_finite() {
         return None;
     }
@@ -306,12 +306,7 @@ fn classify(
     }
     if on_left > 0 && on_right > 0 && (on_top == 0 && on_bottom == 0) {
         let soic = pitch_mm >= 1.0 && span_y > 3.0;
-        let row_centres_mm = span_x;
-        let body_width_mm = if soic && (pitch_mm - 1.27).abs() < 0.15 {
-            infer_soic_sop_body_width_mm(row_centres_mm).unwrap_or(span_y.max(1.0))
-        } else {
-            span_y.max(1.0)
-        };
+        let body_width_mm = span_y.max(1.0);
         return Ok((
             if soic {
                 PackageFamily::GullWing
