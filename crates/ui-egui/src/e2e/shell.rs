@@ -2930,6 +2930,7 @@ fn layer_and_net_colours_carry_a_second_cue_on_canvas_and_in_the_tree() -> Resul
         tree_swatch_cue_painted(&ctx, &mut app, "GND", &net_cue)?,
         "the GND net row shows its digit on the swatch"
     );
+    app.selected = None;
     let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     let back = app.colours().canvas.back;
     let rgb = [back.r(), back.g(), back.b()];
@@ -3035,6 +3036,7 @@ fn layer_and_net_colours_carry_a_second_cue_on_canvas_and_in_the_tree() -> Resul
         }),
     );
     app.refresh();
+    app.selected = None;
     let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     let inner_longest = longest_copper_dash_near_y(&app, &output, rgb, 10.0)?;
     assert!(
