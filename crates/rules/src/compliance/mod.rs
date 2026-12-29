@@ -118,6 +118,23 @@ pub fn compliance_check(project: &Project) -> Vec<ComplianceFinding> {
     out
 }
 
+/// Manufacturer for screening and entity lists: typed `manufacturer()` first, then `Mfg` and `MFR` fields.
+pub(crate) fn component_manufacturer(component: &Component) -> Option<&str> {
+    let name = component.manufacturer().trim();
+    if !name.is_empty() {
+        return Some(name);
+    }
+    for key in ["Mfg", "MFR"] {
+        if let Some(v) = component.field(key) {
+            let t = v.trim();
+            if !t.is_empty() {
+                return Some(t);
+            }
+        }
+    }
+    None
+}
+
 pub(crate) fn is_unknown(d: &Declaration) -> bool {
     d.status == DeclarationStatus::Unknown
 }
