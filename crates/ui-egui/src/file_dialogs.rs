@@ -679,6 +679,10 @@ impl App {
                     {
                         close = true;
                     }
+                    if narrow && d.mode == Mode::Export && spec(&d.format).is_some() {
+                        let bom_in_browser = d.format == "bom" && browser;
+                        file_dialog_primary_button(ui, &d, bom_in_browser, &mut go);
+                    }
                 });
                 ui.add_space(6.0);
             });
@@ -1467,9 +1471,6 @@ fn detail(
         Mode::Import => file_row(ui, d, f, project, muted, browser),
     }
     let bom_in_browser = f.id == "bom" && browser;
-    if narrow && d.mode == Mode::Export {
-        file_dialog_primary_button(ui, d, bom_in_browser, go);
-    }
     if f.id == "bom" && d.mode == Mode::Export {
         ui.add_space(8.0);
         let o = bom_export::Options::from_values(project, &d.values, &d.only);
