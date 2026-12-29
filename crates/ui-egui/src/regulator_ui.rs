@@ -2,7 +2,8 @@
 //!
 //! # Rules
 //! - One row per `reg.*` value and its `reg.*.source` field.
-//! - Edits commit through `component.field` on Enter or focus loss.
+//! - While a value box has focus, its text lives in egui temp data keyed by part and field.
+//! - Edits commit through `component.field` when the box loses focus with a changed value.
 //!
 //! # Dependencies
 //! - crates/doc/src/regulator.rs (field names and source slugs)
@@ -151,20 +152,30 @@ impl App {
     ) {
         form_row(ui, ROW, &row.label, None, None, |ui| {
             ui.horizontal(|ui| {
-                let mut value = c.field(row.value_key).unwrap_or("").to_string();
-                let before = value.clone();
+                let field_id = egui::Id::new(("reg-value", id, row.value_key));
+                let current = c.field(row.value_key).unwrap_or("");
+                let mut buffer: String = ui
+                    .data(|d| d.get_temp(field_id))
+                    .unwrap_or_else(|| current.to_string());
+                let focused = ui.memory(|m| m.has_focus(field_id));
+                if !focused && buffer != current {
+                    buffer = current.to_owned();
+                }
                 let response = ui
-                    .add(crate::targets::text_field(&mut value).desired_width(VALUE_WIDTH))
+                    .add(
+                        crate::targets::text_field(&mut buffer)
+                            .id(field_id)
+                            .desired_width(VALUE_WIDTH),
+                    )
                     .named(row.a11y_value)
                     .on_hover_text(&row.value_tip);
-                let submit = response.lost_focus()
-                    || (response.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
-                if submit && value != before {
+                if response.lost_focus() && buffer != current {
                     self.run(
                         "component.field",
-                        json!({"id": id, "key": row.value_key, "value": value}),
+                        json!({"id": id, "key": row.value_key, "value": buffer}),
                     );
                 }
+                ui.data_mut(|d| d.insert_temp(field_id, buffer));
                 let options: Vec<String> = REGULATOR_SOURCE_SLUGS
                     .iter()
                     .map(|slug| source_label(slug))
