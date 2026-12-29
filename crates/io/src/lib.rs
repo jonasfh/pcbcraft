@@ -3965,7 +3965,7 @@ fn gerber_files_core(
         }
         fn code_fn(&mut self, ap: Ap, function: Option<&'static str>) -> Result<u32, String> {
             let ap = match (ap, function) {
-                (Ap::Circle(d), Some(f)) => Ap::Named(d, f),
+                (Ap::Circle(d), Some(f)) | (Ap::Via(d), Some(f)) => Ap::Named(d, f),
                 (other, _) => other,
             };
             if let Some(code) = self.apertures.get(&ap) {
@@ -4269,11 +4269,7 @@ fn gerber_files_core(
     for (index, at, diameter, function) in plane_flashes {
         let w = (diameter * 1_000.0).round() as u64;
         let code = copper[index].code_fn(Ap::Circle(w.max(1)), Some(function))?;
-        if function == "AntiPad" {
-            copper[index].flash_clear(code, at.x, at.y)?;
-        } else {
-            copper[index].flash(code, at.x, at.y)?;
-        }
+        copper[index].flash_clear(code, at.x, at.y)?;
     }
     for t in &p.board.tracks {
         let index = usize::from(t.layer.index()).min(bottom);
@@ -4339,7 +4335,8 @@ fn gerber_files_core(
         let ap = Ap::Via(d.max(1));
         for layer in p.via_span_layers(v) {
             let index = usize::from(layer.index()).min(bottom);
-            let code = copper[index].code(ap.clone())?;
+            let function = gerber_fidelity::via_copper_aperture_function(p, layer, v);
+            let code = copper[index].code_fn(ap.clone(), function)?;
             copper[index].flash(code, v.position.x, v.position.y)?;
         }
     }

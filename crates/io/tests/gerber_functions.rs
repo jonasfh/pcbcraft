@@ -320,6 +320,15 @@ fn a_signal_layer_pour_writes_antipad_for_foreign_nets() -> Result<(), String> {
         front.contains("%TA.AperFunction,AntiPad*%"),
         "pour on a signal layer tags foreign-net clearance"
     );
+    let functions = aperture_functions_for_polarity(front)?;
+    let antipad_code = functions
+        .iter()
+        .find_map(|(code, f)| (f == "AntiPad").then_some(*code))
+        .ok_or("antipad aperture missing on signal pour")?;
+    assert!(
+        !polarity_at_flash(front, antipad_code)?,
+        "antipad must stay clear polarity on a signal pour"
+    );
     Ok(())
 }
 
