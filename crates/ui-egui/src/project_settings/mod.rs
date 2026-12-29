@@ -5,8 +5,17 @@
 //! - Cancel restores the project as it was when the dialog opened. That uses one `Session::replace`.
 //! # Dependencies
 //! - crates/ui-egui/src/ui_kit/dialog.rs (frame, tabs, footer, keys)
-//! - crates/ui-egui/src/ui_kit/form_row.rs, number_field.rs, select.rs, card.rs
-//! - crates/engine/src/lib.rs (`board.*`, `netclass.*`, `rules.*`, `erc.*`, `machine.*`, `project.set_meta`, `checks.custom_*`)
+//! - crates/ui-egui/src/ui_kit/form_row.rs
+//! - crates/ui-egui/src/ui_kit/number_field.rs
+//! - crates/ui-egui/src/ui_kit/select.rs
+//! - crates/ui-egui/src/ui_kit/card.rs
+//! - crates/engine/src/lib.rs for `board.*`
+//! - crates/engine/src/lib.rs for `netclass.*`
+//! - crates/engine/src/lib.rs for `rules.*`
+//! - crates/engine/src/lib.rs for `erc.*`
+//! - crates/engine/src/lib.rs for `machine.*`
+//! - crates/engine/src/lib.rs for `project.set_meta`
+//! - crates/engine/src/lib.rs for `checks.custom_*`
 //! - crates/ui-egui/src/lib.rs (`App::run`, `App::refresh`)
 //! # Do not
 //! - Write the project directly; every change is an engine command.
