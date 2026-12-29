@@ -252,6 +252,25 @@ fn copper_to_rip_for_selected_nets(
     (tracks, vias)
 }
 
+/// True when the selection omitted at least one owned track on an affected net.
+fn selection_misses_owned_tracks_on_affected_net(
+    p: &Project,
+    selected: &BTreeSet<Id>,
+    nets: &BTreeSet<Id>,
+) -> bool {
+    nets.iter().any(|net| {
+        p.board
+            .tracks
+            .iter()
+            .any(|t| t.net == *net && !selected.contains(&t.id))
+    })
+}
+
+/// True when other nets still carry routed copper (a blocking neighbour may exist).
+fn other_nets_have_routed_copper(p: &Project, nets: &BTreeSet<Id>) -> bool {
+    p.board.tracks.iter().any(|t| !nets.contains(&t.net))
+}
+
 /// Track count per foreign net from existing copper at the start of routing.
 fn foreign_net_track_floor_protected(
     p: &Project,
@@ -990,6 +1009,8 @@ fn run_improve(p: &mut Project, next: &mut Id, params: &Value) -> Result<Value, 
     let saved_next = *next;
     let before_errors = crate::route::errors(p);
     let before_cost = net_copper_cost(p, &nets);
+    let allow_same_cost = selection_misses_owned_tracks_on_affected_net(p, &selected, &nets)
+        && other_nets_have_routed_copper(p, &nets);
     let (rip_tracks, rip_vias) = copper_to_rip_for_selected_nets(p, &selected);
     let layer = routing_layer_for_tracks(p, &rip_tracks);
     let net_widths = routing_widths_for_tracks(p, &rip_tracks);
@@ -1071,7 +1092,12 @@ fn run_improve(p: &mut Project, next: &mut Id, params: &Value) -> Result<Value, 
     }
 
     let after_cost = net_copper_cost(p, &nets);
-    if after_cost + 1e-6 >= before_cost {
+    let cost_not_acceptable = if allow_same_cost {
+        after_cost > before_cost + 1e-6
+    } else {
+        after_cost + 1e-6 >= before_cost
+    };
+    if cost_not_acceptable {
         p.board = saved_board;
         *next = saved_next;
         return Err(Error::Invalid(
