@@ -11,12 +11,8 @@
 use super::super::*;
 use super::support::*;
 use crate::plot_viewer::drill_tool_message;
+use pcbcraft_io::count_flashes_and_draws;
 use std::collections::BTreeMap;
-
-/// Count `D03` flashes in exported gerber without the plot reader.
-fn exported_gerber_d03_count(text: &str) -> usize {
-    text.lines().filter(|line| line.contains("D03")).count()
-}
 
 /// One aperture table row from a `%ADD…%` block, matching the plot viewer labels.
 fn aperture_row_from_add_chunk(chunk: &str, inch: bool) -> Option<String> {
@@ -589,7 +585,7 @@ fn a_newcomer_opens_their_factory_zip_and_hides_a_layer() -> Result<(), String> 
     let front_copper_text =
         std::fs::read_to_string(&front_copper_path).map_err(|e| e.to_string())?;
     let drill_text = std::fs::read_to_string(&drill_path).map_err(|e| e.to_string())?;
-    let front_flash_count = exported_gerber_d03_count(&front_copper_text);
+    let (front_flash_count, _) = count_flashes_and_draws(&front_copper_text)?;
     let catalog = pcbcraft_text::Catalog::english();
     let expected_apertures = aperture_rows_from_exported_gerber(&front_copper_text);
     let expected_drills = drill_tool_rows_from_excellon(&drill_text, &catalog)?;
