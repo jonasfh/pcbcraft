@@ -4,11 +4,19 @@ use pcbcraft_engine::Session;
 use pcbcraft_library::{POLAR_PINOUTS, generate_led};
 use serde_json::json;
 
+fn place_fields(part: &pcbcraft_library::GeneratedLedTvs) -> serde_json::Value {
+    part.parameters
+        .iter()
+        .map(|(key, value)| json!({"key": key, "value": value}))
+        .collect::<Vec<_>>()
+        .into()
+}
+
 #[test]
 fn placing_both_led_pinouts_keeps_two_symbols_and_footprints() -> Result<(), String> {
     let mut s = Session::default();
     for (i, pinout) in POLAR_PINOUTS.iter().enumerate() {
-        let part = generate_led("Green", "0603", pinout.id)?;
+        let part = generate_led("Green", "green", "0603", pinout.id)?;
         s.execute(
             "part.place",
             json!({
@@ -17,6 +25,7 @@ fn placing_both_led_pinouts_keeps_two_symbols_and_footprints() -> Result<(), Str
                 "symbol": part.symbol,
                 "footprint": part.footprint,
                 "value": part.value,
+                "fields": place_fields(&part),
             }),
             None,
         )
@@ -24,5 +33,32 @@ fn placing_both_led_pinouts_keeps_two_symbols_and_footprints() -> Result<(), Str
     }
     assert_eq!(s.project.library.symbols.len(), 2);
     assert_eq!(s.project.library.footprints.len(), 2);
+    Ok(())
+}
+
+#[test]
+fn placing_a_generated_led_keeps_its_parameters_on_the_component() -> Result<(), String> {
+    let mut s = Session::default();
+    let part = generate_led("Green", "green", "0603", POLAR_PINOUTS[0].id)?;
+    s.execute(
+        "part.place",
+        json!({
+            "target": "schematic",
+            "position": {"x": 10.0, "y": 10.0},
+            "symbol": part.symbol,
+            "footprint": part.footprint,
+            "value": part.value,
+            "fields": place_fields(&part),
+        }),
+        None,
+    )
+    .map_err(|e| e.to_string())?;
+    let component = s.project.components.last().ok_or("a part was placed")?;
+    let colour = component
+        .fields
+        .iter()
+        .find(|f| f.key == "colour")
+        .ok_or("colour field missing")?;
+    assert_eq!(colour.value, "green");
     Ok(())
 }
