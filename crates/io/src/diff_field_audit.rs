@@ -3,11 +3,11 @@ use super::project_diff;
 use pcbcraft_doc::{
     Artifact, Binding, BoardText, BomField, ClassPairRule, CompanionRule, Constraint,
     ConstraintKind, ConstraintValue, CustomCheck, Cutout, DrawnWire, EmbeddedFile, FabRules,
-    Fiducial, Field, Graphic, GraphicGroup, Hole, Label, LaserOperation, LaserSection, LibraryLink,
-    MachineOrigin, MachineOutput, MachineProfile, ManufacturerRecord, Net, NetClass, NetPairRule,
-    NetTie, NoConnectFlag, ObjectGroup, OutputJob, PackageContent, PackageDef, PackageRun,
-    Padstack, Parameter, PinRef, PlacedPartLink, Port, Probe, Project, ReferenceImage, RuleArea,
-    RuleRegion, Sheet, SheetInstance, Variant, Wire, WorkArea,
+    Fiducial, Field, Graphic, GraphicGroup, Hole, Label, LaserOperation, LaserSection, LayerShape,
+    LibraryLink, MachineOrigin, MachineOutput, MachineProfile, ManufacturerRecord, Net, NetClass,
+    NetPairRule, NetTie, NoConnectFlag, ObjectGroup, OutputJob, PackageContent, PackageDef,
+    PackageRun, Padstack, Parameter, PinRef, PlacedPartLink, Port, Probe, Project, ReferenceImage,
+    RuleArea, RuleRegion, Sheet, SheetInstance, Variant, Wire, WorkArea,
 };
 use pcbcraft_geom::Point;
 
@@ -711,9 +711,13 @@ pub(crate) fn tweak_compared_board_field(field: &str, base: &Project, project: &
             board.outline_arcs.push(Some(Point::new(1.0, 1.0)));
         }
         "layer_shapes" => {
-            board
-                .layer_shapes
-                .insert("F.Cu".into(), vec![Point::default()]);
+            board.layer_shapes.insert(
+                "F.Cu".into(),
+                LayerShape {
+                    outline: vec![Point::default()],
+                    ..Default::default()
+                },
+            );
         }
         "footprints" => board.footprints[0].rotation += 15.0,
         "tracks" => {
