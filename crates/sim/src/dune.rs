@@ -12,12 +12,9 @@
 //! # Do not
 //! - Do not let an engine type appear in a public signature.
 
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-
 use crate::check::check;
 use crate::net::{Element, Netlist};
-use crate::simulator::{Point, RunStop, SimError, Simulator, Transient};
+use crate::simulator::{CANCEL_CHECK_STEPS, Point, SimError, Simulator, Transient};
 use crate::solve::{Solution, SourceCurrent};
 use crate::source::SourceWave;
 use crate::tran::{MAX_STEPS, plan};
@@ -109,13 +106,12 @@ impl Simulator for Dune {
             session,
             nodes: (0..net.nodes()).map(|n| n.to_string()).collect(),
             sources,
-            step_ps,
+            slice: step * (f64::from(CANCEL_CHECK_STEPS) - SLICE_TRIM),
             end_ps,
             asked_ps: 0,
             points: Vec::new(),
             stored: 0,
             too_long: false,
-            stop: Arc::new(AtomicBool::new(false)),
             cancelled: false,
         }))
     }
@@ -221,6 +217,10 @@ fn engine_wave(wave: &SourceWave, edge: f64) -> (Option<f64>, Option<Wave>) {
     (None, Some(wave))
 }
 
+/// How much shorter than [`CANCEL_CHECK_STEPS`] steps a slice is, in steps. The engine splits its
+/// last step in two when a pause is a whole step away; a pause just short of it costs no step.
+const SLICE_TRIM: f64 = 1e-3;
+
 /// A transient of the dune engine.
 struct Run {
     session: TranSession,
@@ -228,8 +228,8 @@ struct Run {
     nodes: Vec<String>,
     /// Each source's name in the netlist and in the engine.
     sources: Vec<(String, String)>,
-    /// Longest step of the run, in picoseconds.
-    step_ps: u64,
+    /// Seconds run between two questions whether to stop.
+    slice: f64,
     end_ps: u64,
     /// The latest time asked for.
     asked_ps: u64,
@@ -237,7 +237,6 @@ struct Run {
     /// Points accepted over the whole run, taken or not.
     stored: usize,
     too_long: bool,
-    stop: Arc<AtomicBool>,
     cancelled: bool,
 }
 
@@ -247,7 +246,7 @@ impl Transient for Run {
         (self.session.time() / PICO).round() as u64
     }
 
-    fn advance_to_stopping(
+    fn advance_to_unless(
         &mut self,
         ps: u64,
         should_stop: &mut dyn FnMut() -> bool,
@@ -265,40 +264,25 @@ impl Transient for Run {
                 end: self.end_ps,
             });
         }
-        if self.stop_requested(should_stop) {
-            self.cancelled = true;
-            return Err(SimError::Cancelled);
-        }
-        let slack_ps = (self.session.resolution() / PICO).ceil() as u64;
-        while self.time_ps().saturating_add(slack_ps) < ps {
-            if self.stop_requested(should_stop) {
+        let target = ps as f64 * PICO;
+        loop {
+            if should_stop() {
                 self.cancelled = true;
                 return Err(SimError::Cancelled);
             }
-            let at = self.time_ps();
-            let next = ps.min(at.saturating_add(self.step_ps));
-            if next <= at {
+            let next = self.session.time() + self.slice;
+            if next >= target {
                 break;
             }
-            self.advance_segment(next)?;
+            self.advance_slice(next)?;
         }
-        if self.time_ps().saturating_add(slack_ps) < ps {
-            if self.stop_requested(should_stop) {
-                self.cancelled = true;
-                return Err(SimError::Cancelled);
-            }
-            self.advance_segment(ps)?;
-        }
+        self.advance_slice(target)?;
         self.asked_ps = ps;
         Ok(())
     }
 
-    fn request_cancel(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
-    }
-
-    fn run_stop(&self) -> RunStop {
-        RunStop::from_shared(Arc::clone(&self.stop))
+    fn cancel(&mut self) {
+        self.cancelled = true;
     }
 
     fn set_source(&mut self, name: &str, level: f64) -> Result<(), SimError> {
@@ -327,13 +311,9 @@ impl Transient for Run {
 }
 
 impl Run {
-    fn stop_requested(&self, should_stop: &mut dyn FnMut() -> bool) -> bool {
-        self.stop.load(Ordering::Relaxed) || should_stop()
-    }
-
-    /// One slice of `advance_to` up to `ps`.
-    fn advance_segment(&mut self, ps: u64) -> Result<(), SimError> {
-        self.session.advance_to(ps as f64 * PICO).map_err(failed)?;
+    /// Runs the engine to `seconds` and keeps the points it accepted.
+    fn advance_slice(&mut self, seconds: f64) -> Result<(), SimError> {
+        self.session.advance_to(seconds).map_err(failed)?;
         let nets: Vec<&str> = self.nodes.iter().map(String::as_str).collect();
         let rows = self.session.take_points(&nets);
         self.stored = self.stored.saturating_add(rows.len());

@@ -11,29 +11,11 @@
 //! # Dependencies
 //! - docs/adr-0001-simulation.md section 10
 
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-
 use crate::net::Netlist;
 use crate::solve::Solution;
 
-/// Shared stop flag for a transient run.
-///
-/// Clone this before a long `advance_to` so another caller can call [`RunStop::request`]
-/// while the advance runs.
-#[derive(Clone, Debug)]
-pub struct RunStop(Arc<AtomicBool>);
-
-impl RunStop {
-    pub(crate) fn from_shared(stop: Arc<AtomicBool>) -> Self {
-        Self(stop)
-    }
-
-    /// Stops the run at the next step boundary during `advance_to`.
-    pub fn request(&self) {
-        self.0.store(true, Ordering::Relaxed);
-    }
-}
+/// A running advance asks whether to stop at least once in this many of its longest steps.
+pub const CANCEL_CHECK_STEPS: u32 = 16;
 
 /// Why a simulation was refused or failed.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -109,25 +91,25 @@ pub trait Transient {
     ///
     /// # Rules
     /// - Times closer together than a ten thousandth of the step may be one time point.
-    /// - A cancel request is checked between steps no longer than the run step.
     fn advance_to(&mut self, ps: u64) -> Result<(), SimError> {
-        let mut never = || false;
-        self.advance_to_stopping(ps, &mut never)
+        self.advance_to_unless(ps, &mut || false)
     }
 
-    /// Like [`Self::advance_to`], but polls `should_stop` between step slices as well as
-    /// [`Self::run_stop`].
-    fn advance_to_stopping(
+    /// Runs until `ps`, or until `should_stop` answers true.
+    ///
+    /// # Rules
+    /// - `should_stop` is asked before the run moves and then at least every
+    ///   [`CANCEL_CHECK_STEPS`] steps of the longest length.
+    /// - A stopped run answers [`SimError::Cancelled`] now and to every later advance or
+    ///   source change. What it reached stays readable.
+    fn advance_to_unless(
         &mut self,
         ps: u64,
         should_stop: &mut dyn FnMut() -> bool,
     ) -> Result<(), SimError>;
 
-    /// Stops the run at the next step boundary during `advance_to`.
-    fn request_cancel(&mut self);
-
-    /// Clones the stop flag checked during `advance_to`.
-    fn run_stop(&self) -> RunStop;
+    /// Cancels the run between advances, as a true `should_stop` does during one.
+    fn cancel(&mut self);
 
     /// Holds the source called `name` at `level` volts or amps from the time reached.
     fn set_source(&mut self, name: &str, level: f64) -> Result<(), SimError>;
