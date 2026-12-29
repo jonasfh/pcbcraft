@@ -288,16 +288,16 @@ impl Workspace for LayoutWorkspace {
     }
     fn center(&self, app: &mut App, ui: &mut egui::Ui) {
         if app.tab == Tab::Board3d {
-            // The floating cards go first so Tab walks the upper left presets,
-            // the view card, the viewport and then the lower right buttons.
+            // Paint the viewport before the floating cards so Tab matches main's
+            // geometry: docks and viewport, then presets, the view card and fab.
             let ctx = ui.ctx().clone();
             let placed_on = app.view3d.rect;
             let chrome_rect = app.drawing_rect_for_layout_chrome(&ctx);
-            app.layout_view_toggles(&ctx, chrome_rect);
             app.board3d_tab(ui);
             if app.view3d.rect != placed_on {
                 ctx.request_repaint();
             }
+            app.layout_view_toggles(&ctx, chrome_rect);
             app.view3d_viewport_chrome(&ctx, app.view3d.rect);
         } else {
             let ctx = ui.ctx().clone();
