@@ -281,9 +281,9 @@ fn a_generated_footprint_is_not_mirrored_on_the_board() -> T {
         ),
     ];
     for (family, params) in families {
+        let pin_count = params.pin_count;
         let s = place_generated(family, params)?;
-        assert_pins_count_counter_clockwise(&s, params.pin_count)
-            .map_err(|e| format!("{family}: {e}"))?;
+        assert_pins_count_counter_clockwise(&s, pin_count).map_err(|e| format!("{family}: {e}"))?;
     }
     Ok(())
 }
