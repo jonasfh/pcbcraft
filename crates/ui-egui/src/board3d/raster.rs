@@ -1126,13 +1126,17 @@ mod mark_tests {
     fn depth_bands_and_shade_rows_run_at_the_same_time() -> Result<(), String> {
         let cap = 4;
         let depth_wit = Arc::new(ParallelWitness::new());
-        let (mut depth, mut ids, mut flags) = (vec![0.0f32; 64], vec![0u32; 64], vec![0u8; 64]);
+        // Enough rows that a four-thread pool spreads depth bands; 8 rows can finish on one worker.
+        let (sw, sh) = (8usize, 64usize);
+        let pixels = sw * sh;
+        let (mut depth, mut ids, mut flags) =
+            (vec![0.0f32; pixels], vec![0u32; pixels], vec![0u8; pixels]);
         let on_band = {
             let depth_wit = Arc::clone(&depth_wit);
             move || depth_wit.record(cap)
         };
         pool(cap)?.install(|| {
-            draw_depth_parallel(&[], 8, cap, &mut depth, &mut ids, &mut flags, &on_band);
+            draw_depth_parallel(&[], sw, cap, &mut depth, &mut ids, &mut flags, &on_band);
         });
         assert!(
             !depth_wit.wrong_pool.load(Ordering::Relaxed),
