@@ -19,7 +19,7 @@ mod tests {
     const FONT_WARMUP_ID: &str = "swatch-shot-fonts-installed";
 
     fn render_swatch_page(dark: bool) -> Result<RgbaImage, String> {
-        let renderer = super::record_renderer_from_fresh_state()?;
+        let renderer = super::super::record_renderer_from_fresh_state()?;
         let mut state = GalleryState::new(dark);
         state.page = Page::Swatches;
         let tokens = state.tokens;
