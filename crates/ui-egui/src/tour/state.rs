@@ -173,6 +173,7 @@ pub struct Controller {
 
 impl Controller {
     /// Shell controller with unprompted tour offers enabled.
+    #[cfg(test)]
     pub fn new(catalog: Vec<TourMeta>) -> Self {
         Self::for_shell(catalog, false)
     }
@@ -189,6 +190,7 @@ impl Controller {
 
     /// Allow or stop offers the controller makes on its own. Capture mode and the
     /// test harness turn this off so a first-launch card does not cover the canvas.
+    #[cfg(test)]
     pub(crate) fn set_unprompted_offers(&mut self, on: bool) {
         self.unprompted_offers = on;
     }

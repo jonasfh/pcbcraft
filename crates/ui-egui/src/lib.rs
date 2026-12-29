@@ -2672,11 +2672,11 @@ impl App {
                 }
                 #[cfg(test)]
                 catalog.extend(tour::state::e2e_fixture_catalog());
-                let mut controller =
-                    tour::Controller::for_shell(catalog, suppress_unprompted_tours);
                 #[cfg(test)]
-                controller.set_unprompted_offers(false);
-                controller
+                let tour_capturing = true;
+                #[cfg(not(test))]
+                let tour_capturing = suppress_unprompted_tours;
+                tour::Controller::for_shell(catalog, tour_capturing)
             },
             #[cfg(test)]
             icon_rects: BTreeMap::new(),
