@@ -43392,7 +43392,8 @@ mod tests {
         Ok(())
     }
 
-    fn project_where_fab_drawing_pdf_refuses(project: &mut Project) -> Result<(), Error> {
+    fn project_where_fab_drawing_pdf_refuses(session: &mut Session) -> Result<(), Error> {
+        let project = &mut session.project;
         project.board.layer_records.clear();
         for i in 0u32..32 {
             project.board.layer_records.push(LayerRecord {
@@ -43433,6 +43434,7 @@ mod tests {
                 "test setup should refuse fabrication drawing pdf".into(),
             ));
         }
+        session.next_id = next_id;
         Ok(())
     }
 
@@ -43475,7 +43477,7 @@ mod tests {
     #[test]
     fn one_failing_kind_does_not_stop_the_other_files() -> Result<(), Error> {
         let mut s = Session::sample()?;
-        project_where_fab_drawing_pdf_refuses(&mut s.project)?;
+        project_where_fab_drawing_pdf_refuses(&mut s)?;
         s.execute(
             "output_job.add",
             json!({"name":"look","kinds":["pdf","svg","raster"]}),
@@ -43540,7 +43542,7 @@ mod tests {
     #[test]
     fn output_job_run_lists_every_failure_when_nothing_is_written() -> Result<(), Error> {
         let mut s = Session::sample()?;
-        project_where_fab_drawing_pdf_refuses(&mut s.project)?;
+        project_where_fab_drawing_pdf_refuses(&mut s)?;
         s.execute(
             "output_job.add",
             json!({"name":"look","kinds":["pdf","placement"]}),
