@@ -41,6 +41,15 @@ use crate::ui_kit::checkbox::checkbox;
 use crate::ui_kit::table::{self, Column};
 use pcbcraft_doc::TEMPLATES;
 
+/// One-line note on Library > Sources in the browser build; empty on desktop.
+pub(crate) fn sources_section_text(browser: bool) -> String {
+    if browser {
+        t!("libws.sources.browser_note")
+    } else {
+        String::new()
+    }
+}
+
 /// The prefix of the name a switched off linked folder keeps in `library_sources_off`.
 pub(crate) const FOLDER_PREFIX: &str = "folder:";
 /// The prefix of the name a switched off distributor keeps in `library_sources_off`.
@@ -485,8 +494,9 @@ impl App {
         ui: &mut egui::Ui,
         surface: LibrarySourcesSurface,
     ) {
-        let hide_add = surface == LibrarySourcesSurface::Preferences
-            && (self.browser || self.host.takes_bytes());
+        let hide_add = (surface == LibrarySourcesSurface::Page && self.browser)
+            || (surface == LibrarySourcesSurface::Preferences
+                && (self.browser || self.host.takes_bytes()));
         if !hide_add
             && primary_button(
                 ui,
@@ -524,6 +534,11 @@ impl App {
         self.library_sources_poll(ui.ctx());
         ui.label(fonts::display(t!("libws.sources.page_title")).color(t.text));
         ui.label(fonts::text(fonts::Role::Body, t!("libws.sources.page_caption")).color(t.muted));
+        let browser_note = sources_section_text(self.browser);
+        if !browser_note.is_empty() {
+            ui.add_space(theme::SPACE[1]);
+            ui.label(fonts::caption(&browser_note).color(t.muted));
+        }
         ui.add_space(theme::SPACE[2]);
         self.library_sources_ui(ui, LibrarySourcesSurface::Page);
     }
@@ -720,7 +735,7 @@ impl App {
             self.library_source_parts(ui, &row);
             ui.add_space(theme::SPACE[3]);
         }
-        if !in_preferences && self.has_reachable_distributor() {
+        if !in_preferences && !self.browser && self.has_reachable_distributor() {
             if self.libws.sources_scroll == Some(Section::Keys) {
                 self.libws.sources_scroll = None;
                 ui.scroll_to_cursor(Some(egui::Align::TOP));
@@ -738,55 +753,60 @@ impl App {
                 },
             );
         }
-        for source in self.unreachable_distributors() {
-            ui.add_space(theme::SPACE[2]);
+        if !self.browser {
+            for source in self.unreachable_distributors() {
+                ui.add_space(theme::SPACE[2]);
+                card(
+                    ui,
+                    source,
+                    None,
+                    |_| {},
+                    |ui| {
+                        ui.label(
+                            fonts::text(
+                                fonts::Role::Body,
+                                t!("libws.sources.web_unreachable", source = source),
+                            )
+                            .color(t.muted),
+                        );
+                    },
+                );
+            }
+        }
+        let prefs_readonly = in_preferences && (self.browser || self.host.takes_bytes());
+        let browser_page = !in_preferences && self.browser;
+        if prefs_readonly {
+            ui.label(fonts::caption(t!("prefs.libraries.read_only_add")).color(t.muted));
+        } else if !browser_page {
+            self.library_sources_add_card(ui);
+        }
+        if !self.browser {
+            ui.add_space(theme::SPACE[3]);
             card(
                 ui,
-                source,
+                &t!("libws.sources.fetch.title"),
                 None,
                 |_| {},
                 |ui| {
-                    ui.label(
-                        fonts::text(
-                            fonts::Role::Body,
-                            t!("libws.sources.web_unreachable", source = source),
-                        )
-                        .color(t.muted),
+                    let name = t!("libws.sources.fetch3d");
+                    form_row(
+                        ui,
+                        FormWidth::Page,
+                        &name,
+                        Some(&t!("libws.sources.fetch3d.hint")),
+                        None,
+                        |ui| {
+                            crate::ui_kit::checkbox::checkbox(
+                                ui,
+                                &mut self.preferences.fetch_open_library_3d,
+                                &name,
+                                &t!("libws.sources.fetch3d.tip"),
+                            );
+                        },
                     );
                 },
             );
         }
-        let prefs_readonly = in_preferences && (self.browser || self.host.takes_bytes());
-        if prefs_readonly {
-            ui.label(fonts::caption(t!("prefs.libraries.read_only_add")).color(t.muted));
-        } else {
-            self.library_sources_add_card(ui);
-        }
-        ui.add_space(theme::SPACE[3]);
-        card(
-            ui,
-            &t!("libws.sources.fetch.title"),
-            None,
-            |_| {},
-            |ui| {
-                let name = t!("libws.sources.fetch3d");
-                form_row(
-                    ui,
-                    FormWidth::Page,
-                    &name,
-                    Some(&t!("libws.sources.fetch3d.hint")),
-                    None,
-                    |ui| {
-                        crate::ui_kit::checkbox::checkbox(
-                            ui,
-                            &mut self.preferences.fetch_open_library_3d,
-                            &name,
-                            &t!("libws.sources.fetch3d.tip"),
-                        );
-                    },
-                );
-            },
-        );
         ui.add_space(theme::SPACE[1]);
         ui.label(fonts::caption(t!("libws.sources.note")).color(t.muted));
         if let Some((key, on)) = toggle {
