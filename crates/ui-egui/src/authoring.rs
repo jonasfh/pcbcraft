@@ -113,6 +113,7 @@ pub(super) struct Editor {
     poly_points: Vec<Point>,
     arc_points: Vec<Point>,
     drag_anchor: Option<(LibraryPick, Point)>,
+    drag_origin: Option<Point>,
     /// Path for symbol export: one library file holding every chosen symbol.
     export_symbol_path: String,
     /// Folder that receives one footprint library file per chosen footprint.
@@ -149,6 +150,7 @@ impl Default for Editor {
             poly_points: Vec::new(),
             arc_points: Vec::new(),
             drag_anchor: None,
+            drag_origin: None,
         }
     }
 }
@@ -1253,6 +1255,7 @@ impl App {
                 && matches!(pick, LibraryPick::Pin(_) | LibraryPick::Pad(_))
                 && let Some(anchor) = Self::library_pick_position(draft, pick)
             {
+                self.library.editor.drag_origin = Some(anchor);
                 self.library.editor.drag_anchor =
                     Some((pick, Point::new(anchor.x - pos.x, anchor.y - pos.y)));
             }
@@ -1266,6 +1269,17 @@ impl App {
         }
         if response.drag_stopped_by(egui::PointerButton::Primary) {
             self.library.editor.drag_anchor = None;
+            self.library.editor.drag_origin = None;
+        }
+        if ui.input(|i| i.key_pressed(egui::Key::Escape))
+            && let (Some((pick, _)), Some(origin)) = (
+                self.library.editor.drag_anchor,
+                self.library.editor.drag_origin,
+            )
+        {
+            Self::library_move_pick(draft, pick, origin);
+            self.library.editor.drag_anchor = None;
+            self.library.editor.drag_origin = None;
         }
         if response.clicked()
             && let Some(pos) = cursor

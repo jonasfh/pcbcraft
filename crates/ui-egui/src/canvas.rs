@@ -1447,11 +1447,7 @@ impl App {
             self.cutout_ui.clear();
         }
         if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-            if self.edit.press.is_some() {
-                self.press_cancel();
-            } else if self.route_drag.active() {
-                self.cancel_keyboard_route();
-            }
+            self.cancel_canvas_pointer_drag();
         }
         if response.clicked() {
             self.canvas_menu = None;

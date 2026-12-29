@@ -12,13 +12,16 @@ fn session_undo_unchanged(app: &App, revision: u64, undoable: bool) -> Result<()
     Ok(())
 }
 
-/// Press at `from`, move halfway toward `to`, and press Escape before release.
+/// Press at `from`, move partway toward `to`, Escape, then release so a buggy
+/// cancel cannot pass without clearing drag state before commit.
 fn drag_then_escape(ctx: &egui::Context, app: &mut App, from: Pos2, to: Pos2) {
     hover(ctx, app, from, Modifiers::NONE);
     press(ctx, app, from, true, Modifiers::NONE);
     let mid = from + (to - from) * 0.5;
     hover(ctx, app, mid, Modifiers::NONE);
     key(ctx, app, egui::Key::Escape);
+    frame(ctx, app, vec![], Modifiers::NONE);
+    press(ctx, app, mid, false, Modifiers::NONE);
     frame(ctx, app, vec![], Modifiers::NONE);
 }
 
@@ -72,6 +75,55 @@ fn escape_during_a_drag_leaves_the_design_and_the_history_unchanged() -> Result<
         "Escape during a route drag must not add copper"
     );
     assert!(!app.route_drag.active(), "the route drag state is cleared");
+    session_undo_unchanged(&app, revision, undoable)?;
+
+    let net = app
+        .project
+        .footprint(id)
+        .and_then(|f| f.pads.first())
+        .and_then(|p| p.net)
+        .ok_or("footprint 10 pad 1 should carry a net")?;
+    app.run(
+        "track.add",
+        json!({
+            "net": net,
+            "start": {"x": pad.x, "y": pad.y},
+            "end": {"x": pad.x + 5.0, "y": pad.y},
+            "width": 0.25
+        }),
+    );
+    let track_id = app
+        .project
+        .board
+        .tracks
+        .last()
+        .ok_or("a track was added")?
+        .id;
+    let end_before = app.project.board.tracks.last().ok_or("track end")?.end;
+    app.tool = Tool::Select;
+    app.select(Some(track_id));
+    let (revision, undoable) = {
+        let s = app.session.lock().map_err(|_| "session is busy")?;
+        (s.revision, s.can_undo())
+    };
+    let from = screen_of(&app, end_before);
+    let to = from + vec2(40.0, -50.0);
+    drag_then_escape(&ctx, &mut app, from, to);
+    let track = app
+        .project
+        .board
+        .tracks
+        .iter()
+        .find(|t| t.id == track_id)
+        .ok_or("the track should remain")?;
+    assert_eq!(
+        track.end, end_before,
+        "Escape during a track end drag must not move the end"
+    );
+    assert!(
+        !app.route_drag.active(),
+        "the track end drag state is cleared"
+    );
     session_undo_unchanged(&app, revision, undoable)?;
     Ok(())
 }

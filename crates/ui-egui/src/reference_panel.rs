@@ -177,8 +177,13 @@ impl App {
                     commit |= resp.drag_stopped() || resp.lost_focus();
                 }
             });
-            form.edits.insert(r.id, edit);
-            if commit {
+            if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                edit = [r.opacity, r.scale, r.x, r.y];
+                form.edits.remove(&r.id);
+            } else {
+                form.edits.insert(r.id, edit);
+            }
+            if commit && form.edits.contains_key(&r.id) {
                 form.edits.remove(&r.id);
                 self.run(
                     "reference_image.set",

@@ -236,6 +236,12 @@ fn commit_field(
     if response.changed() {
         ui.data_mut(|d| d.insert_temp(key, v));
     }
+    if ui.input(|i| i.key_pressed(egui::Key::Escape))
+        && ui.data(|d| d.get_temp::<f64>(key)).is_some()
+    {
+        ui.data_mut(|d| d.remove_temp::<f64>(key));
+        return None;
+    }
     if (response.drag_stopped() || response.lost_focus())
         && ui.data(|d| d.get_temp::<f64>(key)).is_some()
     {
@@ -277,6 +283,12 @@ fn commit_decoupling_limit(
     name_field(&response, name);
     if response.changed() {
         ui.data_mut(|d| d.insert_temp(key, v));
+    }
+    if ui.input(|i| i.key_pressed(egui::Key::Escape))
+        && ui.data(|d| d.get_temp::<f64>(key)).is_some()
+    {
+        ui.data_mut(|d| d.remove_temp::<f64>(key));
+        return None;
     }
     if (response.drag_stopped() || response.lost_focus())
         && ui.data(|d| d.get_temp::<f64>(key)).is_some()

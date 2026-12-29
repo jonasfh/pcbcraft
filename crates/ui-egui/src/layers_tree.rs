@@ -4694,7 +4694,15 @@ impl crate::App {
             .add(crate::targets::text_field(&mut material).desired_width(f32::INFINITY))
             .on_hover_text(t!("tree.stack.material.tip"))
             .named(&t!("tree.stack.material"));
-        let commit = t_resp.drag_stopped() || t_resp.lost_focus() || m_resp.lost_focus();
+        let escape = ui.input(|i| i.key_pressed(egui::Key::Escape));
+        if escape {
+            ui.data_mut(|d| {
+                d.remove::<f64>(key.with("t"));
+                d.remove::<String>(key.with("m"));
+            });
+        }
+        let commit =
+            !escape && (t_resp.drag_stopped() || t_resp.lost_focus() || m_resp.lost_focus());
         if commit {
             ui.data_mut(|d| {
                 d.remove::<f64>(key.with("t"));
