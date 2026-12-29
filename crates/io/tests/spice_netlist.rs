@@ -1,6 +1,6 @@
 //! The netlist file with capacitors and waveforms, built in SIM-0-14.
 
-use pcbcraft_io::{spice_number, write_spice_netlist, TranCard};
+use pcbcraft_io::{TranCard, spice_number, write_spice_netlist};
 use pcbcraft_sim::{Element, Netlist, SourceWave};
 
 fn rc(farads: f64) -> Result<(Netlist, Vec<String>), String> {

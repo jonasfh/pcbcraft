@@ -15,7 +15,7 @@
 //!
 //! # Do not
 //! - Do not run an external program.
-use pcbcraft_sim::{Element, Netlist, Pulse, Pwl, Sine, SourceWave};
+use pcbcraft_sim::{Element, Netlist, Pulse, Sine, SourceWave};
 
 /// Seconds after a step time where the next level starts in written `PWL`.
 const STEP_EDGE_S: f64 = 1e-12;
