@@ -65,11 +65,11 @@ pub(super) fn commands() -> Vec<CommandSpec> {
             input_schema: json!({
                 "type":"object",
                 "properties":{
-                    "object": object_schema(),
                     "field": field_schema(),
-                    "value":{"type":"string","maxLength": MAX_ASSUMPTION_VALUE},
+                    "object": object_schema(),
+                    "page":{"type":"integer","minimum":1},
                     "source":{"type":"string","maxLength": MAX_ASSUMPTION_SOURCE},
-                    "page":{"type":"integer","minimum":1}
+                    "value":{"type":"string","maxLength": MAX_ASSUMPTION_VALUE}
                 },
                 "required":["object","field","value","source"],
                 "additionalProperties":false
@@ -81,9 +81,9 @@ pub(super) fn commands() -> Vec<CommandSpec> {
             input_schema: json!({
                 "type":"object",
                 "properties":{
-                    "object": object_schema(),
                     "field": field_schema(),
-                    "note":{"type":"string","maxLength": MAX_ASSUMPTION_NOTE}
+                    "note":{"type":"string","maxLength": MAX_ASSUMPTION_NOTE},
+                    "object": object_schema()
                 },
                 "required":["object","field"],
                 "additionalProperties":false
@@ -95,8 +95,8 @@ pub(super) fn commands() -> Vec<CommandSpec> {
             input_schema: json!({
                 "type":"object",
                 "properties":{
-                    "object": object_schema(),
-                    "field": field_schema()
+                    "field": field_schema(),
+                    "object": object_schema()
                 },
                 "required":["object","field"],
                 "additionalProperties":false
