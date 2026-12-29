@@ -62,7 +62,8 @@ fn a_newcomer_enters_regulator_values_and_sees_the_warning_clear() -> Result<(),
             .visible(SeverityFilter::All)
             .any(|r| r.code == "regulator_overheat")
     }) {
-        app.findings()
+        let findings = app.findings();
+        findings
             .visible(SeverityFilter::All)
             .find(|r| r.code == "regulator_overheat")
     } else {
