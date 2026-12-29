@@ -101,6 +101,7 @@ fn control_kind(role: egui::accesskit::Role) -> Option<String> {
         | R::Group
         | R::Dialog
         | R::Tooltip => None,
+        R::TreeItem => Some("button".to_owned()),
         other => Some(format!("{other:?}").to_lowercase()),
     }
 }

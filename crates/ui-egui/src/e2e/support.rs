@@ -714,9 +714,15 @@ pub(crate) fn interactive_rects(ctx: &egui::Context, app: &mut App) -> Vec<(Stri
                     | Role::MenuItem
                     | Role::Switch
                     | Role::ColorWell
+                    | Role::TreeItem
             );
             if let (true, Some(b)) = (pressable, node.bounds()) {
-                let name = format!("{:?} {}", node.role(), node.label().unwrap_or(""));
+                // A tree row is pressed like a button, and the stories name it as one.
+                let role = match node.role() {
+                    Role::TreeItem => Role::Button,
+                    other => other,
+                };
+                let name = format!("{role:?} {}", node.label().unwrap_or(""));
                 out.push((
                     name.trim().to_string(),
                     Rect::from_min_max(

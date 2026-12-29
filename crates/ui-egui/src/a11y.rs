@@ -32,6 +32,40 @@ pub(crate) fn name_control(response: &Response, name: &str, selected: Option<boo
     });
 }
 
+/// Name a row of the Layers tree for assistive technology.
+///
+/// # Rules
+/// - The node is a tree item with level and, when the row expands, expanded state.
+/// - `selected` is the keyboard or pointer highlight on the row.
+///
+/// # Dependencies
+/// - `crates/ui-egui/src/layers_tree.rs` calls this on every painted row.
+///
+/// # Do not
+/// - Use on toolbar buttons; those use [`name_control`].
+pub(crate) fn name_tree_row(
+    response: &Response,
+    name: &str,
+    selected: bool,
+    level: u8,
+    expanded: Option<bool>,
+) {
+    let enabled = response.enabled();
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, enabled, selected, name)
+    });
+    response.ctx.accesskit_node_builder(response.id, |node| {
+        use egui::accesskit::Role;
+        node.set_role(Role::TreeItem);
+        node.set_label(name);
+        node.set_level(usize::from(level));
+        node.set_selected(selected);
+        if let Some(on) = expanded {
+            node.set_expanded(on);
+        }
+    });
+}
+
 /// Give a combo box the name a screen reader announces, built on the same
 /// AccessKit label as [`Named::named`].
 ///
@@ -57,8 +91,8 @@ pub(crate) fn name_combo(response: &Response, name: &str) {
 /// - Does nothing while no screen reader is attached.
 ///
 /// # Dependencies
-/// - `crates/text/strings/en.json` supplies English strings for accessible
-///   field names.
+/// - `crates/text/strings/en.json` holds the English screen reader names passed
+///   through the `t!` macro.
 /// - `crates/ui-egui/src/e2e/shell.rs` gate counts controls left without a name.
 ///
 /// # Do not
@@ -162,6 +196,7 @@ pub(crate) mod audit {
                 | Role::Tab
                 | Role::MenuItem
                 | Role::Link
+                | Role::TreeItem
         )
     }
 
