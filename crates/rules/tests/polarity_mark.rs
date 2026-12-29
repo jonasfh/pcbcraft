@@ -38,8 +38,8 @@ fn smd_pad(number: &str, x: f64, y: f64) -> FootprintPad {
     }
 }
 
-/// Fixture board: one diode D1 at (25, 25) with the given library footprint.
-fn fixture_board(def: FootprintDefinition) -> Result<Project, String> {
+/// Fixture board: one part at (25, 25) with the given kind and library footprint.
+fn fixture_board(kind: &str, reference: &str, def: FootprintDefinition) -> Result<Project, String> {
     let mut p = Project::default();
     p.nets.push(Net {
         id: 1,
@@ -48,8 +48,8 @@ fn fixture_board(def: FootprintDefinition) -> Result<Project, String> {
     });
     let at = Point::new(25.0, 25.0);
     let mut component =
-        component_template("diode", 2, "D1".into(), at).ok_or("component template")?;
-    component.kind = "diode".into();
+        component_template(kind, 2, reference.into(), at).ok_or("component template")?;
+    component.kind = kind.into();
     for pin in &mut component.pins {
         pin.net = Some(1);
     }
@@ -100,6 +100,24 @@ fn fab_outline() -> Graphic {
     }
 }
 
+fn symmetrical_silk_outline() -> Vec<Graphic> {
+    let w = 0.12;
+    [
+        (Point::new(-1.0, -0.6), Point::new(1.0, -0.6)),
+        (Point::new(1.0, -0.6), Point::new(1.0, 0.6)),
+        (Point::new(1.0, 0.6), Point::new(-1.0, 0.6)),
+        (Point::new(-1.0, 0.6), Point::new(-1.0, -0.6)),
+    ]
+    .into_iter()
+    .map(|(start, end)| Graphic::Line {
+        start,
+        end,
+        width: w,
+        layer: SILK.into(),
+    })
+    .collect()
+}
+
 fn polarity_codes(p: &Project) -> Vec<&'static str> {
     drc(p)
         .into_iter()
@@ -121,9 +139,86 @@ fn a_polarised_part_with_no_mark_is_reported() -> T {
         graphics: vec![fab_outline()],
         ..Default::default()
     };
-    let p = fixture_board(def)?;
+    let p = fixture_board("diode", "D1", def)?;
     let codes = polarity_codes(&p);
     assert_eq!(codes, vec!["polarity_mark_missing"], "{codes:?}");
+    Ok(())
+}
+
+#[test]
+fn a_diode_with_only_a_symmetrical_silk_outline_is_reported() -> T {
+    let def = FootprintDefinition {
+        name: "D".into(),
+        pads: vec![smd_pad("1", -0.8, 0.0), smd_pad("2", 0.8, 0.0)],
+        graphics: {
+            let mut g = vec![fab_outline()];
+            g.extend(symmetrical_silk_outline());
+            g
+        },
+        ..Default::default()
+    };
+    let p = fixture_board("diode", "D1", def)?;
+    assert_eq!(
+        polarity_codes(&p),
+        vec!["polarity_mark_missing"],
+        "{:?}",
+        polarity_codes(&p)
+    );
+    Ok(())
+}
+
+#[test]
+fn an_unpolarised_two_pin_connector_is_not_reported() -> T {
+    let def = FootprintDefinition {
+        name: "J".into(),
+        pads: vec![smd_pad("1", -0.8, 0.0), smd_pad("2", 0.8, 0.0)],
+        graphics: vec![fab_outline()],
+        ..Default::default()
+    };
+    let p = fixture_board("connector", "J1", def)?;
+    assert!(polarity_codes(&p).is_empty(), "{:?}", polarity_codes(&p));
+    Ok(())
+}
+
+#[test]
+fn an_unmarked_polarised_capacitor_is_reported() -> T {
+    let def = FootprintDefinition {
+        name: "C".into(),
+        pads: vec![smd_pad("1", -0.8, 0.0), smd_pad("2", 0.8, 0.0)],
+        graphics: vec![fab_outline()],
+        ..Default::default()
+    };
+    let p = fixture_board("capacitor", "C1", def)?;
+    assert_eq!(
+        polarity_codes(&p),
+        vec!["polarity_mark_missing"],
+        "{:?}",
+        polarity_codes(&p)
+    );
+    Ok(())
+}
+
+#[test]
+fn a_visible_mark_beside_an_outline_segment_on_a_pad_is_not_hidden() -> T {
+    let def = FootprintDefinition {
+        name: "D".into(),
+        pads: vec![smd_pad("1", -0.8, 0.0), smd_pad("2", 0.8, 0.0)],
+        graphics: {
+            let mut g = vec![fab_outline()];
+            g.extend(symmetrical_silk_outline());
+            g.push(Graphic::Circle {
+                center: Point::new(-1.1, 0.0),
+                radius: 0.15,
+                width: 0.12,
+                fill: "none".into(),
+                layer: SILK.into(),
+            });
+            g
+        },
+        ..Default::default()
+    };
+    let p = fixture_board("diode", "D1", def)?;
+    assert!(polarity_codes(&p).is_empty(), "{:?}", polarity_codes(&p));
     Ok(())
 }
 
@@ -144,7 +239,7 @@ fn a_mark_hidden_under_a_pad_is_reported() -> T {
         ],
         ..Default::default()
     };
-    let p = fixture_board(def)?;
+    let p = fixture_board("diode", "D1", def)?;
     assert!(
         polarity_codes(&p).contains(&"polarity_mark_under_pad"),
         "{:?}",
@@ -169,7 +264,7 @@ fn a_mark_hidden_under_the_body_is_reported() -> T {
         ],
         ..Default::default()
     };
-    let p = fixture_board(def)?;
+    let p = fixture_board("diode", "D1", def)?;
     assert!(
         polarity_codes(&p).contains(&"polarity_mark_under_body"),
         "{:?}",
@@ -196,7 +291,7 @@ fn a_visible_polarity_mark_passes_the_check() -> T {
         graphics: vec![fab_outline()],
         ..Default::default()
     };
-    let p = fixture_board(def)?;
+    let p = fixture_board("diode", "D1", def)?;
     assert!(polarity_codes(&p).is_empty(), "{:?}", polarity_codes(&p));
     Ok(())
 }

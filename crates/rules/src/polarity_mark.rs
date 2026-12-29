@@ -5,7 +5,8 @@
 //! - Pin 1 dots, cathode bars, positive silk and chamfered pads count as marks.
 //! - Chamfered pads are visible marks; only silk geometry is checked for cover.
 //! - Silk marks hidden under a pad opening or under the fabrication body report.
-//! - Resistors, inductors and unpolarised capacitors are skipped.
+//! - Resistors, inductors, connectors and other non-polarised kinds are skipped.
+//! - Capacitors are checked for a visible positive mark regardless of pin names.
 //!
 //! # Dependencies
 //! - crates/doc/src/lib.rs (`Component`, `Footprint`, `Pad`, `Project`)
@@ -18,6 +19,7 @@ use pcbcraft_library::{FootprintDefinition, Graphic};
 const SILK_LAYER: &str = "F.SilkS";
 const FAB_LAYER: &str = "F.Fab";
 const BODY_INSET_MM: f64 = 0.05;
+const SEG_EPS: f64 = 1e-9;
 
 #[derive(Clone, Copy)]
 enum SilkCheck {
@@ -38,18 +40,11 @@ fn to_world(f: &Footprint, p: Point) -> Point {
     f.place(local)
 }
 
-fn needs_polarity_mark(kind: &str, has_library: bool, pin_names: &[String]) -> bool {
-    match kind {
-        "resistor" | "inductor" | "fuse" | "test_point" => false,
-        "capacitor" => pin_names.iter().any(|n| {
-            let t = n.trim();
-            t == "+"
-                || t == "-"
-                || t.eq_ignore_ascii_case("cathode")
-                || t.eq_ignore_ascii_case("anode")
-        }),
-        _ => has_library,
-    }
+fn needs_polarity_mark(kind: &str) -> bool {
+    matches!(
+        kind,
+        "capacitor" | "diode" | "led" | "transistor" | "mosfet"
+    )
 }
 
 fn pin1_mark_present(def: &FootprintDefinition) -> bool {
@@ -113,45 +108,97 @@ fn silk_lines(def: &FootprintDefinition) -> Vec<(Point, Point)> {
         .collect()
 }
 
-fn segments_cross_near(a: (Point, Point), b: (Point, Point), tol: f64) -> bool {
-    let mid = |s: (Point, Point)| Point::new((s.0.x + s.1.x) / 2.0, (s.0.y + s.1.y) / 2.0);
-    let ma = mid(a);
-    let mb = mid(b);
-    if ma.distance(mb) > tol * 4.0 {
-        return false;
+fn silk_bbox(lines: &[(Point, Point)]) -> Option<(Point, Point)> {
+    if lines.is_empty() {
+        return None;
     }
-    let ax = (a.1.x - a.0.x).abs();
-    let ay = (a.1.y - a.0.y).abs();
-    let bx = (b.1.x - b.0.x).abs();
-    let by = (b.1.y - b.0.y).abs();
-    (ax > ay && bx < by) || (ay > ax && by < bx)
+    let mut min = lines[0].0;
+    let mut max = lines[0].0;
+    for (a, b) in lines {
+        for p in [*a, *b] {
+            min = Point::new(min.x.min(p.x), min.y.min(p.y));
+            max = Point::new(max.x.max(p.x), max.y.max(p.y));
+        }
+    }
+    Some((min, max))
 }
 
-fn plus_mark_present(def: &FootprintDefinition) -> bool {
+fn is_vertical_bar(a: Point, b: Point) -> bool {
+    let dx = (b.x - a.x).abs();
+    let dy = (b.y - a.y).abs();
+    dy >= 0.3 && dx < dy * 0.15
+}
+
+fn is_package_outline_vertical_edge(a: Point, b: Point, bbox_min: Point, bbox_max: Point) -> bool {
+    if !is_vertical_bar(a, b) {
+        return false;
+    }
+    let dy = (b.y - a.y).abs();
+    let height = bbox_max.y - bbox_min.y;
+    if height < 0.3 || dy < height * 0.85 {
+        return false;
+    }
+    let x = (a.x + b.x) / 2.0;
+    (x - bbox_min.x).abs() <= 0.08 || (x - bbox_max.x).abs() <= 0.08
+}
+
+fn cathode_bar_segments(def: &FootprintDefinition) -> Vec<(Point, Point)> {
+    let lines = silk_lines(def);
+    let Some((bbox_min, bbox_max)) = silk_bbox(&lines) else {
+        return vec![];
+    };
+    lines
+        .into_iter()
+        .filter(|(a, b)| {
+            is_vertical_bar(*a, *b) && !is_package_outline_vertical_edge(*a, *b, bbox_min, bbox_max)
+        })
+        .collect()
+}
+
+fn segments_form_plus_sign(a: (Point, Point), b: (Point, Point)) -> bool {
+    let (a0, a1) = a;
+    let (b0, b1) = b;
+    let dxa = a1.x - a0.x;
+    let dya = a1.y - a0.y;
+    let dxb = b1.x - b0.x;
+    let dyb = b1.y - b0.y;
+    let ax = dxa.abs();
+    let ay = dya.abs();
+    let bx = dxb.abs();
+    let by = dyb.abs();
+    if !((ax > ay && bx < by) || (ay > ax && by < bx)) {
+        return false;
+    }
+    let denom = dxa * dyb - dya * dxb;
+    if denom.abs() < SEG_EPS {
+        return false;
+    }
+    let t = ((b0.x - a0.x) * dyb - (b0.y - a0.y) * dxb) / denom;
+    let u = ((b0.x - a0.x) * dya - (b0.y - a0.y) * dxa) / denom;
+    const MIN_IN: f64 = 0.12;
+    const MAX_IN: f64 = 0.88;
+    (MIN_IN..=MAX_IN).contains(&t) && (MIN_IN..=MAX_IN).contains(&u)
+}
+
+fn plus_mark_segments(def: &FootprintDefinition) -> Vec<(Point, Point)> {
     let lines = silk_lines(def);
     for i in 0..lines.len() {
         for j in (i + 1)..lines.len() {
-            if segments_cross_near(lines[i], lines[j], 0.2) {
-                return true;
+            if segments_form_plus_sign(lines[i], lines[j]) {
+                return vec![lines[i], lines[j]];
             }
         }
     }
-    false
-}
-
-fn cathode_bar_present(def: &FootprintDefinition) -> bool {
-    silk_lines(def).iter().any(|(a, b)| {
-        let dx = (b.x - a.x).abs();
-        let dy = (b.y - a.y).abs();
-        dy >= 0.3 && dx < dy * 0.15
-    })
+    vec![]
 }
 
 fn has_polarity_mark(def: &FootprintDefinition) -> bool {
     if def.pads.iter().any(|p| p.chamfer.is_some()) {
         return true;
     }
-    pin1_mark_present(def) || plus_mark_present(def) || cathode_bar_present(def)
+    pin1_mark_present(def)
+        || !plus_mark_segments(def).is_empty()
+        || !cathode_bar_segments(def).is_empty()
 }
 
 fn fab_inner(def: &FootprintDefinition) -> Option<(Point, Point)> {
@@ -178,28 +225,30 @@ fn point_in_rect(p: Point, min: Point, max: Point) -> bool {
 }
 
 fn silk_checks(def: &FootprintDefinition) -> Vec<SilkCheck> {
-    let check_lines = plus_mark_present(def) || cathode_bar_present(def);
-    let check_dots = pin1_mark_present(def) && def.pads.iter().all(|p| p.chamfer.is_none());
-    if !check_lines && !check_dots {
-        return vec![];
-    }
-    def.graphics
-        .iter()
-        .filter_map(|graphic| match graphic {
-            Graphic::Circle {
+    let mut checks = vec![];
+    if pin1_mark_present(def) && def.pads.iter().all(|p| p.chamfer.is_none()) {
+        for graphic in &def.graphics {
+            let Graphic::Circle {
                 center,
                 radius,
                 layer,
                 ..
-            } if check_dots && is_silk_layer(layer) && *radius > 0.05 && *radius < 2.0 => {
-                Some(SilkCheck::Center(*center))
+            } = graphic
+            else {
+                continue;
+            };
+            if is_silk_layer(layer) && *radius > 0.05 && *radius < 2.0 {
+                checks.push(SilkCheck::Center(*center));
             }
-            Graphic::Line {
-                start, end, layer, ..
-            } if check_lines && is_silk_layer(layer) => Some(SilkCheck::Segment(*start, *end)),
-            _ => None,
-        })
-        .collect()
+        }
+    }
+    for (a, b) in cathode_bar_segments(def)
+        .into_iter()
+        .chain(plus_mark_segments(def))
+    {
+        checks.push(SilkCheck::Segment(a, b));
+    }
+    checks
 }
 
 fn segment_hidden_by_pad(f: &Footprint, a: Point, b: Point, pad_outline: &[Point]) -> bool {
@@ -218,7 +267,7 @@ fn segment_hidden_by_pad(f: &Footprint, a: Point, b: Point, pad_outline: &[Point
     }
     world
         .windows(2)
-        .any(|edge| segment_distance(wa, wb, edge[0], edge[1]) <= 1e-9)
+        .any(|edge| segment_distance(wa, wb, edge[0], edge[1]) <= SEG_EPS)
 }
 
 fn center_hidden_by_pad(f: &Footprint, center: Point, pad_outline: &[Point]) -> bool {
@@ -270,8 +319,7 @@ pub(crate) fn polarity_mark_findings(project: &Project) -> Vec<Finding> {
         let Some(library) = component.library_footprint.as_ref() else {
             continue;
         };
-        let pin_names: Vec<String> = component.pins.iter().map(|p| p.name.clone()).collect();
-        if !needs_polarity_mark(&component.kind, true, &pin_names) {
+        if !needs_polarity_mark(&component.kind) {
             continue;
         }
         let def = &library.definition;
