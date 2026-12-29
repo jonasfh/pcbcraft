@@ -1307,7 +1307,7 @@ fn detail(
     match d.mode {
         Mode::Export => {
             ui.label(
-                crate::fonts::caption(t!("file.dialogs.saves_into", make_dir = make_dir.as_str()))
+                crate::fonts::caption(t!("file.dialogs.saves_into", make_dir = make_dir))
                     .color(muted),
             )
             .on_hover_text(t!("file.dialogs.make_folder.tip"));

@@ -24,13 +24,15 @@ The {{ui:menu.file}} menu starts, opens, saves and closes a design.
 
 ## Compare with an older design
 
-1. Choose {{ui:menu.file.compare}}.
-2. In a browser, press {{ui:menu.file.compare.choose}} and pick the older file.
-3. On the desktop, type the path of the older file and press {{ui:menu.file.compare.run}}.
-4. Press {{ui:menu.file.compare.show_report}} to list every change.
-5. Press {{ui:menu.file.compare.stop}} to clear the highlights.
+1. Choose {{ui:menu.file.compare}} to open {{ui:menu.file.compare.window}}.
+2. {{ui:menu.file.compare.intro}}
+3. In a browser, press {{ui:menu.file.compare.choose}} and pick the older file.
+4. On the desktop, set {{ui:menu.file.compare.baseline}} (placeholder {{ui:menu.file.compare.baseline_hint}}) and press {{ui:menu.file.compare.run}}.
+5. {{ui:menu.file.compare.legend}}
+6. Press {{ui:menu.file.compare.show_report}} to open {{ui:menu.file.compare.report_window}} and list every change.
+7. Press {{ui:menu.file.compare.stop}} to clear the highlights.
 
-<!-- guide-coverage: {{ui:menu.file.compare.run.tip}} {{ui:menu.file.compare.show_report.tip}} {{ui:menu.file.compare.stop.tip}} -->
+<!-- guide-coverage: {{ui:menu.file.compare.run.tip}} {{ui:menu.file.compare.show_report.tip}} {{ui:menu.file.compare.stop.tip}} {{ui:menu.file.compare.baseline.tip}} {{ui:menu.file.compare.report_empty}} -->
 
 Added parts show in green and changed parts in amber. Removed items appear only in the text report.
 
