@@ -1755,6 +1755,8 @@ pub struct App {
     browser_recovery_forget: bool,
     /// After Discard, do not write recovery again until the session revision changes.
     browser_recovery_skip_store_at_revision: Option<u64>,
+    /// Browser build could not refresh recovery; show the top warning until storage works.
+    browser_recovery_store_warning: Option<browser_recovery::RecoveryStoreOutcome>,
     /// Stored position for the sheet text tool while waiting for text input.
     sheet_text_position: Option<Point>,
     /// The text the user is typing for the sheet text tool.
@@ -2698,6 +2700,7 @@ impl App {
             browser_recovery_banner: false,
             browser_recovery_forget: false,
             browser_recovery_skip_store_at_revision: None,
+            browser_recovery_store_warning: None,
             sheet_text_position: None,
             sheet_text_input: String::new(),
         };
@@ -9204,6 +9207,7 @@ impl App {
         self.edit_events(&ctx);
         self.header(ui);
         self.browser_recovery_banner(ui);
+        self.browser_recovery_store_warning_banner(ui);
         self.footer(ui);
         self.renumber_window(&ctx);
         self.rules_dialog_window(&ctx);

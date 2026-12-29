@@ -197,7 +197,8 @@ fn a_newcomer_in_the_browser_is_not_offered_a_plot_folder_that_cannot_open() -> 
 }
 
 #[test]
-fn a_newcomer_is_told_when_a_large_design_has_no_recovery_copy() -> Result<(), String> {
+fn a_newcomer_is_told_when_the_browser_refuses_to_save_recovery_for_a_small_design()
+-> Result<(), String> {
     let mut app = app_in(true);
     app.tool_call("sample_design", json!({}));
     let mut storage = RefusingRecoveryStorage::default();
@@ -213,7 +214,52 @@ fn a_newcomer_is_told_when_a_large_design_has_no_recovery_copy() -> Result<(), S
     }
     assert!(
         paints_text(&ctx, &mut app, &failed)?,
-        "the status line tells them recovery did not save: {}",
+        "the persistent warning tells them recovery did not save: {}",
+        app.message
+    );
+    let before = app.message.clone();
+    eframe::App::save(&mut app, &mut storage);
+    assert_eq!(
+        app.message, before,
+        "a second failed save must not replace another status message"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_is_told_when_recovery_is_off_because_the_design_is_too_large() -> Result<(), String> {
+    let mut project = pcbcraft_doc::Project::default();
+    project.files.push(pcbcraft_doc::EmbeddedFile {
+        name: "pad".into(),
+        data: "x".repeat(super::super::pcbcraft_io_limit() + 1),
+        encoding: String::new(),
+    });
+    let mut session = pcbcraft_engine::Session::default();
+    session
+        .replace(project)
+        .map_err(|e| format!("the oversized design opens: {e}"))?;
+    let mut app = App::create(
+        pcbcraft_mcp::shared(session),
+        Preferences::default(),
+        None,
+        None,
+    );
+    app.browser = true;
+    app.refresh();
+    let mut storage = MemoryStorage::default();
+    eframe::App::save(&mut app, &mut storage);
+    assert!(
+        storage.get_string("recovery").is_none(),
+        "recovery storage stays empty when the design is too large"
+    );
+    let too_large = pcbcraft_text::Catalog::english().get("web.recovery.off.too_large");
+    let ctx = egui::Context::default();
+    for _ in 0..2 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    assert!(
+        paints_text(&ctx, &mut app, &too_large)?,
+        "the persistent warning tells them recovery is off for size: {}",
         app.message
     );
     Ok(())
