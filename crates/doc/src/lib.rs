@@ -3129,6 +3129,15 @@ pub struct Hole {
     /// `position`. Absent for a round drill, so old designs keep loading.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub end: Option<Point>,
+    /// Screw head diameter in millimetres for clearance under the head.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub screw_head_diameter: Option<f64>,
+    /// Washer outer diameter in millimetres for clearance under the washer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub washer_diameter: Option<f64>,
+    /// Standoff shoulder diameter in millimetres for clearance under the body.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub standoff_diameter: Option<f64>,
 }
 impl Hole {
     /// The near centre of the drill: the circle centre for a round hole, or
@@ -3158,10 +3167,31 @@ impl Hole {
     pub fn length(&self) -> f64 {
         self.position.distance(self.finish()) + self.diameter
     }
+    /// Builds a round hole with no mounting hardware diameters set.
+    pub fn round(id: Id, position: Point, diameter: f64) -> Self {
+        Self {
+            id,
+            position,
+            diameter,
+            end: None,
+            screw_head_diameter: None,
+            washer_diameter: None,
+            standoff_diameter: None,
+        }
+    }
     /// Longest span a slot may cover between its two centres, in millimetres.
     pub const MAX_SPAN: f64 = 50.0;
+    fn hardware_diameter_ok(v: Option<f64>) -> bool {
+        v.is_none_or(|d| d.is_finite() && (0.001..=100.0).contains(&d))
+    }
     fn valid(&self) -> bool {
         if !self.position.valid() || !(0.05..=25.0).contains(&self.diameter) {
+            return false;
+        }
+        if !Self::hardware_diameter_ok(self.screw_head_diameter)
+            || !Self::hardware_diameter_ok(self.washer_diameter)
+            || !Self::hardware_diameter_ok(self.standoff_diameter)
+        {
             return false;
         }
         match self.end {
@@ -9635,6 +9665,26 @@ mod art_tests {
     }
 
     #[test]
+    fn mounting_hardware_fields_default_and_round_trip() -> Result<(), String> {
+        let hole = Hole::round(11, Point::new(5.0, 5.0), 3.2);
+        let mut with_hardware = hole.clone();
+        with_hardware.screw_head_diameter = Some(8.0);
+        with_hardware.washer_diameter = Some(12.0);
+        with_hardware.standoff_diameter = Some(15.0);
+        let json = serde_json::to_value(&with_hardware).map_err(|e| e.to_string())?;
+        let back: Hole = serde_json::from_value(json).map_err(|e| e.to_string())?;
+        assert_eq!(back, with_hardware);
+        let plain: Hole = serde_json::from_value(serde_json::json!({
+            "id": 12,
+            "position": {"x": 1.0, "y": 2.0},
+            "diameter": 2.5
+        }))
+        .map_err(|e| e.to_string())?;
+        assert!(plain.screw_head_diameter.is_none());
+        Ok(())
+    }
+
+    #[test]
     fn old_projects_with_round_holes_still_load() -> Result<(), String> {
         let hole: Hole = serde_json::from_value(
             serde_json::json!({"id":7,"position":{"x":3.0,"y":4.0},"diameter":3.2}),
@@ -9658,6 +9708,9 @@ mod art_tests {
             position: Point::new(10.0, 5.0),
             diameter: 1.0,
             end: Some(Point::new(14.0, 5.0)),
+            screw_head_diameter: None,
+            washer_diameter: None,
+            standoff_diameter: None,
         };
         assert!(hole.is_slot());
         assert_eq!(hole.center(), Point::new(12.0, 5.0));
@@ -9673,6 +9726,9 @@ mod art_tests {
             position: Point::new(0.2, 5.0),
             diameter: 1.0,
             end: Some(Point::new(5.0, 5.0)),
+            screw_head_diameter: None,
+            washer_diameter: None,
+            standoff_diameter: None,
         });
         assert!(
             p.validate()

@@ -1557,6 +1557,9 @@ mod generate_tests {
             position: pcbcraft_geom::Point::new(20.0, 20.0),
             diameter: 3.2,
             end: None,
+            screw_head_diameter: None,
+            washer_diameter: None,
+            standoff_diameter: None,
         });
         project.validate()?;
         let artifact = Artifact {
@@ -1614,6 +1617,9 @@ mod generate_tests {
             position: pcbcraft_geom::Point::new(20.0, 20.0),
             diameter: 3.2,
             end: None,
+            screw_head_diameter: None,
+            washer_diameter: None,
+            standoff_diameter: None,
         });
         project.validate()?;
         let artifact = Artifact {
@@ -1818,12 +1824,18 @@ mod generate_tests {
             position: pcbcraft_geom::Point::new(20.0, 15.0),
             diameter: 1.0,
             end: None,
+            screw_head_diameter: None,
+            washer_diameter: None,
+            standoff_diameter: None,
         });
         p.board.holes.push(pcbcraft_doc::Hole {
             id: 3,
             position: pcbcraft_geom::Point::new(30.0, 20.0),
             diameter: 2.0,
             end: None,
+            screw_head_diameter: None,
+            washer_diameter: None,
+            standoff_diameter: None,
         });
         let mut profile = crate::machine_profile::builtin_machine_profile(SNAPMAKER_A350T)?;
         profile.mill.tool = vec![
