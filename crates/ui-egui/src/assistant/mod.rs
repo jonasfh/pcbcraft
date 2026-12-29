@@ -225,7 +225,7 @@ impl App {
             .iter()
             .find(|c| c.id == self.preferences.assistant_default)
             .filter(|_| shown(self))
-            .ok_or_else(|| text::no_reading_model())?;
+            .ok_or_else(text::no_reading_model)?;
         let host = &self.assistant.host;
         let transport: Arc<dyn Transport> = match (&host.http, &host.transport) {
             (Some(http), _) => Arc::new(ThreadTransport(http.clone())),
