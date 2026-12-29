@@ -194,11 +194,7 @@ pub fn ui(
     });
 
     ui.horizontal_wrapped(|ui| {
-        ui.label(
-            egui::RichText::new(t!("manufacture.plot_viewer.folder"))
-                .small()
-                .color(theme.muted),
-        );
+        ui.label(crate::fonts::caption(t!("manufacture.plot_viewer.folder")).color(theme.muted));
         let field_w = ui.available_width().max(80.0);
         let path_response = ui
             .add(
@@ -255,37 +251,33 @@ pub fn ui(
     });
 
     if let Some(hint) = &state.hint_banner {
-        ui.label(egui::RichText::new(hint).small().color(theme.muted));
+        ui.label(crate::fonts::caption(hint).color(theme.muted));
     }
 
     ui.horizontal_wrapped(|ui| {
         let measure_label = if state.measure_mode {
-            "Measure (on)"
+            t!("manufacture.plot_viewer.measure.on")
         } else {
-            "Measure"
+            t!("manufacture.plot_viewer.measure")
         };
         if ui
             .selectable_label(state.measure_mode, measure_label)
-            .on_hover_text(
-                "Click two points on the canvas to read the distance in millimetres. Esc cancels.",
-            )
+            .on_hover_text(t!("manufacture.plot_viewer.measure.tip"))
             .clicked()
         {
             state.measure_mode = !state.measure_mode;
             state.measure_pts.clear();
         }
         if ui
-            .button("Fit view")
-            .on_hover_text("Frame every visible layer in the canvas.")
+            .button(t!("manufacture.plot_viewer.fit_view"))
+            .on_hover_text(t!("manufacture.plot_viewer.fit_view.tip"))
             .clicked()
         {
             state.needs_fit = true;
         }
         ui.add(
             egui::Label::new(
-                egui::RichText::new("middle-drag: pan · scroll: zoom · Esc exits measure")
-                    .small()
-                    .color(theme.muted),
+                crate::fonts::caption(t!("manufacture.plot_viewer.canvas_hint")).color(theme.muted),
             )
             .wrap(),
         );
@@ -293,14 +285,17 @@ pub fn ui(
 
     if state.measure_pts.len() == 2 {
         let d = distance_mm(state.measure_pts[0], state.measure_pts[1]);
-        ui.label(format!("Distance: {d:.3} mm"));
+        let distance = format!("{d:.3}");
+        ui.label(catalog.format(
+            "manufacture.plot_viewer.distance",
+            &[("distance", &distance)],
+        ));
     }
 
     let Some(package) = state.package.clone() else {
         ui.add(
             egui::Label::new(
-                egui::RichText::new("Load a folder of plot files to inspect layers here.")
-                    .color(theme.muted),
+                crate::fonts::caption(t!("manufacture.plot_viewer.empty")).color(theme.muted),
             )
             .wrap(),
         );
@@ -310,19 +305,24 @@ pub fn ui(
     ui.horizontal(|ui| {
         ui.vertical(|ui| {
             ui.set_min_width(180.0);
-            ui.label(egui::RichText::new("Layers").small().color(theme.muted))
-                .on_hover_text("Toggle which files are drawn on the canvas.");
+            ui.label(
+                crate::fonts::caption(t!("manufacture.plot_viewer.layers")).color(theme.muted),
+            )
+            .on_hover_text(t!("manufacture.plot_viewer.layers.tip"));
             for layer in &package.layers {
                 let visible = state.layer_visible(&layer.id);
                 let label = if visible {
                     layer.id.clone()
                 } else {
-                    format!("{} (hidden)", layer.id)
+                    catalog.format(
+                        "manufacture.plot_viewer.layer.hidden",
+                        &[("name", &layer.id)],
+                    )
                 };
                 let mut show = visible;
                 if ui
                     .checkbox(&mut show, &label)
-                    .on_hover_text("Show or hide this layer in the overlay.")
+                    .on_hover_text(t!("manufacture.plot_viewer.layer.tip"))
                     .changed()
                 {
                     if show {
@@ -339,8 +339,10 @@ pub fn ui(
         ui.separator();
         ui.vertical(|ui| {
             ui.set_min_width(200.0);
-            ui.label(egui::RichText::new("Apertures").small().color(theme.muted))
-                .on_hover_text("Tooling definitions from the loaded gerber files.");
+            ui.label(
+                crate::fonts::caption(t!("manufacture.plot_viewer.apertures")).color(theme.muted),
+            )
+            .on_hover_text(t!("manufacture.plot_viewer.apertures.tip"));
             egui::ScrollArea::vertical()
                 .max_height(200.0)
                 .show(ui, |ui| {
@@ -360,11 +362,9 @@ pub fn ui(
                 });
             ui.add_space(8.0);
             ui.label(
-                egui::RichText::new("Drill tools")
-                    .small()
-                    .color(theme.muted),
+                crate::fonts::caption(t!("manufacture.plot_viewer.drill_tools")).color(theme.muted),
             )
-            .on_hover_text("Excellon tool table: diameter and hit counts.");
+            .on_hover_text(t!("manufacture.plot_viewer.drill_tools.tip"));
             for tool in &package.drill_tools {
                 ui.label(drill_tool_message(
                     catalog,
