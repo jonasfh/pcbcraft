@@ -481,7 +481,8 @@ impl App {
             self.pads_section(ui, id);
         }
         if let Some(part_id) = c.part {
-            self.part_record_aside(ui, part_id, true);
+            let datasheet_fallback = Self::datasheet_url(c.field(&t!("board.inspector.datasheet")));
+            self.part_record_aside(ui, part_id, true, datasheet_fallback);
         }
         if !bare || on_board {
             section(

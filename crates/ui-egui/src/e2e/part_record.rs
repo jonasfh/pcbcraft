@@ -124,6 +124,11 @@ fn a_newcomer_sees_why_a_part_is_not_verified() -> Result<(), String> {
         scrolled_to(&ctx, &mut app, "Verify now")?,
         "Verify now stays visible in the aside"
     );
+    let pad_reason = "pin 8 claims pad 8 which is not on footprint";
+    assert!(
+        !paints_text(&ctx, &mut app, pad_reason)?,
+        "the pad mismatch stays hidden until Verify now runs"
+    );
     let out = settled(&ctx, &mut app);
     let at = centre_of(&out, "Verify now", f32::MAX).ok_or("Verify now visible")?;
     for pressed in [true, false] {
@@ -137,7 +142,7 @@ fn a_newcomer_sees_why_a_part_is_not_verified() -> Result<(), String> {
     }
     for _ in 0..32 {
         settled(&ctx, &mut app);
-        if paints_text(&ctx, &mut app, "8")? {
+        if paints_text(&ctx, &mut app, pad_reason)? {
             return Ok(());
         }
     }

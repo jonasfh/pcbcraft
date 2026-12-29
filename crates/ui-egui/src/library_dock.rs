@@ -19,6 +19,7 @@ use crate::library_builtin;
 use crate::library_dock_part::BuiltinPartRow;
 use crate::library_dock_series::SeriesRow;
 use crate::library_workspace::Active;
+use crate::library_workspace::compare::Compare3dSlots;
 use crate::targets::TapLink;
 use pcbcraft_library::header_generator::HeaderConnectorKind;
 use pcbcraft_library::led_tvs_generator::LedTvsKind;
@@ -164,6 +165,8 @@ pub(crate) struct Dock {
     footprints: BTreeMap<String, Option<FootprintDefinition>>,
     footprint_request: Option<(String, Reply)>,
     thumbs: BTreeMap<String, egui::TextureHandle>,
+    /// Matched-scale 3D previews on part record cards.
+    record_3d: Compare3dSlots,
     thumb_theme: [Color32; 3],
     /// The card being dragged toward the drawing.
     dragged: Option<Card>,
@@ -268,6 +271,7 @@ impl Default for Dock {
             footprints: BTreeMap::new(),
             footprint_request: None,
             thumbs: BTreeMap::new(),
+            record_3d: Compare3dSlots::default(),
             thumb_theme: [Color32::TRANSPARENT; 3],
             dragged: None,
             dragged_from: None,
@@ -2260,11 +2264,19 @@ impl App {
         {
             Self::paint_part_record_badge(ui, rect, part);
             if part.model3d.is_some() {
+                let side = THUMB * 0.45;
                 let spot = egui::Rect::from_center_size(
-                    thumb.left_bottom() + egui::vec2(12.0, -10.0),
-                    egui::vec2(14.0, 14.0),
+                    thumb.left_bottom() + egui::vec2(side * 0.55, -side * 0.55),
+                    egui::vec2(side, side),
                 );
-                icons::icon_at(ui, spot, "view-3d", self.muted());
+                ui.painter().rect_filled(spot, 4.0, self.surface());
+                ui.painter().rect_stroke(
+                    spot,
+                    4.0,
+                    Stroke::new(1.0, self.muted().gamma_multiply(0.5)),
+                    egui::StrokeKind::Inside,
+                );
+                self.paint_part_record_3d_thumb(ui, *id, part, spot.shrink(1.0));
             }
         }
         let painter = ui.painter_at(rect);

@@ -943,7 +943,7 @@ impl App {
                 ui.label(fonts::caption(&facts.origin).color(t.muted));
                 ui.add_space(8.0);
                 if let Card::Record(id) = card {
-                    self.part_record_aside(ui, id, true);
+                    self.part_record_aside(ui, id, true, None);
                     return;
                 }
                 match facts

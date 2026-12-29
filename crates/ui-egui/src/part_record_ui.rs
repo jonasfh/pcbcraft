@@ -14,6 +14,7 @@
 //! - Store verification messages on the document; the last run lives in egui temp data.
 use super::*;
 use crate::fonts::{self, Role};
+use crate::library_workspace::model::part_project_for_record;
 use crate::theme;
 use crate::ui_kit::{
     button::{Size, ghost_button, secondary_button},
@@ -44,6 +45,49 @@ impl App {
         }
     }
 
+    /// A small 3D preview from the record's model on a library card.
+    pub(crate) fn paint_part_record_3d_thumb(
+        &mut self,
+        ui: &mut egui::Ui,
+        part_id: Id,
+        part: &Part,
+        spot: egui::Rect,
+    ) {
+        let Some(def) = self
+            .project
+            .library
+            .footprints
+            .iter()
+            .find(|f| f.name == part.footprint)
+            .cloned()
+        else {
+            return;
+        };
+        let (project, _) = part_project_for_record(part, &def);
+        let part_key = format!("part-record-3d|{part_id}");
+        let fp_key = format!(
+            "record-3d|{}|{}|{:?}",
+            part.id, part.footprint, part.model3d
+        );
+        let config = self.user_config();
+        let bg = self.surface();
+        let muted = self.muted();
+        let design_dir = std::path::Path::new(&self.path).parent();
+        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(spot));
+        self.dock.record_3d.paint_matched_viewport(
+            &part_key,
+            &fp_key,
+            1.0,
+            &config,
+            &mut child,
+            &project,
+            bg,
+            muted,
+            spot.size(),
+            design_dir,
+        );
+    }
+
     /// Paint the verification badge in `rect`.
     pub(crate) fn paint_part_record_badge(ui: &egui::Ui, rect: egui::Rect, part: &Part) {
         let (text, kind) = Self::part_record_badge(part);
@@ -62,6 +106,7 @@ impl App {
         ui: &mut egui::Ui,
         part_id: Id,
         show_datasheet: bool,
+        datasheet_fallback: Option<String>,
     ) {
         let Some(part) = self.project_part_record(part_id).cloned() else {
             return;
@@ -175,7 +220,8 @@ impl App {
                         .datasheet
                         .as_ref()
                         .map(|d| d.url.clone())
-                        .filter(|u| !u.is_empty());
+                        .filter(|u| !u.is_empty())
+                        .or(datasheet_fallback);
                     form_row(ui, ROW, &t!("props.datasheet"), None, None, |ui| {
                         if ghost_button(
                             ui,
