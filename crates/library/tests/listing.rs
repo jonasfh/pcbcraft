@@ -383,7 +383,7 @@ fn an_installed_symbol_without_a_value_leaves_value_empty() -> Result<(), String
 
 #[test]
 fn narrow_and_wide_listings_have_different_keys() -> Result<(), SourceError> {
-    let src = FixtureSource::from_json(NARROW_WIDE)?.with_attributes(NARROW_WIDE_ATTRS);
+    let src = FixtureSource::from_json(NARROW_WIDE)?.with_attributes(NARROW_WIDE_ATTRS)?;
     let narrow = listing_for(&src, &src.fetch("PKG-LM358-N")?);
     let wide = listing_for(&src, &src.fetch("PKG-SN74HC595-W")?);
     assert_eq!(narrow.package_key, "soic-8-w3.9");
@@ -398,7 +398,7 @@ fn narrow_and_wide_listings_have_different_keys() -> Result<(), SourceError> {
 
 #[test]
 fn text_without_a_width_compares_unknown() -> Result<(), SourceError> {
-    let src = FixtureSource::from_json(NARROW_WIDE)?.with_attributes(NARROW_WIDE_ATTRS);
+    let src = FixtureSource::from_json(NARROW_WIDE)?.with_attributes(NARROW_WIDE_ATTRS)?;
     let bare = listing_for(&src, &src.fetch("PKG-LM358-BARE")?);
     let stated = listing_for(&src, &src.fetch("PKG-LM358-N")?);
     assert_eq!(bare.package_key, "soic-8");
