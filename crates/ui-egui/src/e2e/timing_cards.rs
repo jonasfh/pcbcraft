@@ -39,6 +39,11 @@ fn open_card(ctx: &egui::Context, app: &mut App, card: &str) -> Result<(), Strin
     });
     assert!(steady, "the dock finished reading passive parts");
     settle(ctx, app);
+    open_timing_card(ctx, app, card)
+}
+
+/// Opens a timing card with no kind filter. The passive-only chip hides oscillators.
+fn open_timing_card(ctx: &egui::Context, app: &mut App, card: &str) -> Result<(), String> {
     tap_id(ctx, app, &format!("button:{card}"))?;
     let opened = waits_until(ctx, app, |app| app.dock.timing.open_for_test().is_some());
     assert!(opened, "the timing generator card opened");
@@ -109,5 +114,34 @@ fn a_newcomer_makes_a_sixteen_megahertz_crystal_from_its_card_and_places_it_on_t
         before + 2,
         "a second pinout must place without replacing the first symbol"
     );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_makes_a_sixteen_megahertz_oscillator_from_its_card_and_places_it_on_the_schematic()
+-> Result<(), String> {
+    let (ctx, mut app) = dock();
+    open_timing_card(&ctx, &mut app, "Oscillator generator")?;
+    let made = generate_timing_part(
+        TimingKind::Oscillator,
+        16e6,
+        TimingPackage::Chip3225,
+        "",
+        "3.3 V",
+        CrystalPinout::CaseOn24,
+        OscillatorPinout::VddOnPin4,
+    )?;
+    assert!(
+        paints_text_tall(
+            &ctx,
+            &mut app,
+            &format!("Makes {}, 16 MHz, supply {}", made.mpn, made.supply_voltage)
+        )?,
+        "the form shows the part number, frequency and supply it makes"
+    );
+    let before = app.project.components.len();
+    tap_id(&ctx, &mut app, "button:Place on schematic")?;
+    settle(&ctx, &mut app);
+    assert_eq!(app.project.components.len(), before + 1);
     Ok(())
 }
