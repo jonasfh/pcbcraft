@@ -452,19 +452,19 @@ impl App {
                 crate::fonts::section_caption(t!("rules.fab.minimums.heading")).color(self.muted()),
             );
             if let Some(name) = rules.preset.as_deref() {
-                ui.label(format!("Preset: {name}"))
+                ui.label(t!("analyze.rules.props_preset", name = name))
                     .on_hover_text(t!("rules.fab.minimums.preset.tip"));
             }
             if let Some(v) = rules.min_track {
-                ui.label(format!("Min track {v:.3} mm"))
+                ui.label(t!("analyze.rules.props_track", value = format!("{v:.3}")))
                     .on_hover_text(t!("rules.fab.minimums.track.tip"));
             }
             if let Some(v) = rules.min_space {
-                ui.label(format!("Min space {v:.3} mm"))
+                ui.label(t!("analyze.rules.props_space", value = format!("{v:.3}")))
                     .on_hover_text(t!("rules.fab.minimums.space.tip"));
             }
             if let Some(v) = rules.min_drill {
-                ui.label(format!("Min drill {v:.3} mm"))
+                ui.label(t!("analyze.rules.props_drill", value = format!("{v:.3}")))
                     .on_hover_text(t!("rules.fab.minimums.drill.tip"));
             }
         }
