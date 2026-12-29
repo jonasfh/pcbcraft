@@ -320,27 +320,65 @@ fn stitch(g: &mut Gen) -> Res<()> {
     Ok(())
 }
 
-/// One ground stitch beside the battery test point for the testpoint_ground check.
+/// Ground stitches beside test points that still fail `testpoint_ground` after pours and stitching.
 pub fn battery_testpoint_ground(g: &mut Gen) -> Res<()> {
     let gnd = g.nets["GND"];
-    let tp = board::pad_at(g, "TP1", "1")?;
-    let candidates = [
-        Point::new(tp.x + 1.0, tp.y),
-        Point::new(tp.x + 1.5, tp.y),
-        Point::new(tp.x + 1.0, tp.y + 0.5),
-        Point::new(tp.x + 1.0, tp.y - 0.5),
-        Point::new(tp.x + 1.5, tp.y + 0.5),
-    ];
-    for p in candidates {
-        if board::stub_why_margin(g, gnd, p, p, 0.45).is_none() {
-            g.cmd(
-                "via.place",
-                json!({"net": gnd, "position": pt(p.x, p.y), "diameter": board::VIA, "drill": board::DRILL}),
-            )?;
-            return Ok(());
+    let limit = g.s.project.testpoint_ground_distance_mm + 1e-6;
+    let mut missing: Vec<Point> = Vec::new();
+    for f in &g.s.project.board.footprints {
+        let Some(c) = g.s.project.component(f.component) else {
+            continue;
+        };
+        if !pcbcraft_doc::component_is_test_point(c) {
+            continue;
+        }
+        for pad in &f.pads {
+            if !pad.net.is_some_and(|n| n != gnd && n != 0) {
+                continue;
+            }
+            let at = f.place(pad.offset);
+            let mut nearest = f64::INFINITY;
+            for fp in &g.s.project.board.footprints {
+                for op in &fp.pads {
+                    if op.net == Some(gnd) {
+                        nearest = nearest.min(at.distance(fp.place(op.offset)));
+                    }
+                }
+            }
+            for via in &g.s.project.board.vias {
+                if via.net == gnd {
+                    nearest = nearest.min(at.distance(via.position));
+                }
+            }
+            if nearest > limit {
+                missing.push(at);
+            }
         }
     }
-    Err("no room for a ground via beside the battery test point".into())
+    for at in missing {
+        let candidates = [
+            Point::new(at.x + 1.0, at.y),
+            Point::new(at.x + 1.5, at.y),
+            Point::new(at.x + 1.0, at.y + 0.5),
+            Point::new(at.x + 1.0, at.y - 0.5),
+            Point::new(at.x + 1.5, at.y + 0.5),
+        ];
+        let mut placed = false;
+        for p in candidates {
+            if board::stub_why_margin(g, gnd, p, p, 0.45).is_none() {
+                g.cmd(
+                    "via.place",
+                    json!({"net": gnd, "position": pt(p.x, p.y), "diameter": board::VIA, "drill": board::DRILL}),
+                )?;
+                placed = true;
+                break;
+            }
+        }
+        if !placed {
+            return Err("no room for a ground via beside a test point".into());
+        }
+    }
+    Ok(())
 }
 
 /// Silkscreen, the logo layer and the cut line.

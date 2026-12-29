@@ -89,6 +89,7 @@ pub fn bad_count(g: &Gen) -> usize {
                     | "via_in_pad_not_capped"
                     | "decoupling_distance"
                     | "decoupling_ground_via"
+                    | "testpoint_ground"
             )
         })
         .count();
@@ -138,7 +139,7 @@ fn messages(g: &Gen) -> Vec<String> {
         .filter(|f| {
             !matches!(
                 f.code,
-                "unrouted" | "decoupling_distance" | "decoupling_ground_via"
+                "unrouted" | "decoupling_distance" | "decoupling_ground_via" | "testpoint_ground"
             )
         })
         .map(|f| {
