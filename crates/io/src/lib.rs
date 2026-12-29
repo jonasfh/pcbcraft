@@ -320,7 +320,9 @@ pub use registry::{build_catalogue, generate_index_html, rebuild_site, verify_re
 pub use schematic_sim::{SchematicNetlist, build_schematic_netlist, sim_pins, spice_netlist};
 pub use si_export::{impedance_table_csv, si_net_results_csv, touchstone_text};
 pub use snapmaker::{
-    SnapmakerSettings, snapmaker_cnc_profile, snapmaker_files, snapmaker_finalize,
+    ResolvedMillTool, SnapmakerSettings, drill_mill_tool, drill_tool_ids_from_settings,
+    mill_drill_cam_profile, mill_spindle_rpm, mill_tool_change_mode, resolve_mill_tool,
+    snapmaker_cnc_profile, snapmaker_drill_cam_profile, snapmaker_files, snapmaker_finalize,
     snapmaker_settings, spindle_percent, spindle_percent_for_tool,
 };
 /// SolidCraft board export and interchange test helpers.
