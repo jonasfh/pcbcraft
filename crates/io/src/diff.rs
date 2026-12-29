@@ -911,32 +911,6 @@ fn diff_board_outline(changes: &mut Vec<DesignChange>, old: &Project, new: &Proj
     }
 }
 
-/// Fields omitted from [`project_diff`], with a short reason (used by the field audit test).
-pub(crate) fn design_diff_excluded_fields() -> &'static [(&'static str, &'static str)] {
-    &[
-        (
-            "format",
-            "file format marker, not schematic or board geometry",
-        ),
-        (
-            "version",
-            "file format version number, not editable design content",
-        ),
-        (
-            "layer_naming",
-            "stackup naming marker on save, not a design setting",
-        ),
-        (
-            "collab_seq",
-            "collaboration sequence metadata, not design geometry",
-        ),
-        (
-            "preserved",
-            "verbatim import subtrees kept for export round-trip",
-        ),
-    ]
-}
-
 /// Lists every [`Project`] field so a new one fails compilation until diff handles it.
 fn project_diff_touch_fields(project: &Project) {
     let Project {

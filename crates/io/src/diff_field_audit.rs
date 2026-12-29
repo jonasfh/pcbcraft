@@ -1,5 +1,5 @@
 //! Behavioural audit: each compared design field must surface in [`super::project_diff`].
-use super::{design_diff_excluded_fields, project_diff};
+use super::project_diff;
 use pcbcraft_doc::{
     Artifact, Binding, BoardText, BomField, ClassPairRule, CompanionRule, Constraint,
     ConstraintKind, ConstraintValue, CustomCheck, Cutout, DrawnWire, EmbeddedFile, FabRules,
@@ -10,6 +10,32 @@ use pcbcraft_doc::{
     RuleRegion, Sheet, SheetInstance, Variant, Wire, WorkArea,
 };
 use pcbcraft_geom::Point;
+
+/// Fields omitted from [`project_diff`], with a short reason (used by the field audit test).
+fn design_diff_excluded_fields() -> &'static [(&'static str, &'static str)] {
+    &[
+        (
+            "format",
+            "file format marker, not schematic or board geometry",
+        ),
+        (
+            "version",
+            "file format version number, not editable design content",
+        ),
+        (
+            "layer_naming",
+            "stackup naming marker on save, not a design setting",
+        ),
+        (
+            "collab_seq",
+            "collaboration sequence metadata, not design geometry",
+        ),
+        (
+            "preserved",
+            "verbatim import subtrees kept for export round-trip",
+        ),
+    ]
+}
 
 /// Top-level [`Project`] fields compared by diff, excluding [`design_diff_excluded_fields`]
 /// and the nested `board` (audited via [`COMPARED_BOARD_FIELDS`]).
