@@ -114,11 +114,25 @@ fn a_newcomer_sees_why_a_part_is_not_verified() -> Result<(), String> {
     app.change_tab(Tab::Library);
     let ctx = egui::Context::default();
     settled(&ctx, &mut app);
+    assert!(
+        paints_text(&ctx, &mut app, "TEST-SOIC8-BAD")?,
+        "the library lists the part record as a card"
+    );
+    assert!(
+        paints_text(&ctx, &mut app, "Unverified")?,
+        "the library card carries the unverified badge"
+    );
+    assert!(
+        app.libws
+            .compare_3d
+            .has_mesh_for(&format!("part-record-3d|{part_id}")),
+        "the library card draws a 3D thumbnail from the record's model"
+    );
     app.library_open_part(&ctx, &library_dock::Card::Record(part_id));
     settled(&ctx, &mut app);
     assert!(
         paints_text(&ctx, &mut app, "Unverified")?,
-        "the library card and properties name the unverified state"
+        "properties name the unverified state"
     );
     assert!(
         scrolled_to(&ctx, &mut app, "Verify now")?,

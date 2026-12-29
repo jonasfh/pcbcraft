@@ -2411,7 +2411,20 @@ impl App {
             Card::Project(d) if self.symbol_has_online_update(&d.name) => {
                 Some(t!("library.dock.online_update.badge"))
             }
+            Card::Record(id) => self
+                .project_part_record(*id)
+                .map(|part| Self::part_record_badge(part).0),
             _ => None,
+        };
+        let badge_ink = match card {
+            Card::Record(id)
+                if self
+                    .project_part_record(*id)
+                    .is_some_and(|part| part.verification.verified) =>
+            {
+                crate::theme::tokens(ui.ctx()).mask
+            }
+            _ => Color32::from_rgb(230, 180, 60),
         };
         let key = card.key();
         let starred = self.preferences.library_favourites.contains(&key);
@@ -2440,26 +2453,6 @@ impl App {
         let hovered = ui.rect_contains_pointer(rect);
         let accent = self.accent();
         let thumb = self.paint_card_frame(ui, rect, facts.armed, hovered);
-        if let Card::Record(id) = card
-            && let Some(part) = self.project_part_record(*id)
-        {
-            Self::paint_part_record_badge(ui, rect, part);
-            if part.model3d.is_some() {
-                let side = THUMB * 0.45;
-                let spot = egui::Rect::from_center_size(
-                    thumb.left_bottom() + egui::vec2(side * 0.55, -side * 0.55),
-                    egui::vec2(side, side),
-                );
-                ui.painter().rect_filled(spot, 4.0, self.surface());
-                ui.painter().rect_stroke(
-                    spot,
-                    4.0,
-                    Stroke::new(1.0, self.muted().gamma_multiply(0.5)),
-                    egui::StrokeKind::Inside,
-                );
-                self.paint_part_record_3d_thumb(ui, *id, part, spot.shrink(1.0));
-            }
-        }
         let painter = ui.painter_at(rect);
         let want_symbol = self.dock.view != ViewKind::Footprints;
         let want_footprint = self.dock.view != ViewKind::Symbols;
@@ -2592,6 +2585,25 @@ impl App {
                 }
             }
         }
+        if let Card::Record(id) = card
+            && ui.is_rect_visible(rect)
+            && let Some(part) = self.project_part_record(*id).cloned()
+            && part.model3d.is_some()
+        {
+            let side = THUMB * 0.45;
+            let spot = Rect::from_min_size(
+                egui::pos2(thumb.left() + 2.0, thumb.bottom() - side - 2.0),
+                egui::Vec2::splat(side),
+            );
+            painter.rect_filled(spot, 4.0, self.surface());
+            painter.rect_stroke(
+                spot,
+                4.0,
+                Stroke::new(1.0, self.muted().gamma_multiply(0.5)),
+                egui::StrokeKind::Inside,
+            );
+            self.paint_part_record_3d_thumb(ui, &part, spot.shrink(1.0));
+        }
         // Only an open library part has a drawing to read; a shop's answer is complete.
         if let Card::Online(p, _) = card
             && p.source == pcbcraft_library::open_library::SOURCE_NAME
@@ -2613,7 +2625,7 @@ impl App {
             &facts.what,
             &facts.source,
             facts.outside,
-            update_badge.as_deref(),
+            update_badge.as_deref().map(|text| (text, badge_ink)),
             &facts.meta,
             Some(used.as_str()),
             facts.licence.clone().into_iter(),
@@ -2866,7 +2878,7 @@ impl App {
         what: &str,
         source: &str,
         outside: bool,
-        update_badge: Option<&str>,
+        badge: Option<(&str, Color32)>,
         meta: &str,
         used_count: Option<&str>,
         extra_lines: impl Iterator<Item = String>,
@@ -2915,13 +2927,7 @@ impl App {
                 self.muted().gamma_multiply(0.7),
             ))
         } else {
-            update_badge.map(|text| {
-                (
-                    text.to_owned(),
-                    Color32::from_rgb(230, 180, 60),
-                    Color32::from_rgb(230, 180, 60).gamma_multiply(0.8),
-                )
-            })
+            badge.map(|(text, ink)| (text.to_owned(), ink, ink.gamma_multiply(0.8)))
         };
         if let Some((label, ink, stroke)) = pill_text {
             let badge = painter.layout_no_wrap(label, crate::fonts::Role::Caption.font(), ink);

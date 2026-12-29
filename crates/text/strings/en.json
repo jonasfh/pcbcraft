@@ -2936,7 +2936,7 @@
   "part.record.requirement_page": "p. {page}",
   "part.record.requirement_page.tip": "Datasheet page {page} states this requirement.",
   "part.record.requirement_no_page": "No page cited",
-  "part.record.card.source": "Project part record",
+  "part.record.card.source": "Part record",
   "part.record.card.licence": "Stored in this design file.",
   "part.record.missing": "Part record missing",
   "props.sourcing": "Sourcing",

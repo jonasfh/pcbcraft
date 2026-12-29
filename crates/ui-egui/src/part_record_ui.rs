@@ -49,8 +49,7 @@ impl App {
     /// A small 3D preview from the record's model on a library card.
     pub(crate) fn paint_part_record_3d_thumb(
         &mut self,
-        ui: &mut egui::Ui,
-        part_id: Id,
+        ui: &egui::Ui,
         part: &Part,
         spot: egui::Rect,
     ) {
@@ -65,7 +64,7 @@ impl App {
             return;
         };
         let (project, _) = part_project_for_record(part, &def);
-        let part_key = format!("part-record-3d|{part_id}");
+        let part_key = format!("part-record-3d|{}", part.id);
         let fp_key = format!(
             "record-3d|{}|{}|{:?}",
             part.id, part.footprint, part.model3d
@@ -74,31 +73,16 @@ impl App {
         let bg = self.surface();
         let muted = self.muted();
         let design_dir = std::path::Path::new(&self.path).parent();
-        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(spot));
-        self.libws.compare_3d.paint_matched_viewport(
+        self.libws.compare_3d.paint_still(
             &part_key,
             &fp_key,
-            1.0,
             &config,
-            &mut child,
+            ui,
             &project,
-            bg,
-            muted,
-            spot.size(),
+            (bg, muted),
+            spot,
             design_dir,
         );
-    }
-
-    /// Paint the verification badge in `rect`.
-    pub(crate) fn paint_part_record_badge(ui: &egui::Ui, rect: egui::Rect, part: &Part) {
-        let (text, kind) = Self::part_record_badge(part);
-        let t = theme::tokens(ui.ctx());
-        let size = chip::badge_size(ui, &text);
-        let spot = egui::Rect::from_min_size(
-            egui::pos2(rect.right() - size.x - 8.0, rect.top() + 8.0),
-            size,
-        );
-        chip::paint_badge(ui, spot, &text, kind, &t);
     }
 
     /// Properties section for one linked or library-selected part record.
