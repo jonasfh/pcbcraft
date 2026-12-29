@@ -52,9 +52,11 @@ differences are switches. The rule is `rows` in `crates/ui-egui/src/library_work
 ## 3D model
 
 The model is edited on the footprint in the project's library with `library.footprint.set_model`
-(offset in millimetres, rotation in degrees, scale), one undo step per change. A footprint that is
-not in the project's library shows its model read-only. A part with no model file shows the
-generated body.
+(offset in millimetres, rotation in degrees, scale), one undo step per change. Scale factors must
+be finite and non-zero. A negative scale on one axis mirrors the model; zero scale is rejected. A
+footprint that is not in the project's library shows its model read-only. A part with no model
+file shows the generated body. Saving the design to another folder copies the `companion-cad` tree
+beside the old file when needed so folder-relative companion model paths still resolve.
 
 ## Parts from the open library
 
@@ -105,7 +107,7 @@ button, Add distributor key, which opens that page.
 
 ## Searching distributors
 
-With a key stored and its switch on, the part search in the dock also asks that distributor. Its cards are listed first
+With a key stored and its switch on, the part search in the dock also asks that distributor after you pause typing. Its cards are listed first
 and name it as their source, with stock and the first price break. Every part in an answer has its
 own card.
 
@@ -121,7 +123,21 @@ own card.
   (Saved Digi-Key answer from 2026-11-11), or says no saved answer exists for a search never made.
   Prices are cached values and may have changed since their date.
 - The web app keeps answers in memory only, until the page is closed. See the next section.
-- A distributor card lists stock and price. It has no symbol or footprint, so clicking it places nothing.
+- A distributor card lists stock and price and has no drawing of its own. Placing one (click, drag,
+  double-click or the card menu) opens a dialog. It shows what was matched from the category and
+  description: a symbol shape, a package and a pin count, and the value. Each can be changed, and a
+  symbol or footprint from the project, from the installed libraries (by name), from an imported file
+  or from typed package dimensions can be used instead. A part with nothing matched opens the same
+  dialog with nothing chosen.
+- A pin order is never chosen for you. Diodes, LEDs, polarised capacitors and transistors wait for one,
+  and every part other than a resistor, unpolarised capacitor or inductor waits for the tick that the
+  pins were compared with the datasheet.
+- Place runs `library.place_online` once. The part carries the maker, the maker's part number, the
+  distributor's number and link, the datasheet link, stock, the value, and a Price field with the unit
+  price at the smallest quantity.
+- Matching is in `crates/library/src/distributor_place.rs`. Footprints are generated for chip sizes,
+  SOT-23, SOD-123, SOD-323, narrow SOIC up to 16 pins, TSSOP, MSOP, DIP and pin headers whose rows and
+  pitch are stated. Other packages are named and left to you.
 - The sources are built by `configured_sources` in `crates/ui-egui/src/distributors.rs`, which is
   where the other distributors join the list.
 

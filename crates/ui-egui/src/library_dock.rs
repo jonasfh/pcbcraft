@@ -3065,7 +3065,7 @@ impl App {
         sheet: Option<Id>,
     ) {
         if part.source != pcbcraft_library::open_library::SOURCE_NAME {
-            self.message = t!("library.dock.distributor_no_cad", source = part.source);
+            self.distributor_place_open(ctx, part.clone(), target, at, sheet);
             return;
         }
         let Some(source) = self.part_sources.open() else {
