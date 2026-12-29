@@ -77,3 +77,6 @@ The design checks, as the Checks tab names them.
 | Zone island | `check.zone_island` |
 | Zone island removed | `check.zone_island_removed` |
 | Zone unconnected | `check.zone_unconnected` |
+| Copper or parts under screw head | `check.mounting_hole_screw_head` |
+| Copper or parts under standoff | `check.mounting_hole_standoff` |
+| Copper or parts under washer | `check.mounting_hole_washer` |
