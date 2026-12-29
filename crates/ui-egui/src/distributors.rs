@@ -373,6 +373,9 @@ impl App {
         }
         d.asked = None;
         d.answer = None;
+        d.search_wanted.clear();
+        d.search_changed_at = 0.0;
+        d.search_retry = false;
         self.distributors_expire();
     }
 
