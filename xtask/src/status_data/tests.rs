@@ -970,9 +970,9 @@ fn missing_issue_fails_with_feature_id() {
 #[test]
 fn beta_needs_owner_tested() {
     let doc = make(&snapshot());
-    let yaml = "- area: test\n  id: beta-item\n  name: Beta item\n  summary: x\n  status: browser\n  maturity: beta\n  issues: [607]\n  evidence: [command:layer.record]\n";
+    let yaml = "- area: test\n  id: beta-item\n  name: Beta item\n  summary: x\n  status: browser\n  maturity: beta\n  issues: [642]\n  evidence: [command:layer.record]\n";
     assert!(check_doc(yaml, &doc).is_err_and(|err| {
-        err.contains("feature `beta-item` is beta but issue #607 is not owner-tested")
+        err.contains("feature `beta-item` is beta but issue #642 is not owner-tested")
     }));
 }
 

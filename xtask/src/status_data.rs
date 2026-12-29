@@ -616,6 +616,20 @@ pub fn feature_id(entry: &FeatureEntry) -> String {
     slug(&format!("{} {}", entry.area, entry.name))
 }
 
+/// Issue numbers that join a feature to tracker state: explicit `issues:` plus `issue:` evidence
+/// when the entry sets no explicit list.
+fn listed_issue_numbers(entry: &FeatureEntry) -> Vec<u64> {
+    let mut ids = entry.issues.clone();
+    if ids.is_empty() {
+        for e in &entry.evidence {
+            if let Some(("issue", v)) = e.split_once(':') {
+                ids.extend(all_refs(v));
+            }
+        }
+    }
+    ids
+}
+
 /// Default platform tiers for a marketing status mark when the entry sets none.
 fn default_platforms(status: &str) -> Value {
     let (desktop, browser) = match status {
@@ -1009,19 +1023,18 @@ pub fn generate(
     let mut seen_ids: BTreeSet<String> = BTreeSet::new();
     let (mut tested, mut untested) = (0u64, 0u64);
     for entry in parse_features(features_yaml) {
-        let mut ids = entry.issues.clone();
+        let ids = listed_issue_numbers(&entry);
         let (mut commands, mut mcp, mut wanted) = (Vec::new(), Vec::new(), Vec::new());
         for e in &entry.evidence {
             match e.split_once(':') {
                 Some(("command", v)) => commands.push(v.to_string()),
                 Some(("mcp", v)) => mcp.push(v.to_string()),
                 Some(("test", v)) => wanted.push(v.to_string()),
-                Some(("issue", v)) if entry.issues.is_empty() => ids.extend(all_refs(v)),
                 _ => {}
             }
         }
         let (issue_numbers, missed) = resolver.resolve_all(&ids);
-        if missed > 0 && !entry.issues.is_empty() {
+        if missed > 0 {
             warnings.push(format!(
                 "feature `{}` lists {missed} issues that match no issue",
                 feature_id(&entry)
@@ -1624,9 +1637,9 @@ fn check_joins(root: &Path, doc: &Value) -> Result<(), String> {
 /// Build-time rules for the features list and the generated status document.
 ///
 /// # Rules
-/// - Only explicit `issues:` numbers are checked for presence in the snapshot.
+/// - Explicit `issues:` numbers are checked for presence in the snapshot.
 /// - `claim: available` needs delivery state built or released.
-/// - `maturity: beta` needs every linked issue built or released with `owner_tested`.
+/// - `maturity: beta` needs at least one linked non-epic issue; each must be built or released with `owner_tested`.
 /// - `maturity: stable` needs feature state `released`.
 /// - A built issue that no feature lists prints one warning line and does not fail.
 pub fn check_feature_rules(features_yaml: &str, doc: &Value) -> Result<Vec<String>, String> {
@@ -1669,8 +1682,17 @@ pub fn check_feature_rules(features_yaml: &str, doc: &Value) -> Result<Vec<Strin
             ));
         }
         if entry.maturity == "beta" {
-            for number in &entry.issues {
-                let Some(row) = issue_row(*number) else {
+            let linked: Vec<u64> = listed_issue_numbers(entry)
+                .into_iter()
+                .filter(|n| issue_row(*n).is_none_or(|row| !is_epic_issue(row)))
+                .collect();
+            if linked.is_empty() {
+                errors.push(format!(
+                    "feature `{id}` is beta but lists no linked non-epic issues"
+                ));
+            }
+            for number in linked {
+                let Some(row) = issue_row(number) else {
                     continue;
                 };
                 let state = row["state"].as_str().unwrap_or("");
