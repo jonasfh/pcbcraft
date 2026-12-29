@@ -23,18 +23,18 @@
       "id": "access-keyboard-map",
       "issues": [],
       "listed_status": "available",
+      "maturity": "alpha",
       "mcp_tools": [],
       "merges": [],
       "missing_tests": [],
+      "platforms": {
+        "browser": "tier-3",
+        "desktop": "tier-1"
+      },
       "proof": "no-test",
       "state": "unlinked",
       "tests": [],
-      "title": "Keyboard map",
-      "maturity": "alpha",
-      "platforms": {
-        "desktop": "tier-1",
-        "browser": "tier-3"
-      }
+      "title": "Keyboard map"
     },
     {
       "area": "access",
@@ -45,20 +45,20 @@
         607
       ],
       "listed_status": "desktop",
+      "maturity": "alpha",
       "mcp_tools": [],
       "merges": [],
       "missing_tests": [
         "a_newcomer_opens_the_planned_dialog"
       ],
+      "platforms": {
+        "browser": "tier-3",
+        "desktop": "tier-1"
+      },
       "proof": "no-test",
       "state": "in-progress",
       "tests": [],
-      "title": "Planned dialog",
-      "maturity": "alpha",
-      "platforms": {
-        "desktop": "tier-1",
-        "browser": "tier-3"
-      }
+      "title": "Planned dialog"
     },
     {
       "area": "layout",
@@ -76,6 +76,7 @@
         642
       ],
       "listed_status": "browser",
+      "maturity": "alpha",
       "mcp_tools": [],
       "merges": [
         {
@@ -106,6 +107,10 @@
         }
       ],
       "missing_tests": [],
+      "platforms": {
+        "browser": "tier-2",
+        "desktop": "tier-1"
+      },
       "proof": "tested",
       "state": "built",
       "tests": [
@@ -114,12 +119,7 @@
           "name": "a_newcomer_reads_the_layer_record"
         }
       ],
-      "title": "Layer record",
-      "maturity": "alpha",
-      "platforms": {
-        "desktop": "tier-1",
-        "browser": "tier-2"
-      }
+      "title": "Layer record"
     },
     {
       "area": "layout",
@@ -138,6 +138,7 @@
         648
       ],
       "listed_status": "browser",
+      "maturity": "alpha",
       "mcp_tools": [],
       "merges": [
         {
@@ -196,6 +197,10 @@
       "missing_tests": [
         "a_name_that_matches_nothing"
       ],
+      "platforms": {
+        "browser": "tier-2",
+        "desktop": "tier-1"
+      },
       "proof": "tested",
       "state": "built",
       "tests": [
@@ -204,12 +209,7 @@
           "name": "a_newcomer_pours_around_a_span"
         }
       ],
-      "title": "Span-aware pours",
-      "maturity": "alpha",
-      "platforms": {
-        "desktop": "tier-1",
-        "browser": "tier-2"
-      }
+      "title": "Span-aware pours"
     },
     {
       "area": "libraries",
@@ -228,6 +228,7 @@
         629
       ],
       "listed_status": "available",
+      "maturity": "alpha",
       "mcp_tools": [
         "library.online_search"
       ],
@@ -286,15 +287,14 @@
         }
       ],
       "missing_tests": [],
+      "platforms": {
+        "browser": "tier-3",
+        "desktop": "tier-1"
+      },
       "proof": "no-test",
       "state": "built",
       "tests": [],
-      "title": "Online part sources",
-      "maturity": "alpha",
-      "platforms": {
-        "desktop": "tier-1",
-        "browser": "tier-3"
-      }
+      "title": "Online part sources"
     },
     {
       "area": "libraries",
@@ -312,6 +312,7 @@
         640
       ],
       "listed_status": "available",
+      "maturity": "alpha",
       "mcp_tools": [],
       "merges": [
         {
@@ -329,15 +330,14 @@
         }
       ],
       "missing_tests": [],
+      "platforms": {
+        "browser": "tier-3",
+        "desktop": "tier-1"
+      },
       "proof": "no-test",
       "state": "built",
       "tests": [],
-      "title": "Part search without a test",
-      "maturity": "alpha",
-      "platforms": {
-        "desktop": "tier-1",
-        "browser": "tier-3"
-      }
+      "title": "Part search without a test"
     }
   ],
   "generated_at": "2026-10-29T23:00:00Z",
