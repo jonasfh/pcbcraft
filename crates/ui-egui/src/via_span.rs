@@ -58,11 +58,7 @@ impl App {
             .collect();
         let mut pick: Option<(Layer, Layer)> = None;
         ui.add_space(8.0);
-        ui.label(
-            egui::RichText::new("COPPER SPAN")
-                .size(10.0)
-                .color(self.muted()),
-        );
+        ui.label(crate::fonts::section_caption("COPPER SPAN").color(self.muted()));
         ui.add_space(4.0);
         ui.horizontal(|ui| {
             ui.label("Start layer");
@@ -83,7 +79,7 @@ impl App {
                         }
                     }
                 })
-                .response.named("Start layer")
+                .response.named(&t!("a11y.start_layer"))
                 .on_hover_text(
                     "The upper layer this via starts on. Through reaches both outer layers; blind ends on one outer layer; buried stays inside; micro is a shallow laser blind. Only layers the board allows are listed.",
                 );
@@ -99,21 +95,17 @@ impl App {
                         }
                     }
                 })
-                .response.named("End layer")
+                .response.named(&t!("a11y.end_layer"))
                 .on_hover_text(
                     "The lower copper layer this via touches. Only ends that fit the start layer are listed.",
                 );
         });
         ui.add_space(4.0);
         if let Some(note) = pcbcraft_rules::via_aspect_warning(&self.project, &via) {
-            ui.label(
-                egui::RichText::new(note)
-                    .small()
-                    .color(Color32::from_rgb(220, 160, 40)),
-            )
-            .on_hover_text(
-                "Deep, narrow holes plate unevenly. Use a wider drill or a shorter span.",
-            );
+            ui.label(crate::fonts::caption(note).color(Color32::from_rgb(220, 160, 40)))
+                .on_hover_text(
+                    "Deep, narrow holes plate unevenly. Use a wider drill or a shorter span.",
+                );
         }
         ui.add_space(6.0);
         if let Some((a, b)) = pick {
@@ -127,11 +119,7 @@ impl App {
     /// Board-level list of spans a via may use, with add and remove.
     pub(crate) fn via_spans_section(&mut self, ui: &mut egui::Ui) {
         ui.add_space(8.0);
-        ui.label(
-            egui::RichText::new("VIA SPANS")
-                .size(10.0)
-                .color(self.muted()),
-        );
+        ui.label(crate::fonts::section_caption("VIA SPANS").color(self.muted()));
         ui.add_space(4.0);
         let allowed = self.project.allowed_via_spans();
         let extra = self.project.board.via_spans.clone();
@@ -174,7 +162,7 @@ impl App {
                         }
                     })
                     .response
-                    .named("New span start layer")
+                    .named(&t!("a11y.new_span_start_layer"))
                     .on_hover_text("Upper layer of the new span.");
                 ui.label("to");
                 egui::ComboBox::from_id_salt("via_span_add_to")
@@ -185,7 +173,7 @@ impl App {
                         }
                     })
                     .response
-                    .named("New span end layer")
+                    .named(&t!("a11y.new_span_end_layer"))
                     .on_hover_text("Lower layer of the new span.");
             });
             ui.data_mut(|d| d.insert_temp(key, (x, y)));

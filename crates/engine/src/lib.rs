@@ -1683,6 +1683,14 @@ pub fn commands() -> Vec<CommandSpec> {
             ),
         ),
         (
+            "board.track_width.set",
+            "Set the default routed track width for nets in no class, in millimetres",
+            schema(
+                json!({"track_width":{"type":"number","exclusiveMinimum":0,"maximum":100}}),
+                &["track_width"],
+            ),
+        ),
+        (
             "board.rules.set",
             "Set the board default copper clearance and recorded fabrication minimums in millimetres",
             schema(
@@ -2316,9 +2324,9 @@ pub fn commands() -> Vec<CommandSpec> {
         ),
         (
             "rules.severity",
-            "Change how one check code reports: error, warning, or off to silence it; null or omitting severity restores its default",
+            "Change how one check code reports: error, warning, info, or off to silence it; null or omitting severity restores its default",
             schema(
-                json!({"code":{"type":"string","description":"check code: unassigned_pin, single_pin_net, pin_conflict, undriven_input, clearance, copper_short, track_on_different_layer_pad, pad_clearance_bound, board_edge, cutout_clearance, track_width, track_length, stub_length, acute_angle, unrouted, missing_footprint, panel_copper_near_score, panel_component_near_score, panel_tab_too_narrow, panel_too_large_for_assembler, panel_missing_fiducials"},"severity":{"type":["string","null"],"enum":["error","warning","off",null]}}),
+                json!({"code":{"type":"string","description":"check code: unassigned_pin, single_pin_net, pin_conflict, undriven_input, clearance, copper_short, track_on_different_layer_pad, pad_clearance_bound, board_edge, cutout_clearance, track_width, track_length, stub_length, acute_angle, unrouted, missing_footprint, panel_copper_near_score, panel_component_near_score, panel_tab_too_narrow, panel_too_large_for_assembler, panel_missing_fiducials"},"severity":{"type":["string","null"],"enum":["error","warning","info","off",null]}}),
                 &["code"],
             ),
         ),
@@ -4736,6 +4744,18 @@ struct ComponentInPlacementParams {
 #[serde(deny_unknown_fields)]
 struct BoardClearanceParams {
     clearance: f64,
+}
+/// Parameters of `board.track_width.set`: set the default routed width for unclassified nets.
+///
+/// # Rules
+/// - Width is a positive distance in millimetres within the fabrication range.
+///
+/// # Dependencies
+/// - crates/doc/src/lib.rs
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BoardTrackWidthParams {
+    track_width: f64,
 }
 /// Move one object by (dx, dy) millimetres: a part, footprint, track, via,
 /// zone, cutout, mounting hole, assembly mark, net tie, rule area, datum, board
@@ -7180,7 +7200,7 @@ fn bom_group_default() -> bool {
 /// Parameters of `rules.severity`: set or clear the severity override for one check code.
 ///
 /// # Rules
-/// - `code` is 1 to 32 bytes. `severity` is `error`, `warning` or `off` when present.
+/// - `code` is 1 to 32 bytes. `severity` is `error`, `warning`, `info` or `off` when present.
 /// - Omitting `severity` removes the override. At most 64 codes may hold an override.
 ///
 /// # Dependencies
@@ -10151,15 +10171,12 @@ fn pair_mode() -> route::Mode {
 struct Object {
     id: Id,
 }
-fn default_width() -> f64 {
-    0.35
-}
 /// Track width to use when a command leaves width out: the width of the net's
-/// class, or the standard width for unclassified nets.
+/// class, or the board default for unclassified nets.
 pub(crate) fn class_width(p: &Project, net: Id) -> f64 {
     p.net_class(net)
         .map(|class| class.width)
-        .unwrap_or_else(default_width)
+        .unwrap_or(p.board.track_width)
 }
 fn class_via_size(p: &Project, net: Id) -> Result<(f64, f64), Error> {
     let class = p.net_class(net);
@@ -11538,7 +11555,7 @@ fn label_style(kind: &str, style: Option<&str>) -> Result<String, Error> {
 /// - The name is 1 to 128 bytes after trimming and holds no control characters.
 ///
 /// # Dependencies
-/// - crates/engine/src/lib.rs (`net.rename` applies the same length bound)
+/// - crates/engine/src/lib.rs for `net.rename` applies the same length bound
 ///
 /// # Do not
 /// - Store the untrimmed text: a stray space would make two labels of one
@@ -12773,6 +12790,7 @@ fn run_command(
         | "board.resize"
         | "board.set_rectangle"
         | "board.clearance.set"
+        | "board.track_width.set"
         | "board.rules.set"
         | "board.fab_limits.set"
         | "footprint.move"
@@ -16840,6 +16858,28 @@ fn run_command_part_7(
                 .position(|w| w.id == a.id)
                 .ok_or_else(missing)?;
             let wire = &p.drawn_wires[index];
+            if let Some(vertex) = wire
+                .points
+                .iter()
+                .position(|point| point.distance(a.at) < WIRE_ENDPOINT_SNAP)
+            {
+                if vertex == 0 || vertex + 1 == wire.points.len() {
+                    return Err(Error::Invalid(
+                        "split point must lie on the wire, clear of its ends".into(),
+                    ));
+                }
+                let id = allocate(next)?;
+                let net = wire.net;
+                let head = wire.points[..=vertex].to_vec();
+                let tail = wire.points[vertex..].to_vec();
+                p.drawn_wires[index].points = head;
+                p.drawn_wires.push(DrawnWire {
+                    id,
+                    net,
+                    points: tail,
+                });
+                return Ok(json!({"id":id,"kept":a.id}));
+            }
             let segment = (0..wire.points.len() - 1)
                 .find(|i| {
                     let (from, to) = (wire.points[*i], wire.points[*i + 1]);
@@ -22010,10 +22050,10 @@ fn run_command_part_16(
             }
             if a.severity
                 .as_deref()
-                .is_some_and(|s| !matches!(s, "error" | "warning" | "off"))
+                .is_some_and(|s| !matches!(s, "error" | "warning" | "info" | "off"))
             {
                 return Err(Error::Invalid(
-                    "severity must be error, warning or off".into(),
+                    "severity must be error, warning, info or off".into(),
                 ));
             }
             let set = match &a.severity {
@@ -24105,6 +24145,16 @@ fn run_command_part_20(
             }
             p.board.clearance = a.clearance;
             Ok(json!({"clearance": p.board.clearance}))
+        }
+        "board.track_width.set" => {
+            let a: BoardTrackWidthParams = parse(params)?;
+            if !fab_mm_ok(a.track_width) {
+                return Err(Error::Invalid(
+                    "track width must be between 0.001 and 100 millimetres".into(),
+                ));
+            }
+            p.board.track_width = a.track_width;
+            Ok(json!({"track_width": p.board.track_width}))
         }
         "board.rules.set" => {
             let a: BoardRulesSetParams = parse(params)?;
@@ -34143,6 +34193,11 @@ mod tests {
         assert!((s.project.board.clearance - 0.25).abs() < 1e-9);
         s.undo()?;
         assert!((s.project.board.clearance - before).abs() < 1e-9);
+        let width_before = s.project.board.track_width;
+        s.execute("board.track_width.set", json!({"track_width": 0.42}), None)?;
+        assert!((s.project.board.track_width - 0.42).abs() < 1e-9);
+        s.undo()?;
+        assert!((s.project.board.track_width - width_before).abs() < 1e-9);
         s.undo()?;
         s.undo()?;
         assert_eq!(
@@ -36178,12 +36233,24 @@ mod tests {
                 .ok_or_else(missing)?["severity"],
             "error"
         );
+        s.execute(
+            "rules.severity",
+            json!({"code":"stub_length","severity":"info"}),
+            None,
+        )?;
+        assert_eq!(
+            s.project.rule_severity("stub_length", "error"),
+            "info",
+            "info is a valid severity override"
+        );
         assert!(s.project.validate().is_ok());
         let text = serde_json::to_string(&s.project).map_err(|e| Error::Invalid(e.to_string()))?;
         let loaded: Project =
             serde_json::from_str(&text).map_err(|e| Error::Invalid(e.to_string()))?;
         loaded.validate()?;
         assert_eq!(loaded, s.project);
+        s.undo()?;
+        assert!(!s.project.rule_severity.contains_key("stub_length"));
         s.undo()?;
         assert!(!s.project.rule_severity.contains_key("single_pin_net"));
         let before = s.inspect();

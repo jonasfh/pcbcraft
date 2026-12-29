@@ -201,7 +201,9 @@ impl App {
         if self.library.sources.is_none() && self.library.pending.is_none() {
             self.library.request(ui.ctx(), "library.sources", json!({}));
         }
-        ui.heading(t!("library.collection_browser.component_libraries"));
+        ui.label(crate::fonts::title(t!(
+            "library.collection_browser.component_libraries"
+        )));
         ui.label(t!(
             "library.collection_browser.one_library_for_every_collection"
         ));
@@ -349,7 +351,7 @@ impl App {
                     for item in &grouped {
                         let source = entry_source(item);
                         if Some(&source) != last_source.as_ref() {
-                            ui.label(egui::RichText::new(source.as_str()).weak().small().strong());
+                            ui.label(crate::fonts::strong(source.as_str()).weak());
                             last_source = Some(source);
                         }
                         if let (Some(name), Some(path)) = (
@@ -367,7 +369,7 @@ impl App {
                 })
                 .response
                 .on_hover_text(t!("library.collection_browser.library_source.tip"))
-                .named("Library source");
+                .named(&t!("a11y.library_source"));
             if !self.library.path.is_empty() {
                 ui.label(t!(
                     "library.collection_browser.chosen_collection",
@@ -384,7 +386,9 @@ impl App {
                             .desired_width(360.0),
                     )
                     .on_hover_text(t!("library.collection_browser.search_names.tip"))
-                    .named("Search names, descriptions, keywords");
+                    .named(&t!(
+                        "library.collection_browser.search_names_descriptions_keywords"
+                    ));
                 if ui
                     .button(t!("library.collection_browser.search"))
                     .on_hover_text(t!("library.collection_browser.search.tip"))
@@ -430,7 +434,7 @@ impl App {
             if results.get("scan_truncated").and_then(Value::as_bool)==Some(true) {left.label(t!("library.collection_browser.directory_scan_reached_its_limit"));}
             let listed: Vec<Value> = results.get("entries").and_then(Value::as_array).cloned().unwrap_or_default();
             let shown: Vec<&Value> = listed.iter().filter(|item| entry_matches(item, &filter)).collect();
-            let response = left.add(crate::targets::text_field(&mut self.library.filter).hint_text(t!("library.collection_browser.filter_shown_results")).desired_width(240.0)).named("Filter shown results");
+            let response = left.add(crate::targets::text_field(&mut self.library.filter).hint_text(t!("library.collection_browser.filter_shown_results")).desired_width(240.0)).named(&t!("library.collection_browser.filter_shown_results"));
             let response = response.on_hover_text(t!("library.collection_browser.narrow_the_list_below_as.tip"));
             if left.button(t!("library.collection_browser.clear_filter")).on_hover_text(t!("library.collection_browser.clear_filter.tip")).clicked() || response.double_clicked() {self.library.filter.clear();}
             if !filter.is_empty() {left.label(t!("library.collection_browser.len_of_len2_listed_entries", len = shown.len(), len2 = listed.len()));}
@@ -454,7 +458,7 @@ impl App {
                 if preview.get("source_truncated").and_then(Value::as_bool)==Some(true) {right.label(t!("library.collection_browser.original_nodes_exceed_inline_editing"));}
                 if self.library.kind {
                     if let Some(mut def)=preview.get("definition").and_then(|v|serde_json::from_value::<FootprintDefinition>(v.clone()).ok()) {
-                        right.heading(&def.name);right.label(&def.description);
+                        right.label(crate::fonts::title(&def.name));right.label(&def.description);
                         if right.add_enabled(preview.get("source_truncated").and_then(Value::as_bool)!=Some(true),egui::Button::new(t!("library.collection_browser.edit_a_copy"))).clicked() {let mut copy=def.clone();copy.name.push_str("_custom");self.library.editor.notice=Some(format!("Edited copy of {} from {}. KiCad-derived data credits the KiCad community contributors; custom sources retain their original license. Official collections: https://gitlab.com/kicad/libraries/kicad-symbols and https://gitlab.com/kicad/libraries/kicad-footprints.\n{}",def.name,path,include_str!("../../library/tests/fixtures/LICENSE-kicad-libraries.md")));self.library.editor.draft=Some(super::authoring::Draft::Footprint(copy));self.library_show_editor();}
                         self.library_preview(right,None,Some(&def));
                         let name=def.name.clone();crate::model_transform::footprint_model_transform_panel(right, self, &name, &mut def, false);
@@ -469,7 +473,7 @@ impl App {
                         } else {right.label(t!("library.collection_browser.select_a_schematic_component_before"));}
                     }
                 } else if let Some(def)=preview.get("definition").and_then(|v|serde_json::from_value::<SymbolDefinition>(v.clone()).ok()) {
-                    right.heading(&def.name);right.label(&def.description);
+                    right.label(crate::fonts::title(&def.name));right.label(&def.description);
                     if right.add_enabled(preview.get("source_truncated").and_then(Value::as_bool)!=Some(true),egui::Button::new(t!("library.collection_browser.edit_a_copy"))).clicked() {let mut copy=def.clone();copy.name.push_str("_custom");self.library.editor.notice=Some(format!("Edited copy of {} from {}. KiCad-derived data credits the KiCad community contributors; custom sources retain their original license. Official collections: https://gitlab.com/kicad/libraries/kicad-symbols and https://gitlab.com/kicad/libraries/kicad-footprints.\n{}",def.name,path,include_str!("../../library/tests/fixtures/LICENSE-kicad-libraries.md")));self.library.editor.draft=Some(super::authoring::Draft::Symbol(copy));self.library_show_editor();}
                     self.library_preview(right,Some(&def),None);
                     let supported=pcbcraft_doc::library_component(def.clone(),"preview".into(),0,"preview".into(),Point::default(),None).is_ok();
