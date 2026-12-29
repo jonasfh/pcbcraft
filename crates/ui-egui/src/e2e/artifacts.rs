@@ -10,6 +10,7 @@
 //! - crates/ui-egui/src/e2e/support.rs
 use super::super::*;
 use super::support::*;
+use crate::plot_viewer::drill_tool_message;
 
 #[test]
 fn a_newcomer_prints_a_drawing_of_the_board() -> Result<(), String> {
@@ -402,6 +403,45 @@ fn a_newcomer_panel_settings_survive_save_and_reopen() -> Result<(), String> {
     Ok(())
 }
 
+fn fabrication_zip_from(directory: &std::path::Path) -> Result<std::path::PathBuf, String> {
+    let mut files: Vec<(String, Vec<u8>)> = Vec::new();
+    for entry in std::fs::read_dir(directory).map_err(|e| e.to_string())? {
+        let entry = entry.map_err(|e| e.to_string())?;
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .ok_or_else(|| "a plot file has no name".to_string())?
+            .to_owned();
+        let lower = name.to_ascii_lowercase();
+        if lower.ends_with(".gbr") || lower.ends_with(".drl") {
+            let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
+            files.push((name, bytes));
+        }
+    }
+    files.sort_by(|a, b| a.0.cmp(&b.0));
+    let zip_bytes = pcbcraft_io::zip_entries(&files)?;
+    let zip_path = directory.with_file_name(format!("factory-{}.zip", std::process::id()));
+    std::fs::write(&zip_path, zip_bytes).map_err(|e| e.to_string())?;
+    Ok(zip_path)
+}
+
+fn plot_tap_world(
+    ctx: &egui::Context,
+    app: &mut App,
+    world: pcbcraft_geom::Point,
+) -> Result<(), String> {
+    let rect = app
+        .plot_viewer
+        .test_canvas_rect()
+        .ok_or_else(|| "the plot canvas should have a size".to_string())?;
+    let screen = app.plot_viewer.screen_at(world, rect);
+    tap_at(ctx, app, screen)
+}
+
 #[test]
 fn a_newcomer_opens_their_factory_zip_and_hides_a_layer() -> Result<(), String> {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
@@ -422,7 +462,8 @@ fn a_newcomer_opens_their_factory_zip_and_hides_a_layer() -> Result<(), String> 
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     tap_id(&ctx, &mut app, "tab:Manufacture")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    app.plot_viewer.folder_path = directory.to_string_lossy().into_owned();
+    let zip_path = fabrication_zip_from(&directory)?;
+    app.plot_viewer.folder_path = zip_path.to_string_lossy().into_owned();
     authoring::tests::tap(&ctx, &mut app, "Load")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     assert!(
@@ -435,6 +476,35 @@ fn a_newcomer_opens_their_factory_zip_and_hides_a_layer() -> Result<(), String> 
         "back copper should appear in the layer list: {}",
         app.message
     );
+    let front_flashes = app.plot_viewer.layer_flash_count("pcb-F.Cu.gbr");
+    assert!(
+        front_flashes > 0,
+        "front copper should include flashes to draw"
+    );
+    let flashes_before = app.plot_viewer.visible_flash_count();
+    let aperture = app
+        .plot_viewer
+        .first_aperture_on_layer("pcb-F.Cu.gbr")
+        .ok_or_else(|| "front copper should list apertures".to_string())?;
+    let aperture_row = format!("D{} · {}", aperture.code, aperture.template);
+    assert!(
+        paints_text(&ctx, &mut app, &aperture_row)?,
+        "the aperture table should list tooling from the gerber file"
+    );
+    let drill = app
+        .plot_viewer
+        .first_drill_tool()
+        .ok_or_else(|| "drill tools should be listed".to_string())?;
+    let drill_row = drill_tool_message(
+        &pcbcraft_text::Catalog::english(),
+        drill.number,
+        drill.diameter_mm,
+        drill.hit_count as u64,
+    );
+    assert!(
+        paints_text(&ctx, &mut app, &drill_row)?,
+        "the drill table should list tool diameter and hits"
+    );
     let visible_before = app.plot_viewer.visible_layer_count();
     assert!(visible_before >= 2, "at least two layers should show");
     authoring::tests::tap(&ctx, &mut app, "pcb-F.Cu.gbr")?;
@@ -445,9 +515,51 @@ fn a_newcomer_opens_their_factory_zip_and_hides_a_layer() -> Result<(), String> 
     );
     assert!(
         app.plot_viewer.visible_layer_count() < visible_before,
-        "one fewer layer should be visible on the canvas"
+        "one fewer layer should stay visible in the list"
+    );
+    assert_eq!(
+        app.plot_viewer.visible_flash_count(),
+        flashes_before - front_flashes,
+        "hiding front copper should drop its flashes from the overlay"
+    );
+    authoring::tests::tap(&ctx, &mut app, "Fit view")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    authoring::tests::tap(&ctx, &mut app, "Measure")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert!(
+        app.plot_viewer.measure_active(),
+        "Measure should stay on until Esc"
+    );
+    plot_tap_world(&ctx, &mut app, pcbcraft_geom::Point::new(0.0, 0.0))?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    plot_tap_world(&ctx, &mut app, pcbcraft_geom::Point::new(10.0, 0.0))?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert!(
+        paints_text(&ctx, &mut app, "Distance: 10.000 mm")?,
+        "two canvas clicks should show the distance in millimetres"
+    );
+    frame(
+        &ctx,
+        &mut app,
+        vec![egui::Event::Key {
+            key: egui::Key::Escape,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }],
+        egui::Modifiers::NONE,
+    );
+    assert!(
+        !app.plot_viewer.measure_active(),
+        "Esc should leave measure mode"
+    );
+    assert!(
+        !paints_text(&ctx, &mut app, "Distance: 10.000 mm")?,
+        "Esc should clear the painted distance"
     );
     let _ = std::fs::remove_dir_all(&directory);
+    let _ = std::fs::remove_file(&zip_path);
     Ok(())
 }
 
