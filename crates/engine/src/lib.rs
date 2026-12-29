@@ -49701,7 +49701,7 @@ mod tests {
         Ok(())
     }
 
-    fn enclosure_fixture_with_datum() -> Result<std::path::PathBuf, Error> {
+    fn enclosure_fixture_with_datum() -> Result<(tempfile::TempDir, std::path::PathBuf), Error> {
         let src =
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../io/tests/fixtures/box.step");
         let mut text = std::fs::read_to_string(&src).map_err(|e| Error::Invalid(e.to_string()))?;
@@ -49712,17 +49712,15 @@ mod tests {
         } else {
             text.push_str(insert);
         }
-        let path = std::env::temp_dir().join(format!(
-            "pcbcraft-enclosure-import-{}.step",
-            std::process::id()
-        ));
+        let dir = tempfile::tempdir().map_err(|e| Error::Invalid(e.to_string()))?;
+        let path = dir.path().join("box.step");
         std::fs::write(&path, text).map_err(|e| Error::Invalid(e.to_string()))?;
-        Ok(path)
+        Ok((dir, path))
     }
 
     #[test]
     fn enclosure_import_is_one_undo_step() -> Result<(), Error> {
-        let path = enclosure_fixture_with_datum()?;
+        let (_fixture, path) = enclosure_fixture_with_datum()?;
         let mut s = Session::default();
         s.execute(
             "enclosure.import",
@@ -49734,13 +49732,12 @@ mod tests {
         s.undo()?;
         assert!(s.project.board.enclosure.is_none());
         assert!(s.project.board.datums.is_empty());
-        let _ = std::fs::remove_file(path);
         Ok(())
     }
 
     #[test]
     fn enclosure_import_refuses_a_bad_transform() -> Result<(), Error> {
-        let path = enclosure_fixture_with_datum()?;
+        let (_fixture, path) = enclosure_fixture_with_datum()?;
         let mut s = Session::default();
         let bad = json!({
             "path": path.to_string_lossy(),
@@ -49748,13 +49745,12 @@ mod tests {
         });
         assert!(s.execute("enclosure.import", bad, None).is_err());
         assert!(s.project.board.enclosure.is_none());
-        let _ = std::fs::remove_file(path);
         Ok(())
     }
 
     #[test]
     fn enclosure_record_round_trips_through_save() -> Result<(), Error> {
-        let path = enclosure_fixture_with_datum()?;
+        let (_fixture, path) = enclosure_fixture_with_datum()?;
         let mut s = Session::default();
         s.execute(
             "enclosure.import",
@@ -49767,7 +49763,27 @@ mod tests {
         project.validate().map_err(Error::Invalid)?;
         assert!(project.board.enclosure.is_some());
         assert_eq!(project.board.datums.len(), 1);
-        let _ = std::fs::remove_file(path);
+        Ok(())
+    }
+
+    #[test]
+    fn enclosure_fixture_paths_stay_distinct_when_created_back_to_back() -> Result<(), Error> {
+        let (first, first_path) = enclosure_fixture_with_datum()?;
+        let (_second, second_path) = enclosure_fixture_with_datum()?;
+        assert_ne!(first_path, second_path);
+        drop(first);
+        if !second_path.is_file() {
+            return Err(Error::Invalid(
+                "enclosure fixture file missing after the first fixture was dropped".into(),
+            ));
+        }
+        let mut session = Session::default();
+        session.execute(
+            "enclosure.import",
+            json!({"path": second_path.to_string_lossy()}),
+            None,
+        )?;
+        assert!(session.project.board.enclosure.is_some());
         Ok(())
     }
 
