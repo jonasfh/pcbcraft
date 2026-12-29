@@ -244,8 +244,8 @@ enum ImproveNetCopper {
 
 fn improve_net_copper_touches(
     p: &Project,
-    track_board_idx: usize,
-    via_board_idx: usize,
+    track_board_idx: &[usize],
+    via_board_idx: &[usize],
     a: ImproveNetCopper,
     b: ImproveNetCopper,
 ) -> bool {
