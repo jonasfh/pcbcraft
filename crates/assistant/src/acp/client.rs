@@ -24,6 +24,7 @@ enum Pending {
 /// would otherwise reach the agent and outrank the chat endpoint's own token file.
 const ENV_REMOVE: &[&str] = &["PCBCRAFT_CONTROL_TOKEN"];
 
+/// Live conversation with one coding agent over Agent Client Protocol.
 pub struct AcpBackend {
     proc: AgentProcess,
     cwd: std::path::PathBuf,

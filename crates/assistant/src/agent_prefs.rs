@@ -13,8 +13,11 @@ use std::path::PathBuf;
 /// One agent the user added by command line.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct CustomAgent {
+    /// Stable id referenced by [`AssistantBackend::Agent`].
     pub id: String,
+    /// The name shown in Settings.
     pub name: String,
+    /// The program and arguments that start the agent.
     pub command: String,
 }
 
@@ -22,8 +25,16 @@ pub struct CustomAgent {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum AssistantBackend {
-    Connection { id: String },
-    Agent { id: String },
+    /// A saved model endpoint from the main preferences file.
+    Connection {
+        /// The [`Connection`](crate::Connection) id from preferences.
+        id: String,
+    },
+    /// A detected or custom coding agent (see [`AgentPrefs::custom`]).
+    Agent {
+        /// Agent id from detection or a [`CustomAgent`].
+        id: String,
+    },
 }
 
 impl Default for AssistantBackend {
@@ -35,8 +46,10 @@ impl Default for AssistantBackend {
 /// Saved agent settings.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct AgentPrefs {
+    /// User-defined agents stored beside detection results.
     #[serde(default)]
     pub custom: Vec<CustomAgent>,
+    /// Which backend the assistant pane should open.
     #[serde(default)]
     pub backend: AssistantBackend,
 }

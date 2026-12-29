@@ -28,7 +28,6 @@ pub(crate) struct AgentDialog {
     pub name: String,
     pub command: String,
     pub error: String,
-    test: SharedTest,
 }
 
 impl AgentDialog {
@@ -37,7 +36,6 @@ impl AgentDialog {
             name: String::new(),
             command: String::new(),
             error: String::new(),
-            test: Arc::default(),
         }
     }
 }
@@ -189,22 +187,20 @@ pub(crate) fn agents_card(app: &mut App, ui: &mut egui::Ui) {
                 });
                 app.assistant.agent_test = Some(slot);
             }
-            if let Some(slot) = app.assistant.agent_test.as_ref() {
-                if let Ok(g) = slot.lock() {
-                    match &*g {
-                        AgentTest::Running => {
-                            ui.label(
-                                fonts::text(fonts::Role::Body, text::testing()).color(t.muted),
-                            );
-                        }
-                        AgentTest::Done(Ok(line)) => {
-                            ui.label(fonts::text(fonts::Role::Body, line).color(t.mask));
-                        }
-                        AgentTest::Done(Err(e)) => {
-                            ui.label(fonts::text(fonts::Role::Body, e).color(t.red));
-                        }
-                        AgentTest::Idle => {}
+            if let Some(slot) = app.assistant.agent_test.as_ref()
+                && let Ok(g) = slot.lock()
+            {
+                match &*g {
+                    AgentTest::Running => {
+                        ui.label(fonts::text(fonts::Role::Body, text::testing()).color(t.muted));
                     }
+                    AgentTest::Done(Ok(line)) => {
+                        ui.label(fonts::text(fonts::Role::Body, line).color(t.mask));
+                    }
+                    AgentTest::Done(Err(e)) => {
+                        ui.label(fonts::text(fonts::Role::Body, e).color(t.red));
+                    }
+                    AgentTest::Idle => {}
                 }
             }
         },

@@ -261,11 +261,11 @@ impl App {
 
     #[cfg(not(target_arch = "wasm32"))]
     fn assistant_poll_detection(&mut self) {
-        if let Some(rx) = self.assistant.detecting.as_ref() {
-            if let Ok(found) = rx.try_recv() {
-                self.assistant.agent_detection = Some(found);
-                self.assistant.detecting = None;
-            }
+        if let Some(rx) = self.assistant.detecting.as_ref()
+            && let Ok(found) = rx.try_recv()
+        {
+            self.assistant.agent_detection = Some(found);
+            self.assistant.detecting = None;
         }
     }
 
