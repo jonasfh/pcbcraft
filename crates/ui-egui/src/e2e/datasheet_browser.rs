@@ -233,18 +233,30 @@ fn centre_of_ink(output: &egui::FullOutput, label: &str) -> Option<egui::Pos2> {
     })
 }
 
-struct SharedMemHost(Rc<RefCell<MemHost>>);
+/// A file the user will choose through File > Open.
+type Picked = (String, Vec<u8>);
+
+/// Shares the in-memory host with the story and stages picks until the app requests Open.
+#[derive(Clone)]
+struct SharedMemHost {
+    host: Rc<RefCell<MemHost>>,
+    staged: Rc<RefCell<Vec<Picked>>>,
+}
 
 /// Contract: crates/mcp/src/project_host.rs
 impl ProjectHost for SharedMemHost {
     fn takes_bytes(&self) -> bool {
         true
     }
+    fn request_open(&mut self) {
+        let staged: Vec<_> = self.staged.borrow_mut().drain(..).collect();
+        self.host.borrow_mut().open_queue.extend(staged);
+    }
     fn pick_open(&mut self) -> Option<(String, Vec<u8>)> {
-        self.0.borrow_mut().pick_open()
+        self.host.borrow_mut().pick_open()
     }
     fn save_download(&mut self, filename: &str, bytes: &[u8]) -> Result<(), String> {
-        self.0.borrow_mut().save_download(filename, bytes)
+        self.host.borrow_mut().save_download(filename, bytes)
     }
 }
 
@@ -253,11 +265,16 @@ fn browser_app() -> (egui::Context, App) {
     (ctx, app)
 }
 
-fn browser_app_with_picker() -> (egui::Context, App, Rc<RefCell<MemHost>>) {
+fn browser_app_with_picker() -> (egui::Context, App, Rc<RefCell<Vec<Picked>>>) {
     let host = Rc::new(RefCell::new(MemHost::default()));
+    let staged = Rc::new(RefCell::new(Vec::new()));
+    let project_host = SharedMemHost {
+        host: Rc::clone(&host),
+        staged: Rc::clone(&staged),
+    };
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
     let mut app = App::create(shared, Preferences::default(), None, None)
-        .with_project_host(Box::new(SharedMemHost(Rc::clone(&host))));
+        .with_project_host(Box::new(project_host));
     app.browser = true;
     app.datasheet.browser = true;
     app.refresh();
@@ -265,17 +282,17 @@ fn browser_app_with_picker() -> (egui::Context, App, Rc<RefCell<MemHost>>) {
     for _ in 0..3 {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
-    (ctx, app, host)
+    (ctx, app, staged)
 }
 
 fn pick_via_file_open_menu(
     ctx: &egui::Context,
     app: &mut App,
-    host: &Rc<RefCell<MemHost>>,
+    staged: &Rc<RefCell<Vec<Picked>>>,
     name: &str,
     bytes: Vec<u8>,
 ) -> Result<(), String> {
-    host.borrow_mut().open_queue.push((name.to_owned(), bytes));
+    staged.borrow_mut().push((name.to_owned(), bytes));
     authoring::tests::tap(ctx, app, "File")?;
     authoring::tests::tap(ctx, app, &t!("menu.file.open"))?;
     for _ in 0..8 {
@@ -905,11 +922,11 @@ fn a_newcomer_loads_a_cached_datasheet_from_browser_storage() -> Result<(), Stri
 
 #[test]
 fn a_newcomer_picks_a_pdf_with_the_web_file_picker() -> Result<(), String> {
-    let (ctx, mut app, host) = browser_app_with_picker();
+    let (ctx, mut app, staged) = browser_app_with_picker();
     use_test_page_store(BTreeMap::new());
     let bytes = std::fs::read(crate::datasheet_reader::fixture_pdf_path())
         .map_err(|e| format!("read fixture pdf: {e}"))?;
-    pick_via_file_open_menu(&ctx, &mut app, &host, "datasheet.pdf", bytes)?;
+    pick_via_file_open_menu(&ctx, &mut app, &staged, "datasheet.pdf", bytes)?;
     assert!(
         app.datasheet_pane.has_document(),
         "a PDF from the file picker should open in the floating reader pane"
@@ -930,7 +947,7 @@ fn a_newcomer_picks_a_pdf_with_the_web_file_picker() -> Result<(), String> {
 #[test]
 fn a_newcomer_picks_a_pdf_from_the_file_menu_while_the_library_datasheet_reader_shows()
 -> Result<(), String> {
-    let (ctx, mut app, host) = browser_app_with_picker();
+    let (ctx, mut app, staged) = browser_app_with_picker();
     use_test_page_store(BTreeMap::new());
     let url = "https://example.com/maker.pdf";
     app.open_datasheet(&ctx, url.to_owned());
@@ -940,7 +957,7 @@ fn a_newcomer_picks_a_pdf_from_the_file_menu_while_the_library_datasheet_reader_
     );
     let bytes = std::fs::read(crate::datasheet_reader::fixture_pdf_path())
         .map_err(|e| format!("read fixture pdf: {e}"))?;
-    pick_via_file_open_menu(&ctx, &mut app, &host, "maker.pdf", bytes.clone())?;
+    pick_via_file_open_menu(&ctx, &mut app, &staged, "maker.pdf", bytes.clone())?;
     let cached = map_cache_err(load_by_url(url))?
         .ok_or("the picked PDF should cache under the blocked link")?;
     assert_eq!(cached, bytes);
