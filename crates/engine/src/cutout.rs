@@ -670,7 +670,7 @@ mod tests {
         assert!(
             s.execute(
                 "board.cutout.remove_point",
-                json!({"id":id,"index":1}),
+                json!({"id":id,"index":2}),
                 None
             )
             .is_err(),

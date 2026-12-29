@@ -582,21 +582,56 @@ mod tests {
     }
 
     #[test]
-    fn side_move_segment_counts_a_curve_marker_like_a_side() {
-        let points = vec![
-            Point::new(10.0, 10.0),
-            Point::new(30.0, 10.0),
-            Point::new(30.0, 22.0),
-            Point::new(10.0, 22.0),
-        ];
-        let arcs = vec![None; 4];
-        let mut ui = OutlineUi::default();
-        ui.pick(OutlineHit::ArcMid(1), &points, &arcs);
-        assert_eq!(ui.side_move_segment(), Some(1));
-        ui.pick(OutlineHit::Segment(0), &points, &arcs);
-        assert_eq!(ui.side_move_segment(), Some(0));
-        ui.pick(OutlineHit::Vertex(2), &points, &arcs);
-        assert_eq!(ui.side_move_segment(), None);
+    fn picked_curve_marker_gets_side_nudge_and_offset_in_inspector() -> Result<(), String> {
+        use crate::a11y::audit;
+        use crate::ui_kit::testing::{self, frame};
+
+        let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+        let mut app = App::create(shared, Preferences::default(), None, None);
+        app.refresh();
+        app.change_tab(Tab::Pcb);
+        app.run(
+            "board.set_outline",
+            json!({"points": [
+                {"x":10.0,"y":10.0},
+                {"x":30.0,"y":10.0},
+                {"x":30.0,"y":22.0},
+                {"x":10.0,"y":22.0}
+            ]}),
+        );
+        assert!(
+            app.try_pick_outline(Point::new(30.7, 16.0), 10.0),
+            "the curve marker beside a straight side should be picked: {}",
+            app.message
+        );
+        let before = app.project.board.outline.clone();
+        let keys = egui::Context::default();
+        keys.input_mut(|i| {
+            i.events.push(egui::Event::Key {
+                key: egui::Key::ArrowRight,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            });
+        });
+        app.shape_keys(&keys);
+        assert_ne!(
+            app.project.board.outline, before,
+            "arrow nudge should move the outline when a curve marker is picked: {}",
+            app.message
+        );
+
+        let ctx = testing::context(false);
+        let out = frame(&ctx, vec![], |ui| app.outline_inspector(ui));
+        let offset_name = t!("a11y.side_offset");
+        assert!(
+            audit::interactive_nodes(&out)
+                .into_iter()
+                .any(|(_, name)| name == offset_name),
+            "the inspector should show the side offset control for a picked curve marker"
+        );
+        Ok(())
     }
 
     #[test]
