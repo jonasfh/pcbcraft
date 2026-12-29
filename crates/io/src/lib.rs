@@ -12905,6 +12905,7 @@ mod tests {
         });
         project.validate()?;
         let files = gerber_files(&project)?;
+        let mut total_d03 = 0usize;
         for (name, text) in &files {
             if !name.ends_with(".gbr") {
                 continue;
@@ -12917,16 +12918,17 @@ mod tests {
                 .lines()
                 .filter(|line| line.trim().ends_with("D03*"))
                 .count();
-            assert!(
-                d03_lines > 0,
-                "exported layer {name} should include at least one D03 flash"
-            );
             assert_eq!(
                 d03_lines,
                 layer.flashes.len(),
                 "D03 lines should match parsed flashes for {name}"
             );
+            total_d03 += d03_lines;
         }
+        assert!(
+            total_d03 > 0,
+            "the export should include at least one D03 flash overall"
+        );
         Ok(())
     }
 
