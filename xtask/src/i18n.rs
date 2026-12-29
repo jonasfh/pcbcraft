@@ -57,7 +57,7 @@ pub fn missing_keys_for_tag(
         .map(|(k, _)| k.as_str())
         .filter(|k| {
             if let Some((_, suffix)) = k.rsplit_once('.')
-                && Category::ALL.iter().any(|c| c.suffix() == suffix)
+                && Category::is_suffix(suffix)
                 && !used.contains(suffix)
             {
                 return false;

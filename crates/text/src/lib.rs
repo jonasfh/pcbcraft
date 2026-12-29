@@ -347,6 +347,11 @@ impl Category {
         }
     }
 
+    /// True when `suffix` is a CLDR plural key segment (`one`, `other`, ...).
+    pub fn is_suffix(suffix: &str) -> bool {
+        Self::ALL.iter().any(|c| c.suffix() == suffix)
+    }
+
     const ALL: [Category; 6] = [
         Category::Zero,
         Category::One,
