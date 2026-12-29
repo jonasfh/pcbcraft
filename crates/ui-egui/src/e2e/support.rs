@@ -451,7 +451,7 @@ pub(crate) fn frame(
                 egui::Pos2::ZERO,
                 Vec2::new(width, height),
             )),
-            time,
+            time: Some(time),
             events,
             ..Default::default()
         },
