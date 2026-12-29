@@ -20,6 +20,7 @@ pub use connector_partnumber::{
     SeriesLimits, SeriesSpec, first_slice_specs, load_embedded_series,
 };
 pub mod cc0_component;
+pub mod common;
 mod connector_parametric;
 mod connector_series_data;
 mod connector_series_generate;
