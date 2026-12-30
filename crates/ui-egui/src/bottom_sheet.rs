@@ -990,16 +990,32 @@ fn open_folder_in_file_manager(directory: &str) -> Result<(), String> {
         Err(t!("sheet.open_folder.browser"))
     }
     #[cfg(all(not(target_arch = "wasm32"), target_os = "linux"))]
-    let ok = folder_open_launch_succeeded(std::process::Command::new("xdg-open").arg(path), false);
+    let ok = {
+        let mut command = std::process::Command::new("xdg-open");
+        command.arg(path);
+        folder_open_launch_succeeded(command, false)
+    };
     #[cfg(all(not(target_arch = "wasm32"), target_os = "macos"))]
-    let ok = folder_open_launch_succeeded(std::process::Command::new("open").arg(path), false);
+    let ok = {
+        let mut command = std::process::Command::new("open");
+        command.arg(path);
+        folder_open_launch_succeeded(command, false)
+    };
     #[cfg(all(not(target_arch = "wasm32"), target_os = "windows"))]
-    let ok = folder_open_launch_succeeded(std::process::Command::new("explorer").arg(path), true);
+    let ok = {
+        let mut command = std::process::Command::new("explorer");
+        command.arg(path);
+        folder_open_launch_succeeded(command, true)
+    };
     #[cfg(all(
         not(target_arch = "wasm32"),
         not(any(target_os = "linux", target_os = "macos", target_os = "windows"))
     ))]
-    let ok = folder_open_launch_succeeded(std::process::Command::new("explorer").arg(path), false);
+    let ok = {
+        let mut command = std::process::Command::new("explorer");
+        command.arg(path);
+        folder_open_launch_succeeded(command, false)
+    };
     #[cfg(not(target_arch = "wasm32"))]
     if ok {
         Ok(())
