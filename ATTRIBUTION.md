@@ -15,6 +15,7 @@
 | SolidCraft agent chat backend | https://github.com/bherbruck/solidcraft | 32558d0a; MIT OR Apache-2.0 | Adapted into `crates/assistant/src/backend.rs` |
 | SolidCraft agent chat transcript | https://github.com/bherbruck/solidcraft | 32558d0a; MIT OR Apache-2.0 | Adapted into `crates/assistant/src/transcript.rs` and `turn.rs` |
 | SolidCraft agent chat test script backend | https://github.com/bherbruck/solidcraft | 32558d0a; MIT OR Apache-2.0 | Adapted into `crates/assistant/src/script.rs` |
+| SolidCraft window control for agents | https://github.com/bherbruck/solidcraft | ca999a7d; MIT OR Apache-2.0 | Adapted from `crates/control/src/auth.rs`, `apps/solidcraft/src/control_server.rs` and `crates/ui-egui/src/control_switch.rs` into `crates/mcp/src/live.rs` and `crates/ui-egui/src/agent_access.rs` |
 | SolidCraft agent chat API backend | https://github.com/bherbruck/solidcraft | 32558d0a; MIT OR Apache-2.0 | Adapted into `crates/assistant/src/api.rs` |
 | SolidCraft agent chat gate | https://github.com/bherbruck/solidcraft | 32558d0a; MIT OR Apache-2.0 | Adapted into `crates/assistant/src/gate.rs` |
 | SolidCraft agent chat ACP | https://github.com/bherbruck/solidcraft | 32558d0a; MIT OR Apache-2.0 | Adapted into `crates/assistant/src/acp/` |
