@@ -104,6 +104,16 @@ fn user_profiles_dir(config: &UserConfig) -> Result<PathBuf, String> {
     config.subfolder("interface-profiles")
 }
 
+fn read_profile_file(path: &Path) -> Result<String, String> {
+    pcbcraft_io::read_text(path).map_err(|message| {
+        if message == "project exceeds 8 MiB" {
+            "profile file exceeds 8 MiB".into()
+        } else {
+            message
+        }
+    })
+}
+
 /// Resolved TOML for a profile id (project library, user folder, then built-in).
 pub fn profile_toml_for_project(
     p: &Project,
@@ -136,8 +146,8 @@ fn resolve_profile_by_id(
     if let Ok(dir) = user_profiles_dir(config) {
         let by_stem = dir.join(format!("{id}.toml"));
         if by_stem.is_file() {
-            let text = std::fs::read_to_string(&by_stem)
-                .map_err(|e| format!("read user profile {id}: {e}"))?;
+            let text =
+                read_profile_file(&by_stem).map_err(|e| format!("read user profile {id}: {e}"))?;
             let doc = interface_profile_from_toml(&text)
                 .map_err(|e| format!("parse user profile {id}: {e}"))?;
             if doc.profile.id == id {
@@ -495,33 +505,44 @@ struct LoadedUserProfile {
 }
 
 /// Every valid TOML file in the user interface-profiles folder, keyed by id inside the file.
-fn load_user_profiles(config: &UserConfig) -> Vec<LoadedUserProfile> {
+fn load_user_profiles(config: &UserConfig) -> (Vec<LoadedUserProfile>, Vec<String>) {
     let mut out = Vec::new();
+    let mut skipped = Vec::new();
     let Ok(dir) = user_profiles_dir(config) else {
-        return out;
+        return (out, skipped);
     };
     let Ok(entries) = std::fs::read_dir(&dir) else {
-        return out;
+        return (out, skipped);
     };
     for entry in entries.flatten() {
         let path = entry.path();
         if path.extension().and_then(|e| e.to_str()) != Some("toml") {
             continue;
         }
-        let Ok(text) = std::fs::read_to_string(&path) else {
+        let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
             continue;
         };
-        let Ok(doc) = interface_profile_from_toml(&text) else {
-            continue;
-        };
-        let id = doc.profile.id.clone();
-        if validate_profile_id(&id).is_err() {
-            continue;
+        match read_profile_file(&path) {
+            Ok(text) => {
+                let Ok(doc) = interface_profile_from_toml(&text) else {
+                    continue;
+                };
+                let id = doc.profile.id.clone();
+                if validate_profile_id(&id).is_err() {
+                    continue;
+                }
+                out.push(LoadedUserProfile { id, text });
+            }
+            Err(message) => {
+                if validate_profile_id(stem).is_ok() {
+                    skipped.push(format!("{stem}: {message}"));
+                }
+            }
         }
-        out.push(LoadedUserProfile { id, text });
     }
     out.sort_by(|a, b| a.id.cmp(&b.id));
-    out
+    skipped.sort();
+    (out, skipped)
 }
 
 fn duplicate_user_profile_ids(profiles: &[LoadedUserProfile]) -> BTreeSet<String> {
@@ -537,7 +558,7 @@ fn duplicate_user_profile_ids(profiles: &[LoadedUserProfile]) -> BTreeSet<String
 }
 
 fn user_profile_text(config: &UserConfig, id: &str) -> Result<String, String> {
-    let profiles = load_user_profiles(config);
+    let (profiles, _) = load_user_profiles(config);
     let loaded: Vec<&LoadedUserProfile> =
         profiles.iter().filter(|profile| profile.id == id).collect();
     match loaded.len() {
@@ -557,19 +578,20 @@ fn user_stem_blocks_builtin(config: &UserConfig, id: &str) -> bool {
     if !stem.is_file() {
         return false;
     }
-    let Ok(text) = std::fs::read_to_string(&stem) else {
-        return true;
-    };
-    interface_profile_from_toml(&text).is_err()
+    match read_profile_file(&stem) {
+        Err(_) => true,
+        Ok(text) => interface_profile_from_toml(&text).is_err(),
+    }
 }
 
 /// Lists built-in, user folder and project library profiles with metadata and counts.
 ///
 /// User folder files whose id appears more than once, and built-in ids shadowed by a
 /// broken `{id}.toml` in the user folder, are omitted from `profiles` and named in
-/// `duplicate_ids`.
+/// `duplicate_ids`. User folder files over 8 MiB are left out of `profiles` and named in
+/// `skipped`.
 pub fn profile_list(p: &Project, config: &UserConfig) -> Value {
-    let user_loaded = load_user_profiles(config);
+    let (user_loaded, skipped) = load_user_profiles(config);
     let duplicate_ids: BTreeSet<String> = duplicate_user_profile_ids(&user_loaded);
     let mut omitted_ids: BTreeSet<String> = duplicate_ids.clone();
     for builtin in BUILT_INS {
@@ -607,7 +629,11 @@ pub fn profile_list(p: &Project, config: &UserConfig) -> Value {
             Some(profile_list_row(&doc, &origin))
         })
         .collect();
-    json!({"profiles": profiles, "duplicate_ids": duplicate_list})
+    json!({
+        "profiles": profiles,
+        "duplicate_ids": duplicate_list,
+        "skipped": skipped,
+    })
 }
 
 fn profile_is_builtin(id: &str) -> bool {
@@ -761,8 +787,7 @@ pub fn profile_read(p: &Project, config: &UserConfig, params: &Value) -> Result<
         if path.len() > MAX_PATH {
             return Err("profile path is too long".into());
         }
-        let text =
-            std::fs::read_to_string(Path::new(path)).map_err(|e| format!("read profile: {e}"))?;
+        let text = read_profile_file(Path::new(path)).map_err(|e| format!("read profile: {e}"))?;
         (text, "path".into())
     };
     if a.nets_override.len() > 128 {
@@ -884,8 +909,7 @@ pub fn profile_apply(
         if path.len() > MAX_PATH {
             return Err("profile path is too long".into());
         }
-        let text =
-            std::fs::read_to_string(Path::new(path)).map_err(|e| format!("read profile: {e}"))?;
+        let text = read_profile_file(Path::new(path)).map_err(|e| format!("read profile: {e}"))?;
         let doc = interface_profile_from_toml(&text)?;
         validate_profile_id(&doc.profile.id)?;
         (text, doc.profile.id, "path".into())

@@ -1,6 +1,6 @@
 use pcbcraft_engine::{Command, Error, Session, user_config::UserConfig};
 use pcbcraft_io::{interface_profile_from_toml, interface_profile_to_toml};
-use serde_json::json;
+use serde_json::{Value, json};
 use std::path::PathBuf;
 
 const LAB_TEST_PROFILE: &str = r#"
@@ -828,6 +828,44 @@ fn every_listed_profile_resolves_by_its_id() -> Result<(), Error> {
         Some("builtin"),
         "usb2.toml declaring another id must not shadow the built-in usb2 row"
     );
+    let _ = std::fs::remove_dir_all(&base);
+    Ok(())
+}
+
+#[test]
+fn profile_list_skips_an_oversized_user_file_with_a_message() -> Result<(), Error> {
+    use std::io::Write;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let base = std::env::temp_dir().join(format!(
+        "pcbcraft-profiles-oversize-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    let profiles = base.join("pcbcraft").join("interface-profiles");
+    std::fs::create_dir_all(&profiles).map_err(|e| Error::Invalid(e.to_string()))?;
+    let path = profiles.join("too-big.toml");
+    let mut file = std::fs::File::create(&path).map_err(|e| Error::Invalid(e.to_string()))?;
+    file.set_len(pcbcraft_io::MAX_FILE_BYTES + 1)
+        .map_err(|e| Error::Invalid(e.to_string()))?;
+    file.write_all(b"#")
+        .map_err(|e| Error::Invalid(e.to_string()))?;
+    let mut session = Session::default();
+    session.config = UserConfig::in_folder(base.join("pcbcraft"));
+    let out = session.execute("rules.profile_list", json!({}), None)?;
+    let skipped = out["result"]["skipped"].as_array().ok_or_else(missing)?;
+    let note = skipped
+        .iter()
+        .filter_map(Value::as_str)
+        .find(|line| line.contains("too-big") && line.contains("exceeds 8 MiB"))
+        .ok_or_else(|| Error::Invalid("expected skip note for oversized profile".into()))?;
+    assert!(note.starts_with("too-big:"), "note: {note}");
+    let listed = out["result"]["profiles"]
+        .as_array()
+        .ok_or_else(missing)?
+        .iter()
+        .any(|row| row["id"].as_str() == Some("too-big"));
+    assert!(!listed, "oversized profile must not be listed");
     let _ = std::fs::remove_dir_all(&base);
     Ok(())
 }
