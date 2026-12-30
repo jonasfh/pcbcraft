@@ -16,31 +16,47 @@ use std::collections::BTreeMap;
 /// One scripted screen capture.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct Shot {
+    /// Unique name; the PNG file stem and the id guide pages cite.
     pub id: String,
+    /// Batch the shot belongs to; the runner skips `guide`.
     pub group: String,
+    /// Project file to open, relative to the repository root, or `sample`.
     #[serde(default)]
     pub project: Option<String>,
+    /// Open the built-in sample design.
     #[serde(default)]
     pub sample: bool,
+    /// Tab the app starts on.
     pub tab: String,
+    /// `light` for the light theme; any other value is dark.
     #[serde(default = "default_theme")]
     pub theme: String,
+    /// Pixels per point.
     #[serde(default = "default_scale")]
     pub scale: f32,
+    /// Interface language; parsed but not applied yet.
     #[serde(default = "default_lang")]
     pub lang: String,
+    /// Window width and height in points.
     pub size: [f32; 2],
+    /// Actions run in order before the render.
     #[serde(default)]
     pub steps: Vec<BTreeMap<String, toml::Value>>,
+    /// Region to cut out, four numbers; parsed but not applied yet.
     #[serde(default)]
     pub crop: Option<[f32; 4]>,
+    /// Text key of the control to ring; parsed but not applied yet.
     #[serde(default)]
     pub ring: Option<String>,
+    /// The shot must be cited by a guide page unless `orphan` is set.
     #[serde(default)]
     pub guide: bool,
+    /// Text key of the alternative text written to `shots.json`.
     pub alt_key: String,
+    /// Allow a `guide` shot that no page cites.
     #[serde(default)]
     pub orphan: bool,
+    /// Id of a related shot; parsed but not applied yet.
     #[serde(default)]
     pub after: Option<String>,
     /// Capture-only: part reference to select (`--select`).

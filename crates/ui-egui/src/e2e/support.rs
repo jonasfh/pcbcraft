@@ -1784,6 +1784,9 @@ pub(crate) fn box_select_by_drag(
 }
 
 /// Filled circles on the Manufacture plot canvas in one colour (RGB within three steps).
+///
+/// Stories only: the plot viewer records its canvas rectangle in test builds alone.
+#[cfg(test)]
 pub(crate) fn plot_canvas_filled_circles(
     ctx: &egui::Context,
     app: &mut App,
