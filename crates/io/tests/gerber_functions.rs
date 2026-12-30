@@ -496,6 +496,73 @@ fn each_mask_variant_gets_its_file_function_and_outward_index() -> Result<(), St
 }
 
 #[test]
+fn a_bottom_smd_pad_opens_the_stack_soldermask_on_a_four_layer_board() -> Result<(), String> {
+    let mut p = Project::default();
+    p.nets.push(Net {
+        id: 1,
+        name: "N1".into(),
+        ..Default::default()
+    });
+    p.board.layer_records = [
+        ("F.Mask", "soldermask", 0.01),
+        ("F.Cu", "copper", 0.035),
+        ("In1.Cu", "copper", 0.035),
+        ("In2.Cu", "copper", 0.035),
+        ("B.Cu", "copper", 0.035),
+        ("B.Mask", "soldermask", 0.01),
+    ]
+    .into_iter()
+    .map(|(name, kind, thickness)| LayerRecord {
+        name: name.into(),
+        kind: kind.into(),
+        thickness,
+        ..Default::default()
+    })
+    .collect();
+    let pad = FootprintPad {
+        layers: vec!["F.Cu".into(), "F.Mask".into(), "F.Paste".into()],
+        ..smdef_pad()
+    };
+    p.components.push(part_for(3, 1, &pad));
+    p.board.footprints.push(Footprint {
+        id: 2,
+        component: 3,
+        position: Point::new(12.0, 8.0),
+        rotation: 0.0,
+        locked: None,
+        side: Some(Layer::Back),
+        pads: vec![Pad {
+            number: "1".into(),
+            offset: Point::default(),
+            diameter: 0.6,
+            net: Some(1),
+            castellated: None,
+            geometry: Some(pad),
+        }],
+        preserved: Default::default(),
+    });
+    p.validate()?;
+    assert_eq!(p.copper_layer_count(), 4);
+    let files = pcbcraft_io::gerber_files(&p)?;
+    let flash = "X12000000Y8000000D03*";
+    let bottom = files.get("pcb-B.Mask.gbr").ok_or("bottom soldermask")?;
+    assert!(
+        bottom.contains("%TF.FileFunction,Soldermask,Bot,1*%"),
+        "the bottom mask comes from the stack row: {bottom}"
+    );
+    assert!(
+        bottom.contains("R,1.1X0.7*%") && bottom.contains(flash),
+        "the bottom pad has its opening, grown by the mask margin: {bottom}"
+    );
+    let top = files.get("pcb-F.Mask.gbr").ok_or("top soldermask")?;
+    assert!(
+        !top.contains(flash),
+        "a bottom pad opens nothing in the top mask: {top}"
+    );
+    Ok(())
+}
+
+#[test]
 fn every_gerber_file_carries_an_md5_the_reader_accepts() -> Result<(), String> {
     let mut p = Project::default();
     p.nets.push(Net {
