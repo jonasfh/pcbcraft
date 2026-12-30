@@ -22,7 +22,8 @@
 //! # Do not
 //! - Reuse `min_space` findings for different nets; that check stays separate.
 use super::{
-    Copper, Finding, FindingMarkers, Grid, copper, copper_segment, gap, region_point_distance,
+    Copper, Finding, FindingMarkers, Grid, copper, copper_segment, gap, point_to_copper,
+    region_point_distance,
 };
 use pcbcraft_doc::Project;
 use pcbcraft_geom::{Point, point_segment};
@@ -153,8 +154,8 @@ fn space_is_filled(a: &Copper, b: &Copper, min: f64, fillers: &[&Copper]) -> boo
             }
             let p = lerp(edge[0], edge[1], (at - edge_start) / length);
             let nearest = closest_on_copper(other, p);
-            let to_surface = p.distance(nearest) - reach(other);
-            let local_gap = to_surface - walked.outline_error;
+            let to_surface = point_to_copper(other, p);
+            let local_gap = to_surface;
             if local_gap + TOLERANCE >= min {
                 open_from = None;
                 // The gap shrinks no faster than the walk advances, so nothing
