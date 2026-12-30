@@ -533,3 +533,55 @@ fn a_newcomer_moves_the_assistant_to_its_own_window_and_back() -> Result<(), Str
     );
     Ok(())
 }
+
+#[test]
+fn a_newcomer_disconnects_her_agent_and_a_new_chat_asks_first() -> Result<(), String> {
+    let (agent, _) = PlayedAgent::new(vec![], vec![]);
+    let ctx = egui::Context::default();
+    let mut app = with_agent(&ctx, agent);
+    app.assistant.agent_prefs.backend = pcbcraft_assistant::AssistantBackend::Agent {
+        id: "example".into(),
+    };
+    say(&ctx, &mut app, "hello")?;
+    authoring::tests::tap(&ctx, &mut app, "New chat")?;
+    settle(&ctx, &mut app);
+    assert!(paints_text(&ctx, &mut app, "Start a new conversation?")?);
+    authoring::tests::tap(&ctx, &mut app, "Keep")?;
+    assert!(!app.assistant.transcript.items.is_empty(), "Keep keeps it");
+    authoring::tests::tap(&ctx, &mut app, "Disconnect")?;
+    for _ in 0..4 {
+        settle(&ctx, &mut app);
+    }
+    assert_eq!(app.assistant.phase(), crate::assistant::Phase::Off);
+    Ok(())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn a_newcomer_pastes_a_copied_picture_into_her_message() -> Result<(), String> {
+    let (agent, lines) = PlayedAgent::new(vec![], vec![]);
+    let ctx = egui::Context::default();
+    let mut app = with_agent(&ctx, agent);
+    app.assistant.host.clipboard = Some(std::sync::Arc::new(|| crate::Copied {
+        files: Vec::new(),
+        picture: Some(pcbcraft_assistant::Pixels {
+            width: 2,
+            height: 2,
+            rgba: vec![255; 16],
+        }),
+    }));
+    authoring::tests::tap(
+        &ctx,
+        &mut app,
+        "Ask for a change, for example: add a 10k resistor",
+    )?;
+    let ctrl = egui::Modifiers::CTRL.plus(egui::Modifiers::COMMAND);
+    key(&ctx, &mut app, egui::Key::V, ctrl);
+    assert_eq!(app.assistant.files.len(), 1);
+    say(&ctx, &mut app, "what is this")?;
+    assert!(
+        heard(&lines)?.iter().any(|line| line.contains("[picture]")),
+        "the picture goes with the message"
+    );
+    Ok(())
+}

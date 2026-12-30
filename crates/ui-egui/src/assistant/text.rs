@@ -274,6 +274,38 @@ pub(super) fn window_elsewhere() -> String {
     t!("assistant.window.elsewhere")
 }
 
+pub(super) fn disconnect() -> String {
+    t!("assistant.disconnect")
+}
+
+pub(super) fn disconnect_tip() -> String {
+    t!("assistant.disconnect.tip")
+}
+
+pub(super) fn new_chat_question() -> String {
+    t!("assistant.new_chat.question")
+}
+
+pub(super) fn new_chat_start() -> String {
+    t!("assistant.new_chat.start")
+}
+
+pub(super) fn paste_file() -> String {
+    t!("assistant.file.paste")
+}
+
+pub(super) fn paste_file_tip() -> String {
+    t!("assistant.file.paste.tip")
+}
+
+pub(super) fn copied_picture() -> String {
+    t!("assistant.file.copied")
+}
+
+pub(super) fn nothing_copied() -> String {
+    t!("assistant.file.nothing")
+}
+
 pub(super) fn connect_title() -> String {
     t!("assistant.connect.title")
 }

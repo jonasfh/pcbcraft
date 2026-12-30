@@ -58,7 +58,7 @@ session `configOptions`) and keeps the model chosen for each agent.
 When the agent asks before it runs something of its own, the pane shows its question with
 its options. Questions about PCBCraft's own tools are allowed at once, because the
 review card already asks about the change.
-Add file (or a drop on the pane) sends pictures, text files and PDFs with a message, up to
+Add file, a drop on the pane or a pasted picture sends pictures, text files and PDFs with a message, up to
 eight at a time; `crates/assistant/src/attach.rs` holds the limits.
 Own window moves the conversation out of the side panel; it opens again at its last place.
 Replies are drawn from their Markdown; a code block has a Copy button.

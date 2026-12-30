@@ -177,6 +177,32 @@ pub fn attach(name: &str, path: Option<&Path>, bytes: Vec<u8>) -> Result<Attachm
     })
 }
 
+/// A picture as rows of red, green, blue and opacity bytes, as a clipboard gives it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Pixels {
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
+}
+
+/// Take a copied picture for a message, or say why not.
+pub fn attach_pixels(name: &str, pixels: Pixels) -> Result<Attachment, String> {
+    let refuse = |why: &str| format!("{name} was not attached: {why}.");
+    let Pixels {
+        width,
+        height,
+        rgba,
+    } = pixels;
+    let picture = image::RgbaImage::from_raw(width, height, rgba)
+        .filter(|p| p.width() > 0 && p.height() > 0)
+        .ok_or_else(|| refuse("the picture could not be read"))?;
+    let mut png = Vec::new();
+    picture
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .map_err(|e| refuse(&e.to_string()))?;
+    attach(name, None, png)
+}
+
 impl Attachment {
     /// Whether the receiver gets anything of this file.
     pub fn reaches(&self, takes: Takes) -> bool {
@@ -300,6 +326,21 @@ mod tests {
         assert!(file_parts(&[file.clone()], WORDS_ONLY).is_empty());
         assert!(!file.reaches(WORDS_ONLY));
         assert!(files_note(&[file], WORDS_ONLY, 100).contains("not sent"));
+        Ok(())
+    }
+
+    #[test]
+    fn a_copied_picture_becomes_a_png() -> Result<(), String> {
+        let pixels = |bytes: usize| Pixels {
+            width: 3,
+            height: 2,
+            rgba: vec![200; bytes],
+        };
+        let file = attach_pixels("copied.png", pixels(24))?;
+        assert!(
+            matches!(&file.content, Content::Picture { bytes, .. } if png_side(bytes) == Some(3))
+        );
+        assert!(attach_pixels("copied.png", pixels(5)).is_err());
         Ok(())
     }
 

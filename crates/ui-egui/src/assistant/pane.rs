@@ -30,6 +30,9 @@ pub(crate) fn show(app: &mut App, ui: &mut egui::Ui) {
             if app.assistant.confirm_forget {
                 forget_bar(app, ui);
             }
+            if app.assistant.confirm_new {
+                new_chat_bar(app, ui);
+            }
             ui.add_space(12.0);
             if app.assistant.phase() == Phase::Off {
                 off_state(app, ui);
@@ -455,7 +458,20 @@ fn header(app: &mut App, ui: &mut egui::Ui) {
             .on_hover_text(text::new_chat_tip())
             .clicked()
         {
-            app.assistant_new_chat();
+            if app.assistant.transcript.items.is_empty() {
+                app.assistant_new_chat();
+            } else {
+                app.assistant.confirm_new = true;
+            }
+        }
+        if app.assistant_uses_agent()
+            && phase != Phase::Off
+            && ui
+                .button(text::disconnect())
+                .on_hover_text(text::disconnect_tip())
+                .clicked()
+        {
+            app.assistant_disconnect();
         }
         if ui
             .add_enabled(phase != Phase::Off, egui::Button::new(text::clear()))
@@ -541,6 +557,36 @@ fn composer(app: &mut App, ui: &mut egui::Ui) {
             .clicked()
         {
             app.open_chooser(crate::path_chooser::Purpose::AssistantFile);
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if app.assistant.host.clipboard.is_some() {
+            let asked = ui
+                .add_enabled(!off, egui::Button::new(text::paste_file()))
+                .on_hover_text(text::paste_file_tip())
+                .clicked();
+            // The window sends no paste event for a copied picture; only the key coming up shows.
+            let key = typing
+                && ui.input(|i| {
+                    let pasted = |e: &egui::Event| match e {
+                        egui::Event::Key {
+                            key: egui::Key::V,
+                            pressed: false,
+                            modifiers,
+                            ..
+                        } => modifiers.command,
+                        _ => false,
+                    };
+                    i.events.iter().any(pasted)
+                });
+            let words = ui.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Paste(_))));
+            // Text went into the box when the key went down.
+            if words {
+                app.assistant.pasted_words = true;
+            }
+            let picture = key && !std::mem::take(&mut app.assistant.pasted_words);
+            if asked || picture {
+                app.assistant_paste(asked);
+            }
         }
         permission_picker(app, ui);
     });
@@ -628,6 +674,25 @@ fn forget_bar(app: &mut App, ui: &mut egui::Ui) {
         let keep = ui.button(text::keep()).on_hover_text(text::keep_tip());
         if keep.clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
             app.assistant.confirm_forget = false;
+        }
+    });
+}
+
+/// The question before New chat clears the conversation. Escape keeps it.
+fn new_chat_bar(app: &mut App, ui: &mut egui::Ui) {
+    ui.label(text::new_chat_question());
+    ui.horizontal(|ui| {
+        if ui
+            .button(text::new_chat_start())
+            .on_hover_text(text::new_chat_tip())
+            .clicked()
+        {
+            app.assistant_new_chat();
+            app.assistant.confirm_new = false;
+        }
+        let keep = ui.button(text::keep()).on_hover_text(text::keep_tip());
+        if keep.clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+            app.assistant.confirm_new = false;
         }
     });
 }

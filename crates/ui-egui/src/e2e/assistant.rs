@@ -278,6 +278,7 @@ fn settings_app(
         http: Some(fake_http(calls)),
         transport: None,
         keys: Some(keys),
+        clipboard: None,
     });
     app.refresh();
     app.open_preferences(crate::preferences::TAB_ASSISTANT);
@@ -523,6 +524,7 @@ fn app_with_http(http: &pcbcraft_assistant::CountingHttp, connected: bool) -> Ap
         http: Some(http.http()),
         transport: None,
         keys: None,
+        clipboard: None,
     });
     app.refresh();
     app.preferences.aside_lower_tab = 1;
@@ -1248,6 +1250,7 @@ fn app_with_knowledge(http: pcbcraft_assistant::HttpFn) -> App {
         http: Some(http),
         transport: None,
         keys: Some(std::sync::Arc::new(FakeKeychain::default())),
+        clipboard: None,
     });
     app.refresh();
     app.preferences.aside_lower_tab = 1;

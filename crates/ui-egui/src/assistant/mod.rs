@@ -51,6 +51,17 @@ pub struct Host {
     pub transport: Option<Arc<dyn Transport>>,
     /// Where model keys are kept. Absent where the shell has no place for them.
     pub keys: Option<Arc<dyn ModelKeyStore>>,
+    /// Reads the copied files or picture. Text comes through the window itself.
+    pub clipboard: Option<Arc<dyn Fn() -> Copied + Send + Sync>>,
+}
+
+/// What was copied besides text.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Copied {
+    /// Files copied in a file manager.
+    pub files: Vec<std::path::PathBuf>,
+    /// A picture, such as a screenshot.
+    pub picture: Option<pcbcraft_assistant::Pixels>,
 }
 
 /// A tool call held back until the user answers.
@@ -83,6 +94,8 @@ pub(crate) struct State {
     pub(crate) input: String,
     /// The message box had the focus at the last frame.
     pub(crate) typing: bool,
+    /// The paste key now held down put text into the message box.
+    pub(crate) pasted_words: bool,
     /// Send a picture of the view with the next message.
     pub(crate) attach: bool,
     /// Files that go with the next message.
@@ -103,6 +116,8 @@ pub(crate) struct State {
     pub(crate) seen: (usize, i32),
     /// Waiting for the answer to "Forget this conversation?".
     pub(crate) confirm_forget: bool,
+    /// Waiting for the answer to "Start a new conversation?".
+    pub(crate) confirm_new: bool,
     pub(crate) host: Host,
     backend: Option<Box<dyn ChatBackend>>,
     ready: bool,
@@ -182,6 +197,7 @@ impl Default for State {
             transcript: Transcript::default(),
             input: String::new(),
             typing: false,
+            pasted_words: false,
             attach: false,
             files: Vec::new(),
             window_from: None,
@@ -192,6 +208,7 @@ impl Default for State {
             saved_items: 0,
             seen: (0, 0),
             confirm_forget: false,
+            confirm_new: false,
             host: Host::default(),
             backend: None,
             ready: false,
@@ -639,6 +656,12 @@ impl App {
         }
     }
 
+    /// Stop the running agent until the user connects one or sends a message.
+    pub(crate) fn assistant_disconnect(&mut self) {
+        self.assistant_reconnect();
+        self.assistant.tried = true;
+    }
+
     /// Drop the running backend so the next frame starts the default connection again.
     pub(crate) fn assistant_reconnect(&mut self) {
         self.assistant_stop();
@@ -944,11 +967,32 @@ impl App {
         path: Option<&std::path::Path>,
         bytes: Vec<u8>,
     ) {
+        self.assistant_take_file(name, pcbcraft_assistant::attach(name, path, bytes));
+    }
+
+    /// Add the copied files or picture to the next message. `asked`: say so when there is none.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn assistant_paste(&mut self, asked: bool) {
+        let copied = self.assistant.host.clipboard.as_ref().map(|read| read());
+        let copied = copied.unwrap_or_default();
+        if !copied.files.is_empty() {
+            for path in &copied.files {
+                self.assistant_attach_path(path);
+            }
+        } else if let Some(pixels) = copied.picture {
+            let name = text::copied_picture();
+            self.assistant_take_file(&name, pcbcraft_assistant::attach_pixels(&name, pixels));
+        } else if asked {
+            self.message = text::nothing_copied();
+        }
+    }
+
+    fn assistant_take_file(&mut self, name: &str, file: Result<Attachment, String>) {
         if self.assistant.files.len() >= MAX_FILES {
             self.message = text::files_full(MAX_FILES);
             return;
         }
-        match pcbcraft_assistant::attach(name, path, bytes) {
+        match file {
             // Before the agent has said what it reads, the file is kept.
             Ok(file) if self.assistant.ready && !file.reaches(self.assistant_takes()) => {
                 self.message = text::file_not_taken(name);
