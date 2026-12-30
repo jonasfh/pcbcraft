@@ -267,10 +267,7 @@ mod tests {
 
     #[test]
     fn obsolete_first_release_wording_fails_across_lines() -> Result<(), String> {
-        let sample = format!(
-            "{} first release\nships native\nonly",
-            sample_adr_pins()
-        );
+        let sample = format!("{} first release\nships native\nonly", sample_adr_pins());
         let errs = check_text(&sample);
         if errs.iter().any(|e| e.contains("first-release-native-only")) {
             Ok(())
