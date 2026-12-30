@@ -130,13 +130,12 @@ fn sections(block: &Block) -> Vec<Section> {
             section
                 .items
                 .push((block.start + offset, item.trim().to_string()));
-        } else if let Some(section) = out.last_mut() {
-            if list_item_continuation(line) {
-                if let Some((_, item)) = section.items.last_mut() {
-                    item.push(' ');
-                    item.push_str(t);
-                }
-            }
+        } else if let Some(section) = out.last_mut()
+            && list_item_continuation(line)
+            && let Some((_, item)) = section.items.last_mut()
+        {
+            item.push(' ');
+            item.push_str(t);
         }
     }
     out
