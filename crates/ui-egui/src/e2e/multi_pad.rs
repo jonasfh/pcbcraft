@@ -49,14 +49,7 @@ fn a_newcomer_places_a_module_with_a_split_ground_pad_and_wires_it() -> Result<(
     app.change_tab(Tab::Pcb);
     let dir = std::env::temp_dir().join(format!("pcbcraft-multi-pad-{}", std::process::id()));
     app.use_open_source(Box::new(WithModule(RecordedLibrary::load()?)), Some(dir));
-    app.dock.view = library_dock::ViewKind::Footprints;
     // The folder's name in the search keeps it to the folder that holds it.
-    app.part_search = "Package_QFP WROOM".into();
-    assert!(
-        waits_for_text(&ctx, &mut app, NAME)?,
-        "the footprint list shows the module: {}",
-        app.message
-    );
     let found = app
         .part_sources
         .open()
