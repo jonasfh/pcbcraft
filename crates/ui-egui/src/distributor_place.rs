@@ -123,8 +123,10 @@ pub(crate) struct Draft {
     fetching: Option<(Reply, String)>,
     /// Licence notices of fetched definitions, by definition name.
     notices: Vec<(String, Vec<String>)>,
-    touched_symbol: bool,
-    touched_footprint: bool,
+    /// The person picked the symbol, so no later answer replaces it.
+    pub(crate) touched_symbol: bool,
+    /// The person picked the footprint, so no later answer replaces it.
+    pub(crate) touched_footprint: bool,
     installed_name: String,
     pub(crate) installed_symbols: Vec<SymbolDefinition>,
     pub(crate) installed_footprints: Vec<FootprintDefinition>,

@@ -326,7 +326,6 @@ The checks follow tracks, not filled areas, so a shunt joined to a wide pour is 
 gets its circuit from the open positions of its record. Only a position with one plain size between two pins can be
 placed; a range or a sentence stays text. The shunt of an amplifier with a known gain is sized from your current,
 the heat you allow and the output voltage.
-
 ## Part services
 
 Some services publish symbols, footprints and 3D models and do not let apps fetch them.
