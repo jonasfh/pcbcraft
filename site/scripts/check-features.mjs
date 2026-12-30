@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { parseFeatures } from '../src/lib/features-core.js';
+import { DESIGN_CHANGE_CLAIM, parseFeatures } from '../src/lib/features-core.js';
 import { badgeLabelsForFeature } from '../src/lib/status-core.js';
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
@@ -34,6 +34,18 @@ test('guided_tours_summary_matches_spotlight_story_scope', () => {
     /each control in turn/i,
     'one spotlight story does not prove every step highlights a control',
   );
+});
+
+test('design_change_claim_regex_covers_browser_summary_wordings', () => {
+  for (const phrase of [
+    'change the design',
+    'change your design',
+    'edit the board',
+    'edit your board',
+  ]) {
+    assert.match(`Ask it to ${phrase}.`, DESIGN_CHANGE_CLAIM);
+  }
+  assert.doesNotMatch('Opens the board read-only in the browser.', DESIGN_CHANGE_CLAIM);
 });
 
 const designClaimWithoutBrowserStory = (summary) => `- area: assistant

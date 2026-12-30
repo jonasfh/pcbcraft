@@ -44,8 +44,11 @@ export function featureId(entry) {
 }
 const BANNED = /\b(kicad|altium|eagle|easyeda|orcad|allegro|librepcb|diptrace|proteus|autodesk|fusion 360)\b/i;
 
-/** Summary wording that claims the browser build can change the design. */
-const DESIGN_CHANGE_CLAIM =
+/**
+ * Summary wording that claims the browser build can change the design.
+ * Covers change the/your design and edit the/your board.
+ */
+export const DESIGN_CHANGE_CLAIM =
   /\b(change\s+(the|your)\s+design|edit\s+(the|your)\s+board)\b/i;
 
 /** All Rust source text under crates/ and apps/, or null outside a full checkout. */
