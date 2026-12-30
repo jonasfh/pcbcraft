@@ -93,10 +93,17 @@ impl DocumentHub {
         }
     }
 
-    /// Name the file the active design is saved in; a path over the limit is left out.
+    /// Name the file the active design is saved in and the revision it holds; a path over the
+    /// limit is left out.
     #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn name_active(&self, path: &str) {
+    pub(crate) fn name_active(&self, path: &str, saved: Option<u64>) {
         let _ = self.set_active_path(path.to_owned());
+        if let Ok(mut state) = self.inner.lock() {
+            let active = state.active;
+            if let Some(slot) = state.slots.get_mut(active) {
+                slot.saved_revision = saved;
+            }
+        }
     }
 
     /// Whether a design here was edited, opened or saved, so leaving it would lose work.

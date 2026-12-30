@@ -168,9 +168,10 @@ impl LiveServer {
         self.address.port()
     }
 
-    /// Tell agents which file the window's design is saved in; empty for none.
-    pub fn set_path(&self, path: &str) {
-        self.hub.name_active(path);
+    /// Tell agents which file the window's design is saved in (empty for none), and the revision
+    /// that file holds.
+    pub fn set_saved(&self, path: &str, revision: Option<u64>) {
+        self.hub.name_active(path, revision);
     }
 
     fn connection(&self) -> Value {
