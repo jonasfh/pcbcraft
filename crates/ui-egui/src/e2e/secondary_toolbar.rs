@@ -31,10 +31,11 @@ fn tool_strip_hint_clip_rect(
 ) -> Result<egui::Rect, String> {
     let output = frame(ctx, app, vec![], egui::Modifiers::NONE);
     for shape in &output.shapes {
-        if let egui::Shape::Text(text) = &shape.shape {
-            if text.pos.y < TOOL_BAR_BOTTOM && text.galley.text().contains(needle) {
-                return Ok(shape.clip_rect);
-            }
+        if let egui::Shape::Text(text) = &shape.shape
+            && text.pos.y < TOOL_BAR_BOTTOM
+            && text.galley.text().contains(needle)
+        {
+            return Ok(shape.clip_rect);
         }
     }
     Err(format!(
