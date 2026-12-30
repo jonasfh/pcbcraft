@@ -390,6 +390,28 @@ fn parse_package_name(name: &str) -> Result<PackageShape, String> {
         }
         if len == 0 { None } else { Some((value, len)) }
     }
+
+    /// Longest leading digit run that passes `valid`, for names where compaction
+    /// glues the pin count to body size digits (for example SOIC-8_3.9x4.9mm).
+    fn first_pin_digits(
+        compact: &str,
+        at: usize,
+        valid: impl Fn(u32) -> bool,
+    ) -> Option<(u32, usize)> {
+        let rest = &compact[at..];
+        let digit_len = rest.chars().take_while(|c| c.is_ascii_digit()).count();
+        if digit_len == 0 {
+            return None;
+        }
+        for len in (1..=digit_len).rev() {
+            let slice = &rest[..len];
+            let value: u32 = slice.parse().ok()?;
+            if valid(value) {
+                return Some((value, len));
+            }
+        }
+        None
+    }
     fn starts_with_any<'a>(compact: &str, prefixes: &[&'a str]) -> Option<&'a str> {
         let mut best: Option<&str> = None;
         for prefix in prefixes {
@@ -481,46 +503,45 @@ fn parse_package_name(name: &str) -> Result<PackageShape, String> {
 
     if let Some(prefix) = starts_with_any(&work, &["MSOP", "SSOP", "TSSOP", "SOIC", "SOP", "SO"]) {
         let after_prefix = prefix.len();
-        let (pin_count, pitch, width, span, length, height) =
-            if let Some((pins, _pin_digits)) = first_digits(&work, after_prefix) {
-                if pins % 2 != 0 || !(2..=56).contains(&pins) {
-                    return Err("invalid pin count for SOIC/SOP/SO/MSOP/SSOP/TSSOP".to_string());
+        let soic_pins_ok = |pins: u32| pins % 2 == 0 && (2..=56).contains(&pins);
+        let (pin_count, pitch, width, span, length, height) = if let Some((pins, _pin_digits)) =
+            first_pin_digits(&work, after_prefix, soic_pins_ok)
+        {
+            let (mut width, mut length, mut span, pitch, height) = match prefix {
+                "SOIC" | "SOP" | "SO" => {
+                    let length = ((pins / 2) as f64 - 1.0) * 1.27 + 2.4;
+                    (3.9, length, 6.0, 1.27, 1.5)
                 }
-                let (mut width, mut length, mut span, pitch, height) = match prefix {
-                    "SOIC" | "SOP" | "SO" => {
-                        let length = ((pins / 2) as f64 - 1.0) * 1.27 + 2.4;
-                        (3.9, length, 6.0, 1.27, 1.5)
-                    }
-                    "MSOP" => {
-                        let length = ((pins / 2) as f64 - 1.0) * 0.65 + 2.0;
-                        (3.0, length, 5.0, 0.65, 1.0)
-                    }
-                    "TSSOP" => {
-                        let length = ((pins / 2) as f64 - 1.0) * 0.65 + 3.0;
-                        (4.4, length, 6.4, 0.65, 1.0)
-                    }
-                    "SSOP" => {
-                        let length = ((pins / 2) as f64 - 1.0) * 0.635 + 2.4;
-                        (3.9, length, 6.0, 0.635, 1.1)
-                    }
-                    _ => {
-                        let length = ((pins / 2) as f64 - 1.0) * 1.27 + 2.4;
-                        (3.9, length, 6.0, 1.27, 1.5)
-                    }
-                };
-                // The leads reach as far past a named body as past the usual one.
-                let overhang = span - width;
-                if let Some((body_w, body_l)) = parse_w_by_l_from_name(name) {
-                    width = body_w;
-                    length = body_l;
-                } else if let Some(w_mm) = mil_width_from_name(name) {
-                    width = w_mm;
+                "MSOP" => {
+                    let length = ((pins / 2) as f64 - 1.0) * 0.65 + 2.0;
+                    (3.0, length, 5.0, 0.65, 1.0)
                 }
-                span = width + overhang;
-                (pins, pitch, width, span, length, height)
-            } else {
-                return Err("missing pin count for SOIC/SOP/SO/MSOP/SSOP/TSSOP".to_string());
+                "TSSOP" => {
+                    let length = ((pins / 2) as f64 - 1.0) * 0.65 + 3.0;
+                    (4.4, length, 6.4, 0.65, 1.0)
+                }
+                "SSOP" => {
+                    let length = ((pins / 2) as f64 - 1.0) * 0.635 + 2.4;
+                    (3.9, length, 6.0, 0.635, 1.1)
+                }
+                _ => {
+                    let length = ((pins / 2) as f64 - 1.0) * 1.27 + 2.4;
+                    (3.9, length, 6.0, 1.27, 1.5)
+                }
             };
+            // The leads reach as far past a named body as past the usual one.
+            let overhang = span - width;
+            if let Some((body_w, body_l)) = parse_w_by_l_from_name(name) {
+                width = body_w;
+                length = body_l;
+            } else if let Some(w_mm) = mil_width_from_name(name) {
+                width = w_mm;
+            }
+            span = width + overhang;
+            (pins, pitch, width, span, length, height)
+        } else {
+            return Err("missing pin count for SOIC/SOP/SO/MSOP/SSOP/TSSOP".to_string());
+        };
         return Ok((
             PackageFamily::GullWing,
             pin_count,
@@ -534,10 +555,8 @@ fn parse_package_name(name: &str) -> Result<PackageShape, String> {
 
     if let Some(prefix) = starts_with_any(&work, &["LQFP", "TQFP", "QFP"]) {
         let after_prefix = prefix.len();
-        if let Some((pins, _)) = first_digits(&work, after_prefix) {
-            if pins % 4 != 0 || !(4..=60).contains(&(pins / 4)) {
-                return Err("invalid pin count for QFP".to_string());
-            }
+        let qfp_pins_ok = |pins: u32| pins % 4 == 0 && (4..=60).contains(&(pins / 4));
+        if let Some((pins, _)) = first_pin_digits(&work, after_prefix, qfp_pins_ok) {
             let per_side = pins / 4;
             let body_side = (per_side as f64 - 1.0) * 0.5 + 1.5;
             let span = body_side + 2.0;
@@ -555,10 +574,8 @@ fn parse_package_name(name: &str) -> Result<PackageShape, String> {
 
     if let Some(prefix) = starts_with_any(&work, &["QFN", "DFN"]) {
         let after_prefix = prefix.len();
-        if let Some((pins, _)) = first_digits(&work, after_prefix) {
-            if !(4..=100).contains(&pins) {
-                return Err("invalid pin count for QFN/DFN".to_string());
-            }
+        let qfn_pins_ok = |pins: u32| (4..=100).contains(&pins);
+        if let Some((pins, _)) = first_pin_digits(&work, after_prefix, qfn_pins_ok) {
             let body = ((pins / 4).max(1) as f64 - 1.0) * 0.5 + 2.0;
             let length = body.max(2.0);
             let span = body + 1.0;
@@ -568,10 +585,8 @@ fn parse_package_name(name: &str) -> Result<PackageShape, String> {
 
     if let Some(prefix) = starts_with_any(&work, &["PDIP", "DIP", "SIP"]) {
         let after_prefix = prefix.len();
-        if let Some((pins, _)) = first_digits(&work, after_prefix) {
-            if !(4..=40).contains(&pins) {
-                return Err("invalid pin count for DIP/SIP".to_string());
-            }
+        let dip_pins_ok = |pins: u32| (4..=40).contains(&pins);
+        if let Some((pins, _)) = first_pin_digits(&work, after_prefix, dip_pins_ok) {
             if prefix == "SIP" {
                 let length = (pins as f64 - 1.0) * 2.54 + 2.0;
                 return Ok((PackageFamily::Dip, pins, 2.54, length, 2.54, 2.54, 3.3));

@@ -241,6 +241,16 @@ fn dip8_fixture_key() -> Result<(), String> {
     Ok(())
 }
 
+#[test]
+fn soic_footprint_name_with_body_dimensions_reads_eight_pins() -> Result<(), String> {
+    let name = "SOIC-8_3.9x4.9mm_P1.27mm";
+    let key = PackageKey::from_footprint_name(name)?;
+    assert_eq!(key.pin_count, 8);
+    assert!((key.body_width_mm - 3.9).abs() < 0.01);
+    assert!((key.body_length_mm - 4.9).abs() < 0.01);
+    Ok(())
+}
+
 /// A wide or narrow body from the name still has leads that reach past it.
 #[test]
 fn a_named_body_width_keeps_the_leads_outside_the_body() -> Result<(), String> {
