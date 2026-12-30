@@ -255,9 +255,14 @@ fn a_newcomer_keeps_the_first_fabrication_run_when_they_start_again() -> Result<
         .output_run
         .as_ref()
         .ok_or("the first run should be active")?;
-    assert_eq!(run.total, 9, "the first batch counts every stale artifact");
     assert_eq!(
-        run.done, 1,
+        run.total(),
+        9,
+        "the first batch counts every stale artifact"
+    );
+    assert_eq!(
+        run.done(),
+        1,
         "one file should have been written on the first frame"
     );
     let (second_ids, second_dir) = sheet_output_run_fixtures(&mut app, "keep-second", 3)?;
@@ -273,16 +278,19 @@ fn a_newcomer_keeps_the_first_fabrication_run_when_they_start_again() -> Result<
         .as_ref()
         .ok_or("the first run should still be active")?;
     assert_eq!(
-        run.total, 9,
+        run.total(),
+        9,
         "the second start must not replace the batch size"
     );
-    assert_eq!(run.done, 1, "the second start must not reset progress");
+    assert_eq!(run.done(), 1, "the second start must not reset progress");
     assert_eq!(
-        run.ids, first_ids,
+        run.ids(),
+        first_ids.as_slice(),
         "the second start must not swap artifact ids"
     );
     assert_eq!(
-        run.directory, dir,
+        run.directory(),
+        dir.as_str(),
         "the second start must not change the folder"
     );
     Ok(())

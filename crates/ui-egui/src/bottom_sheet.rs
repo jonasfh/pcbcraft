@@ -85,6 +85,24 @@ pub(crate) struct OutputRun {
     cancelled: bool,
 }
 
+impl OutputRun {
+    pub(crate) fn total(&self) -> usize {
+        self.total
+    }
+
+    pub(crate) fn done(&self) -> usize {
+        self.done
+    }
+
+    pub(crate) fn ids(&self) -> &[Id] {
+        &self.ids
+    }
+
+    pub(crate) fn directory(&self) -> &str {
+        &self.directory
+    }
+}
+
 /// State of the bottom sheet.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct SheetState {
