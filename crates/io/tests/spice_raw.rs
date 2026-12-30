@@ -144,6 +144,7 @@ fn a_crlf_binary_header_reads_back() -> Result<(), String> {
                 std::slice::from_ref(b)
             }
         })
+        .copied()
         .collect();
     let mut crlf = header_crlf;
     crlf.extend_from_slice(payload);
