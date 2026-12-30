@@ -11,7 +11,7 @@ use pcbcraft_doc::{
     FabRules, Footprint, Layer, LibraryFootprint, Net, Pad, Project, Track, component_template,
 };
 use pcbcraft_geom::Point;
-use pcbcraft_library::{FootprintDefinition, FootprintPad};
+use pcbcraft_library::{Drill, FootprintDefinition, FootprintPad};
 use pcbcraft_rules::{Finding, drc};
 
 const CODE: &str = "same_net_gap";
@@ -395,6 +395,130 @@ fn same_net_gap_skipped_when_track_reaches_rect_pad_through_another_segment() ->
     assert!(
         same_net(&drc(&p)).is_empty(),
         "a bridge segment into a rectangular pad must join the approaching track"
+    );
+    Ok(())
+}
+
+fn six_layer_board_with_limit(min_space: f64) -> Project {
+    let mut p = Project::default();
+    for i in 1..=6 {
+        p.board.layer_records.push(pcbcraft_doc::LayerRecord {
+            name: format!("L{i}"),
+            kind: "copper".into(),
+            thickness: 0.035,
+            copper_role: None,
+            ..Default::default()
+        });
+        if i < 6 {
+            p.board.layer_records.push(pcbcraft_doc::LayerRecord {
+                name: format!("P{i}"),
+                kind: "prepreg".into(),
+                thickness: 0.2,
+                copper_role: None,
+                ..Default::default()
+            });
+        }
+    }
+    p.nets.push(Net {
+        id: 1,
+        name: "SIG".into(),
+        ..Default::default()
+    });
+    p.board.rules = Some(FabRules {
+        min_space: Some(min_space),
+        ..FabRules::default()
+    });
+    p
+}
+
+#[test]
+fn same_net_gap_skipped_when_track_fills_space_past_a_slotted_inner_barrel_end()
+-> Result<(), String> {
+    let mut p = six_layer_board_with_limit(0.15);
+    let inner = Layer::from_index(2).map_err(|e| e.to_string())?;
+    let pad_centre = Point::new(12.0, 10.0);
+    let pad_geom = FootprintPad {
+        number: "1".into(),
+        pad_type: "thru_hole".into(),
+        shape: "circle".into(),
+        position: Point::default(),
+        rotation: 0.0,
+        size: Point::new(3.0, 3.0),
+        layers: vec!["*.Cu".into(), "*.Mask".into()],
+        drill: Some(Drill {
+            size: Point::new(1.0, 2.4),
+            offset: Point::default(),
+        }),
+        roundrect_ratio: None,
+        chamfer: None,
+        polygon: vec![],
+        raw_source: String::new(),
+    };
+    let part_id = 10_u64;
+    let fp_id = 12_u64;
+    if let Some(mut c) = component_template("resistor", part_id, "R1".into(), pad_centre) {
+        c.pins.truncate(1);
+        for pin in &mut c.pins {
+            pin.net = Some(1);
+        }
+        c.library_footprint = Some(LibraryFootprint {
+            library: "test".into(),
+            definition: FootprintDefinition {
+                name: "TH".into(),
+                pads: vec![pad_geom.clone()],
+                ..Default::default()
+            },
+        });
+        p.components.push(c);
+    }
+    p.board.footprints.push(Footprint {
+        id: fp_id,
+        component: part_id,
+        position: pad_centre,
+        rotation: 0.0,
+        locked: None,
+        side: None,
+        pads: vec![Pad {
+            number: "1".into(),
+            offset: Point::default(),
+            diameter: 3.0,
+            net: Some(1),
+            castellated: None,
+            geometry: Some(pad_geom),
+        }],
+        preserved: pcbcraft_doc::PreservedSource::default(),
+    });
+    let inner_track = |id: u64, start: Point, end: Point| Track {
+        id,
+        net: 1,
+        start,
+        end,
+        width: 0.2,
+        layer: inner,
+        arc: None,
+        preserved: pcbcraft_doc::PreservedSource::default(),
+    };
+    // Beyond the +Y slot end (centre 10.0 + half length 1.2); a bridge reaches the run track.
+    p.board.tracks.push(inner_track(
+        70,
+        Point::new(12.0, 11.25),
+        Point::new(12.0, 11.45),
+    ));
+    p.board.tracks.push(inner_track(
+        71,
+        Point::new(12.0, 11.45),
+        Point::new(25.0, 11.45),
+    ));
+    p.validate()?;
+    assert!(
+        same_net(&drc(&p)).is_empty(),
+        "filler copper past the slotted barrel end must quiet same_net_gap on the inner layer"
+    );
+    p.board.tracks.retain(|t| t.id != 70);
+    assert_eq!(
+        same_net(&drc(&p)).len(),
+        1,
+        "without the bridge the inner barrel and the run track still have a real gap"
     );
     Ok(())
 }

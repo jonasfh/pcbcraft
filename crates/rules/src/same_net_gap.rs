@@ -21,7 +21,9 @@
 //!
 //! # Do not
 //! - Reuse `min_space` findings for different nets; that check stays separate.
-use super::{Copper, Finding, FindingMarkers, Grid, copper, gap, region_point_distance};
+use super::{
+    Copper, Finding, FindingMarkers, Grid, copper, copper_segment, gap, region_point_distance,
+};
 use pcbcraft_doc::Project;
 use pcbcraft_geom::{Point, point_segment};
 
@@ -202,7 +204,10 @@ fn crossing_is_copper(
 fn on_copper(piece: &Copper, p: Point) -> bool {
     let distance = match &piece.outline {
         Some(outline) => region_point_distance(outline, &piece.cutouts, p),
-        None => point_segment(p, piece.start, piece.end),
+        None => {
+            let (start, end) = copper_segment(piece);
+            point_segment(p, start, end)
+        }
     };
     distance <= reach(piece) + TOLERANCE
 }
@@ -221,9 +226,10 @@ fn boundary(c: &Copper) -> Vec<[Point; 2]> {
     if let Some(points) = &c.outline {
         return points.windows(2).map(|edge| [edge[0], edge[1]]).collect();
     }
-    let along = (c.end.y - c.start.y).atan2(c.end.x - c.start.x);
+    let (start, end) = copper_segment(c);
+    let along = (end.y - start.y).atan2(end.x - start.x);
     let mut ring = Vec::with_capacity(2 * HALF_CIRCLE_CHORDS + 3);
-    for (centre, facing) in [(c.end, along), (c.start, along + std::f64::consts::PI)] {
+    for (centre, facing) in [(end, along), (start, along + std::f64::consts::PI)] {
         for i in 0..=HALF_CIRCLE_CHORDS {
             let turn = i as f64 / HALF_CIRCLE_CHORDS as f64 - 0.5;
             let angle = facing + turn * std::f64::consts::PI;
@@ -248,10 +254,12 @@ fn lerp(a: Point, b: Point, t: f64) -> Point {
 /// The point nearest `p` on the outline, or on the centre line when there is no outline.
 fn closest_on_copper(c: &Copper, p: Point) -> Point {
     let Some(points) = &c.outline else {
-        return closest_on_segment(p, c.start, c.end);
+        let (start, end) = copper_segment(c);
+        return closest_on_segment(p, start, end);
     };
+    let (anchor, _) = copper_segment(c);
     let mut best = f64::INFINITY;
-    let mut closest = c.start;
+    let mut closest = anchor;
     for edge in points.windows(2) {
         let q = closest_on_segment(p, edge[0], edge[1]);
         let distance = p.distance(q);

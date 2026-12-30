@@ -275,7 +275,7 @@ fn drill_barrel_hole(item: &Copper) -> Option<&Hole> {
     Some(hole)
 }
 
-fn copper_segment(item: &Copper) -> (Point, Point) {
+pub(crate) fn copper_segment(item: &Copper) -> (Point, Point) {
     if let Some(hole) = drill_barrel_hole(item) {
         (hole.start, hole.end)
     } else {
@@ -658,7 +658,8 @@ fn hole_contains(hole: &Hole, other: &Copper) -> bool {
     } else {
         other.contact_radius
     };
-    [other.start, other.end]
+    let (start, end) = copper_segment(other);
+    [start, end]
         .into_iter()
         .all(|point| point_segment(point, hole.start, hole.end) + radius < hole.radius - 1e-6)
 }
