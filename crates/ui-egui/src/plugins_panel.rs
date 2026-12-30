@@ -27,6 +27,22 @@ struct PluginExportTemplate {
     description: String,
 }
 
+/// Button label for one export template; `single_template` uses the generic export phrase.
+pub(crate) fn plugin_export_button_label(
+    single_template: bool,
+    template: &PluginExportTemplate,
+) -> String {
+    if single_template {
+        return t!("plugins.panel.export");
+    }
+    let name = if template.description.is_empty() {
+        template.id.as_str()
+    } else {
+        template.description.as_str()
+    };
+    t!("plugins.panel.export_named", name = name)
+}
+
 struct PluginRow {
     id: String,
     name: String,
@@ -217,11 +233,7 @@ impl App {
                                 } else {
                                     t!("plugins.panel.export_blocked.tip")
                                 };
-                                let label = if single_template {
-                                    t!("plugins.panel.export")
-                                } else {
-                                    template.id.clone()
-                                };
+                                let label = plugin_export_button_label(single_template, template);
                                 if ui
                                     .add_enabled(export_enabled, egui::Button::new(label))
                                     .on_hover_text(export_tip)
@@ -239,5 +251,36 @@ impl App {
         if let Some(pending) = action {
             self.run_plugin_action(pending);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn multi_template_export_label_names_the_template_in_english() {
+        let template = PluginExportTemplate {
+            id: "pin-map-csv".into(),
+            description: "Comma-separated pin map for spreadsheets".into(),
+        };
+        let label = plugin_export_button_label(false, &template);
+        assert_eq!(
+            label, "Export Comma-separated pin map for spreadsheets",
+            "the label must say export and use the template description"
+        );
+    }
+
+    #[test]
+    fn multi_template_export_label_falls_back_to_template_id() {
+        let template = PluginExportTemplate {
+            id: "pin-map-csv".into(),
+            description: String::new(),
+        };
+        let label = plugin_export_button_label(false, &template);
+        assert_eq!(
+            label, "Export pin-map-csv",
+            "an empty description must still name the template by id"
+        );
     }
 }
