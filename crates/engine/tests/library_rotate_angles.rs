@@ -39,6 +39,7 @@ fn mini_symbol() -> Result<Session, Error> {
 }
 
 fn mini_symbol_with_pins<const N: usize>(pins: [serde_json::Value; N]) -> Result<Session, Error> {
+    let pins: Vec<serde_json::Value> = pins.into_iter().collect();
     let mut s = Session::default();
     s.execute(
         "library.symbol.upsert",
