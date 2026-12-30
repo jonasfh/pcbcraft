@@ -298,7 +298,7 @@ fn a_newcomer_adds_a_local_model_server_and_tests_it() -> Result<(), String> {
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
     assert!(
-        paints_text(&ctx, &mut app, "2 models")?,
+        paints_text_tall(&ctx, &mut app, "2 models")?,
         "the test result is shown"
     );
     tap_id_below_toolbar(&ctx, &mut app, "button:Add")?;

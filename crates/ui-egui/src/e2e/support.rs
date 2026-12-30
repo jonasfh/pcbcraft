@@ -1336,7 +1336,8 @@ pub(crate) fn tap_id(ctx: &egui::Context, app: &mut App, id: &str) -> Result<(),
     tap_at(ctx, app, pos)
 }
 
-/// Click `id` below the tool bar when several match (Knowledge and Add connection both have Test).
+/// Click the topmost `id` below the tool bar when several match (the Add connection form and the
+/// Knowledge card under it both have Test).
 pub(crate) fn tap_id_below_toolbar(
     ctx: &egui::Context,
     app: &mut App,
@@ -1359,7 +1360,7 @@ pub(crate) fn tap_id_below_toolbar(
                 && c.rect.center().y >= TOOL_BAR_BOTTOM
                 && c.id.as_deref() == Some(id)
         })
-        .max_by(|a, b| a.rect.center().y.total_cmp(&b.rect.center().y))
+        .min_by(|a, b| a.rect.center().y.total_cmp(&b.rect.center().y))
         .map(|c| c.rect.center())
         .ok_or_else(|| format!("{id} is not on screen below the tool bar, or is switched off"))?;
     tap_at(ctx, app, pos)
