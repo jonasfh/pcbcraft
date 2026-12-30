@@ -1197,6 +1197,7 @@ check.peripheral_instance_conflict = Peripheriekonflikt
 check.stub_length = Stichleitungslänge
 check.keepout = Sperrbereich
 check.length_group_skew = Laufzeitversatz der Längengruppe
+check.layer_change = Ebenenwechsel
 check.mask_covers_pad = Lötmaske bedeckt Pad
 check.min_drill = Mindestbohrung
 check.min_space = Mindestabstand
