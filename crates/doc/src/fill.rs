@@ -877,17 +877,6 @@ fn pad_items(footprint: &Footprint) -> Vec<(Id, Pad, f64, Point, Piece)> {
     result
 }
 
-fn centroid(piece: &Piece) -> Point {
-    let points = piece.first().map(Vec::as_slice).unwrap_or(&[]);
-    if points.is_empty() {
-        return Point::default();
-    }
-    let sum = points
-        .iter()
-        .fold(Point::default(), |sum, point| sum.offset(*point));
-    Point::new(sum.x / points.len() as f64, sum.y / points.len() as f64)
-}
-
 fn piece_of(points: &[Point], map: impl Fn(Point) -> Point) -> Option<Piece> {
     let world: Ring = points.iter().map(|point| map(*point)).collect();
     ring(&world).map(|ring| vec![ring])
