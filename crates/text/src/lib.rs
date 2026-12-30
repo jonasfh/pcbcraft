@@ -1751,7 +1751,9 @@ pub mod scan {
                 let rest = trimmed["#[cfg(test)]".len()..].trim_start();
                 depth += rest.chars().filter(|c| *c == '{').count() as i32;
                 depth -= rest.chars().filter(|c| *c == '}').count() as i32;
-                if depth <= 0 && (trimmed.ends_with(';') || trimmed.ends_with('}')) {
+                if depth <= 0
+                    && (trimmed.ends_with(';') || trimmed.ends_with('}') || trimmed.ends_with(','))
+                {
                     skip = false;
                 }
                 continue;
@@ -1759,7 +1761,9 @@ pub mod scan {
             if skip {
                 depth += line.chars().filter(|c| *c == '{').count() as i32;
                 depth -= line.chars().filter(|c| *c == '}').count() as i32;
-                if depth <= 0 && (trimmed.ends_with(';') || trimmed.ends_with('}')) {
+                if depth <= 0
+                    && (trimmed.ends_with(';') || trimmed.ends_with('}') || trimmed.ends_with(','))
+                {
                     skip = false;
                 }
                 continue;
@@ -2388,6 +2392,23 @@ ui.label("Save the board");
         let stripped = scan::without_cfg_test_items(sample);
         assert!(stripped.contains("Save the board"));
         assert!(!stripped.contains("In a test"));
+    }
+
+    #[test]
+    fn without_cfg_test_items_keeps_ui_after_a_test_only_struct_field() {
+        let sample = r#"
+struct Row {
+    #[cfg(test)]
+    fixture: u8,
+    title: &'static str,
+}
+fn demo(ui: &u8) {
+    ui.label("Still scanned");
+}
+"#;
+        let stripped = scan::without_cfg_test_items(sample);
+        assert!(stripped.contains("Still scanned"));
+        assert!(!stripped.contains("fixture"));
     }
 
     #[test]
