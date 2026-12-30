@@ -13,6 +13,7 @@ pub mod binary_library;
 pub mod cad;
 pub mod cad_cache;
 pub mod celestial;
+pub mod circuit;
 pub mod component_kind;
 pub mod compound;
 pub mod connector_config;

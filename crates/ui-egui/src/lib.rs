@@ -40,6 +40,7 @@ mod browser;
 pub mod browser_recovery;
 mod bus_entry_tool;
 mod canvas;
+mod circuit_offer;
 pub mod cloud;
 mod contrast;
 mod cutout_edit;

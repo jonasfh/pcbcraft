@@ -19,6 +19,7 @@ use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 
 mod acute;
+mod circuit;
 mod companion;
 pub mod compliance;
 mod courtyard;
@@ -59,6 +60,7 @@ mod width_advice;
 pub use net_pair_leg::{pair_leg_matches_net, profile_leg_matches_net};
 pub use si_codes::{SIGNAL_INTEGRITY_CODES, is_signal_integrity};
 
+pub use circuit::{circuit_board_findings, circuit_findings, fitted_support};
 pub use companion::{
     CompanionRoleStatus, companion_findings, companion_findings_for_rules, companion_role_status,
 };
@@ -203,6 +205,11 @@ pub const CHECK_CODES: &[(&str, &str)] = &[
     ("testpoint_reading", "warning"),
     ("peripheral_instance_conflict", "error"),
     ("missing_companion", "warning"),
+    ("companion_value", "error"),
+    ("companion_far", "warning"),
+    ("sense_shared", "error"),
+    ("sense_mismatch", "warning"),
+    ("part_keepout", "error"),
     ("acute_angle", "warning"),
     ("track_radius", "error"),
     ("probe_out_of_range", "warning"),
@@ -1654,6 +1661,7 @@ pub fn erc(project: &Project) -> Vec<Finding> {
     result.extend(decoupling::missing_decoupling(project));
     result.extend(regulator::regulator_findings(project));
     result.extend(esd_device_far_findings(project));
+    result.extend(circuit::circuit_findings(project));
     // Rules stored on the project. The built-in interface checks are not part of the live checks.
     if !project.companion_rules.is_empty() {
         result.extend(companion::project_rule_findings(project));
@@ -2183,6 +2191,7 @@ pub fn drc(project: &Project) -> Vec<Finding> {
     let items = copper(project);
     let board = &project.board;
     result.extend(copper_findings(project, &items, None));
+    result.extend(circuit::circuit_board_findings(project));
     for track in &board.tracks {
         if let Some(class) = project.net_class(track.net) {
             if let Some(min) = class.min_width.filter(|min| track.width < *min) {
