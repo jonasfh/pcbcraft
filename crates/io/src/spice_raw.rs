@@ -114,6 +114,11 @@ fn find_subslice(hay: &[u8], needle: &[u8]) -> Option<usize> {
     hay.windows(needle.len()).position(|w| w == needle)
 }
 
+fn binary_tail_is_next_plot_header(tail: &[u8]) -> bool {
+    let tail = tail.trim_start();
+    tail.starts_with(b"Title:") || tail.starts_with(b"Plotname:") || tail.starts_with(b"Date:")
+}
+
 fn parse_plot(header_text: String, binary: &[u8]) -> Result<SpiceRawPlot, String> {
     let mut plot_name = String::new();
     let mut complex = false;
@@ -213,6 +218,12 @@ fn parse_plot(header_text: String, binary: &[u8]) -> Result<SpiceRawPlot, String
         read_ascii_values(&text, n_vars, n_points, complex)?
     } else if !binary.is_empty() {
         if binary.len() < need_bytes {
+            return Err(format!(
+                "the raw binary payload is {} bytes but needs {need_bytes}",
+                binary.len()
+            ));
+        }
+        if binary.len() > need_bytes && !binary_tail_is_next_plot_header(&binary[need_bytes..]) {
             return Err(format!(
                 "the raw binary payload is {} bytes but needs {need_bytes}",
                 binary.len()

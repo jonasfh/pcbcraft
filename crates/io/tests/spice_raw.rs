@@ -192,6 +192,16 @@ fn a_second_ascii_plot_is_ignored() -> Result<(), String> {
 }
 
 #[test]
+fn extra_binary_bytes_without_a_plot_header_are_refused() -> Result<(), String> {
+    let mut bytes = load("op_point_binary.raw")?;
+    bytes.extend_from_slice(b"\x00\x00junk");
+    if read_spice_raw(&bytes).is_ok() {
+        return Err("extra binary bytes without a plot header were accepted".to_string());
+    }
+    Ok(())
+}
+
+#[test]
 fn a_second_binary_plot_is_ignored() -> Result<(), String> {
     let mut bytes = load("op_point_binary.raw")?;
     bytes.extend_from_slice(b"Title: trailing\nPlotname: Second\n");
