@@ -139,7 +139,7 @@ fn a_crlf_binary_header_reads_back() -> Result<(), String> {
         .iter()
         .flat_map(|b| {
             if *b == b'\n' {
-                [b'\r', b'\n'].as_slice()
+                b"\r\n"
             } else {
                 std::slice::from_ref(b)
             }
