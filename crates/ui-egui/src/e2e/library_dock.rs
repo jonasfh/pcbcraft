@@ -477,7 +477,12 @@ fn a_newcomer_places_a_samtec_header_from_its_series_card() -> Result<(), String
         "two rows of five make the part number the series table gives"
     );
     let before = app.project.components.len();
-    tap_id(&ctx, &mut app, "button:Place on schematic")?;
+    tap_id_in_left_dock(
+        &ctx,
+        &mut app,
+        "button:Place on schematic",
+        "Place on schematic",
+    )?;
     settle(&ctx, &mut app);
     assert_eq!(
         app.project.components.len(),
@@ -588,7 +593,12 @@ fn a_newcomer_places_a_usb_type_c_connector_from_the_builtin_catalog() -> Result
         "the connector opens its package choices"
     );
     let before = app.project.components.len();
-    tap_id(&ctx, &mut app, "button:Place on schematic")?;
+    tap_id_in_left_dock(
+        &ctx,
+        &mut app,
+        "button:Place on schematic",
+        "Place on schematic",
+    )?;
     settle(&ctx, &mut app);
     assert_eq!(
         app.project.components.len(),
@@ -625,7 +635,12 @@ fn a_newcomer_places_the_usb_serial_bridges_from_their_cards() -> Result<(), Str
     ] {
         let (ctx, mut app) = builtin_part_open(Tab::Library, mpn, row_id)?;
         let before = app.project.components.len();
-        tap_id(&ctx, &mut app, "button:Place on schematic")?;
+        tap_id_in_left_dock(
+            &ctx,
+            &mut app,
+            "button:Place on schematic",
+            "Place on schematic",
+        )?;
         settle(&ctx, &mut app);
         assert_eq!(
             app.project.components.len(),
@@ -660,7 +675,12 @@ fn a_newcomer_places_a_dual_op_amp_from_the_builtin_catalog() -> Result<(), Stri
         "the op amp opens its package choices"
     );
     let before = app.project.components.len();
-    tap_id(&ctx, &mut app, "button:Place on schematic")?;
+    tap_id_in_left_dock(
+        &ctx,
+        &mut app,
+        "button:Place on schematic",
+        "Place on schematic",
+    )?;
     settle(&ctx, &mut app);
     assert_eq!(
         app.project.components.len(),
@@ -693,7 +713,12 @@ fn a_newcomer_places_a_fixed_regulator_from_the_builtin_catalog() -> Result<(), 
         "the regulator opens its package choices"
     );
     let before = app.project.components.len();
-    tap_id(&ctx, &mut app, "button:Place on schematic")?;
+    tap_id_in_left_dock(
+        &ctx,
+        &mut app,
+        "button:Place on schematic",
+        "Place on schematic",
+    )?;
     settle(&ctx, &mut app);
     assert_eq!(
         app.project.components.len(),
@@ -732,7 +757,12 @@ fn a_newcomer_places_an_attiny85_from_the_builtin_catalog() -> Result<(), String
         "choosing a package changes what will be placed"
     );
     let before = app.project.components.len();
-    tap_id(&ctx, &mut app, "button:Place on schematic")?;
+    tap_id_in_left_dock(
+        &ctx,
+        &mut app,
+        "button:Place on schematic",
+        "Place on schematic",
+    )?;
     settle(&ctx, &mut app);
     assert_eq!(
         app.project.components.len(),
@@ -754,7 +784,12 @@ fn a_newcomer_places_an_attiny85_from_the_builtin_catalog() -> Result<(), String
 fn a_newcomer_places_esp32_c3_from_the_builtin_catalog() -> Result<(), String> {
     let (ctx, mut app) = builtin_part_open(Tab::Library, "ESP32-C3", "button:ESP#-C#, Espressif")?;
     let before = app.project.components.len();
-    tap_id(&ctx, &mut app, "button:Place on schematic")?;
+    tap_id_in_left_dock(
+        &ctx,
+        &mut app,
+        "button:Place on schematic",
+        "Place on schematic",
+    )?;
     settle(&ctx, &mut app);
     assert_eq!(
         app.project.components.len(),
@@ -786,7 +821,12 @@ fn a_newcomer_places_the_esp32_chips_and_the_module_from_their_cards() -> Result
     ] {
         let (ctx, mut app) = builtin_part_open(Tab::Library, mpn, row_id)?;
         let before = app.project.components.len();
-        tap_id(&ctx, &mut app, "button:Place on schematic")?;
+        tap_id_in_left_dock(
+            &ctx,
+            &mut app,
+            "button:Place on schematic",
+            "Place on schematic",
+        )?;
         settle(&ctx, &mut app);
         assert_eq!(
             app.project.components.len(),
@@ -849,7 +889,12 @@ fn a_newcomer_places_an_atmega168pa_from_the_builtin_catalog() -> Result<(), Str
         "button:ATmega#PA, Microchip Technology",
     )?;
     let before = app.project.components.len();
-    tap_id(&ctx, &mut app, "button:Place on schematic")?;
+    tap_id_in_left_dock(
+        &ctx,
+        &mut app,
+        "button:Place on schematic",
+        "Place on schematic",
+    )?;
     settle(&ctx, &mut app);
     assert_eq!(
         app.project.components.len(),
@@ -876,7 +921,12 @@ fn a_newcomer_places_a_pic_microcontroller_from_the_builtin_catalog() -> Result<
         "the microcontroller opens its package choices"
     );
     let before = app.project.components.len();
-    tap_id(&ctx, &mut app, "button:Place on schematic")?;
+    tap_id_in_left_dock(
+        &ctx,
+        &mut app,
+        "button:Place on schematic",
+        "Place on schematic",
+    )?;
     settle(&ctx, &mut app);
     assert_eq!(
         app.project.components.len(),
@@ -906,7 +956,12 @@ fn a_newcomer_places_the_other_built_in_parts_from_their_cards() -> Result<(), S
     ] {
         let (ctx, mut app) = builtin_part_open(Tab::Library, mpn, row_id)?;
         let before = app.project.components.len();
-        tap_id(&ctx, &mut app, "button:Place on schematic")?;
+        tap_id_in_left_dock(
+            &ctx,
+            &mut app,
+            "button:Place on schematic",
+            "Place on schematic",
+        )?;
         settle(&ctx, &mut app);
         assert_eq!(
             app.project.components.len(),
@@ -941,7 +996,12 @@ fn a_newcomer_still_finds_a_placed_chip_with_the_integrated_circuit_chip_on() ->
         ),
     ] {
         let (ctx, mut app) = builtin_part_open(Tab::Library, mpn, row_id)?;
-        tap_id(&ctx, &mut app, "button:Place on schematic")?;
+        tap_id_in_left_dock(
+            &ctx,
+            &mut app,
+            "button:Place on schematic",
+            "Place on schematic",
+        )?;
         settle(&ctx, &mut app);
         // Hide the built in cards, so only the project's own copy can answer.
         tap_id(

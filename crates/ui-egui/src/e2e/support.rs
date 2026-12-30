@@ -422,6 +422,35 @@ pub(crate) fn scrolled_to_left(
     scrolled_to_at(ctx, app, needle, left_aside() / 2.0)
 }
 
+/// Where the gate calls `id` in the library left aside. Several generator cards
+/// share the same label, so the lowest match is the open card's button.
+fn control_center_in_library_dock(
+    ctx: &egui::Context,
+    app: &mut App,
+    id: &str,
+) -> Result<egui::Pos2, String> {
+    for _ in 0..3 {
+        frame(
+            ctx,
+            app,
+            vec![egui::Event::PointerGone],
+            egui::Modifiers::NONE,
+        );
+    }
+    let max_x = left_aside();
+    super::audit::controls(ctx, app)
+        .into_iter()
+        .filter(|c| {
+            c.enabled
+                && c.rect.height() >= 1.0
+                && c.rect.center().x < max_x
+                && c.id.as_deref() == Some(id)
+        })
+        .max_by(|a, b| a.rect.center().y.total_cmp(&b.rect.center().y))
+        .map(|c| c.rect.center())
+        .ok_or_else(|| format!("{id} is not on screen in the library dock, or is switched off"))
+}
+
 /// Scroll the library dock until `button_id` can be tapped.
 ///
 /// Painted card titles can appear in the accessibility walk before the row
@@ -434,7 +463,8 @@ pub(crate) fn tap_id_in_left_dock(
 ) -> Result<(), String> {
     let _tall = TallScope::enter();
     if scroll_left_dock_until_on_screen(ctx, app, button_id)? {
-        return tap_id(ctx, app, button_id);
+        let pos = control_center_in_library_dock(ctx, app, button_id)?;
+        return tap_at(ctx, app, pos);
     }
     Err(format!("{scroll_label} never scrolled into view"))
 }
