@@ -94,9 +94,9 @@ impl Offer {
             let mut on = self.picked.contains(&part.id);
             let size = match sizes.as_ref().ok().and_then(|s| s.get(at)) {
                 Some(size) => {
-                    let value = part.kind.text(size.value);
+                    let value = part.kind.shown(size.value);
                     match size.power {
-                        Some(heat) => format!("{value}, {}W", rating(heat)),
+                        Some(heat) => format!("{value}, {} W", rating(heat)),
                         None => value,
                     }
                 }
