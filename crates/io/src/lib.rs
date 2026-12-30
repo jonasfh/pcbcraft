@@ -4823,7 +4823,7 @@ fn gerber_files_core(
         "pcb-NPTH.drl",
         "pcb-Rout.drl",
     ] {
-        if skip_fab_masks.iter().any(|omit| *omit == key) {
+        if skip_fab_masks.contains(&key) {
             continue;
         }
         if let Some(text) = extras.get(key) {
