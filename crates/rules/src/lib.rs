@@ -8386,7 +8386,8 @@ mod pour_tests {
         group.same_layer = true;
         p.board.length_groups.push(group);
         p.validate()?;
-        let layers: Vec<&Finding> = drc(&p)
+        let findings = drc(&p);
+        let layers: Vec<&Finding> = findings
             .iter()
             .filter(|f| f.code == "layer_change")
             .collect();
