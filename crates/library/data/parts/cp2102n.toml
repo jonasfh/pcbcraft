@@ -28,8 +28,8 @@ pitch_mm = 0.5
 span_mm = 3.90
 pad_width_mm = 0.30
 pad_length_mm = 0.85
-exposed_pad_width_mm = 2.55
-exposed_pad_length_mm = 2.55
+tab_width_mm = 2.55
+tab_length_mm = 2.55
 basis = "maker"
 
 [[package.pin]]
