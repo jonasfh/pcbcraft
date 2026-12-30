@@ -1,8 +1,8 @@
 ---
 type: fix
-area: library
+area: layout
 issues: [1786]
-user_visible: false
-docs: n/a: pcblib import fills empty keepouts after the footprint rules type grew
-summary: PcbLib import sets empty keepouts when building footprint mask and paste rules.
+user_visible: true
+docs: [docs/layout.md]
+summary: Footprints that repeat a pad number, such as a split ground pad, can now be placed and wired.
 ---
