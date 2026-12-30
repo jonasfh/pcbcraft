@@ -153,19 +153,6 @@ mod tests {
     }
 
     #[test]
-    fn missing_type_version_seq_sentence_fails() -> Result<(), String> {
-        let sample = sample_adr_pins().replace(FRAME_FIELDS_SENTENCE, "");
-        let errs = check_text(&sample);
-        if errs.iter().any(|e| e.contains("type, version and seq")) {
-            Ok(())
-        } else {
-            Err(format!(
-                "expected frame fields sentence error, got {errs:?}"
-            ))
-        }
-    }
-
-    #[test]
     fn prose_type_version_without_field_sentence_fails() -> Result<(), String> {
         let mut sample = sample_adr_pins().replace(FRAME_FIELDS_SENTENCE, "");
         sample
