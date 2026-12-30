@@ -198,10 +198,12 @@ pub const MAX_PRESERVED_PROJECT_BYTES: usize = 8 * 1024 * 1024;
 /// Zone pour computation and keepout helpers for copper fills.
 pub mod fill;
 pub mod firmware_design;
+pub mod keepout;
 /// Re-exports used by rules and export when computing or inspecting zone pour.
 pub use fill::{
     KeepoutHit, KeepoutKind, ZoneFill, keepout_hits, layer_obstacles, zone_fill, zone_fills,
 };
+pub use keepout::{KeepoutShape, keepout_shapes, keepout_to_footprint};
 use pcbcraft_geom::{Point, point_segment, polygon_boundary_distance, positive};
 use pcbcraft_library::PadShape;
 use serde::de::{self, Visitor};

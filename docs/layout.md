@@ -99,6 +99,17 @@ A footprint may repeat a pad number: the ground pad of a radio module cut into n
 - A route starts and ends on the pad pointed at. In `track.route`, `near` picks the pad; without it the one nearest the other end is used.
 - `pad.edit` and `pad.remove` act on every pad of the number. Moving one of them is done in the footprint.
 
+## Keepouts that come with a footprint
+
+A footprint may carry its own keepout area, such as the space around the antenna of a radio module. The area is placed with the part. It moves, turns and flips with it, and it goes when the part is removed. The board shows it as a dashed outline.
+
+- The design rules check reports a track, a via or a pad of another part inside it, under the `keepout` rule. The part's own pads may lie inside.
+- A pour is cut out of the area. A ground plane drawn across it is not a finding.
+- The autorouter export writes the area for the copper layers it covers. An area that only stops pours or pads is left out, because the file has no word for it.
+- The board file and the footprint file keep the area.
+- Not acted on yet: the rule that keeps other parts out is stored and exported, but only their pads are checked. Automatic routing and part placement in the program do not steer around the area, so run the check after them.
+- An area with curved sides, and copper drawn in a footprint as a zone, are still refused when the part is placed.
+
 ## pad.add, pad.edit and pad.remove
 
 These commands add, change and remove single copper pads from the canvases. The Layout Pad tool, Add pad in the right-click menu of a placed part and Pad under Add on the Schematic tab send them.

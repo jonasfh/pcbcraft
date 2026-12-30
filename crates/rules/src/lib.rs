@@ -2959,15 +2959,22 @@ pub fn drc(project: &Project) -> Vec<Finding> {
     match pcbcraft_doc::keepout_hits(project) {
         Ok(hits) => {
             for hit in hits {
+                let area = project
+                    .footprint(hit.area)
+                    .filter(|_| hit.carried)
+                    .and_then(|f| project.component(f.component))
+                    .map_or_else(
+                        || format!("keepout area {}", hit.area),
+                        |c| format!("the keepout area of {}", c.reference),
+                    );
                 result.push(Finding {
                     code: "keepout",
                     severity: project.rule_severity("keepout", "error"),
                     message: format!(
-                        "{} {} {} enters keepout area {}",
+                        "{} {} {} enters {area}",
                         project.net_name(hit.net),
                         hit.kind.label(),
-                        hit.object,
-                        hit.area
+                        hit.object
                     ),
                     objects: vec![hit.object, hit.area],
                     hint: None,
@@ -7152,6 +7159,7 @@ mod tests {
                         clearance: Some(0.42),
                         mask_margin: None,
                         paste_margin: None,
+                        keepouts: Vec::new(),
                     }),
                     raw_source: String::new(),
                     unsupported: vec![],
