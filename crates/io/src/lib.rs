@@ -5219,6 +5219,7 @@ pub fn bom_rows_grouped(
             if is_dnp {
                 variant
                     .and_then(|v| v.omitted_parts.get(&c.id))
+                    .filter(|rec| !rec.is_empty())
                     .map(|rec| {
                         format!(
                             "{}\0{}\0{}",
