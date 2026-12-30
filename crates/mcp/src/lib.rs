@@ -1483,6 +1483,42 @@ mod tests {
     }
 
     #[test]
+    fn panel_export_write_tool_files_requires_a_directory_argument() -> Result<(), String> {
+        let session = shared(Session::sample().map_err(|e| e.to_string())?);
+        session
+            .lock()
+            .map_err(|e| e.to_string())?
+            .execute(
+                "panel.set",
+                json!({
+                    "enabled": true,
+                    "columns": 2,
+                    "rows": 2,
+                    "pitch_x": 2.0,
+                    "pitch_y": 2.0,
+                    "rail": 5.0,
+                    "tab_channel": 2.0,
+                    "separation": "tab"
+                }),
+                None,
+            )
+            .map_err(|e| e.to_string())?;
+        let err = write_tool_files(&session, "panel.export", &json!({}))
+            .err()
+            .ok_or("missing directory should be rejected")?;
+        assert!(
+            err.contains("directory"),
+            "schema rejection should name the field: {err}"
+        );
+        let files = write_tool_files(&session, "panel.export", &json!({"directory": "."}))?;
+        assert!(
+            files.iter().any(|(name, _)| name == "panel-placement.txt"),
+            "panel export should include placement text"
+        );
+        Ok(())
+    }
+
+    #[test]
     fn methods_other_than_initialize_and_ping_are_refused_before_initialize() -> Result<(), String>
     {
         let replies = run_session(&[

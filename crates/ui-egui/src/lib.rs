@@ -3006,18 +3006,21 @@ impl App {
                 .and_then(|s| s.to_str())
                 .filter(|s| !s.is_empty())
                 .unwrap_or("design");
-            let files =
-                match pcbcraft_mcp::write_tool_files(&self.session, "panel.export", &json!({})) {
-                    Ok(files) if !files.is_empty() => files,
-                    Ok(_) => {
-                        self.message = t!("status.panel_export_unavailable");
-                        return;
-                    }
-                    Err(e) => {
-                        self.message = e;
-                        return;
-                    }
-                };
+            let files = match pcbcraft_mcp::write_tool_files(
+                &self.session,
+                "panel.export",
+                &json!({"directory": "."}),
+            ) {
+                Ok(files) if !files.is_empty() => files,
+                Ok(_) => {
+                    self.message = t!("status.panel_export_unavailable");
+                    return;
+                }
+                Err(e) => {
+                    self.message = e;
+                    return;
+                }
+            };
             let names = files
                 .iter()
                 .map(|(name, _)| name.as_str())
