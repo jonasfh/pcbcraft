@@ -929,6 +929,15 @@ impl App {
     }
 }
 
+fn bounds(min: f64, max: f64) -> String {
+    match (min > 0.0, max > 0.0) {
+        (false, false) => "-".into(),
+        (true, false) => format!("{min:.1} mm and up"),
+        (false, true) => format!("up to {max:.1} mm"),
+        (true, true) => format!("{min:.1} to {max:.1} mm"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1090,14 +1099,5 @@ mod tests {
             "engine reason: {reason}"
         );
         Ok(())
-    }
-}
-
-fn bounds(min: f64, max: f64) -> String {
-    match (min > 0.0, max > 0.0) {
-        (false, false) => "-".into(),
-        (true, false) => format!("{min:.1} mm and up"),
-        (false, true) => format!("up to {max:.1} mm"),
-        (true, true) => format!("{min:.1} to {max:.1} mm"),
     }
 }
