@@ -9,13 +9,15 @@
 //! - Copper closer than the circle radius to its edge counts as under the hardware.
 //! - A placed part counts when its courtyard meets the hardware circle.
 //! - The drill-shaped copper ring of the hole itself is skipped.
+//! - Copper on the same net and layer under one hardware circle shares one finding.
 //!
 //! Dependencies: `crates/rules/src/lib.rs` (`copper`, `point_to_copper`),
 //! `crates/rules/src/courtyard.rs` (`footprint_meets_hardware_circle`),
 //! `crates/doc/src/lib.rs`, `crates/geom/src/lib.rs`.
 use super::{Copper, Finding, FindingMarkers, copper, courtyard, point_to_copper};
-use pcbcraft_doc::{Hole, Id, Project};
+use pcbcraft_doc::{Hole, Id, Layer, Project};
 use pcbcraft_geom::point_segment;
+use std::collections::BTreeMap;
 
 const SLACK_MM: f64 = 1e-6;
 
@@ -83,6 +85,8 @@ pub fn mounting_hardware_findings(project: &Project) -> Vec<Finding> {
                 continue;
             }
             let radius = circle.diameter / 2.0 + tolerance;
+            type CopperKey = (u64, Layer);
+            let mut copper: BTreeMap<CopperKey, (String, String, Vec<Id>)> = BTreeMap::new();
             for item in &items {
                 if is_hole_drill_copper(hole, item) {
                     continue;
@@ -91,12 +95,22 @@ pub fn mounting_hardware_findings(project: &Project) -> Vec<Finding> {
                 if gap >= radius - SLACK_MM {
                     continue;
                 }
-                let net = if item.net == 0 {
+                let net_label = if item.net == 0 {
                     "no net".to_string()
                 } else {
                     project.net_name(item.net).to_string()
                 };
-                let layer = project.layer_name(item.layer);
+                let layer_name = project.layer_name(item.layer);
+                copper
+                    .entry((item.net, item.layer))
+                    .or_insert((net_label, layer_name, vec![]))
+                    .2
+                    .push(item.id);
+            }
+            for ((_, _), (net, layer, mut copper_ids)) in copper {
+                copper_ids.sort_unstable();
+                let mut objects = vec![hole.id];
+                objects.extend(copper_ids);
                 out.push(Finding {
                     code: circle.code,
                     severity: project.rule_severity(circle.code, "warning"),
@@ -104,7 +118,7 @@ pub fn mounting_hardware_findings(project: &Project) -> Vec<Finding> {
                         "Mounting hole {}: {net} on {layer} lies under the {} ({:.3} mm circle)",
                         hole.id, circle.label, circle.diameter
                     ),
-                    objects: vec![hole.id, item.id],
+                    objects,
                     hint: None,
                     markers: FindingMarkers::default(),
                 });
@@ -188,6 +202,47 @@ mod tests {
 
     // Screw head circle radius 5 mm at (20, 30). Track centre line at y = 35 is 5 mm away;
     // half-width 0.1 mm puts copper 4.9 mm out, inside the circle.
+    #[test]
+    fn mounting_hole_merges_copper_on_the_same_net_and_layer() {
+        let mut p = bare_project();
+        p.board.holes.push(hole_with((Some(10.0), None, None)));
+        p.board.tracks.push(track_at_y(35.0));
+        p.board.tracks.push(Track {
+            id: 61,
+            net: 1,
+            start: Point::new(10.0, 35.0),
+            end: Point::new(19.0, 35.0),
+            width: 0.2,
+            layer: Layer::Front,
+            arc: None,
+            preserved: pcbcraft_doc::PreservedSource::default(),
+        });
+        let findings: Vec<_> = drc(&p)
+            .into_iter()
+            .filter(|f| f.code == "mounting_hole_screw_head")
+            .collect();
+        assert_eq!(findings.len(), 1, "same net and layer: {findings:?}");
+        assert_eq!(findings[0].objects, vec![50, 60, 61]);
+    }
+
+    #[test]
+    fn mounting_hole_keeps_separate_findings_per_copper_layer() {
+        let mut p = bare_project();
+        p.board.holes.push(hole_with((Some(10.0), None, None)));
+        p.board.tracks.push(track_at_y(35.0));
+        p.board.tracks.push(Track {
+            id: 61,
+            net: 1,
+            start: Point::new(10.0, 35.0),
+            end: Point::new(30.0, 35.0),
+            width: 0.2,
+            layer: Layer::Back,
+            arc: None,
+            preserved: pcbcraft_doc::PreservedSource::default(),
+        });
+        assert_eq!(count_code(&p, "mounting_hole_screw_head"), 2);
+    }
+
     #[test]
     fn mounting_hole_warns_on_copper_under_screw() {
         let mut p = bare_project();
