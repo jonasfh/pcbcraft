@@ -58,6 +58,18 @@ pub(super) struct EditState {
     pub rename: Option<crate::canvas::gestures::Rename>,
     /// The net name or power symbol the armed Label or Power tool will place.
     pub label: crate::wire_canvas::LabelDraft,
+    /// Which selection members may move together during one drag or nudge pass.
+    move_plan: Option<SelectionMovePlan>,
+}
+
+/// Cached refusal pass for one selection at one revision.
+#[derive(Clone, PartialEq)]
+struct SelectionMovePlan {
+    revision: u64,
+    tab: Tab,
+    members: Vec<Id>,
+    accepted: Vec<Id>,
+    refused: Option<String>,
 }
 
 /// Distance, dx, dy and angle between two points, as one plain sentence.
@@ -101,22 +113,41 @@ fn reach_of(points: &[Point]) -> f64 {
 /// out. Members that can only move as a group stay together.
 fn accepted_together(
     session: &pcbcraft_engine::Session,
-    mut set: Vec<pcbcraft_engine::Command>,
+    set: Vec<pcbcraft_engine::Command>,
 ) -> (Vec<pcbcraft_engine::Command>, Option<String>) {
+    let (accepted, why, _) = accepted_together_with(set, |trial| {
+        session
+            .preview(trial)
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    });
+    (accepted, why)
+}
+
+/// Same as [`accepted_together`], with a hook for counting preview calls in tests.
+fn accepted_together_with(
+    mut set: Vec<pcbcraft_engine::Command>,
+    mut preview: impl FnMut(&[pcbcraft_engine::Command]) -> Result<(), String>,
+) -> (Vec<pcbcraft_engine::Command>, Option<String>, u32) {
     let mut dropped = Vec::new();
     let mut why = None;
-    while let Err(err) = session.preview(&set) {
-        why.get_or_insert_with(|| err.to_string());
+    let mut calls = 0_u32;
+    let mut peek = |trial: &[pcbcraft_engine::Command]| -> Result<(), String> {
+        calls += 1;
+        preview(trial)
+    };
+    while let Err(err) = peek(&set) {
+        why.get_or_insert_with(|| err);
         let fits_without = |k: usize| {
             let mut trial = set.clone();
             trial.remove(k);
-            session.preview(&trial).is_ok()
+            peek(&trial).is_ok()
         };
         // With several refusing members no single removal is enough, so the one
         // that ends the first refused prefix goes.
         let Some(at) = (0..set.len())
             .find(|&k| fits_without(k))
-            .or_else(|| (0..set.len()).find(|&k| session.preview(&set[..=k]).is_err()))
+            .or_else(|| (0..set.len()).find(|&k| peek(&set[..=k]).is_err()))
         else {
             break;
         };
@@ -126,12 +157,16 @@ fn accepted_together(
     if dropped.len() > 1 {
         for command in dropped {
             set.push(command);
-            if session.preview(&set).is_err() {
+            if peek(&set).is_err() {
                 set.pop();
             }
         }
     }
-    (set, why)
+    (set, why, calls)
+}
+
+fn move_target_id(command: &pcbcraft_engine::Command) -> Option<Id> {
+    command.params.get("id").and_then(serde_json::Value::as_u64)
 }
 
 impl App {
@@ -300,8 +335,14 @@ impl App {
             .collect()
     }
 
+    /// Drop a cached selection move plan after the selection or revision changes.
+    pub(super) fn clear_selection_move_plan(&mut self) {
+        self.edit.move_plan = None;
+    }
+
     /// Make these ids the selection; the first one gets the inspector.
     pub(super) fn set_selection(&mut self, ids: Vec<Id>) {
+        self.clear_selection_move_plan();
         let mut ids = ids;
         ids.truncate(MAX_SELECTED);
         match ids.split_first() {
@@ -483,16 +524,11 @@ impl App {
         self.tab == Tab::Schematic && self.project.drawn_wires.iter().any(|w| w.id == id)
     }
 
-    /// The commands that slide the selection by (dx, dy), and why any member
-    /// was left out, such as a lock.
-    fn selection_moves(&self, dx: f64, dy: f64) -> (Vec<pcbcraft_engine::Command>, Option<String>) {
-        let Ok(session) = self.session.lock() else {
-            return (vec![], None);
-        };
+    /// Objects in the selection that may slide, and a lock refusal when one was skipped.
+    fn selection_move_members(&self) -> (Vec<Id>, Option<String>) {
         let ids = self.with_group_members(self.selection());
-        let schematic_group = self.tab == Tab::Schematic && ids.len() > 1;
-        let mut refused: Option<String> = None;
-        let mut candidates = Vec::new();
+        let mut refused = None;
+        let mut members = Vec::new();
         for id in ids {
             if self.follows_selection(id) {
                 continue;
@@ -503,17 +539,75 @@ impl App {
                 }
                 continue;
             }
-            let (command, params) = self.move_by_delta(id, dx, dy);
-            candidates.push(pcbcraft_engine::Command {
-                command: command.into(),
-                params,
-            });
+            members.push(id);
         }
-        if candidates.is_empty() {
+        (members, refused)
+    }
+
+    fn commands_for_members(
+        &self,
+        members: &[Id],
+        dx: f64,
+        dy: f64,
+    ) -> Vec<pcbcraft_engine::Command> {
+        members
+            .iter()
+            .map(|id| {
+                let (command, params) = self.move_by_delta(*id, dx, dy);
+                pcbcraft_engine::Command {
+                    command: command.into(),
+                    params,
+                }
+            })
+            .collect()
+    }
+
+    fn store_selection_move_plan(
+        &mut self,
+        members: Vec<Id>,
+        accepted: Vec<Id>,
+        refused: Option<String>,
+    ) {
+        self.edit.move_plan = Some(SelectionMovePlan {
+            revision: self.revision,
+            tab: self.tab,
+            members,
+            accepted,
+            refused,
+        });
+    }
+
+    /// The commands that slide the selection by (dx, dy), and why any member
+    /// was left out, such as a lock. Reuses one refusal pass per selection
+    /// while the revision stays unchanged.
+    fn selection_moves(
+        &mut self,
+        dx: f64,
+        dy: f64,
+    ) -> (Vec<pcbcraft_engine::Command>, Option<String>) {
+        let (members, mut refused) = self.selection_move_members();
+        if members.is_empty() {
             return (vec![], refused);
         }
+        if let Some(plan) = self.edit.move_plan.clone()
+            && plan.revision == self.revision
+            && plan.tab == self.tab
+            && plan.members == members
+        {
+            let commands = self.commands_for_members(&plan.accepted, dx, dy);
+            let why = plan.refused.or(refused.take());
+            return (commands, why);
+        }
+        let Ok(session) = self.session.lock() else {
+            return (vec![], None);
+        };
+        let candidates = self.commands_for_members(&members, dx, dy);
+        let schematic_group = self.tab == Tab::Schematic && members.len() > 1;
         if session.preview(&candidates).is_ok() {
-            return (candidates, refused);
+            let accepted: Vec<Id> = members.clone();
+            let why = refused.clone();
+            self.store_selection_move_plan(members, accepted, why.clone());
+            return (candidates, why);
         }
         let (mut commands, tail) = if schematic_group {
             let (components, rest): (Vec<_>, Vec<_>) = candidates
@@ -534,11 +628,13 @@ impl App {
                 Err(_) => {}
             }
         }
+        let accepted: Vec<Id> = commands.iter().filter_map(move_target_id).collect();
+        self.store_selection_move_plan(members, accepted, refused.clone());
         (commands, refused)
     }
 
     /// The commands a drag of `id` to `at` runs when the pointer lets go.
-    fn drag_moves(&self, id: Id, at: Point) -> Vec<pcbcraft_engine::Command> {
+    fn drag_moves(&mut self, id: Id, at: Point) -> Vec<pcbcraft_engine::Command> {
         let origin = self.drag_origin(id);
         let part = self.project.footprint(id).is_some() || self.project.component(id).is_some();
         if let Some(origin) = origin {
@@ -1162,5 +1258,130 @@ impl App {
                 );
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pcbcraft_engine::Command;
+
+    fn stub_commands(n: usize) -> Vec<Command> {
+        (0..n)
+            .map(|k| Command {
+                command: "component.move".into(),
+                params: json!({"id": k as u64}),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn accepted_together_preview_calls_stay_within_a_quadratic_budget() -> Result<(), String> {
+        let n = 12_usize;
+        let set = stub_commands(n);
+        let (_accepted, _why, calls) = accepted_together_with(set, |trial| {
+            if trial.len() < n {
+                Ok(())
+            } else {
+                Err("refused".into())
+            }
+        });
+        let budget = (n as u32 * n as u32) + n as u32 + 4;
+        if calls > budget {
+            return Err(format!(
+                "accepted_together made {calls} preview calls, expected at most {budget}"
+            ));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_cached_selection_move_plan_skips_the_second_refusal_pass() -> Result<(), String> {
+        let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+        let mut app = App::create(shared, Preferences::default(), None, None);
+        app.refresh();
+        app.change_tab(Tab::Schematic);
+        let centre = app.schematic.center;
+        for dx in [0.0, 50.0] {
+            let params = app.on_current_page(json!({
+                "kind": "resistor",
+                "position": canvas::snap(Point::new(centre.x + dx, centre.y))
+            }));
+            app.run("component.add", params);
+        }
+        let free = app
+            .project
+            .components
+            .first()
+            .map(|c| c.id)
+            .ok_or("first resistor")?;
+        let stuck = app
+            .project
+            .components
+            .get(1)
+            .map(|c| c.id)
+            .ok_or("second resistor")?;
+        app.run(
+            "component.move",
+            json!({"id": stuck, "position": {"x": 99_999.0, "y": 20.0}}),
+        );
+        app.set_selection(vec![free, stuck]);
+        let before_x = app.project.component(free).ok_or("free part")?.position.x;
+        let (first, _) = app.test_selection_moves(1.0, 0.0);
+        if app.edit.move_plan.is_none() {
+            return Err("the first move should cache a plan".into());
+        }
+        let (second, _) = app.test_selection_moves(2.0, 0.0);
+        let plan = app.edit.move_plan.clone().ok_or("plan still cached")?;
+        if plan.members.len() != 2 {
+            return Err(format!(
+                "expected two members in the plan, got {}",
+                plan.members.len()
+            ));
+        }
+        if first.len() != second.len() {
+            return Err(format!(
+                "both passes should move the same count: {} vs {}",
+                first.len(),
+                second.len()
+            ));
+        }
+        let ids_first: Vec<Id> = first.iter().filter_map(move_target_id).collect();
+        let ids_second: Vec<Id> = second.iter().filter_map(move_target_id).collect();
+        if ids_first != ids_second {
+            return Err("both passes should target the same objects".into());
+        }
+        if plan.accepted != ids_first {
+            return Err("the cached plan should list the accepted ids".into());
+        }
+        let x1 = first[0]
+            .params
+            .get("position")
+            .and_then(|p| p.get("x"))
+            .and_then(serde_json::Value::as_f64)
+            .ok_or("first command x")?;
+        let x2 = second[0]
+            .params
+            .get("position")
+            .and_then(|p| p.get("x"))
+            .and_then(serde_json::Value::as_f64)
+            .ok_or("second command x")?;
+        if (x1 - (before_x + 1.0)).abs() > 1e-6 || (x2 - (before_x + 2.0)).abs() > 1e-6 {
+            return Err(format!(
+                "commands should follow each delta: got {x1} and {x2} from {before_x}"
+            ));
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+impl App {
+    pub(crate) fn test_selection_moves(
+        &mut self,
+        dx: f64,
+        dy: f64,
+    ) -> (Vec<pcbcraft_engine::Command>, Option<String>) {
+        self.selection_moves(dx, dy)
     }
 }
