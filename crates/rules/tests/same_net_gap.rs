@@ -481,9 +481,10 @@ fn same_net_gap_skipped_when_track_fills_space_past_a_slotted_inner_barrel_end()
         pads: vec![Pad {
             number: "1".into(),
             offset: Point::default(),
-            // Land is 3 mm from geometry; a small contact disc keeps the run
-            // track off the inner layer until the vertical bridge ties the net.
-            diameter: 1.6,
+            // The bridge comes within 0.7 mm of the pad centre. A 0.5 mm contact
+            // radius stays short of it, so the inner land is left out and the
+            // barrel is what gets measured.
+            diameter: 1.0,
             net: Some(1),
             castellated: None,
             geometry: Some(pad_geom),
@@ -515,6 +516,12 @@ fn same_net_gap_skipped_when_track_fills_space_past_a_slotted_inner_barrel_end()
         Point::new(25.0, run_y),
     ));
     p.validate()?;
+    let footprint = p.board.footprints.first().ok_or("footprint missing")?;
+    let pad = footprint.pads.first().ok_or("pad missing")?;
+    assert!(
+        !pcbcraft_doc::fill::pad_exports_on_layer(&p, footprint, pad, inner),
+        "the inner land must be left out, or this test measures the land and not the barrel"
+    );
     assert!(
         same_net(&drc(&p)).is_empty(),
         "filler copper past the slotted barrel end must quiet same_net_gap on the inner layer"

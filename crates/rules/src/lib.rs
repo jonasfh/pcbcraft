@@ -623,7 +623,8 @@ pub fn obstacles(project: &Project, layer: Layer) -> Vec<Obstacle> {
         .into_iter()
         .filter(|c| c.layer == layer)
         .map(|c| {
-            let at = Point::new((c.start.x + c.end.x) / 2.0, (c.start.y + c.end.y) / 2.0);
+            let (start, end) = copper_segment(&c);
+            let at = Point::new((start.x + end.x) / 2.0, (start.y + end.y) / 2.0);
             let straight = project
                 .board
                 .tracks
@@ -631,10 +632,7 @@ pub fn obstacles(project: &Project, layer: Layer) -> Vec<Obstacle> {
                 .any(|t| t.id == c.id && t.arc.is_none());
             let (points, radius, is_track) = match c.outline {
                 Some(points) => (points, c.outline_error, false),
-                None => {
-                    let (start, end) = copper_segment(&c);
-                    (vec![start, end], c.radius, straight)
-                }
+                None => (vec![start, end], c.radius, straight),
             };
             Obstacle {
                 id: c.id,
@@ -1283,7 +1281,10 @@ fn airwires_from(items: &[Copper]) -> Vec<Airwire> {
 ///   anchor and the endpoint are already the same piece of copper.
 pub fn layer_anchor(project: &Project, at: Point, net: Id, layer: Layer) -> Option<Point> {
     let items = copper(project);
-    let near = |c: &Copper| segment_distance(at, at, c.start, c.end) - c.contact_radius <= 1e-6;
+    let near = |c: &Copper| {
+        let (start, end) = copper_segment(c);
+        segment_distance(at, at, start, end) - c.contact_radius <= 1e-6
+    };
     let mine = items
         .iter()
         .enumerate()
@@ -7217,6 +7218,22 @@ mod tests {
             layer_anchor(&p, ask, 1, inner),
             Some(ask),
             "layer anchor at the pad centre should find the inner barrel"
+        );
+        // The slot runs from y = 8.8 to y = 11.2, so this point is on its barrel
+        // but outside a drill-sized disc at the pad centre.
+        let slot_end = Point::new(32.0, 11.0);
+        assert_eq!(
+            layer_anchor(&p, slot_end, 1, inner),
+            Some(slot_end),
+            "a point on the slot end already has barrel copper on the inner layer"
+        );
+        let offset_barrel = obstacles(&p, inner)
+            .into_iter()
+            .find(|o| o.id == 20)
+            .ok_or("offset barrel obstacle missing")?;
+        assert!(
+            offset_barrel.at.distance(Point::new(12.5, 10.0)) < 1e-6,
+            "clearance is asked at the middle of the drill, as in the clearance check"
         );
         Ok(())
     }
