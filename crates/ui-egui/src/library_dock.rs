@@ -2307,6 +2307,24 @@ impl App {
         Some((sym, fp))
     }
 
+    /// True when the project library still holds what `params` imported, under the same names.
+    fn import_params_held(&self, params: &Value) -> bool {
+        let Some((sym, fp)) = Self::import_params_definitions(params) else {
+            return false;
+        };
+        let library = &self.project.library;
+        library
+            .symbols
+            .iter()
+            .any(|s| s.name == sym.name && Self::symbol_same_content(s, &sym))
+            && fp.is_none_or(|fp| {
+                library
+                    .footprints
+                    .iter()
+                    .any(|f| f.name == fp.name && Self::footprint_same_content(f, &fp))
+            })
+    }
+
     /// Same symbol geometry and metadata as `other`, ignoring library names.
     fn symbol_same_content(a: &SymbolDefinition, b: &SymbolDefinition) -> bool {
         let mut a = a.clone();
@@ -3617,8 +3635,12 @@ impl App {
             return;
         };
         let sku = part.sku.clone();
-        if let Some(params) = self.dock.online_import_params.get(&sku) {
-            self.dock_run_import_online(&sku, params.clone());
+        // The kept parameters carry the names this import was stored under. After an undo, an
+        // edit or another project those names mean nothing, so the part is read afresh.
+        if let Some(params) = self.dock.online_import_params.remove(&sku)
+            && self.import_params_held(&params)
+        {
+            self.dock_run_import_online(&sku, params);
             return;
         }
         let fetch_3d = self.preferences.fetch_open_library_3d;

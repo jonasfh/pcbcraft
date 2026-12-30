@@ -119,16 +119,11 @@ pub fn read_symbol_with_parents(
         let body = body.strip_suffix(')').unwrap_or(body);
         format!("{body}\n{}\n)", pieces.join("\n"))
     };
-    let defs = read_symbols(&combined)
-        .map_err(|e| invalid(format!("the symbol file could not be read: {e}")))?;
-    let def = defs
-        .iter()
-        .find(|d| d.name == symbol.name)
-        .or_else(|| defs.iter().find(|d| d.name == leaf))
-        .or_else(|| defs.iter().find(|d| d.name == name))
-        .or_else(|| defs.iter().find(|_| defs.len() == 1))
-        .ok_or_else(|| SourceError::NotFound(format!("{} {}", symbol.library, symbol.name)))?
-        .clone();
+    let def = read_symbols(&combined)
+        .map_err(|e| invalid(format!("the symbol file could not be read: {e}")))?
+        .into_iter()
+        .find(|d| d.name == leaf)
+        .ok_or_else(|| SourceError::NotFound(format!("{} {}", symbol.library, symbol.name)))?;
     provenance.dedup();
     Ok((def, provenance))
 }

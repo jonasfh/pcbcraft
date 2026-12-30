@@ -195,7 +195,9 @@ up to four `notices` that record the source and licence in the project library, 
 `on_conflict` (`refuse` by default, `replace`, or `keep_both`). Importing identical
 content again changes nothing and answers `unchanged`. When a footprint is stored, the
 symbol's linked footprint field is set to that footprint's project-library name so
-`part.place` by symbol name can assign the footprint. `library.place_online` does the
+`part.place` by symbol name can assign the footprint. A symbol already in the project
+library keeps a link that works: moving it to a footprint of another name counts as a
+name clash and follows `on_conflict`. `library.place_online` does the
 same import and then places the part: `target` is `schematic` or `layout`, `position`
 is the drop point in that view, and a layout drop also adds the part to the schematic
 at a free spot, with the footprint on the board at `position`. Pad numbers must match

@@ -2471,6 +2471,43 @@ fn a_newcomer_keeps_both_when_a_part_name_is_taken() -> Result<(), String> {
 }
 
 #[test]
+fn a_newcomer_is_asked_again_after_undoing_keep_both() -> Result<(), String> {
+    let (_shared, mut app, ctx) = open_online_library("keep-both-undo", false)?;
+    let mut other = authoring::new_symbol();
+    other.name = "R".into();
+    other.pins = vec![];
+    app.run("library.symbol.upsert", json!({"definition": other}));
+    let library_before = app.project.library.clone();
+    search_open_library(&ctx, &mut app, "resistor")?;
+    assert!(waits_for_text(&ctx, &mut app, "R_Small")?);
+    import_open_library_card(&ctx, &mut app, R_SMALL_CARD)?;
+    wait_online_worker(&ctx, &mut app);
+    tap_id(&ctx, &mut app, "button:Keep both")?;
+    assert_ne!(
+        app.project.library, library_before,
+        "keep both adds the part: {}",
+        app.message
+    );
+    app.tool_call("undo", json!({}));
+    assert_eq!(
+        app.project.library, library_before,
+        "one undo takes the imported part out again"
+    );
+    import_open_library_card(&ctx, &mut app, R_SMALL_CARD)?;
+    wait_online_worker(&ctx, &mut app);
+    assert!(
+        app.dock_import_conflict_open(),
+        "the name is still taken, so the choice window opens again: {}",
+        app.message
+    );
+    assert_eq!(
+        app.project.library, library_before,
+        "nothing is added before a choice is made"
+    );
+    Ok(())
+}
+
+#[test]
 fn a_newcomer_replaces_a_part_when_importing_over_a_taken_name() -> Result<(), String> {
     let (shared, mut app, ctx) = open_online_library("replace-clash", false)?;
     let mut other = authoring::new_symbol();
