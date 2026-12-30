@@ -314,19 +314,18 @@ fn apply_positive_mark(
         .ok_or_else(|| "footprint is missing the positive pad".to_string())?;
     let (cx, cy) = (pad.position.x, pad.position.y);
     let mark_offset = PLUS_MARK_BODY_CLEARANCE_MM + PLUS_MARK_ARM_MM;
+    let half_w = pad.size.x / 2.0;
+    let pad_outer_x = if cx >= 0.0 { cx + half_w } else { cx - half_w };
     let mark_x = if let Some((min_x, _, max_x, _)) = fab_bounds(footprint) {
         if cx >= 0.0 {
-            max_x + mark_offset
+            (max_x + mark_offset).max(pad_outer_x + mark_offset)
         } else {
-            min_x - mark_offset
+            (min_x - mark_offset).min(pad_outer_x - mark_offset)
         }
+    } else if cx >= 0.0 {
+        pad_outer_x + mark_offset
     } else {
-        let half_w = pad.size.x / 2.0;
-        if cx >= 0.0 {
-            cx + half_w + mark_offset
-        } else {
-            cx - half_w - mark_offset
-        }
+        pad_outer_x - mark_offset
     };
     footprint.graphics.push(Graphic::Line {
         start: Point::new(mark_x, cy - PLUS_MARK_ARM_MM),
