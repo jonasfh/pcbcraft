@@ -16,6 +16,10 @@ const PASTE_STEP: f64 = 5.0;
 /// One arrow-key nudge step on the design grid, in mm.
 const NUDGE_STEP: f64 = 0.5;
 
+/// Cached preview-accepted members for an in-progress multi-select drag:
+/// revision, drag handle id, selection snapshot, accepted ids, refusal text.
+type DragSelectionAccept = (u64, Id, Vec<Id>, Vec<Id>, Option<String>);
+
 /// Everything the editing gestures remember between frames.
 #[derive(Default)]
 pub(super) struct EditState {
@@ -60,7 +64,7 @@ pub(super) struct EditState {
     pub label: crate::wire_canvas::LabelDraft,
     /// Members of a multi-select drag that preview accepts, until the drag ends
     /// or a move with new deltas is refused.
-    pub drag_selection_accept: Option<(u64, Id, Vec<Id>, Vec<Id>, Option<String>)>,
+    pub drag_selection_accept: Option<DragSelectionAccept>,
 }
 
 /// Distance, dx, dy and angle between two points, as one plain sentence.
