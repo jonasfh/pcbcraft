@@ -169,6 +169,44 @@ fn an_assistant_she_disconnected_stays_disconnected_at_the_next_start() -> Resul
 }
 
 #[test]
+fn an_entry_that_could_not_be_taken_out_is_named_and_tried_again() -> Result<(), String> {
+    let mut desk = Desk::new("ai-retry", true, ready())?;
+    let ours = desk.text()?;
+    std::fs::write(desk.home.join(OPENCODE), "{ not json").map_err(|e| e.to_string())?;
+    desk.app.preferences.connect_ai_apps = false;
+    desk.settle()?;
+    assert!(
+        desk.app.message.contains("OpenCode was not changed"),
+        "{}",
+        desk.app.message
+    );
+
+    // She repairs the file, our entry still in it, and starts the app again.
+    std::fs::write(desk.home.join(OPENCODE), ours).map_err(|e| e.to_string())?;
+    let cli = desk.home.join("pcbcraft-cli");
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let next = App::create(shared, desk.app.preferences.clone(), None, None);
+    desk.app = next.with_ai_apps(homes(&desk.home), &cli, true);
+    desk.settle()?;
+    assert_eq!(desk.text()?, MINE);
+    assert!(!desk.app.preferences.ai_apps_remove_again);
+    desk.done();
+    Ok(())
+}
+
+#[test]
+fn an_entry_made_at_the_start_goes_without_letting_agents_in() -> Result<(), String> {
+    let mut desk = Desk::new("ai-only-remove", true, ready())?;
+    desk.app.open_ai_apps();
+    assert!(desk.sees("Let AI agents connect is off")?);
+    desk.tap("button:Disconnect OpenCode")?;
+    assert_eq!(desk.text()?, MINE);
+    assert!(!desk.app.preferences.let_agents_connect);
+    desk.done();
+    Ok(())
+}
+
+#[test]
 fn an_entry_of_her_own_is_shown_and_never_changed() -> Result<(), String> {
     let mut desk = Desk::new("ai-own", false, ready())?;
     let own = r#"{"mcp": {"pcbcraft": {"command": ["node", "mine.js"]}}}"#;
