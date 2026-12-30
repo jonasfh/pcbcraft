@@ -630,7 +630,10 @@ fn a_newcomer_picks_a_model_and_a_mode_and_a_new_chat_keeps_the_model() -> Resul
     assert_eq!(heard(&lines)?, ["model two", "mode plan"]);
     authoring::tests::tap(&ctx, &mut app, "New chat")?;
     settle(&ctx, &mut app);
-    assert_eq!(heard(&lines)?, ["model two", "mode plan", "model two"]);
+    assert_eq!(
+        heard(&lines)?,
+        ["model two", "mode plan", "stop", "model two"]
+    );
     assert_eq!(app.assistant.model, "two");
     Ok(())
 }
@@ -651,7 +654,9 @@ fn a_sign_in_command_without_a_program_starts_with_the_agents_own() -> Result<()
     }];
     let (agent, _) = PlayedAgent::new(vec![needs_sign_in], vec![]);
     let ctx = egui::Context::default();
-    let mut app = with_agent(&ctx, agent);
+    let mut app = with_agents(&ctx, Default::default())?;
+    app.assistant_use(Box::new(agent));
+    settle(&ctx, &mut app);
     app.assistant.agent_detection = Some(pcbcraft_assistant::AcpDetection {
         found: vec![pcbcraft_assistant::AcpFound {
             id: "example",
@@ -666,6 +671,7 @@ fn a_sign_in_command_without_a_program_starts_with_the_agents_own() -> Result<()
         id: "example".into(),
     };
     say(&ctx, &mut app, "add a fuse")?;
+    assert_eq!(app.assistant.phase(), crate::assistant::Phase::SignIn);
     assert!(paints_text(&ctx, &mut app, "example-agent login")?);
     Ok(())
 }
