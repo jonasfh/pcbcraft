@@ -320,6 +320,14 @@ pub(crate) struct TreeView {
     /// Letters typed for row type-ahead while the tree holds focus.
     typeahead: String,
     typeahead_at: f64,
+    /// Lock or focus applied on L/F that row search may undo when more letters follow.
+    typeahead_shortcut_undo: Option<TypeaheadShortcutUndo>,
+}
+
+/// L or F on a layer header row may be the start of row search; undo the shortcut if so.
+enum TypeaheadShortcutUndo {
+    Lock { key: String, was_locked: bool },
+    Focus { previous: Option<String> },
 }
 
 /// How long typed letters keep adding to row type-ahead, in seconds.
@@ -383,6 +391,7 @@ impl Default for TreeView {
             stale: None,
             typeahead: String::new(),
             typeahead_at: 0.0,
+            typeahead_shortcut_undo: None,
         }
     }
 }
@@ -2329,6 +2338,7 @@ pub(crate) fn show(ui: &mut Ui, env: &Env, view: &mut TreeView) -> Vec<Action> {
     keyboard(ui, env, view, &all, presses, &mut actions);
     if ui.input(|i| i.time) - view.typeahead_at > TYPEAHEAD_SECONDS {
         view.typeahead.clear();
+        view.typeahead_shortcut_undo = None;
     }
     if n == 0 && !view.query.trim().is_empty() {
         ui.add_space(8.0);
@@ -4094,39 +4104,33 @@ fn typeahead_in_progress(view: &TreeView, now: f64) -> bool {
     !view.typeahead.is_empty() && now - view.typeahead_at <= TYPEAHEAD_SECONDS
 }
 
-/// True when L should lock the layer instead of starting row type-ahead.
-fn layer_l_lock_shortcut(all: &[Row], current: usize, letter: &str) -> bool {
-    let Some(ctl) = layer_of(all, current).filter(|c| !c.key.is_empty()) else {
+/// True when this row carries the layer header controls (not a child row that borrows them).
+fn on_layer_header_row(all: &[Row], current: usize) -> bool {
+    let Some(ctl) = layer_of(all, current) else {
         return false;
     };
-    let on_header = all[current]
+    all[current]
         .controls
         .as_ref()
-        .is_some_and(|own| own.key == ctl.key);
-    if !on_header {
-        return true;
-    }
-    match typeahead_row(all, current, letter) {
-        Some(idx) => idx > current,
-        None => true,
-    }
+        .is_some_and(|own| own.key == ctl.key)
 }
 
-/// True when F should toggle layer focus instead of starting row type-ahead.
-fn layer_f_focus_shortcut(all: &[Row], current: usize, letter: &str) -> bool {
-    let Some(ctl) = layer_of(all, current).filter(|c| c.focusable) else {
-        return false;
-    };
-    let on_header = all[current]
-        .controls
-        .as_ref()
-        .is_some_and(|own| own.key == ctl.key);
-    if !on_header {
-        return true;
-    }
-    match typeahead_row(all, current, letter) {
-        Some(idx) => idx > current,
-        None => true,
+fn revert_typeahead_shortcut(
+    view: &mut TreeView,
+    undo: TypeaheadShortcutUndo,
+    actions: &mut Vec<Action>,
+) {
+    match undo {
+        TypeaheadShortcutUndo::Lock { key, was_locked } => {
+            if was_locked {
+                view.locked.insert(key);
+            } else {
+                view.locked.remove(&key);
+            }
+        }
+        TypeaheadShortcutUndo::Focus { previous } => {
+            actions.push(Action::Focus(previous));
+        }
     }
 }
 
@@ -4281,33 +4285,56 @@ fn keyboard(
         }
     } else if !typing
         && ui.input(|i| i.key_pressed(egui::Key::L))
-        && layer_l_lock_shortcut(all, current, "l")
         && press(ui, egui::Key::L)
-        && let Some(ctl) = layer_of(all, current)
+        && let Some(ctl) = layer_of(all, current).filter(|c| !c.key.is_empty())
     {
-        if !view.locked.remove(&ctl.key) {
-            view.locked.insert(ctl.key);
+        let was_locked = view.locked.contains(&ctl.key);
+        if was_locked {
+            view.locked.remove(&ctl.key);
+        } else {
+            view.locked.insert(ctl.key.clone());
         }
         drop_text_events(ui, "l");
+        if on_layer_header_row(all, current) {
+            view.typeahead_shortcut_undo = Some(TypeaheadShortcutUndo::Lock {
+                key: ctl.key,
+                was_locked,
+            });
+            view.typeahead.clear();
+            view.typeahead.push('l');
+            view.typeahead_at = now;
+            return;
+        }
         moved = true;
     } else if !typing
         && ui.input(|i| i.key_pressed(egui::Key::F))
-        && layer_f_focus_shortcut(all, current, "f")
         && press(ui, egui::Key::F)
-        && let Some(ctl) = layer_of(all, current)
+        && let Some(ctl) = layer_of(all, current).filter(|c| c.focusable)
     {
+        let previous = env.focus.map(str::to_owned);
         let on = env.focus == Some(ctl.key.as_str());
-        actions.push(Action::Focus(if on { None } else { Some(ctl.key) }));
+        actions.push(Action::Focus(if on { None } else { Some(ctl.key.clone()) }));
         drop_text_events(ui, "f");
+        if on_layer_header_row(all, current) {
+            view.typeahead_shortcut_undo = Some(TypeaheadShortcutUndo::Focus { previous });
+            view.typeahead.clear();
+            view.typeahead.push('f');
+            view.typeahead_at = now;
+            return;
+        }
         moved = true;
     }
     if moved {
+        view.typeahead_shortcut_undo = None;
         view.typeahead.clear();
         return;
     }
     let typed = take_typeahead(ui);
     if typed.is_empty() {
         return;
+    }
+    if let Some(undo) = view.typeahead_shortcut_undo.take() {
+        revert_typeahead_shortcut(view, undo, actions);
     }
     if now - view.typeahead_at > TYPEAHEAD_SECONDS {
         view.typeahead.clear();

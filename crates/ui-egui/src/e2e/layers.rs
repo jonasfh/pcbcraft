@@ -330,12 +330,61 @@ fn a_newcomer_types_to_layer_one_from_another_layer_row() -> Result<(), String> 
     let (ctx, mut app) = pcb_app();
     focus_tree_row(&ctx, &mut app, "side:bottom");
     key_press_with_text(&ctx, &mut app, egui::Key::L, "l");
+    assert!(
+        app.tree.locked.contains("copper:back"),
+        "L alone on the bottom layer header locks it: {}",
+        app.message
+    );
+    assert_eq!(
+        app.tree.cursor.as_deref(),
+        Some("side:bottom"),
+        "L must not jump rows until search continues: {}",
+        app.message
+    );
+    type_tree(&ctx, &mut app, "a");
     assert_eq!(
         app.tree.cursor.as_deref(),
         Some("side:top"),
-        "L from the bottom layer row must type-ahead to Layer 1, not lock: {}",
+        "continuing the search with a must type-ahead to Layer 1 and undo the lock: {}",
         app.message
     );
+    assert!(
+        !app.tree.locked.contains("copper:back"),
+        "the lock from the first L must be undone when search continues: {}",
+        app.message
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_locks_the_bottom_layer_subrows_and_board_edge_with_l() -> Result<(), String> {
+    let (ctx, mut app) = pcb_app();
+    for row in ["side:bottom", "side:bottom/copper", "edge"] {
+        focus_tree_row(&ctx, &mut app, row);
+        let key = match row {
+            "edge" => "outline",
+            "side:bottom" | "side:bottom/copper" => "copper:back",
+            _ => continue,
+        };
+        assert!(
+            !app.tree.locked.contains(key),
+            "{row} must start unlocked: {}",
+            app.message
+        );
+        key_press_with_text(&ctx, &mut app, egui::Key::L, "l");
+        assert!(
+            app.tree.locked.contains(key),
+            "L locks {row}: {}",
+            app.message
+        );
+        key(&ctx, &mut app, egui::Key::ArrowDown);
+        key(&ctx, &mut app, egui::Key::L);
+        assert!(
+            !app.tree.locked.contains(key),
+            "L again unlocks {row}: {}",
+            app.message
+        );
+    }
     Ok(())
 }
 
