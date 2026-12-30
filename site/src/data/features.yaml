@@ -183,13 +183,13 @@
   name: Shape per copper layer
   summary: Give a copper layer a shape of its own, edit the shape of the active layer in Layout, or let it follow the board.
   status: browser
-  issues: [1173]
+  issues: [1811]
   evidence: [command:board.layer_shape_set, test:a_newcomer_gives_the_top_layer_its_own_shape_and_edits_only_that]
 - area: layout
   name: Files page and shape card
   summary: The Files tab shows the project file tree and a Board shape card that draws the real outline and reads each layer shape.
   status: available
-  issues: [1173]
+  issues: [1798]
   evidence: [test:a_newcomer_sees_the_l_shaped_outline_drawn_with_six_corners, test:a_newcomer_reads_the_design_and_the_project_library_in_the_aside_tree]
 - area: layout
   name: Auto-route
@@ -656,7 +656,7 @@
   name: Reduced motion
   summary: A setting turns off motion you did not start, and it is remembered.
   status: browser
-  issues: [194, 1690]
+  issues: [194]
   evidence: [test:reduced_motion_survives_a_preferences_round_trip]
 - area: access
   name: Your language
@@ -668,7 +668,7 @@
   name: Your own tool keys
   summary: Change the key for each tool and what Shift, Ctrl and Alt do, and reset them to the defaults.
   status: available
-  issues: [1690, 640]
+  issues: [218]
   evidence: [test:a_newcomer_changes_a_tool_key_and_a_modifier]
 - area: access
   name: Guided tours
@@ -680,7 +680,7 @@
   name: Turn off single letter shortcuts
   summary: A switch in Preferences turns off the one letter tool keys and keeps the Ctrl shortcuts.
   status: available
-  issues: [1690, 1706]
+  issues: [218]
   evidence: [test:a_newcomer_turns_off_one_letter_shortcuts_and_w_no_longer_starts_wiring]
 
 # ---------- Browser build ----------
@@ -689,24 +689,24 @@
   summary: The shared interface compiles to WebAssembly. Open picks a file and Save downloads one; a few exports cannot be used in the browser yet.
   status: browser
   key: true
-  issues: [752]
+  issues: [267, 1543]
   evidence: [file:apps/pcbcraft-web]
 - area: browser
   name: Sample design
   summary: Load the LED indicator example and look around.
   status: browser
   key: true
-  issues: [752]
+  issues: [301]
   evidence: [mcp:sample_design]
 - area: browser
   name: Edits survive a reload
   summary: The browser keeps a copy of the project as you work and opens it again after a reload when recovery storage saved one, and tells you that it did. The app warns you when recovery storage is off or an older copy may load.
   status: browser
-  issues: [752]
+  issues: [380, 752, 1262, 86]
   evidence: [test:a_newcomer_reloads_the_browser_page_and_finds_the_edit, test:a_newcomer_is_told_their_last_session_came_back, test:a_newcomer_is_told_when_the_browser_refuses_to_save_recovery_for_a_small_design, test:a_newcomer_is_told_when_recovery_is_off_because_the_design_is_too_large]
 - area: browser
   name: Project archive
   summary: Write the whole design with its attached files to one archive a colleague can open.
   status: desktop
-  issues: [752]
+  issues: [98]
   evidence: [command:project.export_archive]
