@@ -283,6 +283,9 @@ pub fn check(
 /// # Do not
 /// - List a folder here without a reason; a missing change file hides a change from the changelog.
 fn is_product_path(path: &str) -> bool {
+    if path == "site/src/data/features.yaml" {
+        return true;
+    }
     let product =
         path.starts_with("crates/") || path.starts_with("apps/") || path.starts_with("site/");
     product && !is_doc_path(path) && !path.ends_with(".md")
@@ -614,6 +617,17 @@ mod tests {
             .is_ok()
         );
         assert!(require(&files(&[".github/workflows/ci.yml"]), &none).is_ok());
+        assert!(
+            require(&files(&["site/src/data/features.yaml"]), &none).is_err(),
+            "the public features list still needs a change file"
+        );
+        assert!(
+            require(
+                &files(&["site/src/data/features.yaml", ".changes/x.md"]),
+                &none
+            )
+            .is_ok()
+        );
     }
 
     #[test]
