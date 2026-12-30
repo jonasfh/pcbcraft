@@ -28,6 +28,37 @@ use serde_json::Value;
 const ROW: FormWidth = FormWidth::Aside;
 const SELECTED: &str = "selected-machine-id";
 
+/// One cached `cam.isolation_paths` answer keyed by revision and mill settings.
+#[derive(Clone)]
+struct CncIsolationPreviewCache {
+    revision: u64,
+    machine_id: String,
+    params: Value,
+    result: Value,
+}
+
+/// Egui memory id for the isolation preview of machine `machine_id`.
+fn cnc_isolation_cache_id(machine_id: &str) -> egui::Id {
+    egui::Id::new(("cnc-isolation-preview", machine_id))
+}
+
+/// Reports whether a cached isolation preview row still matches the document and mill inputs.
+///
+/// # Rules
+/// - Compares revision, machine id and the full params value sent to `cam.isolation_paths`.
+pub(crate) fn cnc_isolation_preview_cache_fresh(
+    stored_revision: u64,
+    stored_machine_id: &str,
+    stored_params: &Value,
+    revision: u64,
+    machine_id: &str,
+    params: &Value,
+) -> bool {
+    stored_revision == revision
+        && stored_machine_id == machine_id
+        && stored_params == params
+}
+
 /// The first pick and place machine saved in the design.
 fn pick_place_machine(project: &Project) -> Option<&MachineProfile> {
     project
@@ -744,16 +775,53 @@ impl App {
         })
     }
 
-    fn cnc_isolation_preview(&self, machine: &MachineProfile) -> Option<Value> {
+    /// Runs `cam.isolation_paths` once per revision and mill tool settings, then reuses the answer.
+    ///
+    /// # Rules
+    /// - Cache lives in egui memory under the machine id.
+    /// - A new revision or a change to the derived tool params clears the row.
+    ///
+    /// # Dependencies
+    /// - crates/engine/src/lib.rs (`cam.isolation_paths`)
+    fn cnc_isolation_preview(
+        &self,
+        ctx: &egui::Context,
+        machine: &MachineProfile,
+    ) -> Option<Value> {
         let tool = machine.mill.tool.first()?;
         let params = Self::cnc_isolation_params(machine, tool);
+        let cache_id = cnc_isolation_cache_id(&machine.id);
+        if let Some(hit) = ctx.data(|d| d.get_temp::<CncIsolationPreviewCache>(cache_id)) {
+            if cnc_isolation_preview_cache_fresh(
+                hit.revision,
+                &hit.machine_id,
+                &hit.params,
+                self.revision,
+                &machine.id,
+                &params,
+            ) {
+                return Some(hit.result);
+            }
+        }
         let out = self
             .session
             .lock()
             .ok()?
-            .execute("cam.isolation_paths", params, Some(self.revision))
+            .execute("cam.isolation_paths", params.clone(), Some(self.revision))
             .ok()?;
-        out.pointer("/result").cloned()
+        let result = out.pointer("/result").cloned()?;
+        ctx.data_mut(|d| {
+            d.insert_temp(
+                cache_id,
+                CncIsolationPreviewCache {
+                    revision: self.revision,
+                    machine_id: machine.id.clone(),
+                    params,
+                    result: result.clone(),
+                },
+            );
+        });
+        Some(result)
     }
 
     fn paint_cnc_paths(&self, ui: &mut egui::Ui, paths: &[Value], accent: egui::Color32) {
@@ -847,7 +915,7 @@ impl App {
             &t!("manufacture.cnc_preview"),
             &t!("manufacture.cnc_preview.tip"),
             |ui| {
-                let Some(result) = self.cnc_isolation_preview(machine) else {
+                let Some(result) = self.cnc_isolation_preview(ui.ctx(), machine) else {
                     ui.label(
                         crate::fonts::caption(t!("manufacture.cnc_preview.failed"))
                             .color(self.muted()),
@@ -921,5 +989,64 @@ fn bounds(min: f64, max: f64) -> String {
         (true, false) => format!("{min:.1} mm and up"),
         (false, true) => format!("up to {max:.1} mm"),
         (true, true) => format!("{min:.1} to {max:.1} mm"),
+    }
+}
+
+#[cfg(test)]
+mod cnc_isolation_cache_tests {
+    use super::cnc_isolation_preview_cache_fresh;
+    use serde_json::json;
+
+    #[test]
+    fn isolation_preview_cache_stays_fresh_for_the_same_revision_and_tool_params() -> Result<(), String>
+    {
+        let params = json!({"side": "top", "tool": {"diameter_mm": 0.2}});
+        assert!(cnc_isolation_preview_cache_fresh(
+            3,
+            "mill-a",
+            &params,
+            3,
+            "mill-a",
+            &params,
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn isolation_preview_cache_is_stale_after_a_revision_change() -> Result<(), String> {
+        let params = json!({"side": "top", "tool": {"diameter_mm": 0.2}});
+        assert!(!cnc_isolation_preview_cache_fresh(
+            2,
+            "mill-a",
+            &params,
+            3,
+            "mill-a",
+            &params,
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn isolation_preview_cache_is_stale_when_the_machine_or_tool_params_change(
+    ) -> Result<(), String> {
+        let params = json!({"side": "top", "tool": {"diameter_mm": 0.2}});
+        let wider = json!({"side": "top", "tool": {"diameter_mm": 0.25}});
+        assert!(!cnc_isolation_preview_cache_fresh(
+            1,
+            "mill-a",
+            &params,
+            1,
+            "mill-b",
+            &params,
+        ));
+        assert!(!cnc_isolation_preview_cache_fresh(
+            1,
+            "mill-a",
+            &params,
+            1,
+            "mill-a",
+            &wider,
+        ));
+        Ok(())
     }
 }
