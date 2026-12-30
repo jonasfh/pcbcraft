@@ -274,19 +274,13 @@ struct SelectedRun {
 /// # Rules
 /// - A run has one net, one layer and one width, and ends at a pad, a via, a
 ///   branch or a change of width or layer, so none of those is ever part of it.
-/// - When `partial_same_cost_ok` is false, a polyline splits at vias; when any
-///   segment in that piece is selected, the whole piece is one run.
-/// - When `partial_same_cost_ok` is true, consecutive selected segments form one
-///   run along a polyline and an unselected segment ends the run before it.
+/// - A polyline splits at vias; when any segment in that piece is selected, the
+///   whole piece is one run.
 /// - An arc track is a run of its own.
 ///
 /// # Dependencies
 /// - crates/engine/src/route/shove.rs (`lines`)
-fn selected_runs(
-    p: &Project,
-    selected: &BTreeSet<Id>,
-    partial_same_cost_ok: bool,
-) -> Vec<SelectedRun> {
+fn selected_runs(p: &Project, selected: &BTreeSet<Id>) -> Vec<SelectedRun> {
     let mut runs = Vec::new();
     let mut layers = BTreeSet::new();
     for t in p.board.tracks.iter().filter(|t| selected.contains(&t.id)) {
@@ -316,78 +310,32 @@ fn selected_runs(
                 layer,
                 width: line.width,
             };
-            if !partial_same_cost_ok {
-                let mut from = first;
-                let mut ids = Vec::new();
-                for (k, (&id, &end)) in line.ids.iter().zip(line.pts.iter().skip(1)).enumerate() {
-                    ids.push(id);
-                    let last = k + 1 == line.ids.len();
-                    let at_via = p
-                        .board
-                        .vias
-                        .iter()
-                        .any(|v| v.net == line.net && via_touches(p, v, lay, end, end));
-                    if !last && !at_via {
-                        continue;
-                    }
-                    let piece = std::mem::take(&mut ids);
-                    if piece.iter().any(|id| selected.contains(id)) {
-                        runs.push(SelectedRun {
-                            ids: piece,
-                            conn: Connection {
-                                net: line.net,
-                                from,
-                                to: end,
-                                lay: Some(lay),
-                            },
-                        });
-                    }
-                    from = end;
-                }
-                continue;
-            }
-            let mut run_from = first;
+            let mut from = first;
             let mut ids = Vec::new();
             for (k, (&id, &end)) in line.ids.iter().zip(line.pts.iter().skip(1)).enumerate() {
-                let seg_start = line.pts[k];
+                ids.push(id);
                 let last = k + 1 == line.ids.len();
                 let at_via = p
                     .board
                     .vias
                     .iter()
                     .any(|v| v.net == line.net && via_touches(p, v, lay, end, end));
-                if selected.contains(&id) {
-                    if ids.is_empty() {
-                        run_from = seg_start;
-                    }
-                    ids.push(id);
+                if !last && !at_via {
+                    continue;
                 }
-                let next_unselected = line
-                    .ids
-                    .get(k + 1)
-                    .is_some_and(|next_id| !selected.contains(next_id));
-                let ends_selected_run =
-                    selected.contains(&id) && (last || at_via || next_unselected);
-                let ends_after_selected = !selected.contains(&id) && !ids.is_empty();
-                if ends_selected_run || ends_after_selected {
-                    let run_to = if selected.contains(&id) {
-                        end
-                    } else {
-                        seg_start
-                    };
+                let piece = std::mem::take(&mut ids);
+                if piece.iter().any(|id| selected.contains(id)) {
                     runs.push(SelectedRun {
-                        ids: std::mem::take(&mut ids),
+                        ids: piece,
                         conn: Connection {
                             net: line.net,
-                            from: run_from,
-                            to: run_to,
+                            from,
+                            to: end,
                             lay: Some(lay),
                         },
                     });
-                    if selected.contains(&id) {
-                        run_from = end;
-                    }
                 }
+                from = end;
             }
         }
     }
@@ -1210,7 +1158,7 @@ fn run_improve(p: &mut Project, next: &mut Id, params: &Value) -> Result<Value, 
 
     let mut rip_tracks = BTreeSet::new();
     let mut connections = Vec::new();
-    for run in selected_runs(p, &selected, allow_same_cost) {
+    for run in selected_runs(p, &selected) {
         if run.conn.from.distance(run.conn.to) < IMPROVE_TRACK_JOIN_MM {
             return Err(Error::Invalid(
                 "route.improve: a selected track is part of a closed loop, which has no two ends to route between; nothing was changed".into(),
