@@ -289,7 +289,14 @@ fn stale_outputs_story() -> Result<(), String> {
     tap_id(&ctx, &mut app, "tab:Manufacture")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     tap_id(&ctx, &mut app, "button:Regenerate Top copper plot")?;
+    assert!(
+        app.fabrication_export_confirm.open,
+        "Regenerate asks about the open nets before it writes a file: {}",
+        app.message
+    );
+    confirm_fabrication_export_if_blocked(&ctx, &mut app)?;
     tap_id(&ctx, &mut app, "button:Regenerate Bottom placement")?;
+    confirm_fabrication_export_if_blocked(&ctx, &mut app)?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     assert!(
         !paints_text(&ctx, &mut app, "Out of date")?,
@@ -315,7 +322,7 @@ fn stale_outputs_story() -> Result<(), String> {
         app.message
     );
     tap_id(&ctx, &mut app, "button:Regenerate Top copper plot")?;
-    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    confirm_fabrication_export_if_blocked(&ctx, &mut app)?;
     assert!(
         scrolled_to(&ctx, &mut app, "Up to date")?,
         "regenerate clears the out of date mark on the copper output: {}",
@@ -326,6 +333,58 @@ fn stale_outputs_story() -> Result<(), String> {
         "no output may stay out of date after the copper plot is regenerated: {}",
         app.message
     );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_adds_a_mask_plot_makes_every_file_and_removes_it() -> Result<(), String> {
+    pcbcraft_io::with_fixed_clock(1_800_000_000, add_and_remove_story)?;
+    Ok(())
+}
+
+fn add_and_remove_story() -> Result<(), String> {
+    let (ctx, mut app) = pcb_app();
+    add_plots(&mut app)?;
+    tap_id(&ctx, &mut app, "tab:Manufacture")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    choose_combo_option(&ctx, &mut app, "combobox:Kind", "Solder mask plot")?;
+    tap_id(&ctx, &mut app, "button:Add output")?;
+    assert!(
+        app.project.artifacts.iter().any(|a| a.kind == "mask_plot"),
+        "Add output adds a file of the picked kind: {}",
+        app.message
+    );
+    tap_id(&ctx, &mut app, "button:Regenerate all")?;
+    confirm_fabrication_export_if_blocked(&ctx, &mut app)?;
+    assert!(
+        waits_until(&ctx, &mut app, |app| app.sheet.output_run.is_none()),
+        "the run ends once every file is written: {}",
+        app.message
+    );
+    assert!(
+        app.project
+            .artifacts
+            .iter()
+            .all(|a| a.generated_hash.is_some()),
+        "Regenerate all makes every file in the list: {}",
+        app.message
+    );
+    let folder = std::path::PathBuf::from(&app.make_dir);
+    std::fs::remove_dir_all(&folder).map_err(|e| e.to_string())?;
+    tap_id(&ctx, &mut app, "button:Export Solder mask plot")?;
+    confirm_fabrication_export_if_blocked(&ctx, &mut app)?;
+    assert!(
+        std::fs::read_dir(&folder).is_ok_and(|mut files| files.next().is_some()),
+        "Export writes the file into the make folder: {}",
+        app.message
+    );
+    tap_id(&ctx, &mut app, "button:Remove Solder mask plot")?;
+    assert!(
+        !app.project.artifacts.iter().any(|a| a.kind == "mask_plot"),
+        "Remove takes the output out of the design: {}",
+        app.message
+    );
+    let _ = std::fs::remove_dir_all(folder);
     Ok(())
 }
 

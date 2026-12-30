@@ -18,8 +18,8 @@
 //! - crates/io/src/drill_table.rs (`drill_table` rows for drill artifacts)
 //!
 //! # Do not
-//! - Generate or write a file from a pure function here; only the button in
-//!   Properties runs `artifact.export`.
+//! - Generate or write a file from a pure function here; only the buttons in
+//!   Properties and in the Manufacture list run `artifact.export`.
 use super::*;
 use crate::a11y::Named;
 use crate::layers_tree::{Env, Row, RowKind, TreeView, row};
@@ -667,8 +667,9 @@ impl App {
     /// The Outputs list in Manufacture: one row per artifact with stale state and actions.
     ///
     /// # Rules
-    /// - Draws nothing when the design has no artifact records.
-    /// - Regenerate runs `artifact.export`; Remove runs `artifact.remove`.
+    /// - With no artifact records it still offers Add output and says there are none yet.
+    /// - Regenerate and Export go through `export_artifact`, which asks first when checks
+    ///   report errors or unrouted nets; Remove runs `artifact.remove`.
     /// - The selected record is lit strongly; one from the selected layer weakly.
     ///
     /// # Dependencies
@@ -690,52 +691,53 @@ impl App {
             .id_salt("artifact-outputs")
             .default_open(true)
             .show(ui, |ui| {
+                let regen_all = ui
+                    .button(t!("artifact.outputs.regenerate_all"))
+                    .on_hover_text(t!("artifact.outputs.regenerate_all.tip"));
+                if regen_all.clicked() {
+                    self.generate_fabrication_files();
+                }
+                // The drop-down opens its own row: it never moves to a new line by itself, so
+                // after another button it would leave a narrow window.
                 ui.horizontal_wrapped(|ui| {
-                    let regen_all = ui
-                        .button(t!("artifact.outputs.regenerate_all"))
-                        .on_hover_text(t!("artifact.outputs.regenerate_all.tip"));
-                    if regen_all.clicked() {
-                        self.generate_fabrication_files();
-                    }
-                    ui.horizontal_wrapped(|ui| {
-                        let kind_key = egui::Id::new("artifact-add-kind");
-                        let mut kind: String = ui
-                            .data(|d| d.get_temp(kind_key))
-                            .unwrap_or_else(|| "copper_plot".into());
-                        let combo = egui::ComboBox::from_id_salt("artifact-add-kind-box")
-                            .selected_text(kind_label(&kind))
-                            .width(ui.available_width().min(220.0))
-                            .show_ui(ui, |ui| {
-                                for k in pcbcraft_doc::ARTIFACT_KINDS {
-                                    let label = kind_label(k);
-                                    let tip_key = format!("artifact.kind.{k}.tip");
-                                    let tip = pcbcraft_text::lookup(&tip_key, &[]);
-                                    let tip = if tip == tip_key {
-                                        t!("artifact.kind.picker.fallback", kind = label)
-                                    } else {
-                                        tip
-                                    };
-                                    if ui
-                                        .selectable_label(kind == *k, label)
-                                        .on_hover_text(tip)
-                                        .clicked()
-                                    {
-                                        kind = (*k).into();
-                                    }
+                    let kind_key = egui::Id::new("artifact-add-kind");
+                    let mut kind: String = ui
+                        .data(|d| d.get_temp(kind_key))
+                        .unwrap_or_else(|| "copper_plot".into());
+                    let combo = egui::ComboBox::from_id_salt("artifact-add-kind-box")
+                        .selected_text(kind_label(&kind))
+                        .width(ui.available_width().min(220.0))
+                        .show_ui(ui, |ui| {
+                            for k in pcbcraft_doc::ARTIFACT_KINDS {
+                                let label = kind_label(k);
+                                let tip_key = format!("artifact.kind.{k}.tip");
+                                let tip = pcbcraft_text::lookup(&tip_key, &[]);
+                                let tip = if tip == tip_key {
+                                    t!("artifact.kind.picker.fallback", kind = label)
+                                } else {
+                                    tip
+                                };
+                                if ui
+                                    .selectable_label(kind == *k, label)
+                                    .on_hover_text(tip)
+                                    .clicked()
+                                {
+                                    kind = (*k).into();
                                 }
-                            });
-                        combo
-                            .response
-                            .on_hover_text(t!("artifact.outputs.add_kind.tip"));
-                        ui.ctx().data_mut(|d| d.insert_temp(kind_key, kind.clone()));
-                        if ui
-                            .button(t!("artifact.outputs.add"))
-                            .on_hover_text(t!("artifact.outputs.add.tip"))
-                            .clicked()
-                        {
-                            self.add_artifact_from_kind(kind.as_str());
-                        }
-                    });
+                            }
+                        });
+                    crate::a11y::name_combo(&combo.response, &t!("artifact.kind"));
+                    combo
+                        .response
+                        .on_hover_text(t!("artifact.outputs.add_kind.tip"));
+                    ui.ctx().data_mut(|d| d.insert_temp(kind_key, kind.clone()));
+                    if ui
+                        .button(t!("artifact.outputs.add"))
+                        .on_hover_text(t!("artifact.outputs.add.tip"))
+                        .clicked()
+                    {
+                        self.add_artifact_from_kind(kind.as_str());
+                    }
                 });
                 if empty {
                     ui.label(crate::fonts::caption(t!("artifact.outputs.empty")).color(muted));
@@ -760,12 +762,9 @@ impl App {
                     } else {
                         a.layers.join(", ")
                     };
-                    let machine = a
-                        .machine
-                        .as_deref()
-                        .filter(|m| !m.is_empty())
-                        .unwrap_or("—")
-                        .to_owned();
+                    let mut details = vec![kind_label(&a.kind), layers];
+                    details.extend(a.machine.clone().filter(|m| !m.is_empty()));
+                    details.push(a.path.clone());
                     ui.vertical(|ui| {
                         ui.horizontal_wrapped(|ui| {
                             let resp = ui
@@ -785,17 +784,8 @@ impl App {
                             .on_hover_text(t!("artifact.state.tip"));
                         });
                         ui.horizontal_wrapped(|ui| {
-                            ui.label(
-                                crate::fonts::caption(format!(
-                                    "{} · {} · {} · {}",
-                                    kind_label(&a.kind),
-                                    layers,
-                                    machine,
-                                    a.path
-                                ))
-                                .color(muted),
-                            )
-                            .on_hover_text(t!("artifact.outputs.details.tip"));
+                            ui.label(crate::fonts::caption(details.join(" · ")).color(muted))
+                                .on_hover_text(t!("artifact.outputs.details.tip"));
                         });
                         ui.horizontal_wrapped(|ui| {
                             if ui
@@ -835,27 +825,12 @@ impl App {
         if let Some(rest) = picked {
             self.select_subject(Selection::Artifact(rest));
         }
-        if let Some(id) = regenerate_id {
-            self.export_artifact_id(id);
-        }
-        if let Some(id) = export_id {
-            self.export_artifact_id(id);
+        if let Some(id) = regenerate_id.or(export_id) {
+            self.export_artifact(id);
         }
         if let Some(id) = remove_id {
             self.run("artifact.remove", serde_json::json!({"id": id}));
         }
-    }
-
-    fn export_artifact_id(&mut self, id: Id) {
-        let directory = self.make_directory();
-        if std::fs::create_dir_all(&directory).is_err() {
-            self.message = t!("status.write_make_files.that_folder_could_not_be");
-            return;
-        }
-        self.run(
-            "artifact.export",
-            serde_json::json!({"id": id, "directory": directory}),
-        );
     }
 
     fn add_artifact_from_kind(&mut self, kind: &str) {
