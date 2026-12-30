@@ -34,7 +34,7 @@ fn pulse_period_seconds(period: f64, tran_stop: Option<f64>) -> Result<f64, Stri
     }
     let stop =
         tran_stop.ok_or("a pulse with zero period needs a .tran stop time in the same netlist")?;
-    Ok(f64::next_after(stop, f64::INFINITY))
+    Ok(stop.next_up())
 }
 
 /// Pulse timings as written on a `PULSE(...)` card.
