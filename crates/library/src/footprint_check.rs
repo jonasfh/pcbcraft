@@ -308,8 +308,8 @@ fn check_pin1_quadrant(def: &FootprintDefinition, findings: &mut Vec<FootprintFi
 /// - Uses the first pad per decimal number, drops unplated pads and pads
 ///   near the centroid (typical exposed thermal pads).
 /// - Fires only when every step in number order turns clockwise and the
-///   steps add to one full turn, so zigzag headers, ball grids and short
-///   rows are skipped.
+///   steps add to one full turn, so zigzag headers, ball grids, short
+///   rows and one lead row plus a tab are skipped.
 ///
 /// # Dependencies
 /// - crates/library/src/lib.rs `FootprintDefinition`, `FootprintPad`
@@ -353,6 +353,10 @@ fn check_pin_order(def: &FootprintDefinition, findings: &mut Vec<FootprintFindin
     if numbered.len() < 3 {
         return;
     }
+    let positions: Vec<Point> = numbered.iter().map(|(_, p)| *p).collect();
+    if is_lead_row_plus_tab(&positions, max_r) {
+        return;
+    }
     let angles: Vec<f64> = numbered
         .iter()
         .map(|(_, p)| (p.y - centroid.y).atan2(p.x - centroid.x))
@@ -379,6 +383,55 @@ fn check_pin_order(def: &FootprintDefinition, findings: &mut Vec<FootprintFindin
         "Pins run clockwise seen from above; the drawing may show the bottom of the package",
         "Renumber pads counterclockwise from pin 1 seen from the top, or mirror the footprint if the drawing is from below",
     );
+}
+
+/// Whether pads form one lead row or column and a single tab on the other side.
+///
+/// # Rules
+/// - Needs at least three pads after centroid filtering.
+/// - Along x or y, pads fall in exactly two groups with one group of size one.
+///
+/// # Do not
+/// - Treat dual-row packages as tab layouts; both rows must hold at least two pads.
+fn is_lead_row_plus_tab(positions: &[Point], max_r: f64) -> bool {
+    if positions.len() < 3 {
+        return false;
+    }
+    let eps = (max_r * 0.15).max(0.05);
+    is_two_clusters_one_singleton(positions, eps, |p| p.x)
+        || is_two_clusters_one_singleton(positions, eps, |p| p.y)
+}
+
+fn is_two_clusters_one_singleton(
+    positions: &[Point],
+    eps: f64,
+    along: impl Fn(&Point) -> f64,
+) -> bool {
+    let mut sizes = pad_cluster_sizes(positions, eps, along);
+    if sizes.len() != 2 {
+        return false;
+    }
+    sizes.sort_unstable();
+    sizes[0] == 1 && sizes[1] >= 2
+}
+
+fn pad_cluster_sizes(positions: &[Point], eps: f64, along: impl Fn(&Point) -> f64) -> Vec<usize> {
+    let mut clusters: Vec<Vec<f64>> = Vec::new();
+    for p in positions {
+        let v = along(p);
+        let mut placed = false;
+        for cluster in &mut clusters {
+            if (v - cluster[0]).abs() <= eps {
+                cluster.push(v);
+                placed = true;
+                break;
+            }
+        }
+        if !placed {
+            clusters.push(vec![v]);
+        }
+    }
+    clusters.into_iter().map(|c| c.len()).collect()
 }
 
 fn check_courtyard(def: &FootprintDefinition, findings: &mut Vec<FootprintFinding>) {
@@ -1202,5 +1255,28 @@ mod tests {
                 .iter()
                 .any(|f| f.code == "lib_drill_outside_pad")
         );
+    }
+
+    #[test]
+    fn lead_row_plus_tab_is_detected_on_either_axis() {
+        let left_tab = [
+            Point::new(-5.0, -2.0),
+            Point::new(1.0, 0.0),
+            Point::new(-5.0, 2.0),
+        ];
+        assert!(is_lead_row_plus_tab(&left_tab, 6.0));
+        let top_tab = [
+            Point::new(-2.0, -3.0),
+            Point::new(0.0, 1.0),
+            Point::new(2.0, -3.0),
+        ];
+        assert!(is_lead_row_plus_tab(&top_tab, 5.0));
+        let dual_row = [
+            Point::new(-2.0, -1.0),
+            Point::new(2.0, -1.0),
+            Point::new(-2.0, 1.0),
+            Point::new(2.0, 1.0),
+        ];
+        assert!(!is_lead_row_plus_tab(&dual_row, 3.0));
     }
 }
