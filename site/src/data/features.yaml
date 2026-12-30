@@ -223,14 +223,14 @@
   summary: Build a land pattern from a package family and its parameters.
   status: browser
   key: true
-  issues: [752]
+  issues: [976]
   evidence: [command:library.footprint.generate]
 - area: libraries
   name: Symbol and footprint editors
   summary: Edit pins, pads and drawing shapes in your project library.
   status: browser
   key: true
-  issues: [1799]
+  issues: [16, 172]
   evidence: [command:library.symbol.upsert, command:library.footprint.pad_set]
 - area: libraries
   name: Part sources
@@ -249,7 +249,7 @@
   name: Hidden symbol pins
   summary: Tick a box in the symbol editor to leave a pin off the schematic drawing.
   status: available
-  issues: [1799]
+  issues: [18]
   evidence: [test:a_newcomer_hides_a_symbol_pin_from_the_schematic]
 - area: libraries
   name: Library tab
@@ -261,7 +261,7 @@
   name: Import library files
   summary: Read symbols and footprints from files on disk into the project library.
   status: desktop
-  issues: [1799]
+  issues: [97, 172]
   evidence: [command:library.import_symbol_file, command:library.import_footprint_file]
 - area: libraries
   name: Courtyards
@@ -273,7 +273,7 @@
   name: Bulk footprint assignment
   summary: Assign one footprint to every component whose reference matches a pattern.
   status: browser
-  issues: [1799]
+  issues: [172]
   evidence: [command:footprint.assign_pattern]
 - area: libraries
   name: Compare two parts
@@ -297,7 +297,7 @@
   name: Publish and install libraries
   summary: MCP tools publish a library item into a registry folder with verified file hashes and install it from there. There is no panel for it yet.
   status: desktop
-  issues: [627, 628]
+  issues: [987]
   evidence: [mcp:registry.publish, mcp:registry.install, test:a_newcomer_publishes_a_part_and_installs_it_from_a_registry_folder]
 - area: libraries
   name: Chip resistors and capacitors by value
@@ -339,7 +339,7 @@
   name: Drop a downloaded library file
   summary: Drop a footprint file you downloaded on the Library tab and it joins the project library with a notice of where it came from.
   status: available
-  issues: [1799]
+  issues: [325]
   evidence: [test:a_newcomer_adds_a_downloaded_footprint_file_by_dropping_it]
 
 # ---------- Rules and checks ----------
@@ -355,14 +355,14 @@
   summary: Apply a named fabrication capability preset to the board rules in one undo step.
   status: browser
   key: true
-  issues: [1421]
+  issues: [209]
   evidence: [command:rules.preset_apply]
 - area: rules
   name: Your own checks
   summary: Write a check from one measurement and one limit; it re-runs after every edit.
   status: browser
   key: true
-  issues: [1421]
+  issues: [1672]
   evidence: [command:checks.custom_add, test:a_newcomer_writes_their_own_check]
 - area: rules
   name: Quiet a check
@@ -375,25 +375,25 @@
   name: Rule sets
   summary: Add a named rule set, tune its numbers and put connections under it.
   status: browser
-  issues: [1421]
+  issues: [1089]
   evidence: [test:a_newcomer_adds_a_rule_set_and_tunes_its_numbers]
 - area: rules
   name: Impedance calculator
   summary: Calculate microstrip, coupled and stripline impedance and solve a width for a target.
   status: browser
-  issues: [1421]
+  issues: [647]
   evidence: [command:impedance.calc]
 - area: rules
   name: Crosstalk limits
   summary: Set the gap and length limits of the crosstalk checks for a project, by command or MCP. There is no panel for them yet.
   status: browser
-  issues: [1421]
+  issues: [653]
   evidence: [command:rules.crosstalk_limits, test:a_newcomer_changes_the_crosstalk_limits]
 - area: rules
   name: Board statistics
   summary: Count footprints, routed copper length, vias, zones and drilled holes.
   status: browser
-  issues: [1421]
+  issues: [194]
   evidence: [command:board.statistics]
 - area: rules
   name: Analyze tab
@@ -405,13 +405,13 @@
   name: DC voltage probes
   summary: Put a probe on a schematic net or pin, or on a layout pad, track or via, and read its DC voltage.
   status: available
-  issues: [1421]
+  issues: [540, 543]
   evidence: [test:a_newcomer_probes_a_net_and_reads_its_voltage, test:a_newcomer_probes_a_pad_and_a_track_on_the_layout]
 - area: rules
   name: Expected probe voltage
   summary: Give a probe a minimum and maximum voltage and see whether the simulated reading is in range.
   status: available
-  issues: [1421]
+  issues: [540, 543]
   evidence: [test:a_newcomer_checks_a_probe_against_the_voltage_it_should_read]
 - area: rules
   name: Impedance targets on net classes
@@ -423,13 +423,13 @@
   name: Interface rule profiles
   summary: Preview a ready made interface profile, such as USB, under Analyze, Rule sets, and apply it in one step.
   status: available
-  issues: [1421]
+  issues: [251]
   evidence: [test:a_newcomer_adds_the_usb_profile_and_sees_the_pair_rule]
 - area: rules
   name: Set the width for an impedance target
   summary: One command sets the track width that meets the impedance target of a net, with one undo. There is no button for it yet.
   status: browser
-  issues: [1421]
+  issues: [648]
   evidence: [command:impedance.apply_width, test:a_newcomer_applies_the_suggested_width_to_fix_an_impedance_finding]
 
 # ---------- 3D view ----------
@@ -438,45 +438,45 @@
   summary: See the board as a 3D model, with each part drawn from its model file or from a generated body with metal pins.
   status: browser
   key: true
-  issues: [1173]
+  issues: [357, 699]
   evidence: [test:a_newcomer_opens_the_3d_view_and_sees_the_parts, test:a_newcomer_sees_the_real_part_model_in_3d, test:a_newcomer_opens_the_3d_view_and_every_part_shows_a_model_or_a_generated_body_with_pins]
 - area: view3d
   name: Turn the board around
   summary: Orbit the board with the pointer to look at any side.
   status: browser
   key: true
-  issues: [1173]
+  issues: [317]
   evidence: [test:a_newcomer_turns_the_board_around_in_3d]
 - area: view3d
   name: Pick a part in 3D
   summary: Click a part, or choose it from a list, and see its properties.
   status: browser
   key: true
-  issues: [1173]
+  issues: [317]
   evidence: [test:a_newcomer_clicks_a_part_in_3d_and_sees_its_properties, test:a_newcomer_picks_a_part_from_the_layers_tree_in_3d]
 - area: view3d
   name: Board mesh and STEP file
   summary: Read the board as a triangle mesh, or write a STEP file of the outline and pads.
   status: desktop
-  issues: [1173]
+  issues: [30]
   evidence: [mcp:board_mesh, mcp:step.write]
 - area: view3d
   name: Chip markings
   summary: Chip bodies carry their printed marking in 3D, and an option switches it off.
   status: available
-  issues: [1173]
+  issues: [700]
   evidence: [test:a_newcomer_sees_the_chip_marking_in_3d_and_switches_it_off]
 - area: view3d
   name: Cutouts and holes through the 3D board
   summary: Cutouts, edge notches and slots are cut through the 3D board, and a line under the view says what could not be cut.
   status: available
-  issues: [1173]
+  issues: [626]
   evidence: [test:a_newcomer_adds_a_cutout_and_sees_it_in_the_3d_view, test:a_newcomer_cuts_a_notch_at_the_board_edge_and_sees_it_in_3d, test:a_newcomer_adds_a_slot_and_sees_it_in_the_3d_view, test:a_newcomer_reads_under_the_3d_view_what_could_not_be_cut]
 - area: view3d
   name: Assembly marks in 3D
   summary: Assembly marks show in their own colour on the top and the bottom of the 3D board.
   status: available
-  issues: [1173]
+  issues: [1198]
   evidence: [test:a_newcomer_adds_an_assembly_mark_and_sees_it_in_the_3d_view, test:a_newcomer_flips_the_board_and_finds_the_back_marks]
 
 # ---------- Outputs and fabrication ----------
@@ -572,7 +572,7 @@
   name: Import drawings and images
   summary: Bring in DXF or SVG drawings as board graphics, or trace a PNG into outlines.
   status: desktop
-  issues: [1167]
+  issues: [809]
   evidence: [command:dxf.import, command:svg.import, command:image.trace]
 - area: machines
   name: Reflow oven profiles
@@ -587,40 +587,40 @@
   summary: Open the assistant, connect a model and chat.
   status: browser
   key: true
-  issues: [706]
+  issues: [2541, 191]
   evidence: [test:a_newcomer_opens_the_assistant_and_is_told_how_to_connect_a_model, test:a_newcomer_adds_a_key_and_the_assistant_answers_in_the_browser]
 - area: assistant
   name: You approve every change
   summary: Allow or refuse each change, and take back a group of changes with one undo.
   status: available
   key: true
-  issues: [706]
+  issues: [2542, 2540]
   evidence: [test:a_newcomer_denies_a_change_and_the_design_stays_as_it_was, test:a_newcomer_allows_two_changes_and_takes_them_back_with_one_undo]
 - area: assistant
   name: Local model servers
   summary: Add a model server running on your own machine and test the connection.
   status: desktop
   key: true
-  issues: [706]
+  issues: [2541, 2553]
   evidence: [test:a_newcomer_adds_a_local_model_server_and_tests_it]
 - area: assistant
   name: MCP server
   summary: Every engine command is also a tool for any MCP client, with its input schema.
   status: desktop
   key: true
-  issues: [706]
+  issues: [153]
   evidence: [mcp:list_commands]
 - area: assistant
   name: Batches, preview and undo
   summary: Run up to 128 commands as one step, preview them first, and undo the step.
   status: browser
-  issues: [706]
+  issues: [153]
   evidence: [mcp:batch, mcp:dry_run, mcp:undo]
 - area: assistant
   name: Command line
   summary: List and run the same engine commands from a terminal.
   status: desktop
-  issues: [706]
+  issues: [58]
   evidence: [file:apps/pcbcraft-cli]
 
 # ---------- Accessibility and languages ----------
@@ -629,46 +629,46 @@
   summary: Every interactive control has a name a screen reader can read.
   status: browser
   key: true
-  issues: [1690]
+  issues: [393, 295]
   evidence: [test:every_interactive_control_has_an_accessible_name]
 - area: access
   name: Keyboard use
   summary: Switch views and open settings from the keyboard alone.
   status: browser
   key: true
-  issues: [1690]
+  issues: [134, 40]
   evidence: [test:a_newcomer_switches_view_with_the_keyboard_only, test:a_newcomer_opens_settings_from_the_app_bar_with_the_keyboard_only]
 - area: access
   name: Screen reader announcements
   summary: The status after a command is announced, and not announced twice.
   status: browser
   key: true
-  issues: [1690]
+  issues: [295, 216]
   evidence: [test:a_newcomer_with_a_screen_reader_hears_the_status_after_a_command, test:an_unchanged_message_is_not_announced_twice]
 - area: access
   name: Contrast and target size
   summary: Every theme is checked against WCAG contrast minimums, and no control is too small to hit.
   status: browser
   key: true
-  issues: [1690]
+  issues: [192, 194]
   evidence: [test:every_theme_meets_contrast_minimums, test:a_newcomer_never_meets_a_control_too_small_to_hit]
 - area: access
   name: Reduced motion
   summary: A setting turns off motion you did not start, and it is remembered.
   status: browser
-  issues: [1690]
+  issues: [194, 1690]
   evidence: [test:reduced_motion_survives_a_preferences_round_trip]
 - area: access
   name: Your language
   summary: Interface text comes from a catalog, and the app can switch to another language.
   status: browser
-  issues: [1690]
+  issues: [665]
   evidence: [test:a_newcomer_switches_the_app_to_their_language, file:crates/text/strings/en.json]
 - area: access
   name: Your own tool keys
   summary: Change the key for each tool and what Shift, Ctrl and Alt do, and reset them to the defaults.
   status: available
-  issues: [1690]
+  issues: [1690, 640]
   evidence: [test:a_newcomer_changes_a_tool_key_and_a_modifier]
 - area: access
   name: Guided tours
@@ -680,7 +680,7 @@
   name: Turn off single letter shortcuts
   summary: A switch in Preferences turns off the one letter tool keys and keeps the Ctrl shortcuts.
   status: available
-  issues: [1690]
+  issues: [1690, 1706]
   evidence: [test:a_newcomer_turns_off_one_letter_shortcuts_and_w_no_longer_starts_wiring]
 
 # ---------- Browser build ----------
