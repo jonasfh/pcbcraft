@@ -474,6 +474,7 @@ fn header(app: &mut App, ui: &mut egui::Ui) {
         {
             app.assistant_export();
         }
+        super::window::button(app, ui);
     });
 }
 

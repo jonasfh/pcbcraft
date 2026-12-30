@@ -16,6 +16,7 @@ pub(crate) mod pane;
 pub(crate) mod settings;
 mod steps;
 mod text;
+pub(crate) mod window;
 
 use super::{App, Tab};
 use pcbcraft_assistant::{
@@ -84,6 +85,8 @@ pub(crate) struct State {
     pub(crate) attach: bool,
     /// Files that go with the next message.
     pub(crate) files: Vec<Attachment>,
+    /// Where its own window was asked to open.
+    window_from: Option<window::Place>,
     /// Where the pane was drawn last, for files dropped on it.
     pub(crate) pane: Option<egui::Rect>,
     /// The running agent reads PDFs.
@@ -178,6 +181,7 @@ impl Default for State {
             input: String::new(),
             attach: false,
             files: Vec::new(),
+            window_from: None,
             pane: None,
             takes_documents: false,
             sent: None,
@@ -722,6 +726,10 @@ impl App {
     /// Show or hide the Assistant tab (Ctrl+Shift+A).
     pub(crate) fn assistant_toggle(&mut self) {
         if !shown(self) {
+            return;
+        }
+        if self.preferences.assistant_window {
+            self.assistant_set_window(false);
             return;
         }
         self.preferences.aside_lower_tab = u8::from(self.preferences.aside_lower_tab != 1);

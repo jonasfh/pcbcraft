@@ -1035,6 +1035,11 @@ struct Preferences {
     /// Id of the connection used by default.
     #[serde(default)]
     assistant_default: String,
+    /// The assistant is in its own window, and where that was last.
+    #[serde(default)]
+    assistant_window: bool,
+    #[serde(default)]
+    assistant_window_place: Option<assistant::window::Place>,
     /// What the assistant may do without asking.
     #[serde(default)]
     assistant_mode: pcbcraft_assistant::Mode,
@@ -1158,6 +1163,8 @@ impl Default for Preferences {
             assistant_enabled: true,
             assistant_connections: Vec::new(),
             assistant_default: String::new(),
+            assistant_window: false,
+            assistant_window_place: None,
             assistant_mode: pcbcraft_assistant::Mode::Ask,
             assistant_modes: Default::default(),
             assistant_always_allow: Default::default(),
@@ -7372,7 +7379,11 @@ impl App {
                 .inner_margin(theme::aside_margin())
                 .begin(ui);
             self.tour_panel_hints(&mut padded.content_ui);
-            assistant::pane::show(self, &mut padded.content_ui);
+            if self.preferences.assistant_window {
+                self.assistant_elsewhere(&mut padded.content_ui);
+            } else {
+                assistant::pane::show(self, &mut padded.content_ui);
+            }
             padded.end(ui);
             return;
         }
@@ -8615,6 +8626,7 @@ impl App {
         self.recovery_window(ui);
         self.setup_wizard_window(&ctx);
         self.fabrication_export_confirm_window(&ctx);
+        self.assistant_window_frame(&ctx);
         if self.home_open {
             self.start_home(ui);
         } else {

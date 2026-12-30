@@ -250,6 +250,30 @@ pub(super) fn file_unreadable(name: &str, why: &str) -> String {
     t!("assistant.file.unreadable", name = name, why = why)
 }
 
+pub(super) fn window_title() -> String {
+    t!("assistant.window.title")
+}
+
+pub(super) fn window_out() -> String {
+    t!("assistant.window.out")
+}
+
+pub(super) fn window_out_tip() -> String {
+    t!("assistant.window.out.tip")
+}
+
+pub(super) fn window_back() -> String {
+    t!("assistant.window.back")
+}
+
+pub(super) fn window_back_tip() -> String {
+    t!("assistant.window.back.tip")
+}
+
+pub(super) fn window_elsewhere() -> String {
+    t!("assistant.window.elsewhere")
+}
+
 pub(super) fn connect_title() -> String {
     t!("assistant.connect.title")
 }

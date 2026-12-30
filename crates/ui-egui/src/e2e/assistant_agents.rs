@@ -509,3 +509,27 @@ fn a_newcomer_removes_the_agent_in_use_and_it_stops() -> Result<(), String> {
     assert!(!app.assistant_uses_agent(), "none is chosen");
     Ok(())
 }
+
+#[test]
+fn a_newcomer_moves_the_assistant_to_its_own_window_and_back() -> Result<(), String> {
+    let (agent, lines) = PlayedAgent::new(vec![], vec![]);
+    let ctx = egui::Context::default();
+    let mut app = with_agent(&ctx, agent);
+    authoring::tests::tap(&ctx, &mut app, "Own window")?;
+    settle(&ctx, &mut app);
+    assert!(paints_text(
+        &ctx,
+        &mut app,
+        "The assistant is open in its own window."
+    )?);
+    say(&ctx, &mut app, "hello")?;
+    assert_eq!(heard(&lines)?, ["hello"], "the window talks to the agent");
+    authoring::tests::tap(&ctx, &mut app, "Back to side panel")?;
+    settle(&ctx, &mut app);
+    assert!(!app.preferences.assistant_window);
+    assert!(
+        paints_text(&ctx, &mut app, "hello")?,
+        "the conversation came along"
+    );
+    Ok(())
+}

@@ -60,6 +60,7 @@ its options. Questions about PCBCraft's own tools are allowed at once, because t
 review card already asks about the change.
 Add file (or a drop on the pane) sends pictures, text files and PDFs with a message, up to
 eight at a time; `crates/assistant/src/attach.rs` holds the limits.
+Own window moves the conversation out of the side panel; it opens again at its last place.
 Replies are drawn from their Markdown; a code block has a Copy button.
 Enter sends, Shift+Enter starts a new line and Escape stops the model. Messages sent
 while it works wait above the box, where each can be edited, removed or sent at once
