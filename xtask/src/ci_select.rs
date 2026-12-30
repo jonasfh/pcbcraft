@@ -320,6 +320,9 @@ impl Graph {
             let name = package["name"]
                 .as_str()
                 .ok_or("cargo metadata: a package without a name")?;
+            if STANDALONE_TEST_PACKAGES.contains(&name) {
+                continue;
+            }
             let folder = package["manifest_path"]
                 .as_str()
                 .and_then(|p| p.strip_prefix(root))
@@ -579,6 +582,29 @@ mod tests {
         plan.strip_standalone_packages();
         assert!(!plan.packages.contains("datasheet-spike"));
         assert_eq!(plan.packages, names(&["pcbcraft-io", "xtask"]));
+        Ok(())
+    }
+
+    #[test]
+    fn standalone_crates_are_omitted_from_the_metadata_graph() -> Result<(), String> {
+        let json = r#"{
+            "workspace_root":"/repo/",
+            "packages":[
+                {"name":"datasheet-spike","manifest_path":"/repo/examples/datasheet-spike/Cargo.toml","dependencies":[{"name":"pcbcraft-datasheet"}]},
+                {"name":"pcbcraft-datasheet","manifest_path":"/repo/crates/datasheet/Cargo.toml","dependencies":[]},
+                {"name":"pcbcraft-text","manifest_path":"/repo/crates/text/Cargo.toml","dependencies":[]},
+                {"name":"xtask","manifest_path":"/repo/xtask/Cargo.toml","dependencies":[]}
+            ]
+        }"#;
+        let changed = vec!["crates/datasheet/src/lib.rs".to_owned()];
+        let p = select(
+            &changed,
+            &Graph::from_metadata(json)?,
+            &BTreeSet::new(),
+            None,
+        );
+        assert!(!p.packages.contains("datasheet-spike"));
+        assert!(p.packages.contains("pcbcraft-datasheet"));
         Ok(())
     }
 
