@@ -1,7 +1,8 @@
 //! Stories for project-library part records: verification badge and Verify now.
 use super::super::*;
-use super::support::{frame, paints_text, scrolled_to};
+use super::support::{frame, paints_text, scrolled_to, tap_at};
 use super::workbench::{centre_of, settled};
+use egui::Rect;
 use pcbcraft_library::{
     LandPatternDensity, LandPatternParams, Model3dRef, ParamBody, PinKind, PinSpec, Requirement,
     generate_footprint, part_from_library_bundle,
@@ -153,6 +154,66 @@ fn a_newcomer_sees_why_a_part_is_not_verified() -> Result<(), String> {
         }
     }
     Err("Verify now should name the pin missing its pad".into())
+}
+
+fn hover_library_card_row(ctx: &egui::Context, app: &mut App, label: &str) -> Result<Rect, String> {
+    use super::audit;
+    let row = audit::controls(ctx, app)
+        .into_iter()
+        .find(|c| {
+            c.id.as_deref()
+                .is_some_and(|id| id.starts_with("button:") && id.contains(label))
+        })
+        .map(|c| c.rect)
+        .ok_or_else(|| format!("no library card row matches {label:?}"))?;
+    for _ in 0..6 {
+        frame(
+            ctx,
+            app,
+            vec![egui::Event::PointerMoved(row.center())],
+            egui::Modifiers::NONE,
+        );
+    }
+    Ok(row)
+}
+
+fn library_card_place_icon(app: &App, part_id: Id) -> Result<Rect, String> {
+    let key = format!("part-record/{part_id}");
+    let id = format!("library-card-place-{key}");
+    app.icon_rects()
+        .get(&id)
+        .copied()
+        .ok_or_else(|| format!("{id} is not on screen"))
+}
+
+#[test]
+fn a_newcomer_clicks_place_on_a_part_record_library_card() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let part_id = seed_soic8_part_record(&shared, "TEST-SOIC8-PLACE-BTN", false)?;
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    app.change_tab(Tab::Schematic);
+    let ctx = egui::Context::default();
+    settled(&ctx, &mut app);
+    let before = app.project.components.len();
+    hover_library_card_row(&ctx, &mut app, "TEST-SOIC8-PLACE-BTN")?;
+    settled(&ctx, &mut app);
+    let place = library_card_place_icon(&app, part_id)?;
+    tap_at(&ctx, &mut app, place.center())?;
+    settled(&ctx, &mut app);
+    assert_eq!(
+        app.project.components.len(),
+        before + 1,
+        "the card Place button should add one component"
+    );
+    assert!(
+        app.project
+            .components
+            .iter()
+            .any(|c| c.part == Some(part_id)),
+        "the placed part should link to the library record"
+    );
+    Ok(())
 }
 
 #[test]

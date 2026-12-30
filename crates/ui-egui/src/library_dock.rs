@@ -3312,7 +3312,7 @@ impl App {
         }
     }
 
-    /// A click on a card: arm the placement tool, as before.
+    /// A click on a card: arm the placement tool, place online or record parts, or open details.
     fn dock_pick(&mut self, ui: &egui::Ui, card: &Card) {
         if self.tab == Tab::Library {
             self.library_open_part(ui.ctx(), card);
@@ -3340,7 +3340,7 @@ impl App {
                 });
                 self.dock.placing = Some((path, name, reply));
             }
-            Card::Online(..) => {
+            Card::Online(..) | Card::Record(_) => {
                 let (target, at) = if self.tab == Tab::Pcb {
                     ("board", self.pcb.center)
                 } else {
@@ -3348,7 +3348,6 @@ impl App {
                 };
                 self.dock_place(ui.ctx(), card, target, at);
             }
-            Card::Record(_) => self.library_open_part(ui.ctx(), card),
         }
     }
 
