@@ -48,7 +48,7 @@ fn aperture_column_reserve_x(ui: &egui::Ui) -> f32 {
         .style()
         .separator_style(
             &egui::widget_style::Classes::default(),
-            egui::WidgetState::default(),
+            egui::widget_style::WidgetState::default(),
         )
         .spacing;
     APERTURE_LIST_MIN + ui.spacing().item_spacing.x + separator
