@@ -375,7 +375,7 @@ pub use starter_models::{cache_subdir, materialize, resolve_path};
 pub use stencil::{
     AreaRatioWarning, StencilCutFile, StencilManifest, StencilOptions, area_ratio_warnings,
     paste_gerber_files, stencil_cut_files, stencil_cut_svg, stencil_files, stencil_manifest_text,
-    stencil_options_from_settings, validate_stencil_options,
+    stencil_options_from_settings, validate_stencil_kerf_mm, validate_stencil_options,
 };
 pub use stencil_laser::{LaserBoardCutOptions, laser_board_cut_dxf, laser_board_cut_svg};
 pub use step_read::STEP_TOLERANCE_MM;
@@ -2213,9 +2213,10 @@ pub fn odb_package(p: &Project) -> Result<Vec<u8>, String> {
     let mut matrix_layers = String::new();
     for (i, layer) in copper_layers.iter().enumerate() {
         let row = i + 1;
+        let name = fab_layers::odb_features_key(p, *layer);
         let suffix = fab_layers::odb_layer_suffix(p, *layer);
         matrix_layers.push_str(&format!(
-            "\t\t.Layer L{row} {suffix} {row} 0 0 Polarity\n\t\t.EndLayer\n"
+            "\t\t.Layer {name} {suffix} {row} 0 0 Polarity\n\t\t.EndLayer\n"
         ));
     }
     let misc_row = copper_layers.len() + 1;
@@ -5226,6 +5227,7 @@ pub fn bom_rows_grouped(
             if is_dnp {
                 variant
                     .and_then(|v| v.omitted_parts.get(&c.id))
+                    .filter(|rec| !rec.is_empty())
                     .map(|rec| {
                         format!(
                             "{}\0{}\0{}",
@@ -5382,6 +5384,8 @@ fn bom_artifact_row(line: &BomLine) -> Vec<String> {
 /// - The header and body are returned as separate vectors so callers can
 ///   serialize them in different formats.
 /// - Property columns use the same key selection rule as bom_rows.
+/// - Reason, first value and risk columns appear only when DNP rows are listed
+///   and at least one omitted part has text for them.
 ///
 /// # Dependencies
 ///
@@ -5436,11 +5440,12 @@ pub fn bom_artifact_table_grouped(
     for (_, label) in &columns {
         header.push(label.clone());
     }
-    let include_omit_columns = artifact.dnp_lines.iter().any(|line| {
-        !line.omit_reason.is_empty()
-            || !line.omit_first_value.is_empty()
-            || !line.omit_risk.is_empty()
-    });
+    let include_omit_columns = dnp == BomDnp::List
+        && artifact.dnp_lines.iter().any(|line| {
+            !line.omit_reason.is_empty()
+                || !line.omit_first_value.is_empty()
+                || !line.omit_risk.is_empty()
+        });
     if include_omit_columns {
         header.push("Reason".into());
         header.push("First value to try".into());
@@ -11393,8 +11398,8 @@ mod tests {
             "the tree carries matrix, symbols, feature and component files"
         );
         assert!(
-            text.contains(".Layer L1 GTL") && text.contains(".Layer L2 GBL"),
-            "both copper layers are listed in the matrix"
+            text.contains(".Layer top GTL") && text.contains(".Layer bottom GBL"),
+            "matrix row names match the copper feature paths"
         );
         assert!(
             text.contains(".Symbol C600") && text.contains(".EndSymbol"),
@@ -11506,16 +11511,62 @@ mod tests {
         let project = four_layer_sig_gnd_fixture()?;
         let package = odb_package(&project)?;
         validate_odb_package(&package)?;
-        let text = String::from_utf8_lossy(&package);
+        let names = stored_zip_entry_names(&package)?;
+        let prefix = names[0]
+            .split('/')
+            .next()
+            .filter(|s| !s.is_empty())
+            .ok_or("ODB package has no job folder")?;
+        let matrix_path = format!("{prefix}/matrix/matrix");
+        let matrix =
+            String::from_utf8(stored_zip_entry(&package, &matrix_path).map_err(|e| e.to_string())?)
+                .map_err(|_| "matrix file is not UTF-8".to_string())?;
         assert!(
-            text.contains(".Layer L1 GTL")
-                && text.contains(".Layer L2 GP")
-                && text.contains(".Layer L3 GP")
-                && text.contains(".Layer L4 GBL"),
-            "the matrix lists every copper layer in order"
+            matrix.contains(".Layer f_cu GTL")
+                && matrix.contains(".Layer in1_cu GP")
+                && matrix.contains(".Layer in2_cu SG")
+                && matrix.contains(".Layer b_cu GBL"),
+            "matrix row names and types match each copper feature file"
         );
-        assert!(text.contains("untitled_circuit/features/in1_cu"));
-        assert!(text.contains(".Line 0.250000"), "inner track is exported");
+        let in1 = String::from_utf8(
+            stored_zip_entry(&package, &format!("{prefix}/features/in1_cu"))
+                .map_err(|e| e.to_string())?,
+        )
+        .map_err(|_| "in1_cu features are not UTF-8".to_string())?;
+        assert!(
+            in1.contains(".Line 0.250000"),
+            "the inner plane track is written in the in1_cu feature file"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn four_layer_odb_package_passes_when_inner_copper_name_contains_spaces() -> Result<(), String>
+    {
+        let mut project = four_layer_sig_gnd_fixture()?;
+        for rec in &mut project.board.layer_records {
+            if rec.name == "In1.Cu" {
+                rec.name = "Inner GND".into();
+                break;
+            }
+        }
+        project.validate()?;
+        let package = odb_package(&project)?;
+        validate_odb_package(&package)?;
+        let names = stored_zip_entry_names(&package)?;
+        let prefix = names[0]
+            .split('/')
+            .next()
+            .filter(|s| !s.is_empty())
+            .ok_or("ODB package has no job folder")?;
+        let matrix_path = format!("{prefix}/matrix/matrix");
+        let matrix =
+            String::from_utf8(stored_zip_entry(&package, &matrix_path).map_err(|e| e.to_string())?)
+                .map_err(|_| "matrix file is not UTF-8".to_string())?;
+        assert!(
+            matrix.contains(".Layer inner_gnd GP"),
+            "matrix type token must stay one word when the layer name has spaces"
+        );
         Ok(())
     }
 
