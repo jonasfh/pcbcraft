@@ -463,6 +463,7 @@ fn composer(app: &mut App, ui: &mut egui::Ui) {
     );
     use crate::a11y::Named;
     let typing = edit.has_focus();
+    app.assistant.typing = typing;
     // Escape takes the focus away before the box is drawn.
     let left = edit.lost_focus();
     edit.named(&hint).on_hover_text(if off {
