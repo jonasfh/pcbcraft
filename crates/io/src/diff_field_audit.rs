@@ -2,13 +2,14 @@
 use super::diff_design_fields::{BOARD_FIELDS, FieldClass, PROJECT_FIELDS};
 use super::project_diff;
 use pcbcraft_doc::{
-    Artifact, Binding, BoardText, BomField, ClassPairRule, CompanionRule, Constraint,
-    ConstraintKind, ConstraintValue, CustomCheck, Cutout, DrawnWire, EmbeddedFile, FabRules,
-    Fiducial, Field, Graphic, GraphicGroup, Hole, Label, LaserOperation, LaserSection, LayerShape,
-    LibraryLink, MachineOrigin, MachineOutput, MachineProfile, ManufacturerRecord, Net, NetClass,
-    NetPairRule, NetTie, NoConnectFlag, ObjectGroup, OutputJob, PackageContent, PackageDef,
-    PackageRun, Padstack, Parameter, PinRef, PlacedPartLink, Port, Probe, Project, ReferenceImage,
-    RuleArea, RuleRegion, Sheet, SheetInstance, Variant, Wire, WorkArea,
+    Artifact, AssumptionAuthor, AssumptionField, AssumptionObject, AssumptionRecord, Binding,
+    BoardText, BomField, ClassPairRule, CompanionRule, Constraint, ConstraintKind, ConstraintValue,
+    CustomCheck, Cutout, DrawnWire, EmbeddedFile, FabRules, Fiducial, Field, Graphic, GraphicGroup,
+    Hole, Label, LaserOperation, LaserSection, LayerShape, LibraryLink, MachineOrigin,
+    MachineOutput, MachineProfile, ManufacturerRecord, Net, NetClass, NetPairRule, NetTie,
+    NoConnectFlag, ObjectGroup, OutputJob, PackageContent, PackageDef, PackageRun, Padstack,
+    Parameter, PinRef, PlacedPartLink, Port, Probe, Project, ReferenceImage, RuleArea, RuleRegion,
+    Sheet, SheetInstance, Variant, Wire, WorkArea,
 };
 use pcbcraft_geom::Point;
 
@@ -306,6 +307,18 @@ pub(crate) fn tweak_compared_project_field(
                 severity: "warning".into(),
             });
         }
+        "assumptions" => {
+            project.assumptions.push(AssumptionRecord {
+                object: AssumptionObject::Component { id: 1 },
+                field: AssumptionField::Value,
+                value: "10k".into(),
+                author: AssumptionAuthor::Person,
+                source: "note".into(),
+                page: None,
+                verify_note: String::new(),
+                verified_value: None,
+            });
+        }
         "probes" => {
             project.probes.push(Probe {
                 id: 70,
@@ -350,6 +363,7 @@ pub(crate) fn tweak_compared_project_field(
         }
         "esd_max_distance_mm" => project.esd_max_distance_mm += 1.0,
         "stitch_distance_mm" => project.stitch_distance_mm += 1.0,
+        "testpoint_ground_distance_mm" => project.testpoint_ground_distance_mm += 1.0,
         "crosstalk_gap_widths" => project.crosstalk_gap_widths += 1.0,
         "crosstalk_edge_fraction" => project.crosstalk_edge_fraction += 0.01,
         "rule_severity" => {
@@ -497,6 +511,9 @@ pub(crate) fn tweak_compared_board_field(
                 min_track: Some(0.15),
                 ..Default::default()
             });
+        }
+        "layer_connection" => {
+            board.layer_connection.method = pcbcraft_doc::LayerConnectionMethod::Rivet;
         }
         "finish" => board.finish = "ENIG".into(),
         "er" => board.er += 0.1,
@@ -656,6 +673,9 @@ pub(crate) fn tweak_compared_board_field(
                 position: Point::new(3.0, 3.0),
                 diameter: 1.0,
                 end: None,
+                screw_head_diameter: None,
+                washer_diameter: None,
+                standoff_diameter: None,
             });
         }
         "datums" => {

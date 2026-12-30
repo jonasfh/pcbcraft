@@ -36,6 +36,19 @@ fn a_builtin_part_file_without_a_datasheet_url_is_refused() -> Result<(), String
 }
 
 #[test]
+fn a_quad_with_two_exposed_pad_sizes_is_refused() -> Result<(), String> {
+    let text = include_str!("../data/parts/rp2040.toml").replace(
+        "thermal_size_mm = 3.2",
+        "thermal_size_mm = 3.2\ntab_width_mm = 3.2\ntab_length_mm = 3.2",
+    );
+    let err = generate_builtin_part(&parse_part_file(&text)?, "qfn56")
+        .err()
+        .ok_or("expected two exposed pad sizes to be refused")?;
+    assert!(err.contains("thermal pad size"), "unexpected error: {err}");
+    Ok(())
+}
+
+#[test]
 fn embedded_rp2040_loads_with_pins_and_package() -> Result<(), String> {
     let doc = load_builtin("rp2040")?;
     assert_eq!(doc.part.mpn, "RP2040");
