@@ -2528,9 +2528,8 @@ ui.label("Save the board");
 
     #[test]
     fn file_ui_literal_excerpts_finds_literals_in_nested_format() {
-        let nested = scan::file_ui_literal_excerpts(
-            r#"ui.label(format!("{}", format!("Enabled {n}")));"#,
-        );
+        let nested =
+            scan::file_ui_literal_excerpts(r#"ui.label(format!("{}", format!("Enabled {n}")));"#);
         assert!(
             nested.iter().any(|h| h.contains("Enabled")),
             "nested format! templates should be scanned: {nested:?}"
