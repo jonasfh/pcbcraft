@@ -102,6 +102,7 @@ mod pin_map;
 mod plot_viewer_layout;
 mod plugins_panel;
 mod pnp_machine;
+mod pointer_cancellation;
 mod polar_cap_cards;
 mod pours;
 mod preferences;
