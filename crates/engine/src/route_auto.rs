@@ -1289,6 +1289,7 @@ mod tests {
     #[test]
     fn route_auto_schema_names_the_default_routing_mode() -> Result<(), String> {
         let default_name = crate::route::command_mode_name(AUTO_ROUTE_DEFAULT_MODE);
+        let expected = format!("how to route; {default_name} is the default");
         for id in ["route.auto", "route.improve"] {
             let c = super::commands()
                 .into_iter()
@@ -1297,9 +1298,9 @@ mod tests {
             let desc = c.input_schema["properties"]["mode"]["description"]
                 .as_str()
                 .ok_or_else(|| format!("{id} mode has no description"))?;
-            if !desc.contains(default_name) {
+            if desc != expected {
                 return Err(format!(
-                    "{id} schema must name default mode {default_name}: {desc}"
+                    "{id} mode description must be {expected:?}, got {desc:?}"
                 ));
             }
         }
