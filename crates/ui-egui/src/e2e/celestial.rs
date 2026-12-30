@@ -138,6 +138,38 @@ fn a_newcomer_imports_a_celestial_part_without_placing_it() -> Result<(), String
 }
 
 #[test]
+fn a_newcomer_is_told_to_choose_a_footprint_when_the_named_one_was_not_joined() -> Result<(), String>
+{
+    let mut symbol = pcbcraft_library::schlib::read_schlib(SYMBOL)
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .next()
+        .ok_or("the test file holds no symbol")?
+        .definition;
+    symbol.footprint = "NOT IN THE LIBRARY".into();
+    let words = library_dock::footprint_words(&symbol, None, true);
+    assert_eq!(
+        words, "16 pins \u{b7} Choose a footprint",
+        "a footprint that was not found is not shown as if the part had it"
+    );
+    let found = pcbcraft_library::FootprintDefinition {
+        name: "MAKER IC-16".into(),
+        ..Default::default()
+    };
+    assert_eq!(
+        library_dock::footprint_words(&symbol, Some(&found), true),
+        "MAKER IC-16",
+        "the card names the footprint the part is placed with"
+    );
+    assert_eq!(
+        library_dock::footprint_words(&symbol, None, false),
+        "NOT IN THE LIBRARY",
+        "an open library card keeps the name its symbol gives"
+    );
+    Ok(())
+}
+
+#[test]
 fn a_newcomer_finds_the_celestial_switch_on_the_sources_page() -> Result<(), String> {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
     let mut app = App::create(shared, Preferences::default(), None, None);

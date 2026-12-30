@@ -910,6 +910,32 @@ fn card_has_footprint(card: &Card) -> bool {
     }
 }
 
+/// What an online symbol card says about its footprint: the name, or the pin count without one.
+///
+/// # Rules
+/// - A Celestial library symbol may name a footprint that is not in the library or lacks a pad,
+///   so only the footprint that was found counts there.
+pub(crate) fn footprint_words(
+    symbol: &SymbolDefinition,
+    found: Option<&FootprintDefinition>,
+    celestial: bool,
+) -> String {
+    let name = if celestial {
+        found.map_or("", |f| f.name.trim())
+    } else {
+        symbol.footprint.trim()
+    };
+    if !name.is_empty() {
+        return name.to_owned();
+    }
+    let pins = t!("library.dock.pins", count = symbol.pins.len());
+    if celestial {
+        format!("{pins} \u{b7} {}", t!("library.dock.no_footprint"))
+    } else {
+        pins
+    }
+}
+
 fn category_name(source: &str, text: &str) -> String {
     serde_json::to_value(pcbcraft_library::listing::category_from(source, text))
         .ok()
@@ -2214,17 +2240,8 @@ impl App {
                         "{meta} \u{b7} {}",
                         t!("library.dock.pads", count = fp.pads.len())
                     );
-                } else if let Some((d, _)) = def {
-                    let extra = if d.footprint.trim().is_empty() {
-                        let pins = t!("library.dock.pins", count = d.pins.len());
-                        if celestial {
-                            format!("{pins} \u{b7} {}", t!("library.dock.no_footprint"))
-                        } else {
-                            pins
-                        }
-                    } else {
-                        d.footprint.trim().to_owned()
-                    };
+                } else if let Some((d, fp)) = def {
+                    let extra = footprint_words(d, fp.as_ref(), celestial);
                     meta = format!("{meta} \u{b7} {extra}");
                 }
                 let licence_name = credit.split(". ").next().unwrap_or_default();
