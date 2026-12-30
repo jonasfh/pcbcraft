@@ -6366,3 +6366,20 @@ library.shared.save.tip = Die Dateien dieses Teils schreiben, damit du es einer 
 library.shared.written = {place} geschrieben. Nichts wurde gesendet: Füge die Dateien mit einem Pull Request zur Bibliothek hinzu.
 library.shared.not_written = Die Dateien wurden nicht geschrieben: {why}
 chooser.title.shared_part = Deine Kopie der gemeinsamen Bibliothek wählen
+
+# The circuit around a part (issue #1774)
+check.companion_value = Werte der Begleitteile
+check.companion_far = Begleitteile in der Nähe
+check.sense_shared = Messleitungen führen nichts anderes
+check.sense_mismatch = Messleitungen gleich lang
+check.part_keepout = Bereich, den ein Teil frei braucht
+library.circuit.title = Teile, die mit platziert werden
+library.circuit.title.tip = Die Schaltung im Datenblatt verlangt diese Teile. Angehakte werden neben dem Teil platziert, mit seinen Pins verbunden und nach den Zahlen hier bemessen.
+library.circuit.input.page = Von Seite {page} des Datenblatts. Ändere es auf deine eigene Zahl.
+library.circuit.input.tip = Deine eigene Zahl. Die Werte darunter folgen ihr.
+library.circuit.required = {part}: {size} (nötig, Datenblatt Seite {page})
+library.circuit.recommended = {part}: {size} (empfohlen, Datenblatt Seite {page})
+library.circuit.add = {part} platzieren
+library.circuit.formula = Zwischen {from} und {to}. Wert: {formula}
+library.circuit.done = {reference} platziert. Begleitteile mit platziert: {count}.
+library.circuit.failed = {reference} platziert. Die Teile darum wurden nicht platziert: {why}

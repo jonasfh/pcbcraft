@@ -6366,3 +6366,20 @@ library.shared.save.tip = Écrire les fichiers de ce composant pour l'ajouter à
 library.shared.written = {place} écrit. Rien n'a été envoyé : ajoutez les fichiers à la bibliothèque avec une pull request.
 library.shared.not_written = Les fichiers n'ont pas été écrits : {why}
 chooser.title.shared_part = Choisir votre copie de la bibliothèque partagée
+
+# The circuit around a part (issue #1774)
+check.companion_value = Valeurs des composants associés
+check.companion_far = Composants associés proches
+check.sense_shared = Les pistes de mesure ne portent rien d'autre
+check.sense_mismatch = Pistes de mesure de même longueur
+check.part_keepout = Zone à garder libre pour un composant
+library.circuit.title = Composants à placer avec lui
+library.circuit.title.tip = Le circuit de la fiche technique demande ces composants. Ceux qui sont cochés sont placés à côté, reliés à ses broches et calculés avec les nombres d'ici.
+library.circuit.input.page = Tiré de la page {page} de la fiche technique. Remplacez-le par votre propre nombre.
+library.circuit.input.tip = Votre propre nombre. Les valeurs ci-dessous le suivent.
+library.circuit.required = {part} : {size} (nécessaire, page {page} de la fiche technique)
+library.circuit.recommended = {part} : {size} (conseillé, page {page} de la fiche technique)
+library.circuit.add = Placer {part}
+library.circuit.formula = Entre {from} et {to}. Valeur : {formula}
+library.circuit.done = {reference} placé. Composants associés placés avec lui : {count}.
+library.circuit.failed = {reference} placé. Les composants autour n'ont pas été placés : {why}

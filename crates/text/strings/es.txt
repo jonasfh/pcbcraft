@@ -6439,3 +6439,20 @@ library.shared.save.tip = Escribir los archivos de esta pieza para que puedas a�
 library.shared.written = Se escribió {place}. No se envió nada: añade los archivos a la biblioteca con un pull request.
 library.shared.not_written = No se escribieron los archivos: {why}
 chooser.title.shared_part = Elige tu copia de la biblioteca compartida
+
+# The circuit around a part (issue #1774)
+check.companion_value = Valores de las piezas de apoyo
+check.companion_far = Piezas de apoyo cerca
+check.sense_shared = Las pistas de medida no llevan nada más
+check.sense_mismatch = Pistas de medida de igual longitud
+check.part_keepout = Zona que una pieza necesita libre
+library.circuit.title = Piezas para colocar con ella
+library.circuit.title.tip = El circuito de la hoja de datos pide estas piezas. Las marcadas se colocan junto a la pieza, conectadas a sus pines y calculadas con los números de aquí.
+library.circuit.input.page = De la página {page} de la hoja de datos. Cámbialo por tu propio número.
+library.circuit.input.tip = Tu propio número. Los valores de abajo lo siguen.
+library.circuit.required = {part}: {size} (necesaria, página {page} de la hoja de datos)
+library.circuit.recommended = {part}: {size} (recomendada, página {page} de la hoja de datos)
+library.circuit.add = Colocar {part}
+library.circuit.formula = Entre {from} y {to}. Valor: {formula}
+library.circuit.done = {reference} colocada. Piezas de apoyo colocadas con ella: {count}.
+library.circuit.failed = {reference} colocada. Las piezas de alrededor no se colocaron: {why}
