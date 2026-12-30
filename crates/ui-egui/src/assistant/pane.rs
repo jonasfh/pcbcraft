@@ -553,7 +553,7 @@ fn composer(app: &mut App, ui: &mut egui::Ui) {
     let (send_key, now_key, stop_key) = ui.input(|i| {
         let enter = i.key_pressed(egui::Key::Enter);
         (
-            typing && enter && !i.modifiers.shift && !i.modifiers.command,
+            typing && enter && i.modifiers.matches_exact(egui::Modifiers::NONE),
             enter && i.modifiers.command,
             (typing || left) && i.key_pressed(egui::Key::Escape),
         )
