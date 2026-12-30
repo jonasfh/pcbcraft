@@ -923,11 +923,11 @@ impl Open {
                             .add(
                                 crate::targets::text_field(&mut text)
                                     .id(id)
-                                    .desired_width(110.0),
+                                    .desired_width(110.0)
+                                    .suffix(format!(" {}", t!("unit.mm"))),
                             )
                             .named(&label)
                             .on_hover_text(t!("part_draft.size.tip"));
-                        ui.label(t!("unit.mm"));
                         if response.changed() {
                             fact.value = Span::parse(&text);
                             changed = true;
@@ -1008,13 +1008,12 @@ impl Open {
                 let texture =
                     ui.ctx()
                         .load_texture("part-draft-footprint", image, TextureOptions::LINEAR);
-                let side = size.y;
-                let (picture_rect, response) =
-                    ui.allocate_exact_size(egui::vec2(side, side), Sense::hover());
-                ui.painter_at(picture_rect).image(
+                let pic = egui::vec2(size.y, size.y);
+                let (rect, response) = ui.allocate_exact_size(pic, Sense::hover());
+                ui.painter_at(rect).image(
                     texture.id(),
-                    picture_rect,
-                    Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+                    rect,
+                    egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
                     Color32::WHITE,
                 );
                 a11y::name_control(&response, &t!("part_draft.footprint_picture"), None);
