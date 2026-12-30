@@ -151,7 +151,7 @@ impl App {
         }
         if matches!(
             self.sheet.output_run.as_ref(),
-            Some(run) if !run.cancelled && run.done < run.total
+            Some(run) if !run.cancelled && run.done() < run.total()
         ) {
             self.message = t!("sheet.output_already_running");
             return;
@@ -187,7 +187,7 @@ impl App {
         }
         if matches!(
             self.sheet.output_run.as_ref(),
-            Some(run) if run.done >= run.total
+            Some(run) if run.done() >= run.total()
         ) {
             self.sheet.output_run = None;
             return;
@@ -195,10 +195,10 @@ impl App {
         let Some(run) = self.sheet.output_run.as_ref() else {
             return;
         };
-        let index = run.done;
-        let id = run.ids[index];
-        let directory = run.directory.clone();
-        let total = run.total;
+        let index = run.done();
+        let id = run.ids()[index];
+        let directory = run.directory().to_owned();
+        let total = run.total();
         let revision = self.revision;
         // The command reports the record id, which `run` takes for a picked object.
         let kept = (self.selected, self.selected_unit);
@@ -219,7 +219,7 @@ impl App {
             ctx.request_repaint();
             return;
         }
-        let directory = run.directory.clone();
+        let directory = run.directory().to_owned();
         self.sheet.output_run = None;
         let line = t!("sheet.output_finished", done = total, directory = directory);
         self.sheet.output_lines.push(line);
@@ -875,10 +875,10 @@ impl App {
         use crate::ui_kit::button::{Size, ghost_button, secondary_button};
         let tokens = theme::tokens(ui.ctx());
         if let Some(run) = &self.sheet.output_run {
-            let progress = if run.total == 0 {
+            let progress = if run.total() == 0 {
                 0.0
             } else {
-                (run.done as f32 / run.total as f32).clamp(0.0, 1.0)
+                (run.done() as f32 / run.total() as f32).clamp(0.0, 1.0)
             };
             ui.label(crate::fonts::strong(t!("sheet.output_generating")));
             ui.add(
@@ -888,8 +888,8 @@ impl App {
             );
             ui.label(t!(
                 "sheet.output_progress",
-                done = run.done,
-                total = run.total
+                done = run.done(),
+                total = run.total()
             ));
             let cancel = t!("sheet.output_cancel");
             let cancel_tip = t!("sheet.output_cancel.tip");
