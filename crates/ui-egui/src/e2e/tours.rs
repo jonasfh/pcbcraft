@@ -457,6 +457,7 @@ fn a_newcomer_follows_a_tour_card_with_a_spotlight_and_leaves_it_with_skip() -> 
     let mut app = App::create(shared, Preferences::default(), None, None);
     app.refresh();
     app.change_tab(Tab::Schematic);
+    app.preferences.reduced_motion = true;
     app.tours = data::Doc {
         tour: vec![data::Tour {
             id: "overlay_probe".into(),
