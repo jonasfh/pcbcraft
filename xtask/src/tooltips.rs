@@ -611,6 +611,11 @@ pub fn check_tooltip_standard_doc(root: &Path) -> Result<(), String> {
         std::fs::read_to_string(root.join(CATALOG)).map_err(|e| format!("{CATALOG}: {e}"))?;
     let catalog_keys = catalog_key_set(&catalog_text)?;
     let named_keys = doc_example_catalog_keys(&doc);
+    if doc.lines().any(|line| line.starts_with("## Examples")) && named_keys.is_empty() {
+        return Err(format!(
+            "{TOOLTIP_DOC} Examples section must name at least one catalog key"
+        ));
+    }
     for key in &named_keys {
         if !catalog_keys.contains(key) {
             return Err(format!(
@@ -849,6 +854,29 @@ fn fixture_ui() {
             "pcbcraft_tooltips_doc_{case}_{}",
             std::process::id()
         ))
+    }
+
+    #[test]
+    fn tooltip_standard_doc_fixture_rejects_examples_without_catalog_keys() -> Result<(), String> {
+        let root = fresh_tooltip_doc_fixture_dir("examples_no_keys");
+        let _ = std::fs::remove_dir_all(&root);
+        write_tooltip_standard_doc_fixture(&root)?;
+        let doc_path = root.join(TOOLTIP_DOC);
+        let doc = std::fs::read_to_string(&doc_path).map_err(|e| e.to_string())?;
+        let stripped = doc.replace(
+            "**Save** (`menu.file.save.tip`, `crates/ui-egui/src/lib.rs`)",
+            "**Save** (`crates/ui-egui/src/lib.rs`)",
+        );
+        std::fs::write(&doc_path, stripped).map_err(|e| e.to_string())?;
+        let err = check_tooltip_standard_doc(&root)
+            .err()
+            .ok_or_else(|| "expected check_tooltip_standard_doc to fail".to_string())?;
+        assert!(
+            err.contains("must name at least one catalog key"),
+            "unexpected error: {err}"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+        Ok(())
     }
 
     #[test]
