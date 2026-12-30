@@ -6674,6 +6674,7 @@ library.shared.remove.name = Retirer {name}
 library.shared.remove.tip = Ne plus consulter cette bibliothèque. Les composants déjà placés restent.
 library.shared.open.tip = Ouvrir le dépôt dans le navigateur.
 library.shared.address = Adresse d'une bibliothèque de composants partagée
+library.shared.address.hint = https://github.com/owner/name
 library.shared.address.tip = L'adresse d'un dépôt public sur github.com ou gitlab.com. Ajoutez /tree/ et un nom pour une branche autre que main.
 library.shared.add = Ajouter
 library.shared.add.tip = Consulter aussi cette bibliothèque, après celles du dessus.

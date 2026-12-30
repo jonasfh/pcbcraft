@@ -6747,6 +6747,7 @@ library.shared.remove.name = Quitar {name}
 library.shared.remove.tip = Dejar de consultar esta biblioteca. Las piezas ya colocadas se quedan.
 library.shared.open.tip = Abrir el repositorio en el navegador.
 library.shared.address = Dirección de una biblioteca de piezas compartida
+library.shared.address.hint = https://github.com/owner/name
 library.shared.address.tip = La dirección de un repositorio público en github.com o gitlab.com. Añade /tree/ y un nombre para una rama distinta de main.
 library.shared.add = Añadir
 library.shared.add.tip = Consultar también esta biblioteca, después de las de arriba.
