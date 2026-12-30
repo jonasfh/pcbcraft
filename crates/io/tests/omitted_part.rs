@@ -221,3 +221,22 @@ fn existing_parts_list_tests_still_pass() -> Result<(), String> {
     );
     Ok(())
 }
+
+#[test]
+fn exclude_mode_drops_omit_columns_when_dnp_rows_are_hidden() -> Result<(), String> {
+    let project = board_with_dnp_part()?;
+    let csv = bom_artifact_csv(&project, &[], Some("Bench"), BomDnp::Exclude)?;
+    assert!(
+        !csv.contains("Reason"),
+        "exclude mode must not leave empty omit columns in the header"
+    );
+    assert!(
+        !csv.contains("First value to try"),
+        "exclude mode must not leave empty omit columns in the header"
+    );
+    assert!(
+        !csv.contains("Risk"),
+        "exclude mode must not leave empty omit columns in the header"
+    );
+    Ok(())
+}
