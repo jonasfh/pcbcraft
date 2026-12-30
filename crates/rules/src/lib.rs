@@ -502,19 +502,19 @@ pub(crate) fn copper(project: &Project) -> Vec<Copper> {
                     pcbcraft_doc::fill::PlatedConnectKind::Via,
                 )
             {
-                if let Some(h) = item.hole.as_ref() {
-                    if h.radius > 0.0 {
-                        let mut barrel = item.clone();
-                        barrel.layer = layer;
-                        barrel.start = h.start;
-                        barrel.end = h.end;
-                        barrel.radius = h.radius;
-                        barrel.contact_radius = h.radius;
-                        barrel.conservative = false;
-                        barrel.outline = None;
-                        barrel.outline_error = 0.0;
-                        result.push(barrel);
-                    }
+                if let Some(h) = item.hole.as_ref()
+                    && h.radius > 0.0
+                {
+                    let mut barrel = item.clone();
+                    barrel.layer = layer;
+                    barrel.start = h.start;
+                    barrel.end = h.end;
+                    barrel.radius = h.radius;
+                    barrel.contact_radius = h.radius;
+                    barrel.conservative = false;
+                    barrel.outline = None;
+                    barrel.outline_error = 0.0;
+                    result.push(barrel);
                 }
                 continue;
             }
