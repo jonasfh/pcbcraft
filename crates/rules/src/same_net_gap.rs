@@ -158,9 +158,15 @@ fn space_is_filled(a: &Copper, b: &Copper, min: f64, fillers: &[&Copper]) -> boo
             let local_gap = to_surface;
             if local_gap + TOLERANCE >= min {
                 open_from = None;
-                // The gap shrinks no faster than the walk advances, so nothing
-                // below the limit is jumped over.
-                at += step.max(local_gap - min);
+                // A long jump is safe only when the facing gap stays well above the
+                // limit. Near the limit, a capsule cap can tighten faster than the
+                // jump advances, so the walk never sees filler copper that joins the net.
+                let jump = if local_gap < 2.0 * min {
+                    step
+                } else {
+                    step.max(local_gap - min)
+                };
+                at += jump;
                 continue;
             }
             if crossing_is_copper(p, nearest, to_surface, walked, other, fillers) {
