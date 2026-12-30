@@ -386,3 +386,11 @@ and modules with edge pads. Ball grids, power tabs and connectors are not covere
 
 The checks and the drawing are in `crates/library/src/part_draft/`, the window in
 `crates/ui-egui/src/part_draft.rs`.
+
+### The circuit tab
+
+The **Circuit** tab holds the parts the datasheet asks for around this one and its layout rules. **Read with the
+assistant** fills it in after the sizes; **Add support part** adds a row by hand. A row has two ends, each a pin
+name or `#` and a name for a point between two support parts, a size or a formula, a page and the words found there.
+A row whose words are not on its page needs your tick, a pin the part does not have stops the save, and the tab says
+how many rows of an answer could not be used. **Leave the circuit out** saves the part without one.
