@@ -82,6 +82,7 @@ fn a_newcomer_places_a_module_with_a_split_ground_pad_and_wires_it() -> Result<(
     let net = app.run_and_keep("net.create", serde_json::json!({"name":"GND"}))["id"]
         .as_u64()
         .ok_or("no net")?;
+    app.refresh();
     app.run(
         "net.connect",
         serde_json::json!({"net":net,"pins":[{"component":component,"pin":"39"}]}),
@@ -93,7 +94,7 @@ fn a_newcomer_places_a_module_with_a_split_ground_pad_and_wires_it() -> Result<(
         .filter(|p| p.net == Some(net))
         .map(|p| footprint.pad_world_position(p))
         .collect();
-    assert_eq!(ground.len(), 9);
+    assert_eq!(ground.len(), 9, "{}", app.message);
 
     // Pointing at one of the nine starts copper on that one.
     let (from, to) = (
