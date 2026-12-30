@@ -220,8 +220,9 @@ fn grouped_dnp_second_part_note_is_not_dropped_when_first_has_none() -> Result<(
     Ok(())
 }
 
-#[test]
-fn duplicate_reference_text_still_gets_the_right_left_off_note() -> Result<(), String> {
+fn board_with_duplicate_reference_instanced_dnp(
+    omitted: BTreeMap<u64, OmittedPartRecord>,
+) -> Result<pcbcraft_doc::Project, String> {
     const TEMPLATE_SHEET: u64 = 30;
     const INSTANCE_A: u64 = 50;
     const INSTANCE_B: u64 = 51;
@@ -263,6 +264,56 @@ fn duplicate_reference_text_still_gets_the_right_left_off_note() -> Result<(), S
     instanced_b.instance = Some(INSTANCE_B);
     instanced_b.prototype = Some(PROTO_ID);
     project.components.push(instanced_b);
+    project.variants.push(Variant {
+        name: "Bench".into(),
+        note: None,
+        dnp: vec![2, 3],
+        omitted_parts: omitted,
+        footprints: vec![],
+    });
+    project.validate()?;
+    Ok(project)
+}
+
+#[test]
+fn duplicate_reference_dnp_with_identical_or_missing_notes_groups_to_one_row() -> Result<(), String>
+{
+    let shared = OmittedPartRecord {
+        reason: Some("optional pull-down".into()),
+        first_value: Some("47k".into()),
+        risk: None,
+    };
+    let mut omitted = BTreeMap::new();
+    omitted.insert(2, shared.clone());
+    omitted.insert(3, shared);
+    let project = board_with_duplicate_reference_instanced_dnp(omitted)?;
+    let artifact = bom_rows(&project, &[], Some("Bench"))?;
+    assert_eq!(
+        artifact.dnp_lines.len(),
+        1,
+        "two instanced R2 parts with the same left off note must share one row"
+    );
+    assert_eq!(
+        artifact.dnp_lines[0].quantity, 2,
+        "both duplicate-reference DNP parts count toward quantity"
+    );
+
+    let project = board_with_duplicate_reference_instanced_dnp(BTreeMap::new())?;
+    let artifact = bom_rows(&project, &[], Some("Bench"))?;
+    assert_eq!(
+        artifact.dnp_lines.len(),
+        1,
+        "two instanced R2 parts with no left off note must share one row"
+    );
+    assert_eq!(
+        artifact.dnp_lines[0].quantity, 2,
+        "missing notes must not split identical DNP parts that share reference text"
+    );
+    Ok(())
+}
+
+#[test]
+fn duplicate_reference_text_still_gets_the_right_left_off_note() -> Result<(), String> {
     let mut omitted = BTreeMap::new();
     omitted.insert(
         2,
@@ -280,14 +331,7 @@ fn duplicate_reference_text_still_gets_the_right_left_off_note() -> Result<(), S
             risk: None,
         },
     );
-    project.variants.push(Variant {
-        name: "Bench".into(),
-        note: None,
-        dnp: vec![2, 3],
-        omitted_parts: omitted,
-        footprints: vec![],
-    });
-    project.validate()?;
+    let project = board_with_duplicate_reference_instanced_dnp(omitted)?;
     let artifact = bom_rows(&project, &[], Some("Bench"))?;
     assert_eq!(
         artifact.dnp_lines.len(),
