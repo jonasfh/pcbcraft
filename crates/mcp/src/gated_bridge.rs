@@ -254,7 +254,7 @@ mod tests {
         let start = pcbcraft_clock::instant_now();
         let bridge =
             start_gated_bridge(tx, "t".repeat(64)).map_err(|e| format!("{}: {e:?}", "bind"))?;
-        assert!(port > 0);
+        assert!(bridge.port() > 0);
         assert!(start.elapsed() < Duration::from_secs(2));
         Ok(())
     }

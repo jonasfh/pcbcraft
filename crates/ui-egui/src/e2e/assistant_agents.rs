@@ -244,7 +244,14 @@ impl ChatBackend for PlayedAgent {
         self.events
             .extend(self.prompts.pop_front().unwrap_or_default());
     }
-    fn cancel(&mut self) {}
+    fn cancel(&mut self) {
+        if let Ok(mut heard) = self.heard.lock() {
+            heard.push("stop".into());
+        }
+        self.events.push(Event::TurnEnded {
+            reason: "cancelled".into(),
+        });
+    }
     fn new_session(&mut self) {
         self.events
             .extend(self.sessions.pop_front().unwrap_or_default());
