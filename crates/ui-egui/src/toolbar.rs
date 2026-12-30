@@ -886,7 +886,7 @@ impl App {
             "schematic"
         };
         let mut action = None;
-        ui.horizontal_centered(|ui| {
+        let paint_row = |ui: &mut egui::Ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
             ui.add_space(Self::PAGE_GUTTER - 8.0);
             for (i, item) in items.iter().take(shown).enumerate() {
@@ -974,7 +974,12 @@ impl App {
             } else if main_open_on {
                 self.toolbar_main_open(ui, &t);
             }
-        });
+        };
+        if self.shell_rtl {
+            ui.with_layout(shell_layout::start_aligned_layout(true), paint_row);
+        } else {
+            ui.horizontal_centered(paint_row);
+        }
         if let Some(act) = action {
             self.toolbar_apply(act);
         }

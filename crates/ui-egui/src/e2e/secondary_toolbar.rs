@@ -472,6 +472,54 @@ fn toolbar_buttons_have_accessible_names() -> Result<(), String> {
 }
 
 #[test]
+fn a_newcomer_picks_pseudo_rtl_and_the_layout_tool_row_mirrors_to_the_right() -> Result<(), String> {
+    use pcbcraft_text::FIXTURE_RTL_TAG;
+
+    let (ctx, mut app) = sample_app();
+    app.change_tab(Tab::Pcb);
+    let size = egui::Vec2::new(1280.0, 900.0);
+    for _ in 0..3 {
+        frame_at(&ctx, &mut app, size, vec![], egui::Modifiers::NONE);
+    }
+    let bar = tool_bar_rect(&ctx)?;
+    let ltr_select = control_center_within(&ctx, &mut app, "icon:tool-select", 0.0, TOOL_BAR_BOTTOM)?;
+    let ltr_route = control_center_within(&ctx, &mut app, "icon:tool-route", 0.0, TOOL_BAR_BOTTOM)?;
+    assert!(
+        ltr_select.x < ltr_route.x,
+        "in English Select sits left of Route: {:?} vs {:?}",
+        ltr_select,
+        ltr_route
+    );
+    let ltr_start_gap = ltr_select.x - bar.left();
+    let ltr_end_gap = bar.right() - ltr_select.x;
+    assert!(
+        ltr_start_gap < ltr_end_gap,
+        "in English the tool row grows from the left: start gap {ltr_start_gap} vs end gap {ltr_end_gap}"
+    );
+
+    app.set_language(&ctx, FIXTURE_RTL_TAG);
+    for _ in 0..3 {
+        frame_at(&ctx, &mut app, size, vec![], egui::Modifiers::NONE);
+    }
+    let bar = tool_bar_rect(&ctx)?;
+    let rtl_select = control_center_within(&ctx, &mut app, "icon:tool-select", 0.0, TOOL_BAR_BOTTOM)?;
+    let rtl_route = control_center_within(&ctx, &mut app, "icon:tool-route", 0.0, TOOL_BAR_BOTTOM)?;
+    assert!(
+        rtl_select.x > rtl_route.x,
+        "in pseudo RTL Select sits right of Route: {:?} vs {:?}",
+        rtl_select,
+        rtl_route
+    );
+    let rtl_start_gap = bar.right() - rtl_select.x;
+    let rtl_end_gap = rtl_select.x - bar.left();
+    assert!(
+        rtl_start_gap < rtl_end_gap,
+        "in pseudo RTL the tool row grows from the right: start gap {rtl_start_gap} vs end gap {rtl_end_gap}"
+    );
+    Ok(())
+}
+
+#[test]
 fn secondary_toolbar_is_forty_pixels_high() -> Result<(), String> {
     let (ctx, mut app) = sample_app();
     for tab in [Tab::Schematic, Tab::PlotFiles] {
