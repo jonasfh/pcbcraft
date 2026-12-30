@@ -237,11 +237,11 @@ fn cluster_axis(values: impl Iterator<Item = f64>, tol: f64) -> Vec<f64> {
     sorted.sort_by(|a, b| a.total_cmp(b));
     let mut centers: Vec<f64> = Vec::new();
     for v in sorted {
-        if let Some(last) = centers.last_mut() {
-            if (v - *last).abs() <= tol {
-                *last = (*last + v) / 2.0;
-                continue;
-            }
+        if let Some(last) = centers.last_mut()
+            && (v - *last).abs() <= tol
+        {
+            *last = (*last + v) / 2.0;
+            continue;
         }
         centers.push(v);
     }
