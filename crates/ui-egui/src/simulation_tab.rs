@@ -144,13 +144,6 @@ pub(crate) fn simulation_tab_frame_ui(
                         ui.checkbox(&mut state.plot.legend.shown, &legend_key)
                             .on_hover_text(legend_tip);
                     });
-                    ui.label(
-                        egui::RichText::new(t!(
-                            "sheet.sim.plot.trace_limit",
-                            limit = state.plot.trace_limit
-                        ))
-                        .color(muted),
-                    );
                 });
                 ui.add_space(8.0);
                 let pdn_ready = pdn_panel_ui(ui, state).is_ok();
