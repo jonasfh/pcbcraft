@@ -1894,8 +1894,20 @@ pub mod scan {
         None
     }
 
+    /// True when the opening `"` belongs to a `t!("key")` catalog lookup, not `format!` or similar.
     fn opens_catalog_macro_key_literal(before_open_quote: &str) -> bool {
-        before_open_quote.trim_end().ends_with("t!(")
+        let trimmed = before_open_quote.trim_end();
+        let Some(t_at) = trimmed.rfind("t!(") else {
+            return false;
+        };
+        if t_at + 3 != trimmed.len() {
+            return false;
+        }
+        let preceded_by_ident = trimmed[..t_at]
+            .chars()
+            .next_back()
+            .is_some_and(|c| c.is_alphanumeric() || c == '_');
+        !preceded_by_ident
     }
 
     /// Quoted strings inside `format!(...)` args, except `t!("key")` catalog keys.
@@ -2511,6 +2523,24 @@ ui.label("Save the board");
         assert!(
             button.iter().any(|h| h.contains("Open")),
             "button format! word argument should be scanned: {button:?}"
+        );
+    }
+
+    #[test]
+    fn file_ui_literal_excerpts_finds_literals_in_nested_format() {
+        let nested = scan::file_ui_literal_excerpts(
+            r#"ui.label(format!("{}", format!("Enabled {n}")));"#,
+        );
+        assert!(
+            nested.iter().any(|h| h.contains("Enabled")),
+            "nested format! templates should be scanned: {nested:?}"
+        );
+        let branch = scan::file_ui_literal_excerpts(
+            r#"ui.button(format!("{}{}", name, if many { format!(" and {n} others") } else { String::new() }));"#,
+        );
+        assert!(
+            branch.iter().any(|h| h.contains(" and ")),
+            "format! inside format! args should be scanned: {branch:?}"
         );
     }
 
