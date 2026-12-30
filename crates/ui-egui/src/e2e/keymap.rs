@@ -1,6 +1,6 @@
 use super::super::*;
-use super::authoring;
 use super::support::frame;
+use crate::authoring;
 use crate::keymap::KeyAction;
 use egui::Key;
 use serde_json::json;
@@ -77,10 +77,7 @@ fn a_newcomer_finds_the_l_key_and_shift_arrows_in_the_shortcuts() -> Result<(), 
     let rows = shortcut_rows_from_dialog(&ctx, &mut app)?;
     for (key, action) in [
         ("L", "Switch the route layer between front and back"),
-        (
-            "Shift+arrows",
-            "Move the keyboard cursor ten grid steps",
-        ),
+        ("Shift+arrows", "Move the keyboard cursor ten grid steps"),
     ] {
         assert!(
             rows.iter().any(|(k, a)| k == key && a == action),
