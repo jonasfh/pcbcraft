@@ -113,10 +113,8 @@ fn a_newcomer_hovering_two_cards_gets_the_star_of_each_card() -> Result<(), Stri
     let led_key = "built-in/led";
     app.preferences
         .library_favourites
-        .insert(resistor_key.to_owned());
-    app.preferences
-        .library_favourites
-        .insert(led_key.to_owned());
+        .push(resistor_key.to_owned());
+    app.preferences.library_favourites.push(led_key.to_owned());
     settle(&ctx, &mut app);
     library_card_icon_rect(&app, "star", resistor_key)?;
     library_card_icon_rect(&app, "star", led_key)?;
