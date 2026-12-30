@@ -11,6 +11,7 @@
 //! # Dependencies
 //! - crates/text/strings/en.json
 //! - crates/engine/src/lib.rs
+//! - crates/ui-egui/src/lib.rs (menubar menu order)
 //! - crates/ui-egui/src/shots/docs.rs
 //! - xtask/src/guide_check.rs
 //!
@@ -77,10 +78,11 @@ fn cell(text: &str) -> String {
     text.replace('|', "/").replace('\n', " ")
 }
 
-/// Labels under a prefix that have a `.tip`, in catalog order.
+/// Labels under a prefix that have a `.tip`, in catalog key order.
 ///
 /// # Rules
 /// - Text with a placeholder is skipped: a reader would see the braces.
+/// - The menus page sorts rows with `order_rows`; settings groups keep catalog order.
 fn labelled(entries: &[(String, String)], prefix: &str) -> Vec<(String, String)> {
     let text: BTreeMap<&str, &str> = entries
         .iter()
@@ -105,6 +107,119 @@ fn label_table(rows: &[(String, String)]) -> String {
     out
 }
 
+/// Catalog keys for the top menubar, in reading order.
+const MENU_BAR_ORDER: &[&str] = &[
+    "menu.file",
+    "menu.edit",
+    "menu.view",
+    "menu.library",
+    "menu.help",
+];
+
+/// File menu and compare window rows, in on screen order.
+const FILE_MENU_ORDER: &[&str] = &[
+    "menu.file.new",
+    "menu.file.open",
+    "menu.file.open_recent",
+    "menu.file.save",
+    "menu.file.share",
+    "menu.file.save_as",
+    "menu.file.compare",
+    "menu.file.compare.choose",
+    "menu.file.compare.baseline",
+    "menu.file.compare.run",
+    "menu.file.compare.show_report",
+    "menu.file.compare.stop",
+    "menu.file.design_block_save",
+    "menu.file.design_block_insert",
+    "menu.file.copy_picture",
+    "menu.file.generate_fabrication",
+    "menu.file.project_settings",
+    "menu.file.close",
+];
+
+/// Edit menu then layout toolbar entries that reuse these labels.
+const EDIT_MENU_ORDER: &[&str] = &[
+    "menu.edit.undo",
+    "menu.edit.redo",
+    "menu.edit.cut",
+    "menu.edit.copy",
+    "menu.edit.paste",
+    "menu.edit.delete",
+    "menu.edit.renumber",
+    "menu.edit.rules_checks",
+    "menu.edit.sync",
+    "menu.edit.repeat_layout",
+    "menu.edit.preferences",
+    "menu.edit.cleanup",
+    "menu.edit.round_corners",
+    "menu.edit.clear_all",
+    "menu.edit.auto_sync",
+];
+
+/// View menu rows, in on screen order.
+const VIEW_MENU_ORDER: &[&str] = &[
+    "menu.view.analyze",
+    "menu.view.checks",
+    "menu.view.rules",
+    "menu.view.board_settings",
+    "menu.view.reset_layout",
+];
+
+/// Library menu rows, in on screen order.
+const LIBRARY_MENU_ORDER: &[&str] = &[
+    "menu.library.parts",
+    "menu.library.sources",
+    "menu.library.import",
+];
+
+/// Help menu rows, in on screen order.
+const HELP_MENU_ORDER: &[&str] = &[
+    "menu.help.shortcuts",
+    "menu.help.commands",
+    "menu.help.reference",
+    "menu.help.connect_ai",
+    "menu.help.tours",
+];
+
+/// Section titles and catalog key order for the menus reference page.
+pub const MENU_SECTION_ORDERS: [(&str, &[&str]); 6] = [
+    ("Top bar", MENU_BAR_ORDER),
+    ("File", FILE_MENU_ORDER),
+    ("Edit", EDIT_MENU_ORDER),
+    ("View", VIEW_MENU_ORDER),
+    ("Library", LIBRARY_MENU_ORDER),
+    ("Help", HELP_MENU_ORDER),
+];
+
+/// Puts `rows` in `order`, then any leftover rows in catalog key order.
+fn order_rows(rows: &mut [(String, String)], order: &[&str]) {
+    let rank: std::collections::HashMap<&str, usize> =
+        order.iter().enumerate().map(|(i, k)| (*k, i)).collect();
+    let after = order.len();
+    rows.sort_by(|a, b| {
+        let ra = rank.get(a.0.as_str()).copied().unwrap_or(after);
+        let rb = rank.get(b.0.as_str()).copied().unwrap_or(after);
+        ra.cmp(&rb).then_with(|| a.0.cmp(&b.0))
+    });
+}
+
+/// Rows under `prefix.` that appear on the menus reference page, in menu order.
+fn menu_section_rows(
+    rows: &[(String, String)],
+    prefix: &str,
+    order: &[&str],
+) -> Vec<(String, String)> {
+    let head = format!("{prefix}.");
+    let mut picked: Vec<_> = rows
+        .iter()
+        .filter(|(k, _)| k.starts_with(&head))
+        .cloned()
+        .collect();
+    order_rows(&mut picked, order);
+    picked
+}
+
 /// One heading and table per group that has rows.
 fn grouped(groups: Vec<(&str, Vec<(String, String)>)>) -> String {
     groups
@@ -116,37 +231,30 @@ fn grouped(groups: Vec<(&str, Vec<(String, String)>)>) -> String {
 }
 
 /// Menus page: the menus of the top bar, then their entries, one table each.
+///
+/// # Rules
+/// - Rows follow the menubar order in `crates/ui-egui/src/lib.rs`.
+/// - Keys with the same prefix that are not on those menus come last in their section.
 fn menus(entries: &[(String, String)]) -> String {
     let rows = labelled(entries, "menu.");
-    let bar = [
-        "menu.file",
-        "menu.edit",
-        "menu.view",
-        "menu.library",
-        "menu.help",
-    ];
-    let mut groups = vec![(
-        "Top bar",
-        rows.iter()
-            .filter(|(k, _)| bar.contains(&k.as_str()))
-            .cloned()
-            .collect(),
-    )];
-    for (title, menu) in ["File", "Edit", "View", "Library", "Help"]
-        .into_iter()
-        .zip(bar)
-    {
-        let prefix = format!("{menu}.");
-        groups.push((
-            title,
-            rows.iter()
-                .filter(|(k, _)| k.starts_with(&prefix))
-                .cloned()
-                .collect(),
-        ));
+    let mut bar: Vec<_> = rows
+        .iter()
+        .filter(|(k, _)| MENU_BAR_ORDER.contains(&k.as_str()))
+        .cloned()
+        .collect();
+    order_rows(&mut bar, MENU_BAR_ORDER);
+    let mut groups = vec![("Top bar", bar)];
+    for (title, menu, order) in [
+        ("File", "menu.file", FILE_MENU_ORDER),
+        ("Edit", "menu.edit", EDIT_MENU_ORDER),
+        ("View", "menu.view", VIEW_MENU_ORDER),
+        ("Library", "menu.library", LIBRARY_MENU_ORDER),
+        ("Help", "menu.help", HELP_MENU_ORDER),
+    ] {
+        groups.push((title, menu_section_rows(&rows, menu, order)));
     }
     format!(
-        "{}What each menu entry does.\n\n{}",
+        "{}What each menu entry does. Rows follow the menus in the app. Other keys in a section come last.\n\n{}",
         header("Menus"),
         grouped(groups)
     )
@@ -400,6 +508,58 @@ mod tests {
         assert!(page.starts_with("Written by hand.\n\n"), "{page}");
         assert!(page.contains("`shortcut.keys.scroll`"), "{page}");
         assert!(!page.contains("old table"), "{page}");
+    }
+
+    /// Catalog keys in one `##` section of the menus reference page, in table order.
+    fn menu_keys_in_section(page: &str, heading: &str) -> Vec<String> {
+        let needle = format!("## {heading}");
+        let after = page
+            .split_once(&needle)
+            .map_or("", |(_, rest)| rest)
+            .trim_start();
+        let body = after.split_once("\n## ").map_or(after, |(part, _)| part);
+        body.lines()
+            .filter_map(|line| {
+                let rest = line.strip_prefix("| {{ui:")?;
+                rest.strip_suffix("}} |").map(|key| key.trim().to_string())
+            })
+            .collect()
+    }
+
+    #[test]
+    fn menu_reference_tables_follow_screen_order() {
+        let path =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../crates/text/strings/en.json");
+        let text = match std::fs::read_to_string(&path) {
+            Ok(t) => t,
+            Err(e) => {
+                assert!(false, "{}: {e}", path.display());
+                return;
+            }
+        };
+        let (pairs, errors) = pcbcraft_text::parse_json(&text);
+        assert!(errors.is_empty(), "{errors:?}");
+        let pages = generate(&pairs, &[], &|_| None);
+        let page = pages
+            .get(&format!("{REFERENCE_DIR}/menus.md"))
+            .map(|p| p.as_str())
+            .unwrap_or("");
+        for (title, order) in MENU_SECTION_ORDERS {
+            let keys = menu_keys_in_section(page, title);
+            assert!(!keys.is_empty(), "{title} has no rows on the menus page");
+            let mut last = None;
+            for key in &keys {
+                if let Some(pos) = order.iter().position(|k| *k == key.as_str()) {
+                    if let Some(prev) = last {
+                        assert!(
+                            pos >= prev,
+                            "{title}: {key} is out of order on the menus page"
+                        );
+                    }
+                    last = Some(pos);
+                }
+            }
+        }
     }
 
     #[test]
