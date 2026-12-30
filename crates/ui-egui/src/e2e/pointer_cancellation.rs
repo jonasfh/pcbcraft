@@ -106,7 +106,18 @@ fn escape_during_a_drag_leaves_the_design_and_the_history_unchanged() -> Result<
         let s = app.session.lock().map_err(|_| "session is busy")?;
         (s.revision, s.can_undo())
     };
+    // Properties now shows the track instead of the part, which can change the width of the
+    // aside and refit the board. Let the canvas stop moving before aiming at the handle.
+    for _ in 0..6 {
+        frame(&ctx, &mut app, vec![], Modifiers::NONE);
+    }
+    assert_eq!(app.selected, Some(track_id), "the new track stays selected");
     let from = screen_of(&app, end_before);
+    assert!(
+        app.canvas_rect.contains(from),
+        "the track end is on screen: {from:?} in {:?}",
+        app.canvas_rect
+    );
     hover(&ctx, &mut app, from, Modifiers::NONE);
     press(&ctx, &mut app, from, true, Modifiers::NONE);
     let mut nudge = from;
@@ -119,7 +130,9 @@ fn escape_during_a_drag_leaves_the_design_and_the_history_unchanged() -> Result<
     }
     assert!(
         app.route_drag.active(),
-        "the track end handle drag must start before Escape"
+        "the track end handle drag must start before Escape: aimed at {from:?}, the end is at {:?}, the press took {:?}",
+        screen_of(&app, end_before),
+        app.edit.press
     );
     key(&ctx, &mut app, egui::Key::Escape);
     frame(&ctx, &mut app, vec![], Modifiers::NONE);
