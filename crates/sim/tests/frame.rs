@@ -137,9 +137,9 @@ fn source_text_reads_each_form_and_refuses_the_rest() -> Result<(), String> {
         v1: -1.0,
         v2: 1.0,
         delay: 0.0,
-        rise: 10.0 * 1e-9,
-        fall: 10.0 * 1e-9,
-        width: 500.0 * 1e-9,
+        rise: 1e-8,
+        fall: 1e-8,
+        width: 5e-7,
         period: 1e-6,
     });
     if SourceWave::parse("pulse -1 1 0 10n 10n 500n 1u")? != pulse {
