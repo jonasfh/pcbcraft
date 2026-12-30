@@ -7771,7 +7771,7 @@ impl App {
                         let layer = self.route_layer_status();
                         let tip = t!("board.footer.key_cursor_xy_mm.tip");
                         let cursor = status_item(ui, None, &text, &tip, false);
-                        status_item(ui, None, &layer, &t!("view.layer_status.tip"), false);
+                        status_item(ui, None, &layer, &t!("board.footer.route_layer.tip"), false);
                         a11y::announce_status(ui.ctx(), &cursor, &text);
                     } else if !matches!(self.tool, Tool::Select) {
                         status_item(
