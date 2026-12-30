@@ -237,7 +237,9 @@ fn no_user_visible_literal_outside_the_catalog() -> Result<(), String> {
     let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let files = ui_sources(&src, &src);
     assert!(!files.is_empty(), "the ui sources were found");
-    let problems = pcbcraft_text::scan::problems(&files);
+    let catalog = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../text/strings/en.json");
+    let english_json = std::fs::read_to_string(&catalog).map_err(|e| e.to_string())?;
+    let problems = pcbcraft_text::scan::problems(&english_json, &files);
     assert!(
         problems.is_empty(),
         "text must come from the catalog (crates/text/strings/en.json):\n{}",
@@ -323,7 +325,8 @@ fn settings_strings_are_all_catalog_keys() -> Result<(), String> {
 fn docks_strings_are_all_catalog_keys() -> Result<(), String> {
     converted_fns_have_no_literals(&[
         ("lib.rs", "dock_frame"),
-        ("lib.rs", "workbench_tabs"),
+        ("workbench_dock.rs", "doc_title"),
+        ("workbench_dock.rs", "doc_tip"),
         ("lib.rs", "builds_tab"),
         ("lib.rs", "shortcut_rows"),
         ("lib.rs", "command_tip"),
