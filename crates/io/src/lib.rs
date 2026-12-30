@@ -322,7 +322,10 @@ pub use raster::{
     layer_raster, raster_bmp, raster_job_pngs, raster_png, raster_svg, rasterize_shapes,
 };
 pub use registry::{build_catalogue, generate_index_html, rebuild_site, verify_registry_manifest};
-pub use schematic_sim::{SchematicNetlist, build_schematic_netlist, sim_pins, spice_netlist};
+pub use schematic_sim::{
+    SchematicNetlist, build_schematic_netlist, build_schematic_netlist_for_dc, sim_pins,
+    spice_netlist,
+};
 pub use scope_export::{ScopePngOptions, render_scope_png, write_scope_csv};
 pub use si_export::{impedance_table_csv, si_net_results_csv, touchstone_text};
 pub use snapmaker::{
