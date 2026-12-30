@@ -53,7 +53,7 @@ fn check_text(text: &str) -> Vec<String> {
     let mut errors = Vec::new();
     let Some(table) = table_body(text) else {
         errors.push(format!(
-            "{WCAG_DOC}: missing success-criteria table under {TABLE_START}"
+            "{WCAG_DOC}: no success-criteria section: need a {TABLE_START} heading followed by a later ## heading"
         ));
         return errors;
     };
@@ -202,6 +202,11 @@ mod tests {
         if joined.contains(TABLE_END) {
             return Err(format!(
                 "error must not cite {TABLE_END} as an end marker, got {joined}"
+            ));
+        }
+        if !joined.contains("followed by a later ## heading") {
+            return Err(format!(
+                "expected error to name the closing heading requirement, got {joined}"
             ));
         }
         Ok(())
