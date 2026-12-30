@@ -791,17 +791,26 @@ impl Catalog {
 
     /// A length in the project's unit. `value_mm` is millimetres; `unit` is
     /// the project setting `mm`, `mil` or `inch`. Anything else reads as mm.
+    ///
+    /// # Rules
+    /// Millimetres use three decimals with trailing zeros dropped. Mils keep
+    /// at least two decimals below ten and at least one above. Inches keep at
+    /// least five decimals below one hundredth and at least three above, so
+    /// narrow tracks do not all read as `0.005 in`.
+    ///
+    /// # Dependencies
+    /// `trim_fraction_zeros` for the numeric body.
+    ///
+    /// # Do not
+    /// Round before converting units; the stored length is always millimetres.
     pub fn format_length(&self, value_mm: f64, unit: &str) -> String {
-        let (value, key, places) = match unit {
-            "mil" => (value_mm / 0.0254, "unit.mil", 1),
-            "inch" => (value_mm / 25.4, "unit.inch", 3),
-            _ => (value_mm, "unit.mm", 3),
+        let (value, key, kind) = match unit {
+            "mil" => (value_mm / 0.0254, "unit.mil", "mil"),
+            "inch" => (value_mm / 25.4, "unit.inch", "inch"),
+            _ => (value_mm, "unit.mm", "mm"),
         };
-        let body = if unit == "mm" {
-            trim_fraction_zeros(format!("{value:.3}"))
-        } else {
-            format!("{value:.places$}")
-        };
+        let (max_places, min_fraction) = length_fraction_limits(kind, value);
+        let body = trim_fraction_zeros(format!("{value:.max_places$}"), min_fraction);
         format!("{body} {}", self.get(key))
     }
 
@@ -820,13 +829,29 @@ impl Catalog {
     }
 }
 
-/// Drop trailing fractional zeros from a fixed three-decimal machine string.
-fn trim_fraction_zeros(mut text: String) -> String {
+/// Max fraction digits to format, and the minimum to keep after trimming.
+fn length_fraction_limits(unit: &str, value_in_unit: f64) -> (usize, usize) {
+    match unit {
+        "mil" => {
+            let min = usize::from(value_in_unit.abs() < 10.0) + 1;
+            (3, min)
+        }
+        "inch" => {
+            let min = if value_in_unit.abs() < 0.01 { 5 } else { 3 };
+            (6, min)
+        }
+        _ => (3, 0),
+    }
+}
+
+/// Drop trailing fractional zeros, but never below `min_fraction` digits.
+fn trim_fraction_zeros(mut text: String, min_fraction: usize) -> String {
     if let Some(dot) = text.find('.') {
-        while text.ends_with('0') && text.len() > dot + 1 {
+        let floor = dot + 1 + min_fraction;
+        while text.len() > floor && text.ends_with('0') {
             text.pop();
         }
-        if text.ends_with('.') {
+        if min_fraction == 0 && text.ends_with('.') {
             text.pop();
         }
     }
@@ -1556,6 +1581,38 @@ mod tests {
         assert_eq!(c.format_length(25.4, "inch"), "1.000 in");
         assert_eq!(c.format_length(1.0, "furlong"), "1.000 mm");
         assert_eq!(c.format_length(0.127, "mm"), "0.127 mm");
+    }
+
+    #[test]
+    fn a_small_width_keeps_enough_digits_in_inches() {
+        let c = Catalog::english();
+        assert_eq!(c.format_length(0.127, "inch"), "0.00500 in");
+        assert_eq!(c.format_length(0.127, "mil"), "5.00 mil");
+    }
+
+    #[test]
+    fn inch_and_mil_length_labels_round_trip_within_a_thousandth_of_a_mm() -> Result<(), String> {
+        let c = Catalog::english();
+        for mm in [0.127_f64, 0.128, 0.2, 2.54] {
+            for unit in ["mil", "inch"] {
+                let label = c.format_length(mm, unit);
+                let number = label
+                    .split_whitespace()
+                    .next()
+                    .ok_or_else(|| format!("no number in {label}"))?;
+                let value = numbers::parse_number(number)?;
+                let back_mm = match unit {
+                    "mil" => value * 0.0254,
+                    "inch" => value * 25.4,
+                    _ => value,
+                };
+                assert!(
+                    (back_mm - mm).abs() <= 0.001,
+                    "{label} should round-trip {mm} mm, got {back_mm}"
+                );
+            }
+        }
+        Ok(())
     }
 
     #[test]
