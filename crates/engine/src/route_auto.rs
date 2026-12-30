@@ -1919,71 +1919,71 @@ mod tests {
             .sum()
     }
 
+    /// Board-scope routing leaves a long first net, then copper on `n_block` is stripped so
+    /// that net is open again while `n_long` still carries the detour.
+    fn detour_on_long_net_with_foreign_net_open(s: &mut Session) -> Result<(Id, Id), Error> {
+        let n_long = s
+            .project
+            .nets
+            .iter()
+            .find(|n| n.name == "N_LONG")
+            .map(|n| n.id)
+            .ok_or_else(|| Error::Invalid("N_LONG".into()))?;
+        let n_block = s
+            .project
+            .nets
+            .iter()
+            .find(|n| n.name == "N_BLOCK")
+            .map(|n| n.id)
+            .ok_or_else(|| Error::Invalid("N_BLOCK".into()))?;
+        s.execute(
+            "route.auto",
+            json!({"scope":"board","improve":false,"mode":"octilinear","seed":1}),
+            None,
+        )?;
+        s.project.board.tracks.retain(|t| t.net != n_block);
+        s.project.board.vias.retain(|v| v.net != n_block);
+        assert!(
+            airwires(&s.project).iter().any(|w| w.net == n_block),
+            "another net must stay open after the blocking copper is removed"
+        );
+        assert!(
+            airwires(&s.project).iter().all(|w| w.net != n_long),
+            "the long net must stay routed through the detour"
+        );
+        Ok((n_long, n_block))
+    }
+
     #[test]
     fn improvement_on_one_net_works_while_other_nets_stay_open() -> Result<(), Error> {
         let mut without = detour_auto_route_fixture()?;
-        let n_long = without
-            .project
-            .nets
-            .iter()
-            .find(|n| n.name == "N_LONG")
-            .map(|n| n.id)
-            .ok_or_else(|| Error::Invalid("N_LONG".into()))?;
-        let n_block = without
-            .project
-            .nets
-            .iter()
-            .find(|n| n.name == "N_BLOCK")
-            .map(|n| n.id)
-            .ok_or_else(|| Error::Invalid("N_BLOCK".into()))?;
-        assert!(
-            airwires(&without.project).iter().any(|w| w.net == n_block),
-            "fixture must start with another net still open"
-        );
-        without.execute(
-            "route.auto",
-            json!({
-                "scope":"net",
-                "nets":[n_long],
-                "improve":false,
-                "mode":"octilinear",
-                "seed":1
-            }),
-            None,
-        )?;
+        let (n_long, _) = detour_on_long_net_with_foreign_net_open(&mut without)?;
         let len_long_without = long_net_track_length(&without, n_long);
 
         let mut with = detour_auto_route_fixture()?;
-        let n_long = with
+        let (n_long, n_block) = detour_on_long_net_with_foreign_net_open(&mut with)?;
+        let tracks: Vec<Id> = with
             .project
-            .nets
+            .board
+            .tracks
             .iter()
-            .find(|n| n.name == "N_LONG")
-            .map(|n| n.id)
-            .ok_or_else(|| Error::Invalid("N_LONG".into()))?;
-        let n_block = with
-            .project
-            .nets
-            .iter()
-            .find(|n| n.name == "N_BLOCK")
-            .map(|n| n.id)
-            .ok_or_else(|| Error::Invalid("N_BLOCK".into()))?;
+            .filter(|t| t.net == n_long)
+            .map(|t| t.id)
+            .collect();
         with.execute(
-            "route.auto",
+            "route.improve",
             json!({
-                "scope":"net",
-                "nets":[n_long],
-                "improve":true,
-                "mode":"octilinear",
+                "tracks":tracks,
                 "seed":1,
-                "max_improvement_attempts":128
+                "max_improvement_attempts":128,
+                "mode":"octilinear"
             }),
             None,
         )?;
         let len_long_with = long_net_track_length(&with, n_long);
         assert!(
             airwires(&with.project).iter().any(|w| w.net == n_block),
-            "the foreign net must stay open after auto-route"
+            "the foreign net must stay open after improve"
         );
         assert!(
             len_long_with + 0.5 < len_long_without,
