@@ -176,7 +176,7 @@ describe('default_values_get_no_badge_on_built_pages', () => {
 
 describe('unknown_badge_id_fails_the_build', () => {
   it('exits non-zero when a page renders StatusBadge with an unlisted id', () => {
-    const probePage = join(siteRoot, 'src/pages/__badge_probe.astro');
+    const probePage = join(siteRoot, 'src/pages/badge-probe.astro');
     const outDir = join(siteRoot, 'dist-badge-probe');
     writeFileSync(
       probePage,
