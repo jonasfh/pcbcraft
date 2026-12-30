@@ -634,8 +634,7 @@ impl App {
         if let Some(rx) = &draft.online_search {
             match rx.try_recv() {
                 Ok(Ok(value)) => {
-                    let online: (Ranking, Ranking) =
-                        serde_json::from_value(value).unwrap_or_default();
+                    let online = open_search_take(value).unwrap_or_default();
                     draft.online = Some(online);
                     draft.online_search = None;
                 }
@@ -1436,7 +1435,7 @@ mod open_search_wire {
             package: None,
             shape: None,
         };
-        let symbols = rank_symbols(&wanted, [("MCU_ST_STM32F1", "STM32F103C8T6")].into_iter());
+        let symbols = rank_symbols(&wanted, [("MCU_ST_STM32F1", "STM32F103C8T6")]);
         let footprints = Ranking::default();
         let top = symbols
             .candidates
