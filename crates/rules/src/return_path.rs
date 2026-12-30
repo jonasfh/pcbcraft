@@ -473,7 +473,7 @@ fn stitch_point_clear(
         let required = project
             .required_clearance_at(ground_net, item.net, point, point, item.layer, item.layer)
             .max(item.clearance.unwrap_or(0.0));
-        if point_to_copper(item, point) - stitch_radius + STITCH_CLEARANCE_SLACK_MM < required {
+        if point_to_copper(&item, point) - stitch_radius + STITCH_CLEARANCE_SLACK_MM < required {
             return false;
         }
     }
