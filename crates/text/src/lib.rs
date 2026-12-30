@@ -1114,6 +1114,29 @@ mod tests {
     }
 
     #[test]
+    fn german_distributor_strings_use_informal_address() {
+        let german = Catalog::english().with_language("de", GERMAN_DE);
+        let tip = german.get("libws.sources.row.distributor.tip");
+        assert!(
+            tip.contains("deinem"),
+            "de.txt libws.sources.row.distributor.tip should use informal deinem: {tip}"
+        );
+        assert!(
+            !tip.contains("Ihrem"),
+            "de.txt libws.sources.row.distributor.tip should not use formal Ihrem: {tip}"
+        );
+        let caption = german.get("libws.sources.distributors.caption");
+        assert!(
+            caption.starts_with("Dein"),
+            "de.txt libws.sources.distributors.caption should use informal Dein: {caption}"
+        );
+        assert!(
+            !caption.contains("Ihr eigener"),
+            "de.txt libws.sources.distributors.caption should not use formal Ihr: {caption}"
+        );
+    }
+
+    #[test]
     fn loading_german_swaps_menu_labels_and_keeps_placeholders() {
         let english = Catalog::english();
         let german = Catalog::english().with_language("de", GERMAN_DE);
@@ -1185,6 +1208,16 @@ mod tests {
         assert!(
             clear_tip_fr.contains("découplage"),
             "fr.txt decoupling_limit.clear.tip should use an accent: {clear_tip_fr}"
+        );
+    }
+
+    #[test]
+    fn french_place_by_rule_none_uses_negation_ne() {
+        let french = Catalog::english().with_language("fr", FRENCH_FR);
+        let none = french.get("board.inspector.place_by_rule.none");
+        assert!(
+            none.contains("aucun candidat ne reste sur la carte"),
+            "fr.txt place_by_rule.none should use ne: {none}"
         );
     }
 
@@ -2449,6 +2482,54 @@ fn inspector(ui: &mut egui::Ui) {
             return Err(format!(
                 "rules.dialog.done.tip should say where return goes: {done}"
             ));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn translated_close_tooltips_name_about_rules_window_and_design() -> Result<(), String> {
+        struct LocaleCheck {
+            tag: &'static str,
+            blob: &'static str,
+            about_window: &'static str,
+            design: &'static str,
+        }
+        let locales = [
+            LocaleCheck {
+                tag: "de",
+                blob: GERMAN_DE,
+                about_window: "Über",
+                design: "Design",
+            },
+            LocaleCheck {
+                tag: "es",
+                blob: SPANISH_ES,
+                about_window: "Acerca",
+                design: "diseño",
+            },
+            LocaleCheck {
+                tag: "fr",
+                blob: FRENCH_FR,
+                about_window: "propos",
+                design: "conception",
+            },
+        ];
+        for locale in locales {
+            let catalog = Catalog::english().with_language(locale.tag, locale.blob);
+            let about = catalog.get("about.close.tip");
+            if !about.contains(locale.about_window) || !about.contains(locale.design) {
+                return Err(format!(
+                    "about.close.tip in {} should name the About window and the design: {about}",
+                    locale.tag
+                ));
+            }
+            let done = catalog.get("rules.dialog.done.tip");
+            if !done.contains(locale.design) {
+                return Err(format!(
+                    "rules.dialog.done.tip in {} should say where return goes: {done}",
+                    locale.tag
+                ));
+            }
         }
         Ok(())
     }

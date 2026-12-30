@@ -2,8 +2,8 @@
 // that starts with the configured base (SITE_BASE, default /) and checks the target
 // file exists in dist/. Also fails on root-absolute links that skip the base.
 // Run: `SITE_BASE=/ node scripts/check-links.mjs` after `npm run build`.
-// Tests: `download_*` (node --test scripts/check-links.mjs); the built page is compared with
-// src/data/releases.json, the release data the same build read.
+// Tests: `download_*` and `each_doc_redirect_*` (node --test scripts/check-links.mjs); the built
+// page is compared with src/data/releases.json, the release data the same build read.
 // Do not: follow external links (no network in CI for this check).
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, existsSync, statSync } from 'node:fs';
@@ -16,6 +16,7 @@ import {
   selectDownloads,
   unlistedDownloads,
 } from '../src/lib/release-downloads.js';
+import { astroDocRedirects } from './doc-redirects.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const siteRoot = join(here, '..');
@@ -82,6 +83,24 @@ const hrefs = (picked) =>
     .filter(Boolean)
     .map((i) => `href="${i.url}"`)
     .join(' ');
+
+function distPage(sitePath) {
+  const rel = sitePath.startsWith(base) ? sitePath.slice(base.length) : sitePath.replace(/^\//, '');
+  const target = join(dist, rel);
+  return target.endsWith('.html') ? target : join(target, 'index.html');
+}
+
+test('each_doc_redirect_has_a_page_that_points_at_the_new_url', () => {
+  const redirects = astroDocRedirects(base);
+  for (const [from, to] of Object.entries(redirects)) {
+    const source = distPage(from);
+    const dest = distPage(to);
+    assert.ok(existsSync(dest), `redirect target missing: ${to}`);
+    assert.ok(existsSync(source), `redirect source missing: ${from}`);
+    const html = readFileSync(source, 'utf8');
+    assert.ok(html.includes(to) || html.includes(to.replace(/\/$/, '')), `${from} does not point at ${to}`);
+  }
+});
 
 test('download_names_match_release_assets', () => {
   const releaseYml = readFileSync(join(repoRoot, '.github/workflows/release.yml'), 'utf8');
