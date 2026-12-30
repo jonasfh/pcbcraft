@@ -395,6 +395,7 @@ fn parse_package_name(name: &str) -> Result<PackageShape, String> {
     ///
     /// Stops at the first separator after one or more digits so body dimensions
     /// glued only in the compact form (SOIC-8_3.9x4.9mm) do not extend the count.
+    /// Variant letters glued to the count (SOIC-16W, SOIC-8N) end the run too.
     fn pin_count_from_name(name: &str, work: &str, after_prefix: usize) -> Option<u32> {
         let mut work_pos = 0usize;
         let mut pin: Option<u32> = None;
@@ -414,6 +415,8 @@ fn parse_package_name(name: &str) -> Result<PackageShape, String> {
                     let next = pin.unwrap_or(0).checked_mul(10)?.checked_add(digit)?;
                     pin = Some(next);
                     work_pos += 1;
+                } else if reading_pins {
+                    return pin;
                 } else {
                     return None;
                 }
