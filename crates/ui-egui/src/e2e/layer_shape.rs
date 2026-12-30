@@ -453,7 +453,11 @@ fn a_newcomer_keeps_a_picked_layer_corner_when_removal_is_refused_after_an_exter
         }),
     )?;
     assert_eq!(app.revision, app_revision, "the app view stays stale");
-    key(&ctx, &mut app, egui::Key::Delete);
+    assert!(
+        app.remove_picked_corner(),
+        "removal runs before refresh picks up the edit: {}",
+        app.message
+    );
     assert_eq!(
         corners(&app),
         Some(6),
