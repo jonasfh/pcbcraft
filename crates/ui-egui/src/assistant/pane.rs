@@ -34,7 +34,15 @@ pub(crate) fn show(app: &mut App, ui: &mut egui::Ui) {
             } else {
                 (ui.available_height() - 200.0).clamp(140.0, 600.0)
             };
-            let height = (ui.available_height() - 110.0 - waiting_height).max(40.0);
+            let queued = app
+                .assistant
+                .transcript
+                .items
+                .iter()
+                .filter(|i| matches!(i, Item::Queued { .. }))
+                .count();
+            let queue_height = (queued as f32 * QUEUED_ROW).min(3.0 * QUEUED_ROW);
+            let height = (ui.available_height() - 110.0 - waiting_height - queue_height).max(40.0);
             let mut pressed = None;
             let history = app.session.lock().map_or(0, |s| s.history_len());
             let live = app.assistant.live_undo(history);
@@ -54,7 +62,7 @@ pub(crate) fn show(app: &mut App, ui: &mut egui::Ui) {
                     let mut n = 0;
                     while n < items.len() {
                         let it = &items[n];
-                        if cards::waits(it) {
+                        if cards::waits(it) || matches!(it, Item::Queued { .. }) {
                             n += 1;
                             continue;
                         }
@@ -150,6 +158,11 @@ pub(crate) fn show(app: &mut App, ui: &mut egui::Ui) {
                         }
                     });
             }
+            if queued > 0
+                && let Some(p) = queue(app, ui, queue_height)
+            {
+                pressed = Some(p);
+            }
             match pressed {
                 Some(Pressed::Allow(id)) => app.assistant_answer(id, true, false),
                 Some(Pressed::AlwaysAllow(id)) => app.assistant_answer(id, true, true),
@@ -157,6 +170,11 @@ pub(crate) fn show(app: &mut App, ui: &mut egui::Ui) {
                 Some(Pressed::ApplyEach(id)) => app.assistant_answer_each(id),
                 Some(Pressed::Permission(key, option)) => {
                     app.assistant_answer_permission(key, &option);
+                }
+                Some(Pressed::QueuedNow(at)) => app.assistant_queued_now(at),
+                Some(Pressed::QueuedEdit(at)) => app.assistant_edit_queued(at),
+                Some(Pressed::QueuedRemove(at)) => {
+                    app.assistant_unqueue(at);
                 }
                 Some(Pressed::Undo) => app.assistant_undo(),
                 Some(Pressed::ToggleRun(id)) => {
@@ -170,6 +188,57 @@ pub(crate) fn show(app: &mut App, ui: &mut egui::Ui) {
             }
             composer(app, ui);
         });
+}
+
+/// Height of one waiting message above the message box.
+const QUEUED_ROW: f32 = 30.0;
+
+/// The messages waiting for their turn, just above the message box, each with what can be done.
+fn queue(app: &App, ui: &mut egui::Ui, height: f32) -> Option<Pressed> {
+    use crate::ui_kit::button::{self, Size};
+    let mut pressed = None;
+    egui::ScrollArea::vertical()
+        .id_salt("assistant-queue")
+        .max_height(height)
+        .auto_shrink([false, true])
+        .show(ui, |ui| {
+            for (at, item) in app.assistant.transcript.items.iter().enumerate() {
+                let Item::Queued { text } = item else {
+                    continue;
+                };
+                ui.push_id(at, |ui| {
+                    ui.horizontal(|ui| {
+                        for (word, tip, press) in [
+                            (
+                                text::queued_now(),
+                                text::queued_now_tip(),
+                                Pressed::QueuedNow(at),
+                            ),
+                            (
+                                text::queued_edit(),
+                                text::queued_edit_tip(),
+                                Pressed::QueuedEdit(at),
+                            ),
+                            (
+                                text::queued_remove(),
+                                text::queued_remove_tip(),
+                                Pressed::QueuedRemove(at),
+                            ),
+                        ] {
+                            if button::ghost_button(ui, None, &word, &tip, Size::Small, true)
+                                .clicked()
+                            {
+                                pressed = Some(press);
+                            }
+                        }
+                        let line = crate::t!("assistant.queued_line", text = text.as_str());
+                        ui.add(egui::Label::new(crate::fonts::caption(line)).truncate())
+                            .on_hover_text(format!("{text}\n{}", text::queued_tip()));
+                    });
+                });
+            }
+        });
+    pressed
 }
 
 /// The empty state: connect an installed coding agent with one press, copy an install command
@@ -371,7 +440,7 @@ fn composer(app: &mut App, ui: &mut egui::Ui) {
             .header_response
             .on_hover_text(text::show_sent_tip());
     }
-    let off = app.assistant.phase() == Phase::Off;
+    let off = !app.assistant_can_type();
     let next = matches!(
         app.assistant.transcript.items.last(),
         Some(Item::Suggestions(_))
@@ -385,19 +454,34 @@ fn composer(app: &mut App, ui: &mut egui::Ui) {
         !off,
         egui::TextEdit::multiline(&mut app.assistant.input)
             .desired_rows(2)
+            .return_key(egui::KeyboardShortcut::new(
+                egui::Modifiers::SHIFT,
+                egui::Key::Enter,
+            ))
             .desired_width(f32::INFINITY)
             .hint_text(&hint),
     );
     use crate::a11y::Named;
+    let typing = edit.has_focus();
+    // Escape takes the focus away before the box is drawn.
+    let left = edit.lost_focus();
     edit.named(&hint).on_hover_text(if off {
         text::disabled_tip()
     } else {
         text::input_tip()
     });
-    let send_key = ui.input(|i| i.modifiers.command && i.key_pressed(egui::Key::Enter));
+    let (send_key, now_key, stop_key) = ui.input(|i| {
+        let enter = i.key_pressed(egui::Key::Enter);
+        (
+            typing && enter && !i.modifiers.shift && !i.modifiers.command,
+            enter && i.modifiers.command,
+            (typing || left) && i.key_pressed(egui::Key::Escape),
+        )
+    });
     ui.horizontal(|ui| {
         ui.checkbox(&mut app.assistant.attach, text::attach())
             .on_hover_text(text::attach_tip());
+        permission_picker(app, ui);
     });
     ui.horizontal(|ui| {
         let busy = matches!(app.assistant.phase(), Phase::Working | Phase::Waiting);
@@ -413,6 +497,9 @@ fn composer(app: &mut App, ui: &mut egui::Ui) {
         {
             app.assistant_send();
         }
+        if now_key {
+            app.assistant_send_now();
+        }
         if app.assistant.failed
             && ui
                 .button(text::retry())
@@ -425,10 +512,44 @@ fn composer(app: &mut App, ui: &mut egui::Ui) {
             .add_enabled(busy, egui::Button::new(text::stop()))
             .on_hover_text(text::stop_tip())
             .clicked()
+            || stop_key && busy
         {
             app.assistant_stop();
         }
     });
+}
+
+/// What the running agent or connection may do without asking.
+fn permission_picker(app: &mut App, ui: &mut egui::Ui) {
+    use pcbcraft_assistant::Mode;
+    let Some(now) = app.assistant_shown_mode() else {
+        return;
+    };
+    let mut chosen = None;
+    egui::ComboBox::from_id_salt("assistant-permission")
+        .selected_text(now.label())
+        .show_ui(ui, |ui| {
+            for mode in Mode::ALL {
+                let tip = match mode {
+                    Mode::Ask => text::mode_ask_tip(),
+                    Mode::Edits => text::mode_edits_tip(),
+                    Mode::All => text::mode_all_tip(),
+                };
+                if ui
+                    .selectable_label(mode == now, mode.label())
+                    .on_hover_text(tip)
+                    .clicked()
+                {
+                    chosen = Some(mode);
+                }
+            }
+        })
+        .response
+        .named(&text::permission_pick())
+        .on_hover_text(text::permission_pick_tip());
+    if let Some(mode) = chosen {
+        app.assistant_choose_mode(mode);
+    }
 }
 
 /// The question before a conversation is deleted. Escape keeps it.

@@ -360,3 +360,74 @@ fn a_change_nobody_answers_is_declined_before_the_agent_gives_up() -> Result<(),
     )?);
     Ok(())
 }
+
+/// Press one key in the message box.
+fn key(ctx: &egui::Context, app: &mut App, key: egui::Key, modifiers: egui::Modifiers) {
+    for pressed in [true, false] {
+        let press = egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers,
+        };
+        frame(ctx, app, vec![press], modifiers);
+    }
+    settle(ctx, app);
+}
+
+fn queued(app: &App) -> Vec<&str> {
+    let items = app.assistant.transcript.items.iter();
+    items
+        .filter_map(|item| match item {
+            pcbcraft_assistant::Item::Queued { text } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_newcomer_edits_removes_and_sends_waiting_messages() -> Result<(), String> {
+    // The first message never ends by itself.
+    let (agent, lines) = PlayedAgent::new(vec![], vec![]);
+    let ctx = egui::Context::default();
+    let mut app = with_agent(&ctx, agent);
+    for words in ["first", "second", "third"] {
+        say(&ctx, &mut app, words)?;
+    }
+    assert_eq!(queued(&app), ["second", "third"]);
+    authoring::tests::tap(&ctx, &mut app, "Edit")?;
+    assert_eq!(app.assistant.input, "second");
+    assert_eq!(queued(&app), ["third"]);
+    authoring::tests::tap(&ctx, &mut app, "Remove")?;
+    assert!(queued(&app).is_empty());
+    say(&ctx, &mut app, "second again")?;
+    authoring::tests::tap(&ctx, &mut app, "Send now")?;
+    settle(&ctx, &mut app);
+    assert_eq!(heard(&lines)?, ["first", "stop", "second again"]);
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_uses_the_keys_of_the_message_box() -> Result<(), String> {
+    let (agent, lines) = PlayedAgent::new(vec![], vec![]);
+    let ctx = egui::Context::default();
+    let mut app = with_agent(&ctx, agent);
+    authoring::tests::tap(
+        &ctx,
+        &mut app,
+        "Ask for a change, for example: add a 10k resistor",
+    )?;
+    app.assistant.input = "one".into();
+    key(&ctx, &mut app, egui::Key::Enter, egui::Modifiers::SHIFT);
+    assert!(app.assistant.input.contains('\n'), "Shift+Enter: new line");
+    key(&ctx, &mut app, egui::Key::Enter, egui::Modifiers::NONE);
+    assert_eq!(heard(&lines)?, ["one"], "Enter sends");
+    app.assistant.input = "two".into();
+    key(&ctx, &mut app, egui::Key::Enter, egui::Modifiers::COMMAND);
+    assert_eq!(heard(&lines)?, ["one", "stop", "two"], "Ctrl+Enter cuts in");
+    key(&ctx, &mut app, egui::Key::Escape, egui::Modifiers::NONE);
+    assert_eq!(heard(&lines)?.last().map(String::as_str), Some("stop"));
+    assert_eq!(app.assistant.phase(), crate::assistant::Phase::Stopped);
+    Ok(())
+}

@@ -65,6 +65,12 @@ struct Waiting {
 /// the agent hears "declined" and no card stays that could still change the design.
 const ANSWER_WITHIN: std::time::Duration = std::time::Duration::from_secs(240);
 
+/// Most messages that wait for their turn.
+const MAX_QUEUED: usize = 20;
+
+/// Put before a message that cut the model's step short, so it does not take that step as done.
+const CUT_NOTE: &str = "[The user interrupted your previous step.]";
+
 /// Error lines of an agent shown when it ends.
 const EXIT_LINES: usize = 6;
 
@@ -133,6 +139,8 @@ pub(crate) struct State {
     sign_in: bool,
     /// The last message was not taken for want of a sign-in: send it once the agent is ready.
     resend: bool,
+    /// The next waiting message was sent to cut the running step short.
+    cut: bool,
     /// [`ANSWER_WITHIN`]; tests shorten it.
     pub(crate) answer_within: std::time::Duration,
     /// Sign-in methods from the running agent.
@@ -194,6 +202,7 @@ impl Default for State {
             takes_pictures: false,
             sign_in: false,
             resend: false,
+            cut: false,
             answer_within: ANSWER_WITHIN,
             auth_methods: Vec::new(),
             models: Vec::new(),
@@ -582,6 +591,8 @@ impl App {
         self.assistant.auth_methods.clear();
         self.assistant.sign_in = false;
         self.assistant.resend = false;
+        self.assistant.stopped = false;
+        self.assistant.cut = false;
         self.assistant.takes_pictures = false;
         self.assistant.models.clear();
         self.assistant.model.clear();
@@ -669,10 +680,80 @@ impl App {
         self.preferences.aside_lower_tab = u8::from(self.preferences.aside_lower_tab != 1);
     }
 
+    /// A message can be typed: the model runs, or sending starts the chosen agent.
+    pub(crate) fn assistant_can_type(&self) -> bool {
+        self.assistant.backend.is_some()
+            || self.assistant_uses_agent() && self.assistant_has_target()
+    }
+
+    /// Where the waiting messages are in the conversation, oldest first.
+    fn assistant_queue(&self) -> Vec<usize> {
+        let items = self.assistant.transcript.items.iter().enumerate();
+        items
+            .filter(|(_, item)| matches!(item, Item::Queued { .. }))
+            .map(|(at, _)| at)
+            .collect()
+    }
+
+    /// Take the waiting message at `at` out of the conversation and return its text.
+    pub(crate) fn assistant_unqueue(&mut self, at: usize) -> Option<String> {
+        if !matches!(
+            self.assistant.transcript.items.get(at),
+            Some(Item::Queued { .. })
+        ) {
+            return None;
+        }
+        match self.assistant.transcript.items.remove(at) {
+            Item::Queued { text } => Some(text),
+            _ => None,
+        }
+    }
+
+    /// Put a waiting message back into the box, after what is typed there.
+    pub(crate) fn assistant_edit_queued(&mut self, at: usize) {
+        if let Some(text) = self.assistant_unqueue(at) {
+            if !self.assistant.input.trim().is_empty() {
+                self.assistant.input.push('\n');
+            }
+            self.assistant.input.push_str(&text);
+        }
+    }
+
+    /// Send a waiting message before all others, stopping what the model does now.
+    pub(crate) fn assistant_queued_now(&mut self, at: usize) {
+        let Some(text) = self.assistant_unqueue(at) else {
+            return;
+        };
+        let first = self.assistant_queue().first().copied();
+        let items = &mut self.assistant.transcript.items;
+        items.insert(first.unwrap_or(items.len()), Item::Queued { text });
+        let busy = self.assistant.busy;
+        if busy {
+            self.assistant_stop();
+        }
+        self.assistant.cut = busy;
+        self.assistant.stopped = false;
+    }
+
+    /// Send the typed message at once, stopping what the model does now.
+    pub(crate) fn assistant_send_now(&mut self) {
+        let before = self.assistant_queue().len();
+        self.assistant_send();
+        let queue = self.assistant_queue();
+        if let Some(at) = queue.last().copied().filter(|_| queue.len() > before) {
+            self.assistant_queued_now(at);
+        }
+    }
+
     /// Send the typed message, or queue it while the model is busy. Empty text is ignored.
+    /// With the chosen agent not running, the message starts it.
     pub(crate) fn assistant_send(&mut self) {
         let text = self.assistant.input.trim().to_string();
-        if text.is_empty() || self.assistant.backend.is_none() {
+        if text.is_empty() || !self.assistant_can_type() {
+            return;
+        }
+        if self.assistant_queue().len() >= MAX_QUEUED {
+            self.message = text::queue_full(MAX_QUEUED);
             return;
         }
         if let Err(reason) = pcbcraft_assistant::check_prompt_length(text.chars().count()) {
@@ -683,6 +764,9 @@ impl App {
             return;
         }
         self.assistant.input.clear();
+        if self.assistant.backend.is_none() {
+            self.assistant_reconnect();
+        }
         if self.assistant.busy || !self.assistant.ready {
             self.assistant.transcript.push(Item::Queued { text });
             return;
@@ -708,7 +792,11 @@ impl App {
             .map_or((0, 0), |s| (s.revision, s.history_len()));
         self.assistant.turn = Some(Turn::new(revision, history, text.to_string()));
         self.assistant.busy = true;
-        let parts = self.assistant_parts(text);
+        let parts = if std::mem::take(&mut self.assistant.cut) {
+            self.assistant_parts(&format!("{CUT_NOTE}\n\n{text}"))
+        } else {
+            self.assistant_parts(text)
+        };
         if let Some(b) = self.assistant.backend.as_mut() {
             b.prompt(&parts);
         }
@@ -841,6 +929,19 @@ impl App {
         let id = self.assistant.active.as_deref().unwrap_or_default();
         let own = self.preferences.assistant_modes.get(id).copied();
         own.unwrap_or(self.preferences.assistant_mode)
+    }
+
+    /// The mode shown beside the message box, while something runs that it applies to.
+    pub(crate) fn assistant_shown_mode(&self) -> Option<Mode> {
+        self.assistant.active.as_ref()?;
+        Some(self.assistant_active_mode())
+    }
+
+    /// Choose what the running agent or connection may do without asking.
+    pub(crate) fn assistant_choose_mode(&mut self, mode: Mode) {
+        if let Some(id) = self.assistant.active.clone() {
+            self.preferences.assistant_modes.insert(id, mode);
+        }
     }
 
     /// The agent asks before running something. The app's own tools have their own review, so
@@ -1268,8 +1369,10 @@ impl App {
             self.assistant_receive(request);
         }
         self.assistant_decline_unanswered();
+        // After Stop the waiting messages stay until the user sends one.
         if !self.assistant.busy
             && self.assistant.ready
+            && !self.assistant.stopped
             && let Some(at) = self
                 .assistant
                 .transcript

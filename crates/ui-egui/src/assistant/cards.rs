@@ -35,6 +35,10 @@ pub(super) enum Pressed {
     ToggleRun(u64),
     /// Show or hide the name of every changed object.
     ToggleList,
+    /// Send, edit or remove the waiting message at this place in the conversation.
+    QueuedNow(usize),
+    QueuedEdit(usize),
+    QueuedRemove(usize),
     /// Answer the agent's own question with one of its options.
     Permission(u64, String),
     /// A next-step card: ask for this.
@@ -151,14 +155,8 @@ pub(super) fn item(ui: &mut egui::Ui, item: &Item, view: &View) -> Option<Presse
             }
             None
         }
-        Item::Queued { text } => {
-            ui.label(
-                crate::fonts::caption(t!("assistant.queued_line", text = text.as_str()))
-                    .color(muted),
-            )
-            .on_hover_text(text::queued_tip());
-            None
-        }
+        // Drawn above the message box, with its buttons.
+        Item::Queued { .. } => None,
         Item::Note { text, error } => {
             let color = if *error {
                 egui::Color32::LIGHT_RED

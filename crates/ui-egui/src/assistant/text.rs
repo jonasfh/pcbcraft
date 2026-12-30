@@ -174,6 +174,42 @@ pub(super) fn sign_in_again_tip() -> String {
     t!("assistant.sign_in.again.tip")
 }
 
+pub(super) fn queued_now() -> String {
+    t!("assistant.queued.now")
+}
+
+pub(super) fn queued_now_tip() -> String {
+    t!("assistant.queued.now.tip")
+}
+
+pub(super) fn queued_edit() -> String {
+    t!("assistant.queued.edit")
+}
+
+pub(super) fn queued_edit_tip() -> String {
+    t!("assistant.queued.edit.tip")
+}
+
+pub(super) fn queued_remove() -> String {
+    t!("assistant.queued.remove")
+}
+
+pub(super) fn queued_remove_tip() -> String {
+    t!("assistant.queued.remove.tip")
+}
+
+pub(super) fn permission_pick() -> String {
+    t!("assistant.permission.pick")
+}
+
+pub(super) fn permission_pick_tip() -> String {
+    t!("assistant.permission.pick.tip")
+}
+
+pub(super) fn queue_full(max: usize) -> String {
+    t!("assistant.queued.full", max = max)
+}
+
 pub(super) fn connect_title() -> String {
     t!("assistant.connect.title")
 }
