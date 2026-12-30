@@ -79,13 +79,13 @@ pub(crate) fn builtin_part_rows(query: &str) -> Vec<BuiltinPartRow> {
         }
         let packages = entry.package_labels.join(", ");
         rows.push(BuiltinPartRow {
-            id: entry.id,
-            maker: entry.manufacturer,
+            id: entry.id.clone(),
+            maker: entry.manufacturer.clone(),
             mpn: entry.mpn.clone(),
             summary: if entry.description.is_empty() {
-                entry.mpn
+                entry.mpn.clone()
             } else {
-                entry.description
+                entry.description.clone()
             },
             detail: packages,
             dock_category: entry.dock_category.clone(),

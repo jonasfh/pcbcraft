@@ -46,6 +46,18 @@ fn the_catalog_lists_usb_connectors_and_serial_bridges() -> Result<(), String> {
     Ok(())
 }
 
+/// The library dock reads the catalog on every frame, so a read must not parse the files again.
+#[test]
+fn reading_the_catalog_again_returns_the_rows_already_parsed() -> Result<(), String> {
+    let (first, second) = (catalog_listings()?, catalog_listings()?);
+    assert_eq!(first.len(), builtin_ids().len(), "one row per part");
+    assert!(
+        std::ptr::eq(first, second),
+        "the second read parsed the part files again"
+    );
+    Ok(())
+}
+
 #[test]
 fn usb_type_c_receptacle_pins_match_its_footprint_pads() -> Result<(), String> {
     assert_pin_pad_map("usb4105-gf-a", "smt_top")
