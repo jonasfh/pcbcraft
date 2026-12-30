@@ -6245,7 +6245,6 @@ library.project_library.chosen_symbol_export = Archivo de exportación: {path}
 library.project_library.chosen_symbol_export.tip = El último archivo de exportación de símbolos que elegiste.
 library.project_library.chosen_footprint_export = Carpeta de exportación: {path}
 library.project_library.chosen_footprint_export.tip = La última carpeta de exportación de footprints que elegiste.
-library.project_library.export_needs_desktop = Elige una ruta de exportación en la aplicación de escritorio.
 sheet.about_these_checks = Acerca de estas comprobaciones
 sheet.about_these_checks.tip = Qué revisan las comprobaciones eléctricas y de placa incluidas y qué dejan fuera.
 cloud.section_title = Nube
