@@ -396,6 +396,87 @@ fn other_nets_have_routed_copper(p: &Project, nets: &BTreeSet<Id>) -> bool {
     p.board.tracks.iter().any(|t| !nets.contains(&t.net))
 }
 
+/// Pad-to-pad span of routed copper on one layer, for re-route trials.
+fn connection_for_routed_net(p: &Project, net: Id) -> Option<Connection> {
+    for layer in p.copper_layers() {
+        for line in crate::route::lines(p, layer) {
+            if line.net != net {
+                continue;
+            }
+            let &from = line.pts.first()?;
+            let &to = line.pts.last()?;
+            return Some(Connection {
+                net,
+                from,
+                to,
+                lay: Some(Lay {
+                    layer,
+                    width: line.width,
+                }),
+            });
+        }
+    }
+    None
+}
+
+/// Foreign nets that already have tracks, as connections for order-swap improve trials.
+fn foreign_connections_for_improve_trials(
+    p: &Project,
+    routing_nets: &BTreeSet<Id>,
+) -> Vec<Connection> {
+    let mut foreign = BTreeSet::new();
+    for t in &p.board.tracks {
+        if !routing_nets.contains(&t.net) {
+            foreign.insert(t.net);
+        }
+    }
+    foreign
+        .into_iter()
+        .filter_map(|net| connection_for_routed_net(p, net))
+        .collect()
+}
+
+fn existing_routed_connection(p: &Project, conn: &Connection) -> RoutedConnection {
+    let tracks = p
+        .board
+        .tracks
+        .iter()
+        .filter(|t| t.net == conn.net)
+        .map(|t| t.id)
+        .collect();
+    let vias = p
+        .board
+        .vias
+        .iter()
+        .filter(|v| v.net == conn.net)
+        .map(|v| v.id)
+        .collect();
+    RoutedConnection {
+        conn: conn.clone(),
+        tracks,
+        vias,
+    }
+}
+
+/// Tracks on `routing_nets` within `protected` that improve trials must not rip.
+fn improve_trial_rip_protected(
+    p: &Project,
+    protected: &BTreeSet<Id>,
+    routing_nets: &BTreeSet<Id>,
+) -> BTreeSet<Id> {
+    protected
+        .iter()
+        .copied()
+        .filter(|id| {
+            p.board
+                .tracks
+                .iter()
+                .find(|t| t.id == *id)
+                .is_some_and(|t| routing_nets.contains(&t.net))
+        })
+        .collect()
+}
+
 /// True when net copper cost after `route.improve` is low enough to keep the result.
 ///
 /// # Rules
@@ -603,6 +684,8 @@ fn reroute_indices_for_trial(
 struct ImproveRoutedOpts<'a> {
     protected_tracks: &'a BTreeSet<Id>,
     protected_vias: &'a BTreeSet<Id>,
+    /// Tracks improvement trials may rip; usually matches `protected_tracks`.
+    trial_rip_protected_tracks: &'a BTreeSet<Id>,
     foreign_track_floor: &'a BTreeMap<Id, usize>,
     open_allowed: &'a BTreeMap<Id, usize>,
     before_errors: &'a BTreeSet<(&'static str, Vec<Id>)>,
@@ -659,7 +742,7 @@ fn improve_routed(
             rip_vias.extend(step.vias.iter().copied());
         }
         for t in &p.board.tracks {
-            if trial_nets.contains(&t.net) && !opts.protected_tracks.contains(&t.id) {
+            if trial_nets.contains(&t.net) && !opts.trial_rip_protected_tracks.contains(&t.id) {
                 rip_tracks.insert(t.id);
             }
         }
@@ -672,7 +755,7 @@ fn improve_routed(
             p,
             &rip_tracks,
             &rip_vias,
-            opts.protected_tracks,
+            opts.trial_rip_protected_tracks,
             opts.protected_vias,
         );
 
@@ -871,6 +954,8 @@ struct AutoRouteBodyInput<'a> {
     connections: &'a [Connection],
     /// Open connections each net may still have afterwards; a missing net may have none.
     open_allowed: &'a BTreeMap<Id, usize>,
+    /// Routed foreign neighbours included only in the improvement pass (order-swap trials).
+    foreign_order_trials: &'a [Connection],
 }
 
 fn auto_route_body(
@@ -937,14 +1022,24 @@ fn auto_route_body(
     }
 
     let improve_cap = a.max_improvement_attempts.min(MAX_IMPROVEMENT_ATTEMPTS);
+    let trial_rip_protected = if input.foreign_order_trials.is_empty() {
+        protected_tracks.clone()
+    } else {
+        improve_trial_rip_protected(p, &protected_tracks, &routing_nets)
+    };
     let improve_applied = if a.improve && !routed.is_empty() {
+        let mut improve_routed_vec = routed.clone();
+        for conn in input.foreign_order_trials {
+            improve_routed_vec.push(existing_routed_connection(p, conn));
+        }
         improve_routed(
             p,
             next,
-            &mut routed,
+            &mut improve_routed_vec,
             &ImproveRoutedOpts {
                 protected_tracks: &protected_tracks,
                 protected_vias: &protected_vias,
+                trial_rip_protected_tracks: &trial_rip_protected,
                 foreign_track_floor: &foreign_track_floor,
                 open_allowed: input.open_allowed,
                 before_errors: &before,
@@ -1094,6 +1189,7 @@ fn run_auto(p: &mut Project, next: &mut Id, params: &Value) -> Result<Value, Err
             scope_name,
             connections: &connections,
             open_allowed: &open_allowed,
+            foreign_order_trials: &[],
         },
     )?;
     Ok(run_outcome_json(&out))
@@ -1168,6 +1264,11 @@ fn run_improve(p: &mut Project, next: &mut Id, params: &Value) -> Result<Value, 
         connections.push(run.conn);
     }
     let joined_before = joined_copper(p, &rip_tracks);
+    let foreign_order_trials = if allow_same_cost {
+        foreign_connections_for_improve_trials(p, &nets)
+    } else {
+        Vec::new()
+    };
     p.board.tracks.retain(|t| !rip_tracks.contains(&t.id));
     let (kept_tracks, _) = copper_id_set(p);
 
@@ -1193,6 +1294,7 @@ fn run_improve(p: &mut Project, next: &mut Id, params: &Value) -> Result<Value, 
             scope_name: "net",
             connections: &connections,
             open_allowed: &open_before,
+            foreign_order_trials: &foreign_order_trials,
         },
     ) {
         Err(e) => {
