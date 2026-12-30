@@ -48,6 +48,7 @@ mod distributors;
 mod draw_target;
 mod drill_table;
 mod editing;
+mod fabrication_export_confirm;
 mod fiber_laser_ui;
 mod file_dialogs;
 mod files_home;
@@ -1635,6 +1636,9 @@ pub struct App {
     protocol_template: protocol_template_dialog::State,
     distributor_place: distributor_place::State,
     setup_wizard: setup_wizard::State,
+    fabrication_export_confirm: fabrication_export_confirm::State,
+    /// Skips one fabrication confirm round trip for a dialog export.
+    fabrication_export_skip_confirm: bool,
     /// Left edge of the central page, so tests can check text keeps its margin.
     page_left: f32,
     schematic: Camera,
@@ -2612,6 +2616,8 @@ impl App {
             protocol_template: protocol_template_dialog::State::default(),
             distributor_place: distributor_place::State::default(),
             setup_wizard: setup_wizard::State::default(),
+            fabrication_export_confirm: fabrication_export_confirm::State::default(),
+            fabrication_export_skip_confirm: false,
             active_page: 0,
             main_view: std::sync::Mutex::new(page_scope::MainViewCache::default()),
             main_open: page_part::MainOpen::default(),
@@ -2916,6 +2922,14 @@ impl App {
         })
     }
     pub(crate) fn export_panel_files(&mut self) {
+        if self.offer_fabrication_export_confirm(
+            fabrication_export_confirm::PendingFabricationExport::ExportPanel,
+        ) {
+            return;
+        }
+        self.export_panel_files_confirmed();
+    }
+    fn export_panel_files_confirmed(&mut self) {
         let directory = self.make_directory();
         if std::fs::create_dir_all(std::path::Path::new(&directory)).is_err() {
             self.message = t!("status.write_job_file.that_folder_could_not_be");
@@ -7108,6 +7122,18 @@ impl App {
     }
     /// Run a write-only make file tool into the make folder, creating it first.
     fn write_make_files(&mut self, tool: &str) {
+        if tool == "gerber.export" {
+            let directory = self.make_directory();
+            let path = directory;
+            if self.offer_fabrication_export_confirm(
+                fabrication_export_confirm::PendingFabricationExport::ToolCall {
+                    name: tool.to_string(),
+                    args: json!({"path": path}),
+                },
+            ) {
+                return;
+            }
+        }
         let directory = self.make_directory();
         if std::fs::create_dir_all(&directory).is_err() {
             self.message = t!("status.write_make_files.that_folder_could_not_be");
@@ -7126,6 +7152,17 @@ impl App {
     }
     /// Write the UV print artwork for one side into the make folder.
     fn write_uv_print_files(&mut self, side: &str, label: &str) {
+        if self.offer_fabrication_export_confirm(
+            fabrication_export_confirm::PendingFabricationExport::UvPrint {
+                side: side.to_string(),
+                label: label.to_string(),
+            },
+        ) {
+            return;
+        }
+        self.write_uv_print_files_confirmed(side, label);
+    }
+    fn write_uv_print_files_confirmed(&mut self, side: &str, label: &str) {
         let directory = self.make_directory();
         if std::fs::create_dir_all(&directory).is_err() {
             self.message = t!("status.write_uv_print_files.that_folder_could_not_be");
@@ -7152,6 +7189,18 @@ impl App {
     /// # Rules
     /// - Creates the make directory first; failures stay in the status line.
     fn write_job_file(&mut self, job: &str, kind: &str, label: &str) {
+        if self.offer_fabrication_export_confirm(
+            fabrication_export_confirm::PendingFabricationExport::JobFile {
+                job: job.to_string(),
+                kind: kind.to_string(),
+                label: label.to_string(),
+            },
+        ) {
+            return;
+        }
+        self.write_job_file_confirmed(job, kind, label);
+    }
+    fn write_job_file_confirmed(&mut self, job: &str, kind: &str, label: &str) {
         let directory = self.make_directory();
         if std::fs::create_dir_all(&directory).is_err() {
             self.message = t!("status.write_job_file.that_folder_could_not_be");
@@ -7171,6 +7220,14 @@ impl App {
     }
     /// Write the complete fab package (Gerber, drill, BOM, CPL, readme) into the make folder.
     fn write_fab_complete(&mut self) {
+        if self.offer_fabrication_export_confirm(
+            fabrication_export_confirm::PendingFabricationExport::FabComplete,
+        ) {
+            return;
+        }
+        self.write_fab_complete_confirmed();
+    }
+    fn write_fab_complete_confirmed(&mut self) {
         let directory = self.make_directory();
         if std::fs::create_dir_all(&directory).is_err() {
             self.message = t!("status.write_fab_complete.that_folder_could_not_be");
@@ -8485,6 +8542,7 @@ impl App {
         self.online_update_dialog_window(&ctx);
         self.recovery_window(ui);
         self.setup_wizard_window(&ctx);
+        self.fabrication_export_confirm_window(&ctx);
         if self.home_open {
             self.start_home(ui);
         } else {
@@ -9113,7 +9171,7 @@ mod tests {
             "the settings page should offer the factory files"
         );
         authoring::tests::tap(&ctx, &mut app, "Copper & drill files")?;
-        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+        crate::e2e::export::confirm_fabrication_export_if_blocked(&ctx, &mut app)?;
         let listed = |directory: &std::path::Path| -> Result<Vec<String>, String> {
             std::fs::read_dir(directory)
                 .map_err(|e| format!("the folder should exist: {e}"))?

@@ -211,7 +211,7 @@ pub(crate) fn packages(project: &Project) -> Vec<Package> {
 }
 
 /// What the open dialog remembers between frames.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct DialogState {
     pub open: bool,
     pub mode: Mode,
@@ -252,7 +252,7 @@ pub(crate) struct DialogState {
 
 /// What a `--show` capture does before it takes the picture: opens a dialog, or clicks
 /// through File and Export to show the submenu.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct CaptureScript {
     /// The scene asked for: `file-export`, `export-dialog` or `export-flavour`.
     pub show: Option<String>,
@@ -267,6 +267,25 @@ impl CaptureScript {
     /// True once the scene is on screen and has settled.
     pub(crate) fn ready(&self) -> bool {
         self.show.as_deref() != Some("file-export") || (self.step >= 2 && self.wait >= 10)
+    }
+}
+
+/// True when the format writes files a board maker works from.
+///
+/// # Rules
+/// - Lists and reports that only describe the design export with no extra step.
+fn export_format_needs_fabrication_confirm(f: &FormatSpec) -> bool {
+    if f.id == "bom" {
+        return false;
+    }
+    match f.export {
+        Some(Run::Engine("gerber.files")) | Some(Run::Engine("pinmap.export")) => true,
+        Some(Run::Engine("compliance.report")) => false,
+        Some(Run::Kind(kind)) => !matches!(
+            kind,
+            "netlist" | "report" | "bring_up" | "stats" | "si_net_results" | "impedance_table"
+        ),
+        _ => false,
     }
 }
 
@@ -706,12 +725,33 @@ impl App {
         }
         if !d.package.is_empty() {
             let id = std::mem::take(&mut d.package);
-            let mut params = json!({"id": id, "directory": make_dir});
+            let mut params = json!({"id": &id, "directory": make_dir});
             if !d.previous_package.is_empty() {
                 params["previous"] = json!(d.previous_package);
             }
-            if self.tool_call("package.export", params) {
+            if self.fabrication_export_skip_confirm {
+                if self.tool_call("package.export", params) {
+                    close = true;
+                }
+            } else if self.offer_fabrication_export_confirm(
+                crate::fabrication_export_confirm::PendingFabricationExport::ExportPackage {
+                    params: params.clone(),
+                },
+            ) {
+            } else if self.tool_call("package.export", params) {
                 close = true;
+            }
+        }
+        if go {
+            let needs_confirm = d.mode == Mode::Export
+                && spec(&d.format).is_some_and(export_format_needs_fabrication_confirm)
+                && !self.fabrication_export_skip_confirm;
+            if needs_confirm
+                && self.offer_fabrication_export_confirm(
+                    crate::fabrication_export_confirm::PendingFabricationExport::DialogGo,
+                )
+            {
+                go = false;
             }
         }
         if go {
@@ -751,6 +791,15 @@ impl App {
                 }
             }
         }
+    }
+
+    /// Runs an export after the person confirmed fabrication findings.
+    pub(crate) fn run_dialog_export_confirmed(
+        &mut self,
+        ctx: &egui::Context,
+        d: &DialogState,
+    ) -> bool {
+        self.run_dialog(ctx, d)
     }
 
     /// Do what the open dialog says; true when it worked.

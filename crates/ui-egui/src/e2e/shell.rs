@@ -920,7 +920,7 @@ fn a_newcomer_generates_fabrication_files_from_the_file_menu() -> Result<(), Str
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     authoring::tests::tap(&ctx, &mut app, "File")?;
     authoring::tests::tap(&ctx, &mut app, "Generate fabrication files")?;
-    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    super::export::confirm_fabrication_export_if_blocked(&ctx, &mut app)?;
     assert!(
         app.project
             .artifacts

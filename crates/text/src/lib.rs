@@ -1968,6 +1968,10 @@ mod area_tests {
             ("editing.rs", "paste_last_copy"),
             ("editing.rs", "measure_click"),
             ("editing.rs", "cleanup_tracks"),
+            (
+                "fabrication_export_confirm.rs",
+                "fabrication_export_confirm_window",
+            ),
             ("lib.rs", "write_make_files"),
             ("lib.rs", "write_uv_print_files"),
             ("lib.rs", "write_job_file"),
