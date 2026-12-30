@@ -1,7 +1,7 @@
 //! 3D model placement editor for project-library footprints.
-use crate::a11y::Named;
-use crate::ui_kit::button::{ghost_button, Size};
 use crate::App;
+use crate::a11y::Named;
+use crate::ui_kit::button::{Size, ghost_button};
 use egui::{Color32, Pos2, Sense, Stroke, Vec2};
 use pcbcraft_library::FootprintDefinition;
 use pcbcraft_text::t;
