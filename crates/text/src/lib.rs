@@ -1114,6 +1114,29 @@ mod tests {
     }
 
     #[test]
+    fn german_distributor_strings_use_informal_address() {
+        let german = Catalog::english().with_language("de", GERMAN_DE);
+        let tip = german.get("libws.sources.row.distributor.tip");
+        assert!(
+            tip.contains("deinem"),
+            "de.txt libws.sources.row.distributor.tip should use informal deinem: {tip}"
+        );
+        assert!(
+            !tip.contains("Ihrem"),
+            "de.txt libws.sources.row.distributor.tip should not use formal Ihrem: {tip}"
+        );
+        let caption = german.get("libws.sources.distributors.caption");
+        assert!(
+            caption.starts_with("Dein"),
+            "de.txt libws.sources.distributors.caption should use informal Dein: {caption}"
+        );
+        assert!(
+            !caption.contains("Ihr eigener"),
+            "de.txt libws.sources.distributors.caption should not use formal Ihr: {caption}"
+        );
+    }
+
+    #[test]
     fn loading_german_swaps_menu_labels_and_keeps_placeholders() {
         let english = Catalog::english();
         let german = Catalog::english().with_language("de", GERMAN_DE);
