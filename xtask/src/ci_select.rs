@@ -801,8 +801,8 @@ mod tests {
             p.packages,
             names(&["pcbcraft-io", "pcbcraft-text", "xtask"])
         );
-        assert_eq!((p.stories, p.wasm, p.guide), (Stories::None, false, false));
         assert!(!p.runs_shots_harness());
+        assert_eq!((p.stories, p.wasm, p.guide), (Stories::None, false, false));
     }
 
     #[test]
