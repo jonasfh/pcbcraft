@@ -138,13 +138,27 @@ fn item_path(item: &str) -> String {
     token.split('#').next().unwrap_or("").to_string()
 }
 
+/// True when `ext` is a normal repo file suffix, not an engine command segment like `add`.
+fn repo_file_extension(ext: &str) -> bool {
+    matches!(
+        ext,
+        "rs" | "md" | "toml" | "json" | "yaml" | "yml" | "lock" | "svg" | "html"
+    )
+}
+
 /// True when `token` is an engine command id (`track.add`), not a repo path.
 fn command_name_token(token: &str) -> bool {
     let t = token.trim().trim_matches('`');
-    t.contains('.')
-        && !t.contains('/')
-        && t.chars()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '.')
+    if !t.contains('.') || t.contains('/') {
+        return false;
+    }
+    if let Some(ext) = Path::new(t).extension().and_then(|e| e.to_str()) {
+        if repo_file_extension(ext) {
+            return false;
+        }
+    }
+    t.chars()
+        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '.')
 }
 
 /// True when `token` is a bare filename in a parenthetical list, not a command id.
