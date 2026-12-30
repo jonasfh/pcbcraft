@@ -576,13 +576,32 @@ fn chip_key(tokens: &[&str]) -> Option<String> {
         .map(|t| format!("chip-{t}"))
 }
 
+/// DIP-family spellings that key as `dip-<pins>`.
+const DIP_FAMILY_ALIASES: [&str; 3] = ["pdip", "cdip", "spdip"];
+
+fn listing_pin_family(name: &str) -> Option<&'static str> {
+    if DIP_FAMILY_ALIASES.contains(&name) {
+        return Some("dip");
+    }
+    PIN_FAMILIES
+        .iter()
+        .copied()
+        .find(|family| *family == name)
+        .or_else(|| {
+            VARIANT_FAMILIES
+                .iter()
+                .copied()
+                .find(|family| *family == name)
+        })
+}
+
 fn family_key(tokens: &[&str]) -> Option<String> {
-    let (at, family) = tokens.iter().enumerate().find_map(|(i, t)| {
+    let (at, family, prefix) = tokens.iter().enumerate().find_map(|(i, t)| {
         let name = t.trim_end_matches(|c: char| c.is_ascii_digit());
-        let known = PIN_FAMILIES.contains(&name) || VARIANT_FAMILIES.contains(&name);
-        known.then_some((i, name))
+        let family = listing_pin_family(name)?;
+        Some((i, family, name))
     })?;
-    let glued = tokens[at].strip_prefix(family).unwrap_or("");
+    let glued = tokens[at].strip_prefix(prefix).unwrap_or("");
     let mut numbers: Vec<&str> = Vec::new();
     if !glued.is_empty() {
         numbers.push(glued);
@@ -1549,6 +1568,8 @@ mod tests {
             ("8-SOIC (3.90mm Width)", "soic-8-w3.9"),
             ("16-SOIC (7.50mm Width)", "soic-16-w7.5"),
             ("SOIC-8-208mil", "soic-8-w5.3"),
+            ("PDIP-8", "dip-8"),
+            ("SPDIP-28", "dip-28"),
             ("Mystery", ""),
         ];
         for (text, key) in keys {
