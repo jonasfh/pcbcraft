@@ -470,9 +470,10 @@ fn saving_a_project_laser_to_the_library_keeps_rivet_rows_on_disk() -> Result<()
         1,
         "save kept the rivet rows"
     );
-    let back = pcbcraft_io::machine_profile_from_toml(&std::fs::read_to_string(
-        folder.join("machines").join("shop-laser.toml"),
-    )?)?;
+    let back = pcbcraft_io::machine_profile_from_toml(
+        &std::fs::read_to_string(folder.join("machines").join("shop-laser.toml"))
+            .map_err(|e| e.to_string())?,
+    )?;
     assert_eq!(back.laser.rivet.len(), 1);
     assert_eq!(back.laser.via_rivet.as_deref(), Some("M0.9x2.5"));
     let _ = std::fs::remove_dir_all(folder);
