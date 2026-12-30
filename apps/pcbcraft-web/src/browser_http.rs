@@ -104,7 +104,7 @@ async fn fetch(request: &HttpRequest) -> Result<HttpResponse, HttpError> {
     }
     impl Drop for AbortTimer {
         fn drop(&mut self) {
-            let _ = self.window.clear_timeout_with_handle(self.timer);
+            self.window.clear_timeout_with_handle(self.timer);
         }
     }
     let _timer = AbortTimer {
