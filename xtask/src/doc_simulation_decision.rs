@@ -215,7 +215,7 @@ mod tests {
     #[test]
     fn missing_full_support_levels_fails() -> Result<(), String> {
         let body = sample_section_ten_pins().replace("Levels 1 to 3", "");
-        let text = sample_adr_with_section_ten(body);
+        let text = sample_adr_with_section_ten(&body);
         let errs = check_text(&text);
         if errs.iter().any(|e| e.contains("choice 3")) {
             Ok(())
@@ -239,7 +239,7 @@ mod tests {
     #[test]
     fn missing_vendor_path_fails() -> Result<(), String> {
         let body = sample_section_ten_pins().replace("pinned copy under `vendor/dune-core`", "");
-        let text = sample_adr_with_section_ten(body);
+        let text = sample_adr_with_section_ten(&body);
         let errs = check_text(&text);
         if errs.iter().any(|e| e.contains("choice 6")) {
             Ok(())
