@@ -20,7 +20,43 @@ tool failures as `isError` responses. Messages are capped at 1 MiB. Until a
 successful `initialize`, the stdio server answers every request except `initialize` and
 `ping` with error -32002; notifications get no reply.
 
-Example client configuration after `cargo build -p pcbcraft-cli`:
+### Set up the assistants on this computer
+
+```sh
+pcbcraft-cli mcp setup             # every assistant found
+pcbcraft-cli mcp setup --dry-run   # say what would change, write nothing
+pcbcraft-cli mcp setup --client opencode
+pcbcraft-cli mcp setup --remove
+```
+
+This adds one entry named `pcbcraft`, with the path of this `pcbcraft-cli`, to each assistant whose
+settings folder exists:
+
+| `--client` | File |
+| --- | --- |
+| `opencode` | `~/.config/opencode/opencode.json`, or `opencode.jsonc` when only that exists |
+| `claude-desktop` | `claude_desktop_config.json` in the app's settings folder |
+| `claude-code` | `~/.claude.json` |
+| `cursor` | `~/.cursor/mcp.json` |
+| `codex` | `~/.codex/config.toml`, or in `CODEX_HOME` |
+| `gemini` | `~/.gemini/settings.json` |
+| `copilot` | `~/.copilot/mcp-config.json` |
+| `windsurf` | `~/.codeium/windsurf/mcp_config.json` |
+| `zed` | `~/.config/zed/settings.json` |
+| `vscode` | `mcp.json` in the user settings folder |
+| `muse` | `~/.config/muse/settings.json` |
+| `atomcode` | `~/.atomcode/mcp.json`, or in `ATOMCODE_HOME` |
+
+- Comments, other servers and other settings stay as they are. The version before the change is
+  kept beside the file as `NAME.bak`.
+- An entry that points at another copy of `pcbcraft-cli` is updated. An entry with other arguments
+  or another program is yours and is left alone, also by `--remove`.
+- A file that does not parse is reported and left alone, and an entry to paste is printed.
+- From the AppImage the entry names `~/.local/bin/pcbcraft-cli`, a small launcher the AppImage
+  writes when it starts. From the Flatpak it runs `flatpak run --command=pcbcraft-cli`. The Flatpak
+  cannot see the assistants' own folders, so there setup prints the entry to paste.
+
+Restart an assistant that is running for it to see the entry. To write the entry by hand:
 
 ```json
 {

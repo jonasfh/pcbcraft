@@ -16,6 +16,8 @@ finish-args:
   - --socket=wayland
   - --socket=fallback-x11
   - --share=ipc
+  # The app and its pcbcraft-cli are two sandboxes; an agent reaches the window over loopback.
+  - --share=network
   - --device=dri
   - --filesystem=xdg-documents
 modules:

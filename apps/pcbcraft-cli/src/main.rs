@@ -7,6 +7,7 @@
 //! # Dependencies
 //! - crates/engine/src/lib.rs
 //! - crates/mcp/src/lib.rs
+//! - apps/pcbcraft-cli/src/agent_setup.rs
 //! - apps/pcbcraft-cli/src/providers.rs
 
 use pcbcraft_engine::{Command, Session};
@@ -18,6 +19,8 @@ use std::path::{Path, PathBuf};
 /// scaffolding uses it already; the other methods wait for their call sites.
 #[allow(dead_code)]
 mod providers;
+
+mod agent_setup;
 
 /// The word after the flag `key`, if the flag is present.
 fn option<'a>(args: &'a [String], key: &str) -> Option<&'a str> {
@@ -142,6 +145,9 @@ fn run() -> Result<(), String> {
                 pcbcraft_io::save(&current.project, Path::new(path))?;
             }
             println!("{result}");
+        }
+        "mcp" if args.get(1).is_some_and(|word| word == "setup") => {
+            agent_setup::run(args.get(2..).unwrap_or_default())?;
         }
         "mcp" => {
             let config = session.config.clone();
@@ -314,7 +320,7 @@ new: pcbcraft-cli new --out design.pcbcraft [--name TITLE]\n\
 init: pcbcraft-cli init DIRECTORY [--name TITLE] [--force]\n\
 Diff: pcbcraft-cli diff FILE_A FILE_B [--format text|json] (exit 1 when designs differ)\n\
 Tool: pcbcraft-cli tool NAME --args JSON [--save FILE]\n\
-MCP: pcbcraft-cli mcp [--headless | --connect 127.0.0.1:7991 [--token T]] | --http 127.0.0.1:PORT [--token-file FILE] [--allow-remote [--allow-origin ORIGIN]...]]\n\
+MCP: pcbcraft-cli mcp setup [--client NAME] [--dry-run] [--remove] | mcp [--headless | --connect 127.0.0.1:7991 [--token T]] | --http 127.0.0.1:PORT [--token-file FILE] [--allow-remote [--allow-origin ORIGIN]...]]\n\
 Desktop: pcbcraft --sample --control 127.0.0.1:7991\n\
 See README.md and docs/mcp.md for schemas and examples."
         ),
