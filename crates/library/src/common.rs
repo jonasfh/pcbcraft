@@ -597,7 +597,7 @@ impl CadSource for CommonSymbolsSource {
         if path != entry.upstream_path {
             return Err(SourceError::Invalid("embedded path mismatch".into()));
         }
-        let resolved = cad_ref.clone().with_revision(&entry.sha256)?;
+        let resolved = cad_ref.clone().with_revision(entry.sha256)?;
         Ok(CadFile {
             cad_ref: resolved,
             bytes: entry.text.as_bytes().to_vec(),
