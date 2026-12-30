@@ -451,6 +451,12 @@ fn control_center_in_library_dock(
         .ok_or_else(|| format!("{id} is not on screen in the library dock, or is switched off"))
 }
 
+/// True when the control the gate calls `id` is on screen in the library left aside.
+fn on_screen_in_library_dock(ctx: &egui::Context, app: &mut App, id: &str) -> bool {
+    let _tall = TallScope::enter();
+    control_center_in_library_dock(ctx, app, id).is_ok()
+}
+
 /// Scroll the library dock until `button_id` can be tapped.
 ///
 /// Painted card titles can appear in the accessibility walk before the row
@@ -477,7 +483,7 @@ fn scroll_left_dock_until_on_screen(
     let x = left_aside() / 2.0;
     let lanes = [(x, 500.0), (x, 300.0), (x, 700.0), (x, 880.0)];
     for step in 0..300 {
-        if on_screen(ctx, app, button_id) {
+        if on_screen_in_library_dock(ctx, app, button_id) {
             return Ok(true);
         }
         let (lane_x, lane_y) = lanes[step % lanes.len()];
@@ -495,7 +501,7 @@ fn scroll_left_dock_until_on_screen(
             egui::Modifiers::NONE,
         );
     }
-    Ok(on_screen(ctx, app, button_id))
+    Ok(on_screen_in_library_dock(ctx, app, button_id))
 }
 
 /// Scroll one panel until `needle` matches a visible label exactly.
