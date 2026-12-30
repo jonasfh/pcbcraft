@@ -241,15 +241,40 @@ mod tests {
     #[test]
     fn a_partial_stop_reason_row_fails() -> Result<(), String> {
         let bad = "| OpenAI chat | Streaming | spec | Yes | `chat_requests_ask_for_streaming_on_both_protocols` |\n\
-                     | Anthropic Messages | `stop_reason` | spec | Yes | Partial |\n\
+                     | Anthropic Messages | `stop_reason` | spec | Yes | Partial `an_anthropic_reply_with_max_tokens_shows_a_note` |\n\
                      Audit tracking issue: #378.\n\
                      6. `parallel_tool_calls` on llama.cpp is skipped, not filed.\n\
                      | Ollama | Context | spec | Yes | #213 |\n";
         let errs = check_assistant_backends(bad);
-        if errs.iter().any(|e| e.contains("Anthropic stop_reason")) {
+        if errs
+            .iter()
+            .any(|e| e.contains("Anthropic stop_reason row must not contain"))
+        {
             Ok(())
         } else {
-            Err(format!("expected stop_reason row error, got {errs:?}"))
+            Err(format!(
+                "expected Partial stop_reason row error, got {errs:?}"
+            ))
+        }
+    }
+
+    #[test]
+    fn a_stop_reason_row_without_the_required_test_name_fails() -> Result<(), String> {
+        let bad = "| OpenAI chat | Streaming | spec | Yes | `chat_requests_ask_for_streaming_on_both_protocols` |\n\
+                     | Anthropic Messages | `stop_reason` | spec | Yes | none |\n\
+                     Audit tracking issue: #378.\n\
+                     6. `parallel_tool_calls` on llama.cpp is skipped, not filed.\n\
+                     | Ollama | Context | spec | Yes | #213 |\n";
+        let errs = check_assistant_backends(bad);
+        if errs
+            .iter()
+            .any(|e| e.contains("Anthropic stop_reason test row must contain"))
+        {
+            Ok(())
+        } else {
+            Err(format!(
+                "expected stop_reason test name error, got {errs:?}"
+            ))
         }
     }
 
@@ -258,10 +283,14 @@ mod tests {
         let bad = "| OpenAI chat | Streaming | spec | Yes | `chat_requests_ask_for_streaming_on_both_protocols` |\n\
                      | Anthropic Messages | `stop_reason` | spec | Yes | `an_anthropic_reply_with_max_tokens_shows_a_note` |\n\
                      Audit tracking issue: #378.\n\
+                     6. `parallel_tool_calls` on llama.cpp still needs a filed or skipped line.\n\
                      unrelated decision 6 in another paragraph.\n\
                      | Ollama | Context | spec | Yes | #213 |\n";
         let errs = check_assistant_backends(bad);
-        if errs.iter().any(|e| e.contains("parallel_tool_calls")) {
+        if errs
+            .iter()
+            .any(|e| e.contains("parallel_tool_calls") && e.contains("same line"))
+        {
             Ok(())
         } else {
             Err(format!("expected parallel_tool_calls error, got {errs:?}"))
