@@ -8576,6 +8576,7 @@ impl App {
             self.preferences.dark = system == egui::Theme::Dark;
         }
         a11y::sync_ui_scale(&ctx, &mut self.preferences.ui_scale);
+        self.assistant_stop_key(&ctx);
         self.assistant_frame();
         if self.style(&ctx) {
             // The font set takes effect on the next pass; painting now would
