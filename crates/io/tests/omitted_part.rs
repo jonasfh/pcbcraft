@@ -207,7 +207,8 @@ fn grouped_dnp_second_part_note_is_not_dropped_when_first_has_none() -> Result<(
 #[test]
 fn duplicate_reference_text_still_gets_the_right_left_off_note() -> Result<(), String> {
     const TEMPLATE_SHEET: u64 = 3;
-    const INSTANCE_ID: u64 = 50;
+    const INSTANCE_A: u64 = 50;
+    const INSTANCE_B: u64 = 51;
     const PROTO_ID: u64 = 10;
     let mut project = pcbcraft_doc::Project::default();
     project.sheets.push(Sheet {
@@ -222,19 +223,30 @@ fn duplicate_reference_text_still_gets_the_right_left_off_note() -> Result<(), S
     proto.include_in_bom = false;
     project.components.push(proto);
     project.sheet_instances.push(SheetInstance {
-        id: INSTANCE_ID,
+        id: INSTANCE_A,
         sheet: TEMPLATE_SHEET,
         name: "A".into(),
         reference_offset: 0,
         parent: 0,
         entry: Point::new(50.0, 50.0),
     });
+    project.sheet_instances.push(SheetInstance {
+        id: INSTANCE_B,
+        sheet: TEMPLATE_SHEET,
+        name: "B".into(),
+        reference_offset: 0,
+        parent: 0,
+        entry: Point::new(60.0, 50.0),
+    });
     project.components.push(sample_resistor(1, "R1"));
-    project.components.push(sample_resistor(2, "R2"));
-    let mut instanced = sample_resistor(3, "R2");
-    instanced.instance = Some(INSTANCE_ID);
-    instanced.prototype = Some(PROTO_ID);
-    project.components.push(instanced);
+    let mut instanced_a = sample_resistor(2, "R2");
+    instanced_a.instance = Some(INSTANCE_A);
+    instanced_a.prototype = Some(PROTO_ID);
+    project.components.push(instanced_a);
+    let mut instanced_b = sample_resistor(3, "R2");
+    instanced_b.instance = Some(INSTANCE_B);
+    instanced_b.prototype = Some(PROTO_ID);
+    project.components.push(instanced_b);
     let mut omitted = BTreeMap::new();
     omitted.insert(
         2,
