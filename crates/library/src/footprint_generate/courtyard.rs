@@ -107,6 +107,14 @@ mod tests {
     }
 
     #[test]
+    fn footprint_check_does_not_host_mutating_courtyard_helper() {
+        assert!(
+            !include_str!("../footprint_check.rs").contains("&mut FootprintDefinition"),
+            "mutating courtyard growth must live in footprint_generate, not footprint_check"
+        );
+    }
+
+    #[test]
     fn expand_courtyard_to_fit_clears_too_small_finding() {
         let mut def = def_with_small_courtyard();
         assert!(
