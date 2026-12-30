@@ -95,6 +95,13 @@ pub(crate) struct State {
     tried: bool,
     pub(crate) dialog: Option<settings::Dialog>,
     pub(crate) row_test: Option<(String, settings::SharedTest)>,
+    pub(crate) knowledge_test: settings::SharedTest,
+    /// Normalized URL of the in-flight or finished knowledge Test, until its result is applied once.
+    pub(crate) knowledge_test_url: Option<String>,
+    /// API key sent with the in-flight knowledge Test, saved only if that Test succeeds.
+    pub(crate) knowledge_test_key: Option<String>,
+    /// Typed key for the knowledge endpoint until it is saved in the keychain.
+    pub(crate) knowledge_key: String,
     /// History length right after the last message's changes were merged into one undo step.
     undo_len: Option<usize>,
     /// First step ids of the runs the user opened (a finished run is one line until opened).
@@ -153,6 +160,10 @@ impl Default for State {
             tried: false,
             dialog: None,
             row_test: None,
+            knowledge_test: settings::SharedTest::default(),
+            knowledge_test_url: None,
+            knowledge_test_key: None,
+            knowledge_key: String::new(),
             undo_len: None,
             open_runs: std::collections::HashSet::new(),
             list_all: false,
@@ -437,10 +448,11 @@ impl App {
             None
         };
         let context = self.assistant.start_context(std::path::PathBuf::new());
+        let retrieval = self.assistant_retrieval_client();
         let started: Result<Box<dyn ChatBackend>, String> = if let Some(http) =
             self.assistant.host.http.clone()
         {
-            let config = pcbcraft_assistant::config_for(&connection, key, String::new());
+            let config = pcbcraft_assistant::config_for(&connection, key, String::new(), retrieval);
             ApiBackend::start(config, context, http).map(|b| Box::new(b) as Box<dyn ChatBackend>)
         } else if let (Some(transport), Some(keys)) = (
             self.assistant.host.transport.clone(),
@@ -597,6 +609,22 @@ impl App {
     pub fn with_host(mut self, host: Host) -> Self {
         self.assistant.host = host;
         self
+    }
+
+    /// A retrieval client when settings hold a tested endpoint, else nothing.
+    fn assistant_retrieval_client(&self) -> Option<pcbcraft_assistant::Retrieval> {
+        let cfg = self.preferences.assistant_retrieval.as_ref()?;
+        let key = if cfg.has_key {
+            self.assistant.host.keys.as_ref().and_then(|s| {
+                s.get(pcbcraft_assistant::RETRIEVAL_KEY_ID)
+                    .ok()
+                    .flatten()
+                    .map(|k| k.expose().to_string())
+            })
+        } else {
+            None
+        };
+        pcbcraft_assistant::Retrieval::from_config(cfg, key).ok()
     }
 
     /// Use `backend` for the conversation. It reports `Ready` when it can take a message.
