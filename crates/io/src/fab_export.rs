@@ -287,6 +287,7 @@ fn region_function(kind: u8) -> Option<&'static str> {
 }
 
 struct LayerAttrs<'a> {
+    creation: &'a str,
     comment: &'a str,
     file_function: &'a str,
     polarity: &'a str,
@@ -435,7 +436,7 @@ impl GerberLayer {
             "%MOMM*%"
         };
         let x2 = crate::gerber::x2_header(
-            &crate::gerber_job::now_utc(),
+            attrs.creation,
             attrs.file_function,
             Some(attrs.polarity),
             true,
@@ -810,6 +811,10 @@ fn write_rout(hits: &[DrillHit], scale: f64, origin: Point, inch: bool) -> Resul
 
 /// Gerber drill-map layer with one marker symbol per tool and a legend table.
 pub fn drill_map_plot(p: &Project) -> Result<String, String> {
+    drill_map_plot_at(p, &crate::gerber_job::now_utc())
+}
+
+pub fn drill_map_plot_at(p: &Project, creation: &str) -> Result<String, String> {
     p.validate()?;
     let inch = p.unit == "inch";
     let scale = if inch { 1.0 / 25.4 } else { 1.0 };
@@ -875,6 +880,7 @@ pub fn drill_map_plot(p: &Project) -> Result<String, String> {
         }
     }
     Ok(layer.finish(&LayerAttrs {
+        creation,
         comment: "drill hole map",
         file_function: "Drillmap",
         polarity: "Positive",
@@ -983,6 +989,12 @@ pub fn fab_readme_text(
 
 /// RS-274X fabrication bundle with X2 attributes, split drills, mask and paste.
 pub fn gerber_files(p: &Project) -> Result<BTreeMap<String, String>, String> {
+    gerber_files_at(p, &crate::gerber_job::now_utc())
+}
+
+/// The same bundle as `gerber_files`, with every `%TF.CreationDate` set from
+/// `creation`.
+pub fn gerber_files_at(p: &Project, creation: &str) -> Result<BTreeMap<String, String>, String> {
     p.validate()?;
     let inch = p.unit == "inch";
     let scale = if inch { 1.0 / 25.4 } else { 1.0 };
@@ -1190,6 +1202,7 @@ pub fn gerber_files(p: &Project) -> Result<BTreeMap<String, String>, String> {
     files.insert(
         "pcb-F.Cu.gbr".into(),
         front.finish(&LayerAttrs {
+            creation,
             comment: "front copper layer",
             file_function: "Copper,L1,Top",
             polarity: "Positive",
@@ -1198,6 +1211,7 @@ pub fn gerber_files(p: &Project) -> Result<BTreeMap<String, String>, String> {
     files.insert(
         "pcb-B.Cu.gbr".into(),
         back.finish(&LayerAttrs {
+            creation,
             comment: "back copper layer",
             file_function: "Copper,L2,Bot",
             polarity: "Positive",
@@ -1206,6 +1220,7 @@ pub fn gerber_files(p: &Project) -> Result<BTreeMap<String, String>, String> {
     files.insert(
         "pcb-F.Mask.gbr".into(),
         mask_front.finish(&LayerAttrs {
+            creation,
             comment: "front solder mask",
             file_function: "Soldermask,Top",
             polarity: "Negative",
@@ -1214,6 +1229,7 @@ pub fn gerber_files(p: &Project) -> Result<BTreeMap<String, String>, String> {
     files.insert(
         "pcb-B.Mask.gbr".into(),
         mask_back.finish(&LayerAttrs {
+            creation,
             comment: "back solder mask",
             file_function: "Soldermask,Bot",
             polarity: "Negative",
@@ -1222,6 +1238,7 @@ pub fn gerber_files(p: &Project) -> Result<BTreeMap<String, String>, String> {
     files.insert(
         "pcb-F.Paste.gbr".into(),
         paste_front.finish(&LayerAttrs {
+            creation,
             comment: "front solder paste",
             file_function: "Paste,Top",
             polarity: "Positive",
@@ -1230,6 +1247,7 @@ pub fn gerber_files(p: &Project) -> Result<BTreeMap<String, String>, String> {
     files.insert(
         "pcb-B.Paste.gbr".into(),
         paste_back.finish(&LayerAttrs {
+            creation,
             comment: "back solder paste",
             file_function: "Paste,Bot",
             polarity: "Positive",
@@ -1238,6 +1256,7 @@ pub fn gerber_files(p: &Project) -> Result<BTreeMap<String, String>, String> {
     files.insert(
         "pcb-Edge.gbr".into(),
         outline.finish(&LayerAttrs {
+            creation,
             comment: "board outline",
             file_function: profile_fn,
             polarity: "Positive",
@@ -1246,7 +1265,7 @@ pub fn gerber_files(p: &Project) -> Result<BTreeMap<String, String>, String> {
     for (name, text) in crate::assembly_profiles::gerber_component_layers(p, None)? {
         files.insert(name, text);
     }
-    files.insert("pcb-DrillMap.gbr".into(), drill_map_plot(p)?);
+    files.insert("pcb-DrillMap.gbr".into(), drill_map_plot_at(p, creation)?);
     files.extend(crate::backdrill::backdrill_files(
         p, scale, origin, inch, tolerance,
     )?);
