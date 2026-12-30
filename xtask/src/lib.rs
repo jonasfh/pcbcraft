@@ -398,13 +398,9 @@ fn test(without_stories: bool) -> Result<(), String> {
         if plan.full {
             doc.push("--workspace");
         } else {
+            let metadata = workspace_metadata()?;
             for package in &plan.packages {
-                if root()?
-                    .join("crates")
-                    .join(package.trim_start_matches("pcbcraft-"))
-                    .join("src/lib.rs")
-                    .is_file()
-                {
+                if package_has_lib_target(&metadata, package) {
                     doc.extend(["-p", package]);
                 }
             }
@@ -923,6 +919,35 @@ fn deny() -> Result<(), String> {
         return Err("cargo-deny is not installed: cargo install --locked cargo-deny".into());
     }
     cargo(&["deny", "--workspace", "--all-features", "check"])
+}
+
+/// True when the named workspace package has a library target (doctests apply).
+fn package_has_lib_target(metadata: &serde_json::Value, package: &str) -> bool {
+    let Some(packages) = metadata
+        .get("packages")
+        .and_then(serde_json::Value::as_array)
+    else {
+        return false;
+    };
+    let Some(entry) = packages
+        .iter()
+        .find(|p| p.get("name").and_then(serde_json::Value::as_str) == Some(package))
+    else {
+        return false;
+    };
+    entry
+        .get("targets")
+        .and_then(serde_json::Value::as_array)
+        .into_iter()
+        .flatten()
+        .any(|target| {
+            target
+                .get("kind")
+                .and_then(serde_json::Value::as_array)
+                .into_iter()
+                .flatten()
+                .any(|kind| kind.as_str() == Some("lib"))
+        })
 }
 
 /// Reads `cargo metadata` for the workspace without dependencies.
@@ -1573,6 +1598,27 @@ fn collect_rs(base: &Path, dir: &Path, out: &mut Vec<(String, String)>) -> Resul
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod doctest_package_tests {
+    use super::package_has_lib_target;
+
+    const METADATA: &str = r#"{"packages":[
+        {"name":"pcbcraft-web","targets":[{"kind":["lib"]},{"kind":["bin"]}]},
+        {"name":"pcbcraft-cli","targets":[{"kind":["bin"]}]},
+        {"name":"pcbcraft-engine","targets":[{"kind":["lib"]}]}
+    ]}"#;
+
+    #[test]
+    fn partial_plans_include_apps_with_a_library_target() -> Result<(), String> {
+        let metadata: serde_json::Value =
+            serde_json::from_str(METADATA).map_err(|e| e.to_string())?;
+        assert!(package_has_lib_target(&metadata, "pcbcraft-web"));
+        assert!(!package_has_lib_target(&metadata, "pcbcraft-cli"));
+        assert!(package_has_lib_target(&metadata, "pcbcraft-engine"));
+        Ok(())
+    }
 }
 
 #[cfg(test)]
