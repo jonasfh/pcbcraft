@@ -164,15 +164,36 @@ fn three_d_tab_shows_correct_tools() -> Result<(), String> {
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     let names = toolbar_control_names(&ctx, &mut app)?;
     for want in [
-        t!("workspace.turn.tip"),
-        t!("board.board3d.top_view.tip"),
-        t!("workspace.front.tip"),
-        t!("workspace.side.tip"),
-        t!("board.board3d.reset_view.tip"),
+        t!("board.board3d.show_parts"),
+        t!("board.board3d.show_silk"),
+        t!("board.board3d.show_mask"),
+        t!("board.board3d.part_marking"),
+        t!("board.board3d.show_copper"),
     ] {
         assert!(
-            names.contains(&want),
-            "the 3D tool bar has a button named {want}: {names:?}"
+            names.iter().any(|n| n == want),
+            "the 3D tool bar lists {want}: {names:?}"
+        );
+    }
+    let ids: Vec<String> = super::audit::controls(&ctx, &app)
+        .into_iter()
+        .filter_map(|c| c.id)
+        .collect();
+    for want in ["icon:board3d-turn", "icon:board3d-fit"] {
+        assert!(
+            ids.iter().any(|id| id == want),
+            "the 3D viewport offers {want}: {ids:?}"
+        );
+    }
+    for want in [
+        t!("board.board3d.view_isometric"),
+        t!("workspace.side_top"),
+        t!("workspace.front"),
+    ] {
+        let id = format!("button:{}", want);
+        assert!(
+            ids.iter().any(|n| n == &id),
+            "the 3D view presets include {want}: {ids:?}"
         );
     }
     Ok(())

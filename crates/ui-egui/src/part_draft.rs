@@ -17,6 +17,7 @@ mod circuit_tab;
 
 use super::*;
 use crate::a11y::Named;
+use crate::canvas::text_style::{TextRole, role_font};
 use crate::targets::TapButton;
 use crate::ui_kit::button::{Size, secondary_button};
 use crate::ui_kit::checkbox::checkbox;
@@ -998,12 +999,11 @@ impl Open {
                             } else {
                                 (egui::Align2::RIGHT_CENTER, -3.0)
                             };
-                            let size = (camera.zoom * 1.6).clamp(5.0, 12.0);
                             painter.text(
                                 inner + egui::vec2(gap, 0.0),
                                 align,
                                 &pin.name,
-                                egui::FontId::proportional(size),
+                                role_font(TextRole::PinName, camera.zoom),
                                 muted,
                             );
                         }
@@ -1017,8 +1017,16 @@ impl Open {
                 let texture =
                     ui.ctx()
                         .load_texture("part-draft-footprint", image, TextureOptions::LINEAR);
-                let response = ui
-                    .add(egui::Image::new(&texture).fit_to_exact_size(egui::vec2(size.y, size.y)));
+                let side = size.y.min(ui.available_width());
+                let (rect, response) =
+                    ui.allocate_exact_size(egui::vec2(side, side), Sense::hover());
+                let at = Rect::from_center_size(rect.center(), egui::Vec2::splat(side));
+                ui.painter_at(rect).image(
+                    texture.id(),
+                    at,
+                    Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+                    Color32::WHITE,
+                );
                 a11y::name_control(&response, &t!("part_draft.footprint_picture"), None);
                 let how = if derive::uses_maker_land(&self.draft) {
                     t!("part_draft.land_from_maker")
