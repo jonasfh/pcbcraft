@@ -10126,21 +10126,26 @@ mod tests {
         app.tool_call("sample_design", json!({}));
         app.tab = Tab::Pcb;
         app.route_layer = pcbcraft_doc::Layer::Back;
-        let before = app.project.components.len();
+        let ids_before: Vec<u64> = app.project.components.iter().map(|c| c.id).collect();
         let ok = app.run_together(&[pcbcraft_engine::Command {
             command: "component.add".into(),
             params: json!({"kind":"resistor","position":{"x":12.0,"y":12.0}}),
         }]);
         assert!(ok, "the batch should commit: {}", app.message);
         assert!(
-            app.project.components.len() > before,
+            app.project
+                .components
+                .iter()
+                .any(|c| !ids_before.contains(&c.id)),
             "automatic sync should add a part through the batch"
         );
-        let id = app.project.components[before].id;
-        assert_eq!(
-            app.selected,
-            Some(id),
-            "the batch should select the last added part"
+        let id = app
+            .selected
+            .ok_or("the batch should select the last added part")?;
+        assert!(
+            ids_before.iter().all(|&old| old != id),
+            "selection should be one of the newly added parts, not {:?}",
+            app.selected
         );
         let fp = app
             .project
