@@ -5172,7 +5172,7 @@ mod tests {
     }
 
     #[test]
-    fn a_repeated_letter_cycles_without_lengthening_the_prefix() {
+    fn a_repeated_letter_cycles_without_lengthening_the_prefix() -> Result<(), String> {
         let rows = vec![
             Row {
                 key: "a".into(),
@@ -5225,7 +5225,8 @@ mod tests {
         let now = 1.0;
         push_typeahead(&mut view, now, "n");
         assert_eq!(view.typeahead, "n");
-        let first = typeahead_row(&rows, 0, &view.typeahead).unwrap();
+        let first = typeahead_row(&rows, 0, &view.typeahead)
+            .ok_or("typeahead must match a row after the first n")?;
         view.cursor = Some(rows[first].key.clone());
         push_typeahead(&mut view, now + 0.1, "n");
         assert_eq!(view.typeahead, "n", "typing n twice must not search for nn");
@@ -5234,6 +5235,7 @@ mod tests {
             Some(1),
             "the second n must move to the next n row"
         );
+        Ok(())
     }
 
     #[test]
