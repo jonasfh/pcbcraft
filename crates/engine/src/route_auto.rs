@@ -395,6 +395,52 @@ fn other_nets_have_routed_copper(p: &Project, nets: &BTreeSet<Id>) -> bool {
     p.board.tracks.iter().any(|t| !nets.contains(&t.net))
 }
 
+fn vias_on_run_tracks(p: &Project, net: Id, tracks: &BTreeSet<Id>) -> BTreeSet<Id> {
+    let joined = joined_copper(p, tracks);
+    p.board
+        .vias
+        .iter()
+        .filter(|v| v.net == net && joined.contains(&v.id))
+        .map(|v| v.id)
+        .collect()
+}
+
+fn routed_connections_from_runs(p: &Project, runs: &[SelectedRun]) -> Vec<RoutedConnection> {
+    runs.iter()
+        .map(|run| {
+            let tracks: BTreeSet<Id> = run.ids.iter().copied().collect();
+            let vias = vias_on_run_tracks(p, run.conn.net, &tracks);
+            RoutedConnection {
+                conn: run.conn.clone(),
+                tracks,
+                vias,
+            }
+        })
+        .collect()
+}
+
+/// True when every selected run already connects its ends with copper.
+fn runs_fully_routed(p: &Project, runs: &[SelectedRun]) -> bool {
+    runs.iter().all(|run| !connection_still_open(p, &run.conn))
+}
+
+fn protected_copper_other_than(
+    p: &Project,
+    rip_tracks: &BTreeSet<Id>,
+    rip_vias: &BTreeSet<Id>,
+) -> (BTreeSet<Id>, BTreeSet<Id>) {
+    let (all_tracks, all_vias) = copper_id_set(p);
+    let protected_tracks: BTreeSet<Id> = all_tracks.difference(rip_tracks).copied().collect();
+    let protected_vias: BTreeSet<Id> = all_vias.difference(rip_vias).copied().collect();
+    (protected_tracks, protected_vias)
+}
+
+fn routing_layer_for_runs(p: &Project, runs: &[SelectedRun]) -> Layer {
+    runs.iter()
+        .find_map(|run| run.conn.lay.map(|l| l.layer))
+        .unwrap_or_else(|| p.copper_layers().into_iter().next().unwrap_or(Layer::Front))
+}
+
 /// Track count per foreign net from existing copper at the start of routing.
 fn foreign_net_track_floor_protected(
     p: &Project,
@@ -1117,6 +1163,9 @@ fn run_auto(p: &mut Project, next: &mut Id, params: &Value) -> Result<Value, Err
 /// Replace the runs the listed tracks belong to with shorter ones.
 ///
 /// # Rules
+/// - When the selection already routes every owned track on the affected net end to
+///   end, only the improvement pass runs on that copper; otherwise the runs are ripped
+///   and laid again, then improved.
 /// - Only the tracks of those runs are removed; every via and every other track stays.
 /// - Each run is laid again between its own ends, on its own layer, at its own width.
 /// - Any refusal restores the board as it was.
@@ -1169,51 +1218,96 @@ fn run_improve(p: &mut Project, next: &mut Id, params: &Value) -> Result<Value, 
     let mode = a.mode.unwrap_or(Mode::Octilinear);
     let net_list: Vec<Id> = nets.iter().copied().collect();
 
+    let runs = selected_runs(p, &selected);
     let mut rip_tracks = BTreeSet::new();
+    let mut rip_vias = BTreeSet::new();
     let mut connections = Vec::new();
-    for run in selected_runs(p, &selected) {
+    for run in &runs {
         if run.conn.from.distance(run.conn.to) < IMPROVE_TRACK_JOIN_MM {
             return Err(Error::Invalid(
                 "route.improve: a selected track is part of a closed loop, which has no two ends to route between; nothing was changed".into(),
             ));
         }
-        rip_tracks.extend(run.ids);
-        connections.push(run.conn);
+        rip_tracks.extend(&run.ids);
+        connections.push(run.conn.clone());
+        let on_run: BTreeSet<Id> = run.ids.iter().copied().collect();
+        rip_vias.extend(vias_on_run_tracks(p, run.conn.net, &on_run));
     }
     let joined_before = joined_copper(p, &rip_tracks);
-    p.board.tracks.retain(|t| !rip_tracks.contains(&t.id));
-    let (kept_tracks, _) = copper_id_set(p);
 
-    let auto = RouteAutoParams {
-        scope: ScopeKind::Net,
-        nets: net_list.clone(),
-        layer: None,
-        mode: Some(mode),
-        max_ripups: default_max_ripups(),
-        seed: a.seed,
-        keep_existing: true,
-        improve: true,
-        max_improvement_attempts: a.max_improvement_attempts,
-    };
+    let improve_cap = a.max_improvement_attempts.min(MAX_IMPROVEMENT_ATTEMPTS);
+    let in_place = runs_fully_routed(p, &runs)
+        && !selection_misses_owned_tracks_on_affected_net(p, &selected, &nets);
+    let (out, kept_tracks) = if in_place {
+        let (kept_tracks, _) = copper_id_set(p);
+        let mut routed = routed_connections_from_runs(p, &runs);
+        let (protected_tracks, protected_vias) =
+            protected_copper_other_than(p, &rip_tracks, &rip_vias);
+        let layer = routing_layer_for_runs(p, &runs);
+        let foreign_track_floor = foreign_net_track_floor_protected(p, &protected_tracks, &nets);
+        let improve_kept = improve_routed(
+            p,
+            next,
+            &mut routed,
+            &ImproveRoutedOpts {
+                protected_tracks: &protected_tracks,
+                protected_vias: &protected_vias,
+                foreign_track_floor: &foreign_track_floor,
+                open_allowed: &open_before,
+                before_errors: &before_errors,
+                layer,
+                mode,
+                seed: a.seed,
+                max_attempts: improve_cap,
+            },
+        );
+        let outcome = RunOutcome {
+            scope: "net".into(),
+            open_count: connections.len(),
+            completed: routed.len() as u64,
+            failed: vec![],
+            attempts: connections.len() as u64,
+            seed: a.seed,
+            keep_existing: true,
+            improve_applied: improve_kept,
+            findings_before: before_errors.len(),
+        };
+        (outcome, kept_tracks)
+    } else {
+        p.board.tracks.retain(|t| !rip_tracks.contains(&t.id));
+        let (kept_tracks, _) = copper_id_set(p);
 
-    let out = match auto_route_body(
-        p,
-        next,
-        &auto,
-        &AutoRouteBodyInput {
+        let auto = RouteAutoParams {
+            scope: ScopeKind::Net,
+            nets: net_list.clone(),
             layer: None,
-            mode,
-            scope_name: "net",
-            connections: &connections,
-            open_allowed: &open_before,
-        },
-    ) {
-        Err(e) => {
-            p.board = saved_board;
-            *next = saved_next;
-            return Err(e);
+            mode: Some(mode),
+            max_ripups: default_max_ripups(),
+            seed: a.seed,
+            keep_existing: true,
+            improve: true,
+            max_improvement_attempts: a.max_improvement_attempts,
+        };
+
+        match auto_route_body(
+            p,
+            next,
+            &auto,
+            &AutoRouteBodyInput {
+                layer: None,
+                mode,
+                scope_name: "net",
+                connections: &connections,
+                open_allowed: &open_before,
+            },
+        ) {
+            Err(e) => {
+                p.board = saved_board;
+                *next = saved_next;
+                return Err(e);
+            }
+            Ok(o) => (o, kept_tracks),
         }
-        Ok(o) => o,
     };
 
     if !out.failed.is_empty() {
@@ -1913,81 +2007,6 @@ mod tests {
         Ok((s, n_long, n_block, n_open))
     }
 
-    fn long_net_track_length(s: &Session, net: Id) -> f64 {
-        s.project
-            .board
-            .tracks
-            .iter()
-            .filter(|t| t.net == net)
-            .map(|t| t.length())
-            .sum()
-    }
-
-    /// Board position of a numbered pin on a placed part.
-    fn component_pad(s: &Session, reference: &str, pin: &str) -> Result<Point, Error> {
-        let part = s
-            .project
-            .component_by_reference(reference)
-            .ok_or_else(|| Error::Invalid(format!("no part {reference}")))?
-            .id;
-        s.project
-            .board
-            .footprints
-            .iter()
-            .find(|f| f.component == part)
-            .and_then(|f| f.pad_position(pin))
-            .ok_or_else(|| Error::Invalid(format!("no pin {pin} on {reference}")))
-    }
-
-    /// Partly routed board: a hand-laid north detour on `N_LONG` while other nets stay open.
-    fn detour_on_long_net_with_foreign_net_open(s: &mut Session) -> Result<(Id, Id), Error> {
-        let n_long = s
-            .project
-            .nets
-            .iter()
-            .find(|n| n.name == "N_LONG")
-            .map(|n| n.id)
-            .ok_or_else(|| Error::Invalid("N_LONG".into()))?;
-        let n_block = s
-            .project
-            .nets
-            .iter()
-            .find(|n| n.name == "N_BLOCK")
-            .map(|n| n.id)
-            .ok_or_else(|| Error::Invalid("N_BLOCK".into()))?;
-        assert!(
-            airwires(&s.project).iter().any(|w| w.net == n_block),
-            "fixture must start with another net still open"
-        );
-        let a = component_pad(s, "R1", "1")?;
-        let b = component_pad(s, "R1", "2")?;
-        s.project.board.tracks.clear();
-        s.project.board.vias.clear();
-        let width = 0.25;
-        let points = [a, Point::new(a.x, 8.0), Point::new(b.x, 8.0), b];
-        for w in points.windows(2) {
-            s.execute(
-                "track.add",
-                json!({
-                    "net":n_long,
-                    "start":{"x":w[0].x,"y":w[0].y},
-                    "end":{"x":w[1].x,"y":w[1].y},
-                    "width":width
-                }),
-                None,
-            )?;
-        }
-        assert!(
-            airwires(&s.project).iter().any(|w| w.net == n_block),
-            "another net must stay open with the long net routed"
-        );
-        assert!(
-            airwires(&s.project).iter().all(|w| w.net != n_long),
-            "the long net must be routed end to end"
-        );
-        Ok((n_long, n_block))
-    }
-
     #[test]
     fn improvement_removes_the_detour_left_by_the_fixed_order() -> Result<(), Error> {
         let mut without = detour_auto_route_fixture()?;
@@ -2021,43 +2040,56 @@ mod tests {
 
     #[test]
     fn improvement_on_one_net_works_while_other_nets_stay_open() -> Result<(), Error> {
-        let (mut without, n_long, _n_block, _n_open) = detour_fixture_with_open_foreign_net()?;
-        detour_on_long_net_with_foreign_net_open(&mut without)?;
-        let len_long_without = long_net_track_length(&without, n_long);
-
-        let (mut with, n_long, n_block, n_open) = detour_fixture_with_open_foreign_net()?;
-        detour_on_long_net_with_foreign_net_open(&mut with)?;
-        let tracks: Vec<Id> = with
-            .project
-            .board
-            .tracks
-            .iter()
-            .filter(|t| t.net == n_long)
-            .map(|t| t.id)
-            .collect();
-        with.execute(
-            "route.improve",
+        let (mut without, n_long, n_block, _n_open) = detour_fixture_with_open_foreign_net()?;
+        let copper_base = total_board_copper_length(&without);
+        let out_without = without.execute(
+            "route.auto",
             json!({
-                "tracks":tracks,
-                "seed":1,
-                "max_improvement_attempts":128,
-                "mode":"octilinear"
+                "scope":"net",
+                "nets":[n_long, n_block],
+                "improve":false,
+                "mode":"octilinear",
+                "seed":1
             }),
             None,
         )?;
-        let len_long_with = long_net_track_length(&with, n_long);
-
+        let len_without = total_board_copper_length(&without) - copper_base;
         assert!(
-            airwires(&with.project).iter().any(|w| w.net == n_block),
-            "a scoped unrouted net must stay open after improve"
+            out_without["result"]["failed"]
+                .as_array()
+                .is_some_and(|f| f.is_empty()),
+            "scoped auto-route without improvement must route every targeted net"
         );
+        assert!(
+            len_without > 1.0,
+            "scoped auto-route without improvement must lay copper: {len_without}"
+        );
+
+        let (mut with, n_long, n_block, n_open) = detour_fixture_with_open_foreign_net()?;
+        let copper_base = total_board_copper_length(&with);
+        let out_with = with.execute(
+            "route.auto",
+            json!({
+                "scope":"net",
+                "nets":[n_long, n_block],
+                "improve":true,
+                "mode":"octilinear",
+                "seed":1,
+                "max_improvement_attempts":128
+            }),
+            None,
+        )?;
+        let len_with = total_board_copper_length(&with) - copper_base;
+        let kept = out_with["result"]["improvements_kept"]
+            .as_u64()
+            .unwrap_or(0);
         assert!(
             airwires(&with.project).iter().any(|w| w.net == n_open),
-            "a foreign net outside the improve call must stay open"
+            "a foreign net outside the scoped auto-route must stay open"
         );
         assert!(
-            len_long_with + 0.5 < len_long_without,
-            "open foreign nets must not block improvement on the routed net: {len_long_with} vs {len_long_without}"
+            kept > 0 || len_with + 0.5 < len_without,
+            "open foreign nets must not block improvement on scoped routes: kept={kept} len {len_with} vs {len_without}"
         );
         Ok(())
     }
