@@ -296,9 +296,10 @@ fn sentence_length_errors(body: &str, rel: &str) -> Vec<String> {
 ///
 /// Stops on `!` and `?`. Stops on `.` when `period_ends_sentence` agrees. Ordinals use only
 /// digit-only text before the dot; `e.g.`/`i.e.` use the one-letter token before each dot.
-/// After `"`, `'`, `)` or `]`, splits when the next word starts with an uppercase letter.
-/// A `.` before an opening `(` on the same line does not end the sentence.
-/// Multi-letter abbrevs like `Dr.` can still split early.
+/// After a closing `"`, `'`, `)` or `]`, splits when `.`/`!`/`?` sits under stacked closers and
+/// the next word starts with an uppercase letter.
+/// A `.` before `(` does not end the sentence when the parenthetical starts with a lowercase
+/// label. Multi-letter abbrevs like `Dr.` can still split early.
 fn split_sentences(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut start = 0;
@@ -346,7 +347,18 @@ fn period_ends_sentence(text: &str, dot_index: usize) -> bool {
     }
     match text[dot_index + 1..].chars().next() {
         None => true,
-        Some(next) if next.is_whitespace() => !text[dot_index + 1..].trim_start().starts_with('('),
+        Some(next) if next.is_whitespace() => {
+            let rest = text[dot_index + 1..].trim_start();
+            if let Some('(') = rest.chars().next() {
+                let after_open = rest[1..].trim_start();
+                after_open
+                    .chars()
+                    .next()
+                    .is_some_and(|c| c.is_ascii_uppercase())
+            } else {
+                true
+            }
+        }
         Some('"') | Some('\'') | Some(')') | Some(']') => false,
         _ => false,
     }
@@ -377,19 +389,15 @@ fn is_one_letter_abbrev_before_dot(text: &str, dot_index: usize, token: &str) ->
 }
 
 fn is_letter_dot_letter_immediately_before_dot(text: &str, dot_index: usize) -> bool {
-    if dot_index < 3 {
-        return false;
-    }
-    let slice = &text[dot_index - 3..dot_index];
-    let mut chars = slice.chars();
-    let a = chars.next();
-    let b = chars.next();
-    let c = chars.next();
-    if chars.next().is_some() {
+    let mut rev = text[..dot_index].chars().rev();
+    let c = rev.next();
+    let dot = rev.next();
+    let a = rev.next();
+    if rev.next().is_some() {
         return false;
     }
     matches!(
-        (a, b, c),
+        (a, dot, c),
         (Some(a), Some('.'), Some(c)) if a.is_ascii_alphabetic() && c.is_ascii_alphabetic()
     )
 }
@@ -408,8 +416,30 @@ fn token_before_dot(text: &str, dot_index: usize) -> &str {
 /// True when prose after a closing quote or bracket starts a new sentence.
 fn closing_delimiter_ends_sentence(text: &str, close_index: usize) -> bool {
     let ch = text[close_index..].chars().next().unwrap_or('\0');
+    if ch == '"' && text[..close_index].chars().filter(|&c| c == '"').count() % 2 == 0 {
+        return false;
+    }
+    if !sentence_punctuation_before_closer(text, close_index) {
+        return false;
+    }
     let after = text[close_index + ch.len_utf8()..].trim_start();
     after.chars().next().is_some_and(|c| c.is_ascii_uppercase())
+}
+
+/// True when `.`, `!` or `?` sits just before `close_index`, skipping stacked closers.
+fn sentence_punctuation_before_closer(text: &str, close_index: usize) -> bool {
+    let mut end = close_index;
+    while end > 0 {
+        let Some((i, ch)) = text[..end].char_indices().next_back() else {
+            break;
+        };
+        if matches!(ch, '"' | '\'' | ')' | ']') {
+            end = i;
+            continue;
+        }
+        return matches!(ch, '.' | '!' | '?');
+    }
+    false
 }
 
 fn resolve_link(from_rel: &str, target: &str) -> String {
@@ -1030,6 +1060,26 @@ mod tests {
     #[test]
     fn a_single_letter_word_mid_line_ends_a_sentence() {
         let sentences = split_sentences("Press X. Then wait.");
+        assert_eq!(sentences.len(), 2, "{sentences:?}");
+    }
+
+    #[test]
+    fn a_quoted_ui_label_stays_one_sentence() {
+        let sentences = split_sentences(r#"Click "Open" now."#);
+        assert_eq!(sentences.len(), 1, "{sentences:?}");
+    }
+
+    #[test]
+    fn a_real_sentence_before_a_paren_splits() {
+        let sentences = split_sentences("Save the file. (This takes a moment.)");
+        assert_eq!(sentences.len(), 2, "{sentences:?}");
+        assert_eq!(sentences[0], "Save the file.");
+        assert_eq!(sentences[1], "(This takes a moment.)");
+    }
+
+    #[test]
+    fn a_curly_apostrophe_before_a_period_does_not_panic() {
+        let sentences = split_sentences("Save the board\u{2019}s. Then close.");
         assert_eq!(sentences.len(), 2, "{sentences:?}");
     }
 
