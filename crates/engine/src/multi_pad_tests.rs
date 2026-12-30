@@ -194,7 +194,13 @@ fn a_board_file_keeps_the_repeated_number_on_the_way_back_in() -> Result<(), Err
 
 #[test]
 fn renumbering_and_removing_act_on_the_whole_pin() -> Result<(), Error> {
-    let (mut s, footprint, net) = placed()?;
+    // A part read from a board file has no schematic symbol to hold its pins
+    // in place, so its pads can be renumbered.
+    let (placed, _, _) = placed()?;
+    let text = pcbcraft_io::kicad_board(&placed.project).map_err(Error::Invalid)?;
+    let mut s = Session::default();
+    s.project = pcbcraft_io::read_board_interchange(&text).map_err(Error::Invalid)?;
+    let footprint = s.project.board.footprints.first().ok_or_else(gone)?.id;
     s.execute(
         "pad.edit",
         json!({"id":footprint,"pad":GROUND,"number":"EP","width":1.2,"height":1.2}),
@@ -202,7 +208,7 @@ fn renumbering_and_removing_act_on_the_whole_pin() -> Result<(), Error> {
     )?;
     let f = s.project.footprint(footprint).ok_or_else(gone)?;
     assert_eq!(f.pads_numbered("EP").count(), 9);
-    assert!(f.pads_numbered("EP").all(|p| p.net == Some(net)));
+    assert!(f.pads_numbered("EP").all(|p| p.net.is_some()));
     s.execute("pad.remove", json!({"id":footprint,"pad":"EP"}), None)?;
     let f = s.project.footprint(footprint).ok_or_else(gone)?;
     assert_eq!(f.pads.len(), 38);
