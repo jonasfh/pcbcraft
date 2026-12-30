@@ -137,6 +137,9 @@ pub(crate) fn pick(ctx: &egui::Context, app: &mut App) -> Result<(), String> {
     // Once placed, the project's own symbol has the same name in a row above this one.
     let mut below = 0.0;
     for _ in 0..3 {
+        if !scrolled_to_exact_at(ctx, app, MPN, left_aside() / 2.0)? {
+            return Err("the row is not painted".to_owned());
+        }
         let at =
             leftmost_painted_text_center_filtered(ctx, app, MPN, |c| c.y > below && c.x < 400.0)?
                 .ok_or("the row is not painted")?;
