@@ -2999,12 +2999,47 @@ impl App {
         self.export_panel_files_confirmed();
     }
     fn export_panel_files_confirmed(&mut self) {
+        self.run("panel.set", self.panel_set_params());
+        if self.host.takes_bytes() {
+            let stem = std::path::Path::new(&self.path)
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .filter(|s| !s.is_empty())
+                .unwrap_or("design");
+            let files =
+                match pcbcraft_mcp::write_tool_files(&self.session, "panel.export", &json!({})) {
+                    Ok(files) if !files.is_empty() => files,
+                    Ok(_) => {
+                        self.message = t!("status.panel_export_unavailable");
+                        return;
+                    }
+                    Err(e) => {
+                        self.message = e;
+                        return;
+                    }
+                };
+            let names = files
+                .iter()
+                .map(|(name, _)| name.as_str())
+                .collect::<Vec<_>>()
+                .join(", ");
+            let zip_name = format!("{stem}-panel.zip");
+            self.message = match self.host.save_zip(&zip_name, &files) {
+                Ok(()) => t!(
+                    "status.panel_export_downloaded",
+                    name = zip_name,
+                    files = names
+                ),
+                Err(e) => e,
+            };
+            self.refresh();
+            return;
+        }
         let directory = self.make_directory();
         if std::fs::create_dir_all(std::path::Path::new(&directory)).is_err() {
             self.message = t!("status.write_job_file.that_folder_could_not_be");
             return;
         }
-        self.run("panel.set", self.panel_set_params());
         let out = self.run_and_keep("panel.export", json!({"directory": &directory}));
         if let Some(files) = out.get("files").and_then(Value::as_array) {
             let names = files

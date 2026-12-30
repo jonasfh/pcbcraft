@@ -1284,6 +1284,8 @@
   "status.write_fab_complete.that_folder_could_not_be": "that folder could not be created",
   "status.write_fab_complete.saved_in_directory": "Complete fab package saved in {directory}",
   "status.panel_export_saved": "Panel files saved in {directory}: {files}",
+  "status.panel_export_downloaded": "Downloaded {name} ({files})",
+  "status.panel_export_unavailable": "Panel files could not be built for download",
   "status.capture.capture_failed_e": "capture failed: {e}",
   "status.copy_plot_to_clipboard.plot_copied_to_the_clipboard": "plot copied to the clipboard",
   "status.copy_plot_to_clipboard.copy_failed_no_plot_to": "copy failed: no plot to copy",
