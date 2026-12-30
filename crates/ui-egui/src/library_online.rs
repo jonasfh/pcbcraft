@@ -11,9 +11,10 @@
 //! - crates/library/src/open_library.rs (`FOOTPRINT_SKU_PREFIX`)
 //! - crates/engine/src/online.rs for `library.place_online`
 
+use pcbcraft_library::binary_library::is_binary_library;
 use pcbcraft_library::cad::{CadKind, CadRef, CadSource};
 use pcbcraft_library::online_import::{
-    generic_symbol_for, import_footprint_only, import_part, read_footprint_file,
+    generic_symbol_for, import_footprint_only, import_part, pin_every_pad, read_footprint_file,
 };
 use pcbcraft_library::open_library::FOOTPRINT_SKU_PREFIX;
 use pcbcraft_library::symbol_inherit::read_symbol_with_parents;
@@ -69,6 +70,8 @@ pub(crate) fn import_open(
 ///
 /// # Rules
 /// - Goes through the source's cache; a missing footprint is not an error.
+/// - The symbol gets the same plain pins as in [`import_part`], so the card can tell that the
+///   project already holds the part.
 ///
 /// # Do not
 /// - Fetch a 3D model; that happens only when the part is placed.
@@ -89,7 +92,11 @@ pub(crate) fn peek_open(source: &dyn CadSource, sku: &str) -> Result<Value, Stri
     let (mut def, _) = read_symbol_with_parents(source, &symbol).map_err(|e| e.to_string())?;
     let footprint = source.footprint_of(&def).and_then(|f| {
         let file = source.fetch_footprint(&f).ok()?;
-        read_footprint_file(source, &file).ok()
+        let found = read_footprint_file(source, &file).ok()?;
+        if is_binary_library(&file.bytes) {
+            pin_every_pad(&mut def, &found).ok()?;
+        }
+        Some(found)
     });
     if let Some(found) = footprint.as_ref().filter(|_| def.footprint.is_empty()) {
         def.footprint = found.name.clone();

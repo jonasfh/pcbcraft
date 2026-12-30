@@ -437,6 +437,7 @@ impl CadFile {
 /// - crates/library/src/celestial.rs
 /// - crates/library/src/common.rs
 /// - crates/library/src/open_library.rs
+/// - crates/ui-egui/src/e2e/celestial.rs
 pub trait CadSource: Send + Sync {
     /// Short stable identifier used in cache keys and notices.
     fn id(&self) -> &str;

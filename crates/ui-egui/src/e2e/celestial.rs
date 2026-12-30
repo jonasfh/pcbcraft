@@ -3,7 +3,9 @@
 //! its files are the licensed test files of the library crate, not files of that library.
 use super::super::*;
 use super::support::*;
+use pcbcraft_library::cad::{CadFile, CadKind, CadRef, CadSource, LicenseInfo, Provenance};
 use pcbcraft_library::open_library::{FetchError, Fetcher};
+use pcbcraft_library::sources::{Attribution, SourceError};
 use std::sync::{Arc, Mutex};
 
 const API: &str = "https://api.github.com/repos/issus/altium-library/git";
@@ -133,6 +135,110 @@ fn a_newcomer_imports_a_celestial_part_without_placing_it() -> Result<(), String
     assert!(
         app.project.components.is_empty(),
         "importing a part places nothing"
+    );
+    Ok(())
+}
+
+/// A symbol that draws one pin, joined to the test footprint with its sixteen pads.
+const ONE_PIN: &str = r#"(kicad_symbol_lib (version 20211014) (generator test)
+  (symbol "ONE_PIN"
+    (property "Footprint" "Leaded:MAKER IC-16" (at 0 0 0))
+    (symbol "ONE_PIN_1_1"
+      (pin passive line (at 0 0 0) (length 2.54) (name "A") (number "1")))))"#;
+
+struct OnePin;
+
+/// Contract: crates/library/src/cad.rs
+impl CadSource for OnePin {
+    fn id(&self) -> &str {
+        "one-pin"
+    }
+    fn name(&self) -> &str {
+        "One pin"
+    }
+    fn license(&self) -> LicenseInfo {
+        LicenseInfo {
+            name: "Test terms".into(),
+            url: "https://example.com/terms".into(),
+            terms_note: String::new(),
+        }
+    }
+    fn attribution(&self) -> Attribution {
+        Attribution {
+            text: "Test data".into(),
+            url: String::new(),
+        }
+    }
+    fn list_libraries(&self, _kind: CadKind) -> Result<Vec<String>, SourceError> {
+        Ok(Vec::new())
+    }
+    fn list_entries(&self, _kind: CadKind, _library: &str) -> Result<Vec<CadRef>, SourceError> {
+        Ok(Vec::new())
+    }
+    fn search(&self, _kind: CadKind, _query: &str) -> Result<Vec<CadRef>, SourceError> {
+        Ok(Vec::new())
+    }
+    fn fetch(&self, cad_ref: &CadRef) -> Result<CadFile, SourceError> {
+        let bytes = match cad_ref.kind {
+            CadKind::Symbol => ONE_PIN.as_bytes().to_vec(),
+            CadKind::Footprint => FOOTPRINT.to_vec(),
+            CadKind::Model => return Err(SourceError::NotFound(cad_ref.name.clone())),
+        };
+        let terms = self.license();
+        Ok(CadFile {
+            provenance: Provenance {
+                source_id: self.id().into(),
+                source_name: self.name().into(),
+                kind: cad_ref.kind,
+                upstream_path: format!("{}/{}", cad_ref.library, cad_ref.name),
+                blob_id: String::new(),
+                commit_id: String::new(),
+                license_name: terms.name,
+                license_url: terms.url,
+                attribution: self.attribution().text,
+            },
+            cad_ref: cad_ref.clone(),
+            bytes,
+        })
+    }
+}
+
+#[test]
+fn a_newcomer_sees_that_a_placed_part_with_added_pins_is_in_the_project() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    let sku = "Leaded/ONE_PIN";
+    let card = library_online::peek_open(&OnePin, sku)?;
+    let symbol: pcbcraft_library::SymbolDefinition =
+        serde_json::from_value(card["symbol"].clone()).map_err(|e| e.to_string())?;
+    let footprint: pcbcraft_library::FootprintDefinition =
+        serde_json::from_value(card["footprint"].clone()).map_err(|e| e.to_string())?;
+    assert_eq!(
+        symbol.pins.len(),
+        16,
+        "the card shows a pin for every pad, as the placed part has"
+    );
+    let shown = (symbol, Some(footprint));
+    assert!(
+        !app.online_part_imported(sku, "ONE_PIN", Some(&shown)),
+        "a part that was never placed is not shown as in the project"
+    );
+
+    let mut params = library_online::import_open(&OnePin, sku, false)?;
+    params["target"] = json!("schematic");
+    params["position"] = json!(Point::new(30.0, 30.0));
+    app.run("library.place_online", params);
+    app.refresh();
+    assert_eq!(
+        app.project.components.len(),
+        1,
+        "the part is on the schematic: {}",
+        app.message
+    );
+    assert!(
+        app.online_part_imported(sku, "ONE_PIN", Some(&shown)),
+        "the card of a placed part says that the project has it"
     );
     Ok(())
 }
