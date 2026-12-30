@@ -414,8 +414,6 @@ fn parse_package_name(name: &str) -> Result<PackageShape, String> {
                     let next = pin.unwrap_or(0).checked_mul(10)?.checked_add(digit)?;
                     pin = Some(next);
                     work_pos += 1;
-                } else if reading_pins {
-                    return None;
                 } else {
                     return None;
                 }
