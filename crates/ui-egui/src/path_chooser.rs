@@ -53,6 +53,8 @@ pub(crate) enum Purpose {
     PartSheet,
     /// Pick a file that goes with a message to the assistant.
     AssistantFile,
+    /// Pick the copy of a shared library a part is written into.
+    SharedPart,
     /// Pick a symbol or footprint file to add to the project library.
     LibraryPart,
 }
@@ -73,7 +75,7 @@ impl Purpose {
         match self {
             Self::LoadLibrary | Self::ImportFile(_) => Kind::File,
             Self::SaveLibrary | Self::ExportSymbol => Kind::Save,
-            Self::AddSource | Self::ExportFootprint => Kind::Folder,
+            Self::AddSource | Self::ExportFootprint | Self::SharedPart => Kind::Folder,
             Self::PreviousPackage
             | Self::RuleProfile
             | Self::PartSheet
@@ -111,6 +113,7 @@ impl Purpose {
             Self::ImportFile(_) => t!("chooser.title.import"),
             Self::PartSheet => t!("chooser.title.part_sheet"),
             Self::AssistantFile => t!("chooser.title.assistant_file"),
+            Self::SharedPart => t!("chooser.title.shared_part"),
             Self::LibraryPart => t!("chooser.title.library_part"),
         }
     }

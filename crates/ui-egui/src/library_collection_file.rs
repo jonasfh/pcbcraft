@@ -93,6 +93,7 @@ impl App {
             Purpose::AssistantFile => self.assistant_attach_path(std::path::Path::new(&pick.path)),
             #[cfg(target_arch = "wasm32")]
             Purpose::AssistantFile => {}
+            Purpose::SharedPart => self.shared_write(&pick.path),
             Purpose::RuleProfile => self.preview_profile(json!({"path": pick.path})),
             Purpose::LibraryPart => self.import_library_path(&pick.path),
         }
