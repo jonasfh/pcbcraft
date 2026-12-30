@@ -3247,7 +3247,7 @@ impl App {
                     egui::StrokeKind::Inside,
                 );
                 painter.galley(pill.min + egui::vec2(4.0, 1.0), badge, Color32::WHITE);
-                if badge_tip.is_some() {
+                if badge_tip.is_some() && !imported && !outside {
                     record_badge_pill = Some(pill);
                 }
             }
