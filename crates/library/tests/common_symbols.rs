@@ -1,4 +1,5 @@
 //! Oracle tests for the embedded common symbol pack under `library/common/`.
+use pcbcraft_library::cad::{CadKind, CadRef, CadSource};
 use pcbcraft_library::common::{
     COMMON_SYMBOL_SET, COMMON_SYMBOLS_COMMIT, COMMON_SYMBOLS_TAG, MAX_COMMON_DIRECTORY_BYTES,
     common_symbols_source, parse_manifest,
@@ -14,6 +15,17 @@ fn common_root() -> PathBuf {
 
 fn pin_numbers(def: &pcbcraft_library::SymbolDefinition) -> Vec<String> {
     def.pins.iter().map(|p| p.number.clone()).collect()
+}
+
+#[test]
+fn a_fetched_symbol_carries_its_file_revision() -> Result<(), String> {
+    let source = common_symbols_source();
+    let cad_ref = CadRef::new(CadKind::Symbol, "Device", "R").map_err(|e| e.to_string())?;
+    let file = source.fetch(&cad_ref).map_err(|e| e.to_string())?;
+    if file.cad_ref.revision.is_empty() {
+        return Err("fetched common symbol has no revision".into());
+    }
+    Ok(())
 }
 
 #[test]
