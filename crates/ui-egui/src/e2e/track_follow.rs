@@ -518,11 +518,31 @@ fn a_large_group_move_preview_matches_commit() -> Result<(), String> {
     }
     let ids: Vec<Id> = app.project.board.footprints.iter().map(|f| f.id).collect();
     assert!(ids.len() > 128, "{}: {}", ids.len(), app.message);
-    let commands: Vec<pcbcraft_engine::Command> = ids
+    // Put one end of a routed track in the first batch and the other after it,
+    // so a single preview pass and chunked preview do not settle the same way.
+    const J1: Id = 10;
+    const R1: Id = 11;
+    let fillers: Vec<Id> = ids
+        .iter()
+        .copied()
+        .filter(|id| *id != J1 && *id != R1)
+        .collect();
+    assert!(
+        fillers.len() >= 127,
+        "need enough parts to put R1 after the first batch: {}",
+        fillers.len()
+    );
+    let mut ordered = Vec::with_capacity(ids.len());
+    ordered.extend(fillers.iter().take(127));
+    ordered.push(J1);
+    ordered.extend(fillers.iter().skip(127));
+    ordered.push(R1);
+    assert_eq!(ordered.len(), ids.len());
+    let commands: Vec<pcbcraft_engine::Command> = ordered
         .iter()
         .map(|id| pcbcraft_engine::Command {
             command: "object.nudge".into(),
-            params: json!({"id":id,"dx":0.0,"dy":1.0}),
+            params: json!({"id": id, "dx": 0.0, "dy": 1.0}),
         })
         .collect();
     let previewed = app
