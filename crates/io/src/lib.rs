@@ -11514,10 +11514,9 @@ mod tests {
             .filter(|s| !s.is_empty())
             .ok_or("ODB package has no job folder")?;
         let matrix_path = format!("{prefix}/matrix/matrix");
-        let matrix = String::from_utf8(
-            &stored_zip_entry(&package, &matrix_path).map_err(|e| e.to_string())?,
-        )
-        .map_err(|_| "matrix file is not UTF-8".to_string())?;
+        let matrix =
+            String::from_utf8(stored_zip_entry(&package, &matrix_path).map_err(|e| e.to_string())?)
+                .map_err(|_| "matrix file is not UTF-8".to_string())?;
         assert!(
             matrix.contains(".Layer f_cu GTL")
                 && matrix.contains(".Layer in1_cu GP")
