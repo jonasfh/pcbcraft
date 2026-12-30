@@ -141,8 +141,8 @@ fn resolve_profile_by_id(
     if let Ok(dir) = user_profiles_dir(config) {
         let path = dir.join(format!("{id}.toml"));
         if path.is_file() {
-            let text = read_profile_file(&path)
-                .map_err(|e| format!("read user profile {id}: {e}"))?;
+            let text =
+                read_profile_file(&path).map_err(|e| format!("read user profile {id}: {e}"))?;
             return Ok((text, "user".into()));
         }
     }

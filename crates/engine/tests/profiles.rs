@@ -1,6 +1,6 @@
 use pcbcraft_engine::{Command, Error, Session, user_config::UserConfig};
 use pcbcraft_io::{interface_profile_from_toml, interface_profile_to_toml};
-use serde_json::json;
+use serde_json::{Value, json};
 use std::path::PathBuf;
 
 const LAB_TEST_PROFILE: &str = r#"
@@ -791,9 +791,7 @@ fn profile_list_skips_an_oversized_user_file_with_a_message() -> Result<(), Erro
     let mut session = Session::default();
     session.config = UserConfig::in_folder(base.join("pcbcraft"));
     let out = session.execute("rules.profile_list", json!({}), None)?;
-    let skipped = out["result"]["skipped"]
-        .as_array()
-        .ok_or_else(missing)?;
+    let skipped = out["result"]["skipped"].as_array().ok_or_else(missing)?;
     let note = skipped
         .iter()
         .filter_map(Value::as_str)
