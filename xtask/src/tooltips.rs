@@ -515,6 +515,15 @@ fn is_catalog_key(segment: &str) -> bool {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '.')
 }
 
+/// Catalog keys named on one Examples heading line (`**...**` with backticks).
+fn example_heading_catalog_keys(line: &str) -> Vec<&str> {
+    line.split('`')
+        .skip(1)
+        .step_by(2)
+        .filter(|segment| is_catalog_key(segment))
+        .collect()
+}
+
 /// Catalog keys named in the Examples section of `docs/tooltips.md`.
 fn doc_example_catalog_keys(doc: &str) -> Vec<String> {
     let mut keys = Vec::new();
@@ -530,11 +539,8 @@ fn doc_example_catalog_keys(doc: &str) -> Vec<String> {
         if !in_examples || !line.starts_with("**") {
             continue;
         }
-        let parts: Vec<&str> = line.split('`').collect();
-        for segment in parts.iter().skip(1).step_by(2) {
-            if is_catalog_key(segment) {
-                keys.push((*segment).to_string());
-            }
+        for segment in example_heading_catalog_keys(line) {
+            keys.push(segment.to_string());
         }
     }
     keys.sort();
@@ -610,12 +616,22 @@ pub fn check_tooltip_standard_doc(root: &Path) -> Result<(), String> {
     let catalog_text =
         std::fs::read_to_string(root.join(CATALOG)).map_err(|e| format!("{CATALOG}: {e}"))?;
     let catalog_keys = catalog_key_set(&catalog_text)?;
-    let named_keys = doc_example_catalog_keys(&doc);
-    if doc.lines().any(|line| line.starts_with("## Examples")) && named_keys.is_empty() {
-        return Err(format!(
-            "{TOOLTIP_DOC} Examples section must name at least one catalog key"
-        ));
+    let mut in_examples = false;
+    for line in doc.lines() {
+        if line.starts_with("## Examples") {
+            in_examples = true;
+            continue;
+        }
+        if line.starts_with("## Checklist") {
+            break;
+        }
+        if in_examples && line.starts_with("**") && example_heading_catalog_keys(line).is_empty() {
+            return Err(format!(
+                "{TOOLTIP_DOC} Examples section must name at least one catalog key"
+            ));
+        }
     }
+    let named_keys = doc_example_catalog_keys(&doc);
     for key in &named_keys {
         if !catalog_keys.contains(key) {
             return Err(format!(
