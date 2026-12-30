@@ -56,7 +56,7 @@ impl App {
                 egui::DragValue::new(&mut self.impedance_ui.target_ohm)
                     .range(1.0..=1000.0)
                     .speed(0.5)
-                    .suffix(" ohm"),
+                    .suffix(format!(" {}", t!("unit.ohm"))),
                 2,
             ))
             .named(&t!("settings.project.classes.impedance_target"))
@@ -166,7 +166,7 @@ impl App {
                 egui::DragValue::new(&mut self.impedance_ui.tune_target)
                     .range(0.1..=10000.0)
                     .speed(0.1)
-                    .suffix(" mm"),
+                    .suffix(format!(" {}", t!("unit.mm"))),
                 3,
             ))
             .named(&t!("a11y.tuning_target"))
@@ -178,7 +178,7 @@ impl App {
                 egui::DragValue::new(&mut self.impedance_ui.tune_tolerance)
                     .range(0.01..=10.0)
                     .speed(0.01)
-                    .suffix(" mm"),
+                    .suffix(format!(" {}", t!("unit.mm"))),
                 3,
             ))
             .named(&t!("a11y.allowed_miss"))

@@ -119,9 +119,13 @@ fn field(ui: &mut egui::Ui, label_key: &str, tip_key: &str, value: &mut f64) {
     let tip = lookup(tip_key, &[]);
     ui.horizontal(|ui| {
         ui.label(&label);
-        ui.add(egui::DragValue::new(value).speed(0.05).suffix(" mm"))
-            .named(&label)
-            .on_hover_text(tip);
+        ui.add(
+            egui::DragValue::new(value)
+                .speed(0.05)
+                .suffix(format!(" {}", t!("unit.mm"))),
+        )
+        .named(&label)
+        .on_hover_text(tip);
     });
 }
 

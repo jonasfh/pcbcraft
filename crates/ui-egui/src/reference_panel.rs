@@ -161,7 +161,7 @@ impl App {
                         egui::DragValue::new(&mut edit[1])
                             .range(0.001..=100.0)
                             .speed(0.005)
-                            .suffix(" mm/px"),
+                            .suffix(format!(" {}", t!("unit.mm_per_px"))),
                     )
                     .named(&t!("a11y.picture_size"))
                     .on_hover_text(t!("board.reference_panel.size.tip"));
@@ -183,7 +183,7 @@ impl App {
                         .add(
                             egui::DragValue::new(&mut edit[slot])
                                 .speed(0.1)
-                                .suffix(" mm"),
+                                .suffix(format!(" {}", t!("unit.mm"))),
                         )
                         .named(&lookup(name_key, &[]))
                         .on_hover_text(lookup(tip_key, &[]));
@@ -339,7 +339,7 @@ impl App {
                     egui::DragValue::new(&mut form.smooth)
                         .range(0.0..=10.0)
                         .speed(0.01)
-                        .suffix(" mm"),
+                        .suffix(format!(" {}", t!("unit.mm"))),
                 )
                 .named(&t!("a11y.smoothing"))
                 .on_hover_text(t!("board.reference_panel.smoothing.tip"));
