@@ -317,8 +317,8 @@ mod tests {
             .into_iter()
             .find(|f| f.code == "mounting_hole_screw_head" && f.message.contains("R2"))
             .map(|f| f.message.clone());
-        assert!(msg.is_some_and(|m| m.contains("sits under")));
-        assert!(msg.is_some_and(|m| !m.contains("estimated")));
+        assert!(msg.as_ref().is_some_and(|m| m.contains("sits under")));
+        assert!(msg.as_ref().is_some_and(|m| !m.contains("estimated")));
     }
 
     fn part_without_courtyard(p: &mut Project, component_id: pcbcraft_doc::Id, at: Point) {
@@ -356,8 +356,8 @@ mod tests {
             .into_iter()
             .find(|f| f.code == "mounting_hole_screw_head" && f.message.contains("R2"))
             .map(|f| f.message.clone());
-        assert!(msg.is_some_and(|m| m.contains("estimated")));
-        assert!(msg.is_some_and(|m| m.contains("sits under")));
+        assert!(msg.as_ref().is_some_and(|m| m.contains("estimated")));
+        assert!(msg.as_ref().is_some_and(|m| m.contains("sits under")));
     }
 
     #[test]
