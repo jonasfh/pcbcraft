@@ -42,6 +42,18 @@ fn plot_apertures_column_id() -> egui::Id {
     egui::Id::new(("manufacture", "plot-apertures-column"))
 }
 
+/// Horizontal space to leave for the separator and aperture column after the canvas.
+fn aperture_column_reserve_x(ui: &egui::Ui) -> f32 {
+    let separator = ui
+        .style()
+        .separator_style(
+            &egui::widget_style::Classes::default(),
+            egui::WidgetState::default(),
+        )
+        .spacing;
+    APERTURE_LIST_MIN + ui.spacing().item_spacing.x + separator
+}
+
 /// Width for the path field from the space left on the load row.
 fn path_field_desired_width(available: f32) -> f32 {
     available.clamp(80.0, PATH_FIELD_MAX)
@@ -351,7 +363,8 @@ pub fn ui(
         ui.horizontal_wrapped(|ui| {
             layers_column(ui, state, &package, catalog, theme.muted);
             ui.separator();
-            let canvas_w = ui.available_width().clamp(SIDE_LIST_MAX, CANVAS_MAX_WIDTH);
+            let canvas_w = (ui.available_width() - aperture_column_reserve_x(ui))
+                .clamp(SIDE_LIST_MAX, CANVAS_MAX_WIDTH);
             canvas_block(ui, state, &package, &theme, canvas_w, canvas_h);
             ui.separator();
             apertures_column(ui, state, &package, catalog, theme.muted);

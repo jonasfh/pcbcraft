@@ -39,6 +39,15 @@ fn settled_at(ctx: &egui::Context, app: &mut App, size: egui::Vec2) -> egui::Ful
     out
 }
 
+fn heading_clip(output: &egui::FullOutput, exact: &str) -> Option<egui::Rect> {
+    output.shapes.iter().find_map(|shape| {
+        let egui::Shape::Text(t) = &shape.shape else {
+            return None;
+        };
+        (t.galley.text() == exact && shape.clip_rect.contains(t.pos)).then_some(shape.clip_rect)
+    })
+}
+
 fn text_top(output: &egui::FullOutput, exact: &str) -> Option<f32> {
     output.shapes.iter().find_map(|shape| {
         let egui::Shape::Text(t) = &shape.shape else {
@@ -198,11 +207,27 @@ fn a_newcomer_reads_the_apertures_beside_the_plot_at_a_medium_width() -> Result<
         (layers_y - apertures_y).abs() < COLUMN_HEADING_Y_TOL,
         "Layers and Apertures should sit on one row at a medium width: Layers at {layers_y}, Apertures at {apertures_y}"
     );
+    let panel = heading_clip(&out, "Apertures")
+        .ok_or("the apertures heading should sit inside the plot panel clip at a medium width")?;
+    let canvas = widget_rect(&ctx, egui::Id::new(("manufacture", "plot-canvas")))
+        .ok_or("the plot canvas should register a layout rect at a medium width")?;
     let column = widget_rect(
         &ctx,
         egui::Id::new(("manufacture", "plot-apertures-column")),
     )
     .ok_or("the apertures column should register a layout rect at a medium width")?;
+    assert!(
+        column.min.x >= canvas.max.x - 1.0,
+        "the apertures column should start beside the canvas, not under it: canvas right {}, column left {}",
+        canvas.max.x,
+        column.min.x
+    );
+    assert!(
+        column.max.x <= panel.max.x + 1.0,
+        "the apertures column should stay inside the plot panel: column right {}, panel right {}",
+        column.max.x,
+        panel.max.x
+    );
     assert!(
         column.width() >= APERTURE_COLUMN_MIN,
         "the apertures column should stay wide enough to read: width {}",
