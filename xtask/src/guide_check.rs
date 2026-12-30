@@ -297,6 +297,7 @@ fn sentence_length_errors(body: &str, rel: &str) -> Vec<String> {
 /// Stops on `!` and `?`. Stops on `.` when `period_ends_sentence` agrees. Ordinals use only
 /// digit-only text before the dot; `e.g.`/`i.e.` use the one-letter token before each dot.
 /// After `"`, `'`, `)` or `]`, splits when the next word starts with an uppercase letter.
+/// A `.` before an opening `(` on the same line does not end the sentence.
 /// Multi-letter abbrevs like `Dr.` can still split early.
 fn split_sentences(text: &str) -> Vec<String> {
     let mut out = Vec::new();
@@ -345,7 +346,7 @@ fn period_ends_sentence(text: &str, dot_index: usize) -> bool {
     }
     match text[dot_index + 1..].chars().next() {
         None => true,
-        Some(next) if next.is_whitespace() => true,
+        Some(next) if next.is_whitespace() => !text[dot_index + 1..].trim_start().starts_with('('),
         Some('"') | Some('\'') | Some(')') | Some(']') => false,
         _ => false,
     }
