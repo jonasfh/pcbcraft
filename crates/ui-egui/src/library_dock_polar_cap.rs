@@ -61,7 +61,7 @@ impl Default for PolarCapState {
 }
 
 fn decades() -> std::ops::RangeInclusive<i32> {
-    -9..=-4
+    -9..=-3
 }
 
 pub(crate) fn polar_cap_cards(query: &str) -> Vec<PolarCapKind> {
