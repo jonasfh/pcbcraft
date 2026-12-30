@@ -33,11 +33,26 @@ fn status_line(text: &str) -> Option<&str> {
         .find(|line| line.trim_start().starts_with("Status:"))
 }
 
-fn contains_insensitive(haystack: &str, needle: &str) -> bool {
-    haystack.to_lowercase().contains(&needle.to_lowercase())
+/// Lowercases and collapses whitespace so retired phrase guards ignore case and line breaks.
+fn fold_for_retired_phrase(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut prev_space = false;
+    for ch in text.chars() {
+        if ch.is_whitespace() {
+            if !prev_space && !out.is_empty() {
+                out.push(' ');
+                prev_space = true;
+            }
+        } else {
+            out.extend(ch.to_lowercase());
+            prev_space = false;
+        }
+    }
+    out
 }
 
 fn check_text(text: &str) -> Vec<String> {
+    let folded = fold_for_retired_phrase(text);
     let mut errors = Vec::new();
     let need = |errors: &mut Vec<String>, ok: bool, msg: &str| {
         if !ok {
@@ -61,12 +76,12 @@ fn check_text(text: &str) -> Vec<String> {
     );
     need(
         &mut errors,
-        !contains_insensitive(text, "first release ships native only"),
+        !folded.contains("first release ships native only"),
         "must not use retired first-release-native-only wording",
     );
     need(
         &mut errors,
-        !contains_insensitive(text, "browser when APIs land"),
+        !folded.contains("browser when apis land"),
         "must not use retired browser-when-APIs-land wording",
     );
     need(
@@ -292,6 +307,58 @@ mod tests {
         } else {
             Err(format!(
                 "expected retired first-release wording error, got {errs:?}"
+            ))
+        }
+    }
+
+    #[test]
+    fn obsolete_first_release_wording_fails_when_cased() -> Result<(), String> {
+        let sample = format!("{} First Release Ships Native Only", sample_adr_pins());
+        let errs = check_text(&sample);
+        if errs.iter().any(|e| e.contains("first-release-native-only")) {
+            Ok(())
+        } else {
+            Err(format!(
+                "expected retired first-release wording error, got {errs:?}"
+            ))
+        }
+    }
+
+    #[test]
+    fn obsolete_first_release_wording_fails_across_lines() -> Result<(), String> {
+        let sample = format!("{} first release\nships native\nonly", sample_adr_pins());
+        let errs = check_text(&sample);
+        if errs.iter().any(|e| e.contains("first-release-native-only")) {
+            Ok(())
+        } else {
+            Err(format!(
+                "expected retired first-release wording error, got {errs:?}"
+            ))
+        }
+    }
+
+    #[test]
+    fn obsolete_browser_when_apis_wording_fails_when_cased() -> Result<(), String> {
+        let sample = format!("{} Browser When APIs Land", sample_adr_pins());
+        let errs = check_text(&sample);
+        if errs.iter().any(|e| e.contains("browser-when-APIs-land")) {
+            Ok(())
+        } else {
+            Err(format!(
+                "expected retired browser-when-APIs error, got {errs:?}"
+            ))
+        }
+    }
+
+    #[test]
+    fn obsolete_browser_when_apis_wording_fails_across_lines() -> Result<(), String> {
+        let sample = format!("{} browser when\nAPIs land", sample_adr_pins());
+        let errs = check_text(&sample);
+        if errs.iter().any(|e| e.contains("browser-when-APIs-land")) {
+            Ok(())
+        } else {
+            Err(format!(
+                "expected retired browser-when-APIs error, got {errs:?}"
             ))
         }
     }
