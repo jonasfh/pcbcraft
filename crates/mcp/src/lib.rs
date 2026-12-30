@@ -1293,22 +1293,25 @@ fn loopback(address: &str) -> Result<std::net::SocketAddr, String> {
 /// much larger than any request.
 #[cfg(not(target_arch = "wasm32"))]
 const MAX_REPLY: u64 = 64 * 1024 * 1024;
-/// How long a client waits for the desktop's reply. A person may be deciding on the call for up to
-/// five minutes (`TOOL_TIMEOUT` in `gated_bridge.rs`), so this is a little longer.
-#[cfg(not(target_arch = "wasm32"))]
-const REPLY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(310);
 /// Sends one request to a running desktop and returns its reply.
 ///
 /// # Rules
 /// - The address must be loopback.
 /// - `bridge_token` is added to the request only when the request has no token.
+/// - An app that cannot be reached fails within three seconds. A tool call may wait for the user
+///   to approve it, so its reply gets longer than the gate itself waits.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn forward(
     address: &str,
     request: &Value,
     bridge_token: Option<&str>,
 ) -> Result<Value, String> {
-    forward_within(address, request, bridge_token, REPLY_TIMEOUT)
+    let reply_wait = if request.get("method").and_then(Value::as_str) == Some("tools/call") {
+        gated_bridge::TOOL_TIMEOUT + std::time::Duration::from_secs(10)
+    } else {
+        std::time::Duration::from_secs(15)
+    };
+    forward_within(address, request, bridge_token, reply_wait)
 }
 /// [`forward`], giving up when the reply takes longer than `patience`.
 #[cfg(not(target_arch = "wasm32"))]

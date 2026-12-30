@@ -12,6 +12,7 @@ mod artifact_rows;
 mod artifacts;
 mod aside_widths;
 mod assistant;
+mod assistant_agents;
 mod assistant_browser;
 mod audit;
 mod board;
