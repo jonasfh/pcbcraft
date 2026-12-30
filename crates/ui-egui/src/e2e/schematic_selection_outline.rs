@@ -20,6 +20,11 @@ fn showcase() -> Result<(egui::Context, App), String> {
     // Every page's parts sit on Main, so open them all up to click any of them.
     app.main_open.all = true;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    // The stories set the zoom and centre themselves. Zooming by hand ends the automatic fit, so
+    // end it here too: otherwise a canvas that changes size fits the whole sheet again, and at
+    // that zoom a click on a small part lands on the net label at its pin.
+    app.needs_fit = false;
+    ctx.data_mut(|d| d.remove_temp::<(i32, i32)>(egui::Id::new(("auto-fit", false))));
     Ok((ctx, app))
 }
 
