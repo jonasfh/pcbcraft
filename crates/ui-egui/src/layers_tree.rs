@@ -325,6 +325,7 @@ pub(crate) struct TreeView {
 }
 
 /// L or F on a layer header row may be the start of row search; undo the shortcut if so.
+#[derive(Clone, Debug)]
 enum TypeaheadShortcutUndo {
     Lock { key: String, was_locked: bool },
     Focus { previous: Option<String> },
@@ -4115,6 +4116,7 @@ fn on_layer_header_row(all: &[Row], current: usize) -> bool {
         .is_some_and(|own| own.key == ctl.key)
 }
 
+/// Put lock or focus back the way it was before L or F started row type-ahead.
 fn revert_typeahead_shortcut(
     view: &mut TreeView,
     undo: TypeaheadShortcutUndo,

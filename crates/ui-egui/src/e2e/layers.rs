@@ -361,26 +361,26 @@ fn a_newcomer_locks_the_bottom_layer_subrows_and_board_edge_with_l() -> Result<(
     let (ctx, mut app) = pcb_app();
     for row in ["side:bottom", "side:bottom/copper", "edge"] {
         focus_tree_row(&ctx, &mut app, row);
-        let key = match row {
+        let lock_key = match row {
             "edge" => "outline",
             "side:bottom" | "side:bottom/copper" => "copper:back",
             _ => continue,
         };
         assert!(
-            !app.tree.locked.contains(key),
+            !app.tree.locked.contains(lock_key),
             "{row} must start unlocked: {}",
             app.message
         );
         key_press_with_text(&ctx, &mut app, egui::Key::L, "l");
         assert!(
-            app.tree.locked.contains(key),
+            app.tree.locked.contains(lock_key),
             "L locks {row}: {}",
             app.message
         );
         key(&ctx, &mut app, egui::Key::ArrowDown);
         key(&ctx, &mut app, egui::Key::L);
         assert!(
-            !app.tree.locked.contains(key),
+            !app.tree.locked.contains(lock_key),
             "L again unlocks {row}: {}",
             app.message
         );
