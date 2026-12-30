@@ -1013,6 +1013,9 @@ struct Preferences {
     /// Interface scale, 0.75 to 2.0; 1.0 is normal size.
     #[serde(default = "default_ui_scale")]
     ui_scale: f32,
+    /// Stronger text, borders and focus ring for low vision.
+    #[serde(default)]
+    high_contrast: bool,
     /// Cut routed corners at 45 degrees; off allows right-angle corners.
     #[serde(default = "default_true")]
     chamfer_corners: bool,
@@ -1144,6 +1147,7 @@ impl Default for Preferences {
             reduced_motion: motion::os_prefers_reduced_motion(),
             minimap: Default::default(),
             ui_scale: a11y::DEFAULT_UI_SCALE,
+            high_contrast: false,
             chamfer_corners: true,
             route_shove: false,
             single_key_shortcuts: true,
@@ -3253,6 +3257,14 @@ impl App {
     fn accent(&self) -> Color32 {
         self.colours().accent
     }
+    /// Colour of the keyboard focus ring around shell controls.
+    pub(crate) fn focus_ring_colour(&self) -> Color32 {
+        if self.preferences.high_contrast {
+            theme::Tokens::for_appearance(self.preferences.dark, true).text
+        } else {
+            self.accent()
+        }
+    }
     /// Panel fill colour from the active theme.
     fn surface(&self) -> Color32 {
         self.colours().surface
@@ -4334,7 +4346,10 @@ impl App {
             fonts::install(ctx);
             ctx.data_mut(|d| d.insert_temp(fonts_key, true));
         }
-        theme::apply(ctx, &theme::Tokens::for_dark(self.preferences.dark));
+        theme::apply(
+            ctx,
+            &theme::Tokens::for_appearance(self.preferences.dark, self.preferences.high_contrast),
+        );
         let reduced = self.preferences.reduced_motion;
         ctx.style_mut_of(ctx.theme(), |s| {
             s.spacing.interact_size = Vec2::new(40.0, Self::MIN_TARGET);
@@ -7921,7 +7936,7 @@ impl App {
                 .default_size(220.0)
                 .show(ui, |ui| {
                     let query = self.command_query.clone();
-                    let matches: Vec<_> = pcbcraft_engine::commands()
+                    let mut matches: Vec<_> = pcbcraft_engine::commands()
                         .into_iter()
                         .chain(std::iter::once(board_side::view_command()))
                         .chain(library_workspace::sources::view_commands())
@@ -7931,6 +7946,18 @@ impl App {
                                 || fuzzy_match(&query, spec.description)
                         })
                         .collect();
+                    if !query.is_empty() {
+                        // Stable sort: the exact id first, then id matches, then description-only matches.
+                        matches.sort_by_key(|spec| {
+                            if spec.id.eq_ignore_ascii_case(&query) {
+                                0u8
+                            } else if fuzzy_match(&query, spec.id) {
+                                1
+                            } else {
+                                2
+                            }
+                        });
+                    }
                     ui.set_width(ui.available_width());
                     let row_w = ui.available_width();
                     ui.label(crate::fonts::caption(t!("board.footer.search")).color(self.accent()));
@@ -8674,7 +8701,7 @@ impl App {
                     }
                 });
         }
-        a11y::paint_focus_ring(&ctx, self.accent());
+        a11y::paint_focus_ring(&ctx, self.focus_ring_colour());
         let muted = self.muted();
         let accent = self.accent();
         tour::paint_offers(
@@ -9903,7 +9930,11 @@ mod tests {
             ),
             (Tool::Route(None), "first pad"),
             (
-                Tool::Route(Some(route_drag::RouteEnd::Pad(1, "1".into()))),
+                Tool::Route(Some(route_drag::RouteEnd::Pad(
+                    1,
+                    "1".into(),
+                    Point::default(),
+                ))),
                 "second pad",
             ),
             (Tool::Move, "drop"),
@@ -9975,7 +10006,7 @@ mod tests {
         app.canvas_click(from, 1.0);
         assert!(
             matches!(&app.tool,
-                Tool::Route(Some(route_drag::RouteEnd::Pad(id, pad))) if *id == 10 && pad == "1"),
+                Tool::Route(Some(route_drag::RouteEnd::Pad(id, pad, _))) if *id == 10 && pad == "1"),
             "clicking a pad starts a track: {:?}",
             app.tool
         );
@@ -10101,7 +10132,7 @@ mod tests {
         // Press on the pad and the pad still wins, so nothing regressed.
         assert!(
             matches!(app.pick_route_end(pad, 8.0),
-                Some(route_drag::RouteEnd::Pad(id, ref n)) if id == 10 && n == "1"),
+                Some(route_drag::RouteEnd::Pad(id, ref n, _)) if id == 10 && n == "1"),
             "the nearer pad still wins: {:?}",
             app.pick_route_end(pad, 8.0)
         );

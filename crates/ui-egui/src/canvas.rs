@@ -420,10 +420,9 @@ pub(crate) fn selection_bounds(project: &Project, id: Id) -> Option<(Point, Poin
         let mut lo = f.position;
         let mut hi = f.position;
         for pad in &f.pads {
-            if let Some(pos) = f.pad_position(&pad.number) {
-                lo = Point::new(lo.x.min(pos.x), lo.y.min(pos.y));
-                hi = Point::new(hi.x.max(pos.x), hi.y.max(pos.y));
-            }
+            let pos = f.pad_world_position(pad);
+            lo = Point::new(lo.x.min(pos.x), lo.y.min(pos.y));
+            hi = Point::new(hi.x.max(pos.x), hi.y.max(pos.y));
         }
         let pad = 1.0;
         return Some((
@@ -525,10 +524,9 @@ fn board_net_bounds(project: &Project, net_id: Id) -> Option<(Point, Point)> {
             if pad.net != Some(net_id) {
                 continue;
             }
-            if let Some(pos) = fp.pad_position(&pad.number) {
-                let reach = pad.diameter * 0.5;
-                acc = merge_world_bounds(acc, Some(pad_bounds(pos, reach)));
-            }
+            let pos = fp.pad_world_position(pad);
+            let reach = pad.diameter * 0.5;
+            acc = merge_world_bounds(acc, Some(pad_bounds(pos, reach)));
         }
     }
     acc
@@ -2203,7 +2201,8 @@ impl App {
             let f = self.project.footprint(fp)?;
             let mut on_partner = f.pads.iter().filter(|p| p.net == Some(partner));
             let first = on_partner.next()?;
-            if on_partner.next().is_some() {
+            // Several pads of one pin are still one partner.
+            if on_partner.any(|p| p.number != first.number) {
                 return None;
             }
             Some(first.number.clone())
@@ -2218,13 +2217,20 @@ impl App {
             .iter()
             .filter(|f| self.part_pads_shown(f))
         {
-            for pad in &f.pads {
-                if f.pad_position(&pad.number).is_some_and(|p| {
-                    p.distance(pos) * (zoom as f64)
-                        < (pad.diameter as f32 * zoom / 2.0 + 8.0) as f64
-                }) {
-                    return Some((f.id, pad.number.clone()));
-                }
+            // The nearest of the pads in reach: the pads of a split ground
+            // pad lie closer together than the reach of a click.
+            let reach = |pad: &&pcbcraft_doc::Pad| {
+                let gap = f.pad_world_position(pad).distance(pos);
+                (gap * (zoom as f64) < (pad.diameter as f32 * zoom / 2.0 + 8.0) as f64)
+                    .then_some(gap)
+            };
+            let nearest = f
+                .pads
+                .iter()
+                .filter_map(|pad| Some((reach(&pad)?, pad)))
+                .min_by(|a, b| a.0.total_cmp(&b.0));
+            if let Some((_, pad)) = nearest {
+                return Some((f.id, pad.number.clone()));
             }
         }
         None
@@ -3183,6 +3189,7 @@ impl App {
                 _ => groups.push((k, vec![(t.start, t.end)])),
             }
         }
+        let mut net_cues: Vec<(Pos2, String, f32)> = Vec::new();
         for ((layer, net, width), segs) in &groups {
             let colour = self
                 .copper(Some(*net), self.copper_layer_base(*layer))
@@ -3191,9 +3198,38 @@ impl App {
                 (f64::from_bits(*width) as f32 * camera.zoom).max(1.0),
                 colour,
             );
+            let cue = crate::theme::colour_digit_cue(*net);
+            let mut best_len = 0.0f64;
+            let mut anchor_world: Option<Point> = None;
+            for (start, end) in segs.iter().copied() {
+                let dx = end.x - start.x;
+                let dy = end.y - start.y;
+                let len = dx.hypot(dy);
+                if len > best_len {
+                    best_len = len;
+                    anchor_world =
+                        Some(Point::new((start.x + end.x) * 0.5, (start.y + end.y) * 0.5));
+                }
+            }
+            if let Some(world) = anchor_world {
+                let alpha = f32::from(colour.a()) / 255.0;
+                if alpha > 0.0 {
+                    net_cues.push((camera.screen(world, rect), cue, alpha));
+                }
+            }
             for run in crate::track_runs::assemble(segs) {
                 let points: Vec<Pos2> = run.iter().map(|q| camera.screen(*q, rect)).collect();
-                painter.add(egui::Shape::line(points, stroke));
+                if *layer == Layer::Front {
+                    painter.add(egui::Shape::line(points, stroke));
+                } else if p.is_bottom(*layer) {
+                    for shape in egui::Shape::dashed_line(&points, stroke, 4.0, 3.0) {
+                        painter.add(shape);
+                    }
+                } else {
+                    for shape in egui::Shape::dashed_line(&points, stroke, 2.0, 5.0) {
+                        painter.add(shape);
+                    }
+                }
             }
         }
         for t in &ordered {
@@ -3554,6 +3590,25 @@ impl App {
         self.draw_user_layers(painter, rect, camera, p);
         self.paint_board_graphics(painter, rect, camera, p);
         self.paint_rule_areas(painter, rect, camera, p);
+        for (at, cue, alpha) in net_cues {
+            if alpha <= 0.0 {
+                continue;
+            }
+            let font = crate::fonts::Role::Caption.font();
+            let ink = self.muted().linear_multiply(alpha);
+            let galley = painter.layout_no_wrap(cue, font, ink);
+            let pad = 2.0;
+            let bg =
+                egui::Rect::from_center_size(at, galley.size() + egui::vec2(pad * 2.0, pad * 2.0));
+            painter.rect_filled(bg, 2.0, self.surface().linear_multiply(alpha));
+            painter.galley(
+                egui::Align2::CENTER_CENTER
+                    .anchor_size(at, galley.size())
+                    .min,
+                galley,
+                ink,
+            );
+        }
         if self.board_edge_shown() {
             self.paint_board_dimensions(painter, rect, camera, p);
         }
