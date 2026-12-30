@@ -1,7 +1,7 @@
 //! Plot viewer layout at reflow, medium and wide widths (issues #1363, #1545).
 
 use super::super::*;
-use super::support::{frame, frame_at, paints_text, scrolled_to_at_size};
+use super::support::{frame, frame_at, paints_text, replay_frame, scrolled_to_at_size};
 
 const REFLOW: egui::Vec2 = egui::Vec2::new(320.0, 640.0);
 const REFLOW_SCROLL_X: f32 = REFLOW.x / 2.0;
@@ -264,7 +264,8 @@ fn a_newcomer_sees_a_larger_plot_on_a_large_window() -> Result<(), String> {
     write_hint_plot(dir.path())?;
     // Open at the size under test first: the asides remember the width of the window they first
     // showed in, and loading runs in a wider window that would leave them too wide for this one.
-    settled_at(&ctx, &mut app, WIDE);
+    // `replay_frame` keeps this size for the font pass too; `frame_at` runs that pass wider.
+    replay_frame(&ctx, &mut app, WIDE.x, WIDE.y, |_| {});
     load_plot_folder(&ctx, &mut app, dir.path())?;
     settled_at(&ctx, &mut app, WIDE);
     let canvas = widget_rect(&ctx, egui::Id::new(("manufacture", "plot-canvas")))
