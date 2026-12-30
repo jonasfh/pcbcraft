@@ -4206,45 +4206,46 @@ fn machine_profile_from_json(v: &Value) -> Result<pcbcraft_doc::MachineProfile, 
     parse(v)
 }
 
-/// Whether the laser section carries rivet sizes or related layer connection fields.
-fn laser_section_rivet_fields_differ(
+/// True when the payload tries to set or change rivet sizes on a laser profile.
+///
+/// Empty or absent rivet fields are ignored so callers can still clear legacy copies
+/// and the laser panel can resend an unchanged stored profile.
+fn laser_section_refuses_incoming_rivet_change(
     incoming: &pcbcraft_doc::LaserSection,
     stored: &pcbcraft_doc::LaserSection,
 ) -> bool {
-    incoming.rivet != stored.rivet
-        || incoming.via_rivet != stored.via_rivet
-        || incoming.rivet_clearance_mm != stored.rivet_clearance_mm
-        || incoming.rivet_flare_mm != stored.rivet_flare_mm
+    if !incoming.rivet.is_empty() && incoming.rivet != stored.rivet {
+        return true;
+    }
+    if incoming.via_rivet.is_some() && incoming.via_rivet != stored.via_rivet {
+        return true;
+    }
+    if incoming.rivet_clearance_mm.is_some()
+        && incoming.rivet_clearance_mm != stored.rivet_clearance_mm
+    {
+        return true;
+    }
+    incoming.rivet_flare_mm.is_some() && incoming.rivet_flare_mm != stored.rivet_flare_mm
 }
 
-/// Clear rivet fields on a laser section so they stay on the board design rules.
-fn clear_laser_section_rivet_fields(laser: &mut pcbcraft_doc::LaserSection) {
-    laser.rivet.clear();
-    laser.via_rivet = None;
-    laser.rivet_clearance_mm = None;
-    laser.rivet_flare_mm = None;
-}
-
-/// Refuse new or changed rivet fields on `machine.set`, and drop unchanged legacy copies.
+/// Refuse new or changed rivet fields on `machine.set`.
 ///
 /// # Rules
 /// - Rivet sizes and layer connection settings live on the board, not on a machine profile.
 /// - Callers use `board.layer_connection.set` to change them.
-/// - The laser panel resends the whole profile; legacy rivet fields that match the stored
-///   profile are stripped instead of refused.
+/// - Omitted rivet fields still clear legacy copies on save, as on main.
 ///
 /// # Dependencies
 /// - crates/doc/src/layer_connection.rs
 fn prepare_laser_rivet_fields_on_set(
-    profile: &mut pcbcraft_doc::MachineProfile,
+    profile: &pcbcraft_doc::MachineProfile,
     stored: &pcbcraft_doc::MachineProfile,
 ) -> Result<(), Error> {
-    if laser_section_rivet_fields_differ(&profile.laser, &stored.laser) {
+    if laser_section_refuses_incoming_rivet_change(&profile.laser, &stored.laser) {
         return Err(Error::Invalid(
             "rivet sizes belong on the board design rules; use board.layer_connection.set".into(),
         ));
     }
-    clear_laser_section_rivet_fields(&mut profile.laser);
     Ok(())
 }
 
@@ -49906,7 +49907,46 @@ mod tests {
     }
 
     #[test]
-    fn machine_set_strips_unchanged_laser_rivet_fields_when_editing_wattage() -> Result<(), Error> {
+    fn machine_set_keeps_unchanged_laser_rivet_fields_when_editing_wattage() -> Result<(), Error> {
+        let mut s = Session::sample()?;
+        s.execute("machine.add", json!({"preset":"commarker-b6-mopa"}), None)?;
+        let id = "commarker-b6-mopa";
+        let idx = s
+            .project
+            .machine_profiles
+            .iter()
+            .position(|p| p.id == id)
+            .ok_or_else(|| Error::Invalid("preset was not added".into()))?;
+        s.project.machine_profiles[idx].laser.via_rivet = Some("M0.9x2.5".into());
+        let rivet = pcbcraft_doc::ViaRivet {
+            name: "M0.9x2.5".into(),
+            barrel_mm: 0.9,
+            length_mm: 2.5,
+            head_mm: None,
+            pad_mm: Some(1.8),
+        };
+        s.project.machine_profiles[idx]
+            .laser
+            .rivet
+            .push(rivet.clone());
+        let mut profile = s.project.machine_profiles[idx].clone();
+        profile.laser.source_watts = Some(33.0);
+        let value = serde_json::to_value(&profile).map_err(|e| Error::Invalid(e.to_string()))?;
+        s.execute("machine.set", json!({"profile": value}), None)?;
+        let stored = s
+            .project
+            .machine_profiles
+            .iter()
+            .find(|p| p.id == id)
+            .ok_or_else(|| Error::Invalid("preset missing after set".into()))?;
+        assert_eq!(stored.laser.source_watts, Some(33.0));
+        assert_eq!(stored.laser.via_rivet.as_deref(), Some("M0.9x2.5"));
+        assert_eq!(stored.laser.rivet, vec![rivet]);
+        Ok(())
+    }
+
+    #[test]
+    fn machine_set_without_rivet_fields_clears_legacy_laser_rivets() -> Result<(), Error> {
         let mut s = Session::sample()?;
         s.execute("machine.add", json!({"preset":"commarker-b6-mopa"}), None)?;
         let id = "commarker-b6-mopa";
@@ -49929,6 +49969,10 @@ mod tests {
             });
         let mut profile = s.project.machine_profiles[idx].clone();
         profile.laser.source_watts = Some(33.0);
+        profile.laser.via_rivet = None;
+        profile.laser.rivet.clear();
+        profile.laser.rivet_clearance_mm = None;
+        profile.laser.rivet_flare_mm = None;
         let value = serde_json::to_value(&profile).map_err(|e| Error::Invalid(e.to_string()))?;
         s.execute("machine.set", json!({"profile": value}), None)?;
         let stored = s
