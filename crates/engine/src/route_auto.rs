@@ -20,6 +20,20 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
+/// Routing mode when `route.auto` or `route.improve` omit `mode`.
+const AUTO_ROUTE_DEFAULT_MODE: Mode = Mode::Octilinear;
+
+fn auto_route_mode_property_schema() -> Value {
+    json!({
+        "type":"string",
+        "enum":["orthogonal","octilinear","octilinear_shove"],
+        "description": format!(
+            "how to route; {} is the default",
+            crate::route::command_mode_name(AUTO_ROUTE_DEFAULT_MODE)
+        )
+    })
+}
+
 /// One open (unrouted) connection that needs a track.
 ///
 /// # Rules
@@ -810,7 +824,7 @@ pub(super) fn commands() -> Vec<CommandSpec> {
                     "scope":{"type":"string","enum":["net","layer","board"],"description":"what to route: specific nets, one layer, or the whole board"},
                     "nets":{"type":"array","items":{"type":"integer","minimum":1},"minItems":1,"maxItems":1024,"description":"net ids when scope is net; required and non-empty then"},
                     "layer":{"type":"string","maxLength":64,"description":"copper layer name for scope layer or for net scope to constrain routing to a single layer; defaults to the top copper layer"},
-                    "mode":{"type":"string","enum":["orthogonal","octilinear","octilinear_shove"],"description":"how to route; octilinear walkaround with shove is the default"},
+                    "mode":auto_route_mode_property_schema(),
                     "max_ripups":{"type":"integer","minimum":1,"maximum":1000,"description":"how many times to rip up and retry a failing net; 50 by default"},
                     "seed":{"type":"integer","minimum":0,"description":"random seed for tie-breaking and the improvement pass; 0 by default, same seed gives same result"},
                     "keep_existing":{"type":"boolean","description":"do not rip up tracks the user already placed; true by default"},
@@ -828,7 +842,7 @@ pub(super) fn commands() -> Vec<CommandSpec> {
                     "tracks":{"type":"array","items":{"type":"integer","minimum":1},"minItems":1,"maxItems":1024,"description":"track ids to rip up and revisit"},
                     "seed":{"type":"integer","minimum":0,"description":"random seed for the improvement pass; 0 by default"},
                     "max_improvement_attempts":{"type":"integer","minimum":0,"maximum":128,"description":"how many improvement trials to run; 64 by default"},
-                    "mode":{"type":"string","enum":["orthogonal","octilinear","octilinear_shove"],"description":"how to route; octilinear walkaround with shove is the default"}
+                    "mode":auto_route_mode_property_schema()
                 }),
                 &["tracks"],
             ),
@@ -994,7 +1008,7 @@ fn run_auto(p: &mut Project, next: &mut Id, params: &Value) -> Result<Value, Err
     let a: RouteAutoParams = serde_json::from_value(params.clone())
         .map_err(|e| Error::Invalid(format!("route.auto params: {e}")))?;
 
-    let mode = a.mode.unwrap_or(Mode::Octilinear);
+    let mode = a.mode.unwrap_or(AUTO_ROUTE_DEFAULT_MODE);
 
     let layer = match a.scope {
         ScopeKind::Net => match &a.layer {
@@ -1135,7 +1149,7 @@ fn run_improve(p: &mut Project, next: &mut Id, params: &Value) -> Result<Value, 
     let allow_same_cost = selection_misses_owned_tracks_on_affected_net(p, &selected, &nets)
         && other_nets_have_routed_copper(p, &nets);
     let open_before = open_counts(p, &nets);
-    let mode = a.mode.unwrap_or(Mode::Octilinear);
+    let mode = a.mode.unwrap_or(AUTO_ROUTE_DEFAULT_MODE);
     let net_list: Vec<Id> = nets.iter().copied().collect();
 
     let mut rip_tracks = BTreeSet::new();
@@ -1271,6 +1285,26 @@ mod tests {
     use super::*;
     use crate::{Error, Session};
     use pcbcraft_rules::airwires;
+
+    #[test]
+    fn route_auto_schema_names_the_default_routing_mode() -> Result<(), String> {
+        let default_name = crate::route::command_mode_name(AUTO_ROUTE_DEFAULT_MODE);
+        for id in ["route.auto", "route.improve"] {
+            let c = super::commands()
+                .into_iter()
+                .find(|c| c.id == id)
+                .ok_or_else(|| format!("missing command {id}"))?;
+            let desc = c.input_schema["properties"]["mode"]["description"]
+                .as_str()
+                .ok_or_else(|| format!("{id} mode has no description"))?;
+            if !desc.contains(default_name) {
+                return Err(format!(
+                    "{id} schema must name default mode {default_name}: {desc}"
+                ));
+            }
+        }
+        Ok(())
+    }
 
     #[test]
     fn route_auto_validates_parameters_and_returns_shell_result() -> Result<(), Error> {
