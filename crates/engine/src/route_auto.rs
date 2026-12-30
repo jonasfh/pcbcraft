@@ -1932,18 +1932,22 @@ mod tests {
             other_nets_have_routed_copper(&s.project, &nets_long),
             "the block net must leave copper on the board"
         );
-        let a = pin_number(&s, "R1", "1")?;
-        let b = pin_number(&s, "R1", "2")?;
-        let below = a.y.min(b.y) - 8.0;
-        let seg_ids = lay_tracks(
-            &mut s,
-            n_long,
-            0.25,
-            &[a, Point::new(a.x, below), Point::new(b.x, below), b],
+        s.execute(
+            "route.auto",
+            json!({"scope":"net","nets":[n_long],"improve":false,"mode":"octilinear","seed":1}),
+            None,
         )?;
+        let seg_ids: Vec<Id> = s
+            .project
+            .board
+            .tracks
+            .iter()
+            .filter(|t| t.net == n_long)
+            .map(|t| t.id)
+            .collect();
         assert!(
             seg_ids.len() >= 2,
-            "the minimal path under the blocking pad uses multiple segments"
+            "auto-route must leave multiple segments on the long net beside blocking copper"
         );
         assert!(
             airwires(&s.project).iter().all(|w| w.net != n_long),
@@ -2239,6 +2243,11 @@ mod tests {
 
         let (mut s2, n_long2, seg_ids2) = minimal_long_net_beside_foreign_copper()?;
         let nets2: BTreeSet<Id> = [n_long2].into_iter().collect();
+        let selected_full: BTreeSet<Id> = seg_ids2.iter().copied().collect();
+        assert!(
+            !selection_misses_owned_tracks_on_affected_net(&s2.project, &selected_full, &nets2),
+            "full improve must list every owned track on the affected net"
+        );
         let before_full = net_copper_cost(&s2.project, &nets2);
         let r = s2.execute(
             "route.improve",
