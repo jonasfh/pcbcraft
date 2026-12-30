@@ -1732,39 +1732,120 @@ pub mod scan {
         "ComboBox::from_label(",
     ];
 
+    fn update_bracket_nesting(line: &str, brace: &mut i32, paren: &mut i32, bracket: &mut i32) {
+        for c in line.chars() {
+            match c {
+                '{' => *brace += 1,
+                '}' => *brace -= 1,
+                '(' => *paren += 1,
+                ')' => *paren -= 1,
+                '[' => *bracket += 1,
+                ']' => *bracket -= 1,
+                _ => {}
+            }
+        }
+    }
+
+    fn nesting_balanced(brace: i32, paren: i32, bracket: i32) -> bool {
+        brace <= 0 && paren <= 0 && bracket <= 0
+    }
+
+    /// True when a single-line `#[cfg(test)]` tail is a struct field or enum
+    /// variant that ends on this line, not a `fn` or `where` predicate.
+    fn cfg_test_item_may_end_on_comma(trimmed: &str) -> bool {
+        if trimmed.contains(" fn ")
+            || trimmed.starts_with("fn ")
+            || trimmed.starts_with("pub fn ")
+            || trimmed.starts_with("pub(crate) fn ")
+            || trimmed.starts_with("pub(super) fn ")
+            || trimmed.starts_with("mod ")
+            || trimmed.starts_with("pub mod ")
+            || trimmed.starts_with("impl ")
+            || trimmed.starts_with("struct ")
+            || trimmed.starts_with("enum ")
+            || trimmed == "where"
+            || trimmed.starts_with("where ")
+        {
+            return false;
+        }
+        if !trimmed.ends_with(',') {
+            return false;
+        }
+        if let Some((before_colon, _)) = trimmed.split_once(':') {
+            let name = before_colon.trim();
+            if name.len() == 1 && name.chars().next().is_some_and(|c| c.is_ascii_uppercase()) {
+                return false;
+            }
+            return true;
+        }
+        true
+    }
+
+    fn cfg_test_skip_may_end(
+        trimmed: &str,
+        brace: i32,
+        paren: i32,
+        bracket: i32,
+        comma_ok: bool,
+    ) -> bool {
+        if !nesting_balanced(brace, paren, bracket) {
+            return false;
+        }
+        if trimmed.ends_with(';') || trimmed.ends_with('}') {
+            return true;
+        }
+        comma_ok && trimmed.ends_with(',')
+    }
+
     /// Drop `#[cfg(test)]` items so scans still see production UI after an
     /// early test-only `mod` declaration.
     pub fn without_cfg_test_items(source: &str) -> String {
         let mut out = String::with_capacity(source.len());
         let mut skip = false;
-        let mut depth = 0i32;
+        let mut brace = 0i32;
+        let mut paren = 0i32;
+        let mut bracket = 0i32;
+        let mut comma_ok = false;
+        let mut awaiting_field_kind = false;
         for line in source.lines() {
             let trimmed = line.trim();
             if trimmed == "#[cfg(test)]" {
                 skip = true;
-                depth = 0;
+                brace = 0;
+                paren = 0;
+                bracket = 0;
+                comma_ok = false;
+                awaiting_field_kind = true;
                 continue;
             }
             if trimmed.starts_with("#[cfg(test)] ") {
                 skip = true;
-                depth = 0;
+                brace = 0;
+                paren = 0;
+                bracket = 0;
                 let rest = trimmed["#[cfg(test)]".len()..].trim_start();
-                depth += rest.chars().filter(|c| *c == '{').count() as i32;
-                depth -= rest.chars().filter(|c| *c == '}').count() as i32;
-                if depth <= 0
-                    && (trimmed.ends_with(';') || trimmed.ends_with('}') || trimmed.ends_with(','))
-                {
+                comma_ok = cfg_test_item_may_end_on_comma(rest);
+                awaiting_field_kind = false;
+                update_bracket_nesting(rest, &mut brace, &mut paren, &mut bracket);
+                if cfg_test_skip_may_end(rest, brace, paren, bracket, comma_ok) {
                     skip = false;
+                    comma_ok = false;
                 }
                 continue;
             }
             if skip {
-                depth += line.chars().filter(|c| *c == '{').count() as i32;
-                depth -= line.chars().filter(|c| *c == '}').count() as i32;
-                if depth <= 0
-                    && (trimmed.ends_with(';') || trimmed.ends_with('}') || trimmed.ends_with(','))
-                {
+                if awaiting_field_kind && !trimmed.is_empty() {
+                    comma_ok = cfg_test_item_may_end_on_comma(trimmed);
+                    awaiting_field_kind = false;
+                }
+                if trimmed == "where" || trimmed.starts_with("where ") {
+                    comma_ok = false;
+                }
+                update_bracket_nesting(line, &mut brace, &mut paren, &mut bracket);
+                if cfg_test_skip_may_end(trimmed, brace, paren, bracket, comma_ok) {
                     skip = false;
+                    comma_ok = false;
+                    awaiting_field_kind = false;
                 }
                 continue;
             }
@@ -2407,8 +2488,37 @@ fn demo(ui: &u8) {
 }
 "#;
         let stripped = scan::without_cfg_test_items(sample);
+        assert!(stripped.contains("title"));
         assert!(stripped.contains("Still scanned"));
         assert!(!stripped.contains("fixture"));
+    }
+
+    #[test]
+    fn without_cfg_test_items_strips_ui_inside_a_multiline_test_fn_signature() {
+        let sample = r#"
+#[cfg(test)]
+fn fixture(
+    first: u8,
+    second: u8,
+) {
+    ui.label("test only literal");
+}
+fn page(ui: &u8) {
+    ui.label("production literal");
+}
+"#;
+        let stripped = scan::without_cfg_test_items(sample);
+        assert!(!stripped.contains("test only literal"));
+        assert!(stripped.contains("production literal"));
+        let hits = scan::file_ui_literal_excerpts(sample);
+        assert!(
+            hits.iter().any(|h| h.contains("production literal")),
+            "expected production UI literal, got {hits:?}"
+        );
+        assert!(
+            !hits.iter().any(|h| h.contains("test only literal")),
+            "test-only UI literal must not be scanned: {hits:?}"
+        );
     }
 
     #[test]
