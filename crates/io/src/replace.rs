@@ -2,7 +2,8 @@
 //! kept beside it.
 //!
 //! # Rules
-//! - Refused when the file is not what the caller read, so an edit made meanwhile is not lost.
+//! - Refused when the file is not what the caller read. The last look is right before the
+//!   replacement; a write in the instant between them can still be lost.
 //! - A link stays a link and the file it leads to is replaced; permissions stay.
 //!
 //! # Dependencies

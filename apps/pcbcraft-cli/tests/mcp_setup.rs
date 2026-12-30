@@ -74,7 +74,12 @@ fn setup_says_what_is_wrong_and_gives_an_entry_to_paste() -> Result<(), String> 
     let text = std::fs::read_to_string(&file).map_err(|e| e.to_string())?;
     assert_eq!(text, "{ nope");
 
-    for wrong in [&["--client"][..], &["--client", "nobody"], &["--dryrun"]] {
+    for wrong in [
+        &["--client"][..],
+        &["--client", "nobody"],
+        &["--dryrun"],
+        &["--client", "opencode", "opencode"],
+    ] {
         assert!(!setup(home.path(), wrong)?.status.success(), "{wrong:?}");
     }
     Ok(())
