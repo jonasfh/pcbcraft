@@ -594,33 +594,44 @@ fn a_newcomer_on_main_in_pseudo_rtl_the_tool_hint_leaves_room_for_open_all_pages
     assert!(app.main_is_grouping(), "Main groups named pages");
 
     app.set_language(&ctx, FIXTURE_RTL_TAG);
-    let narrow = egui::Vec2::new(640.0, 900.0);
-    for _ in 0..3 {
-        frame_at(&ctx, &mut app, narrow, vec![], egui::Modifiers::NONE);
-    }
-    tap_strip(&ctx, &mut app, "icon:tool-move")?;
-    assert!(
-        paints_on_tool_strip(&ctx, &mut app, "More")?,
-        "a narrow window must overflow tools into More"
-    );
-    let hint = tool_strip_hint_clip_rect(&ctx, &mut app, "drop the selection")?;
-    let open_all: Vec<egui::Rect> = interactive_rects(&ctx, &mut app)
-        .into_iter()
-        .filter(|(name, rect)| rect.center().y < TOOL_BAR_BOTTOM && name.contains("Open all pages"))
-        .map(|(_, rect)| rect)
-        .collect();
-    assert!(
-        !open_all.is_empty(),
-        "Open all pages must sit on the tool bar: {}",
-        painted(&ctx, &mut app)
-    );
-    for control in open_all {
+    // Every helper below draws its own frames, so the narrow size must hold for all of them.
+    REPLAY_SCREEN.with(|cell| cell.set(Some((640.0, 900.0))));
+    let result = (|| {
+        for _ in 0..3 {
+            frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+        }
+        tap_strip(&ctx, &mut app, "icon:tool-move")?;
         assert!(
-            !hint.intersects(control),
-            "the Move hint must not cover Open all pages: hint {hint:?} vs {control:?}"
+            matches!(app.tool, Tool::Move),
+            "Move must be active for the strip hint"
         );
-    }
-    Ok(())
+        assert!(
+            paints_on_tool_strip(&ctx, &mut app, "More")?,
+            "a narrow window must overflow tools into More"
+        );
+        let hint = tool_strip_hint_clip_rect(&ctx, &mut app, "drop the selected")?;
+        let open_all: Vec<egui::Rect> = interactive_rects(&ctx, &mut app)
+            .into_iter()
+            .filter(|(name, rect)| {
+                rect.center().y < TOOL_BAR_BOTTOM && name.contains("Open all pages")
+            })
+            .map(|(_, rect)| rect)
+            .collect();
+        assert!(
+            !open_all.is_empty(),
+            "Open all pages must sit on the tool bar: {}",
+            painted(&ctx, &mut app)
+        );
+        for control in open_all {
+            assert!(
+                !hint.intersects(control),
+                "the Move hint must not cover Open all pages: hint {hint:?} vs {control:?}"
+            );
+        }
+        Ok(())
+    })();
+    REPLAY_SCREEN.with(|cell| cell.set(None));
+    result
 }
 
 #[test]
