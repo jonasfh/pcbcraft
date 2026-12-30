@@ -1072,6 +1072,13 @@ fn a_newcomer_copies_an_install_command_and_searches_for_agents_again() -> Resul
         .find(|(name, _)| name == "Button Copy install")
         .map(|(_, rect)| rect.center())
         .ok_or("the missing agent offers no Copy install button")?;
+    // The pointer rests on the button before it presses, as a hand does.
+    frame(
+        &ctx,
+        &mut app,
+        vec![egui::Event::PointerMoved(pos)],
+        egui::Modifiers::NONE,
+    );
     let mut copied = false;
     for pressed in [true, false] {
         let output = frame(
