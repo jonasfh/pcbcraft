@@ -1267,11 +1267,13 @@ mod tests {
             covering_bottom: Default::default(),
             preserved: Default::default(),
         });
+        // Stay under pour fill item limits while crowding every stitch candidate
+        // on the stitching circle near the layer-change via.
         let mut track_id = 40;
-        let mut y = 0.0;
-        while y <= 40.0 {
-            let mut x = 0.0;
-            while x <= 40.0 {
+        let mut y = 8.0;
+        while y <= 12.0 {
+            let mut x = 12.0;
+            while x <= 28.0 {
                 p.board.tracks.push(Track {
                     id: track_id,
                     net: 2,
