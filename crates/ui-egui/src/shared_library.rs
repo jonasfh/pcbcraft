@@ -325,7 +325,7 @@ impl App {
                 let field = ui
                     .add(
                         crate::targets::text_field(&mut state.typed)
-                            .hint_text("https://github.com/owner/name")
+                            .hint_text(t!("library.shared.address.hint"))
                             .desired_width(360.0),
                     )
                     .named(&t!("library.shared.address"))

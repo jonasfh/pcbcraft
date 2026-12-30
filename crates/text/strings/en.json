@@ -6291,6 +6291,7 @@
   "library.shared.remove.tip": "Stop asking this library. Parts already placed stay.",
   "library.shared.open.tip": "Open the repository in the browser.",
   "library.shared.address": "Address of a shared part library",
+  "library.shared.address.hint": "https://github.com/owner/name",
   "library.shared.address.tip": "The address of a public repository on github.com or gitlab.com. Add /tree/ and a name for a branch other than main.",
   "library.shared.add": "Add",
   "library.shared.add.tip": "Ask this library too, after the ones above.",
