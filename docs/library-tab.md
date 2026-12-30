@@ -305,6 +305,22 @@ part's datasheet link. In the browser, or when the link fails, attach the PDF or
   the tick of that page.
 - Saved parts stay on this computer, or in this browser, and are picked first the next time the same part is placed.
 
+**Read with the assistant** lets a model fill in the pins, the package sizes and the pads. It uses the
+connection chosen in Settings: a service with your own key, or a model on this computer. It works in the
+desktop app and in the browser.
+
+- Nothing is sent until you tick **Send datasheet pages to** the named model. The text of up to ten pages goes
+  out per question, with pictures of up to four of them when the connection takes pictures. Your design is not sent.
+- The pages are picked by their headings, so the same datasheet always gives the same pages.
+- The answer only fills in the form. A page number that was not sent is dropped, the checks run on every value
+  and the three ticks are still yours to make.
+- An answer that was cut off or is not a filled-in form is not used, and the values stay as they were.
+- A connected coding agent cannot be used for this yet; it needs a model connection.
+
+The part also gets a 3D body with the datasheet's body size and largest height, and a lead at every pad. The
+3D view and the exports that draw part bodies use it. A module is drawn as a small circuit board with a metal
+can beside its pads; the outline of that can is worked out from the pads, not read from the datasheet.
+
 Packages covered: SOT with 3 to 8 leads, leads on two or four sides, no-lead packages, two-row through hole
 and modules with edge pads. Ball grids, power tabs and connectors are not covered.
 
