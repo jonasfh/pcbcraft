@@ -1201,7 +1201,7 @@ impl App {
 
 #[cfg(test)]
 mod selection_preview_tests {
-    use super::append_previewed;
+    use super::{App, Preferences, Tab, append_previewed};
     use pcbcraft_doc::PinRef;
     use pcbcraft_engine::{Command, Session};
     use pcbcraft_geom::Point;
@@ -1281,8 +1281,9 @@ mod selection_preview_tests {
         Ok(())
     }
 
+    /// A dropped part joins the retry list, and staying refused there does not stop the junction behind it from being retried once its wire is in.
     #[test]
-    fn parts_dropped_by_accepted_together_are_retried_after_the_first_pass() -> Result<(), String> {
+    fn a_dropped_part_does_not_stop_the_retry_of_other_commands() -> Result<(), String> {
         let mut session = Session::default();
         let a = id_of(&run(
             &mut session,
@@ -1334,22 +1335,17 @@ mod selection_preview_tests {
             "the out-of-range part should land in the tail"
         );
         let net = id_of(&run(&mut session, "net.create", json!({"name":"SIG"}))?)?;
-        let pin = session
-            .project
-            .pin_position(&PinRef {
-                component: a,
-                pin: "1".into(),
-                unit: None,
-            })
-            .ok_or("part a should expose pin 1")?;
-        let at = Point::new(25.0, pin.y);
+        // Clear of the parts: the base moves carry their pins away from any wire
+        // that is drawn to where the pins were.
+        let from = Point::new(25.0, 30.0);
+        let at = Point::new(35.0, 30.0);
         let junction_cmd = Command {
             command: "label.place".into(),
             params: json!({"kind":"junction","net":net,"position":at}),
         };
         let wire_cmd = Command {
             command: "wire.place".into(),
-            params: json!({"points":[pin, at],"pins":[{"component":a,"pin":"1"}],"net":net}),
+            params: json!({"points":[from, at],"net":net}),
         };
         let refused_junction = session
             .preview(std::slice::from_ref(&junction_cmd))
@@ -1370,124 +1366,93 @@ mod selection_preview_tests {
         session.preview(&out).map_err(|e| e.to_string())?;
         Ok(())
     }
-}
 
-#[cfg(test)]
-#[test]
-fn a_part_refused_with_its_partner_is_retried_through_selection_moves() -> Result<(), String> {
-    use pcbcraft_engine::Command;
-    use pcbcraft_geom::Point;
-    use pcbcraft_mcp::shared;
-    use serde_json::json;
+    /// The wiring settles only when a run of moves ends, and `power_port.move` ends it. So a junction on a part's pin has no wire vertex to land on until the power symbol's move is in the batch.
+    #[test]
+    fn a_junction_refused_before_the_power_symbol_moves_is_retried_through_selection_moves()
+    -> Result<(), String> {
+        let shared = pcbcraft_mcp::shared(Session::default());
+        let mut app = App::create(shared, Preferences::default(), None, None);
+        app.refresh();
+        app.tab = Tab::Schematic;
+        app.run(
+            "component.add",
+            json!({"kind":"resistor","position":{"x":0.0,"y":0.0}}),
+        );
+        let part = app.project.components.last().ok_or("the part")?.id;
+        let pin = app
+            .project
+            .component(part)
+            .and_then(|c| c.pin_position("1"))
+            .ok_or("the resistor should expose pin 1")?;
+        app.run("net.create", json!({"name":"SIG"}));
+        let net = app.project.nets.last().ok_or("the net")?.id;
+        app.run(
+            "wire.place",
+            json!({"points":[pin, Point::new(pin.x, pin.y - 10.0)],
+                   "pins":[{"component":part,"pin":"1"}],"net":net}),
+        );
+        app.run(
+            "label.place",
+            json!({"kind":"power","name":"3V3","position":{"x":40.0,"y":30.0}}),
+        );
+        let power = app.project.labels.last().ok_or("the power symbol")?.id;
+        app.run(
+            "label.place",
+            json!({"kind":"junction","net":net,"position":pin}),
+        );
+        let junction = app.project.labels.last().ok_or("the junction")?.id;
+        assert_ne!(junction, power, "the junction should be placed on the pin");
 
-    let shared = shared(pcbcraft_engine::Session::default());
-    let mut app = App::create(shared, Preferences::default(), None, None);
-    app.refresh();
-    app.tab = Tab::Schematic;
-    app.run(
-        "component.add",
-        json!({"kind":"resistor","position":{"x":0.0,"y":0.0}}),
-    );
-    let a = app.project.components.last().ok_or("part a")?.id;
-    app.run(
-        "component.add",
-        json!({"kind":"resistor","position":{"x":50.0,"y":18.0}}),
-    );
-    let b = app.project.components.last().ok_or("part b")?.id;
-    app.run(
-        "component.add",
-        json!({"kind":"resistor","position":{"x":0.0,"y":40.0}}),
-    );
-    let stuck = app.project.components.last().ok_or("stuck part")?.id;
-    app.run(
-        "component.move",
-        json!({"id":stuck,"position":{"x":99_999.0,"y":40.0}}),
-    );
-    app.run("net.create", json!({"name":"SIG"}));
-    let net = app.project.nets.last().ok_or("net")?.id;
-    let label_at = Point::new(30.0, -6.0);
-    app.run(
-        "label.place",
-        json!({"kind":"label","net":net,"position":label_at}),
-    );
-    let label = app.project.labels.last().ok_or("net label")?.id;
-    app.set_selection(vec![a, b, stuck, label]);
-    let dx = 5.0;
-    let mut candidates = Vec::new();
-    for id in app.with_group_members(app.selection()) {
-        if app.follows_selection(id) {
-            continue;
-        }
-        let (command, params) = app.move_by_delta(id, dx, 0.0);
-        candidates.push(Command {
-            command: command.into(),
-            params,
-        });
+        app.set_selection(vec![junction, power, part]);
+        let dx = 5.0;
+        let (commands, _) = app.selection_moves(dx, 0.0);
+        let order: Vec<Option<u64>> = commands.iter().map(|c| c.params["id"].as_u64()).collect();
+        assert_eq!(
+            order,
+            [Some(part), Some(power), Some(junction)],
+            "the junction should be accepted on the second pass, after the power symbol"
+        );
+        let first_try = [commands[0].clone(), commands[2].clone()];
+        assert!(
+            app.session
+                .lock()
+                .map_err(|e| e.to_string())?
+                .preview(&first_try)
+                .is_err(),
+            "the junction should be refused while only the part has moved"
+        );
+
+        let revision = app.revision;
+        app.move_selection(dx, 0.0);
+        assert_eq!(
+            app.revision,
+            revision + 1,
+            "the move should commit: {}",
+            app.message
+        );
+        assert!(
+            app.message.contains("Moved 3 objects together"),
+            "nothing should be reported as left behind: {}",
+            app.message
+        );
+        let at = |id: u64| {
+            app.project
+                .labels
+                .iter()
+                .find(|l| l.id == id)
+                .map(|l| l.position)
+        };
+        let junction_at = at(junction).ok_or("the junction should remain")?;
+        let power_at = at(power).ok_or("the power symbol should remain")?;
+        assert!(
+            junction_at.distance(Point::new(pin.x + dx, pin.y)) < 1e-6,
+            "the junction should move with the pin: {junction_at:?}"
+        );
+        assert!(
+            power_at.distance(Point::new(40.0 + dx, 30.0)) < 1e-6,
+            "the power symbol should move too: {power_at:?}"
+        );
+        Ok(())
     }
-    assert!(
-        app.session
-            .lock()
-            .map_err(|e| e.to_string())?
-            .preview(&candidates)
-            .is_err(),
-        "the selection should need a retry pass"
-    );
-    let before_a = app.project.component(a).ok_or("part a")?.position;
-    let before_b = app.project.component(b).ok_or("part b")?.position;
-    let before_label = app
-        .project
-        .labels
-        .iter()
-        .find(|l| l.id == label)
-        .ok_or("net label")?
-        .position;
-    let (commands, _) = app.selection_moves(dx, 0.0);
-    assert_eq!(
-        commands.len(),
-        3,
-        "the in-range parts and the net label should preview after retry"
-    );
-    assert!(
-        commands
-            .iter()
-            .any(|c| c.params["id"].as_u64() == Some(label)),
-        "the label move should be accepted on a later pass"
-    );
-    assert!(
-        commands
-            .iter()
-            .all(|c| c.params["id"].as_u64() != Some(stuck)),
-        "the out-of-range part should stay refused"
-    );
-    let rev = app.revision;
-    app.move_selection(dx, 0.0);
-    assert_eq!(
-        app.revision,
-        rev + 1,
-        "the move should commit: {}",
-        app.message
-    );
-    let after_a = app.project.component(a).ok_or("part a")?.position;
-    let after_b = app.project.component(b).ok_or("part b")?.position;
-    assert!(
-        (after_a.x - before_a.x - dx).abs() < 1e-9 && (after_b.x - before_b.x - dx).abs() < 1e-9,
-        "wired parts should move together once retries settle"
-    );
-    let after_label = app
-        .project
-        .labels
-        .iter()
-        .find(|l| l.id == label)
-        .ok_or("net label")?
-        .position;
-    assert!(
-        (after_label.x - before_label.x - dx).abs() < 1e-9,
-        "the retried label move should run with the parts"
-    );
-    let stuck_pos = app.project.component(stuck).ok_or("stuck")?.position;
-    assert!(
-        (stuck_pos.x - 99_999.0).abs() < 1e-3,
-        "the stuck part should not move"
-    );
-    Ok(())
 }
