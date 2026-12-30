@@ -966,7 +966,9 @@ fn console_lines(item: &pcbcraft_assistant::Item, detail: bool) -> Vec<String> {
     }
 }
 
+/// Starts the host file manager on `directory` and returns without waiting for it to close.
 fn open_folder_in_file_manager(directory: &str) -> Result<(), String> {
+    use std::process::Stdio;
     let path = std::path::Path::new(directory);
     if !path.is_dir() {
         return Err(t!("sheet.open_folder.no_folder"));
@@ -976,32 +978,65 @@ fn open_folder_in_file_manager(directory: &str) -> Result<(), String> {
         let _ = path;
         Err(t!("sheet.open_folder.browser"))
     }
-    #[cfg(all(not(target_arch = "wasm32"), target_os = "linux"))]
-    let ok = std::process::Command::new("xdg-open")
-        .arg(path)
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false);
-    #[cfg(all(not(target_arch = "wasm32"), target_os = "macos"))]
-    let ok = std::process::Command::new("open")
-        .arg(path)
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false);
-    #[cfg(all(
-        not(target_arch = "wasm32"),
-        not(target_os = "linux"),
-        not(target_os = "macos")
-    ))]
-    let ok = std::process::Command::new("explorer")
-        .arg(path)
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false);
     #[cfg(not(target_arch = "wasm32"))]
-    if ok {
+    {
+        let mut cmd = file_manager_command(path);
+        cmd.stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        cmd.spawn()
+            .map(|_| ())
+            .map_err(|_| t!("sheet.open_folder.unavailable"))
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn file_manager_command(path: &std::path::Path) -> std::process::Command {
+    #[cfg(test)]
+    {
+        let _ = path;
+        #[cfg(unix)]
+        {
+            let mut cmd = std::process::Command::new("sleep");
+            cmd.arg("30");
+            cmd
+        }
+        #[cfg(not(unix))]
+        {
+            let mut cmd = std::process::Command::new("ping");
+            cmd.args(["-n", "31", "127.0.0.1"]);
+            cmd
+        }
+    }
+    #[cfg(not(test))]
+    {
+        #[cfg(target_os = "linux")]
+        let mut cmd = std::process::Command::new("xdg-open");
+        #[cfg(target_os = "macos")]
+        let mut cmd = std::process::Command::new("open");
+        #[cfg(all(not(target_os = "linux"), not(target_os = "macos")))]
+        let mut cmd = std::process::Command::new("explorer");
+        cmd.arg(path);
+        cmd
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn opening_a_folder_returns_before_the_file_manager_closes() -> Result<(), String> {
+        let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+        let path = dir.path().to_string_lossy().into_owned();
+        let start = pcbcraft_clock::instant_now();
+        open_folder_in_file_manager(&path)?;
+        let elapsed = start.elapsed();
+        assert!(
+            elapsed < Duration::from_secs(2),
+            "open_folder_in_file_manager took {elapsed:?}; it must not wait on the file manager"
+        );
         Ok(())
-    } else {
-        Err(t!("sheet.open_folder.unavailable"))
     }
 }
