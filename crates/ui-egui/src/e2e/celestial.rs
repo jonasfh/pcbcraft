@@ -4,6 +4,8 @@
 use super::super::*;
 use super::support::*;
 use pcbcraft_library::cad::{CadFile, CadKind, CadRef, CadSource, LicenseInfo, Provenance};
+use pcbcraft_library::cad_cache::CadCache;
+use pcbcraft_library::celestial::CelestialSource;
 use pcbcraft_library::open_library::{FetchError, Fetcher};
 use pcbcraft_library::sources::{Attribution, SourceError};
 use std::sync::{Arc, Mutex};
@@ -271,6 +273,41 @@ fn a_newcomer_is_told_to_choose_a_footprint_when_the_named_one_was_not_joined() 
         library_dock::footprint_words(&symbol, None, false),
         "NOT IN THE LIBRARY",
         "an open library card keeps the name its symbol gives"
+    );
+    Ok(())
+}
+
+/// The same repository with its list of footprints out of reach.
+struct NoFootprintList(Repo);
+
+/// Contract: crates/library/src/open_library.rs
+impl Fetcher for NoFootprintList {
+    fn get(&self, url: &str) -> Result<Vec<u8>, FetchError> {
+        if url.contains("/trees/3333333333333333333333333333333333333333") {
+            return Err(FetchError::Offline("test is offline".into()));
+        }
+        self.0.get(url)
+    }
+}
+
+#[test]
+fn a_newcomer_is_not_told_to_choose_a_footprint_when_the_library_did_not_answer()
+-> Result<(), String> {
+    let sku = "Logic/MAKER IC-16";
+    let repo = || Repo(Arc::new(Mutex::new(Vec::new())));
+    let cut_off = CelestialSource::new(Box::new(NoFootprintList(repo())), CadCache::in_memory());
+    let why = library_online::peek_open(&cut_off, sku)
+        .err()
+        .ok_or("the card was read as a part without a footprint")?;
+    assert!(
+        why.contains("no connection"),
+        "the reason is the lost connection: {why}"
+    );
+    let reached = CelestialSource::new(Box::new(repo()), CadCache::in_memory());
+    let card = library_online::peek_open(&reached, sku)?;
+    assert_eq!(
+        card["footprint"]["name"], "MAKER IC-16",
+        "the card has its footprint once the library answers"
     );
     Ok(())
 }

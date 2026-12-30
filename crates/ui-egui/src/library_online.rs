@@ -73,6 +73,8 @@ pub(crate) fn import_open(
 ///
 /// # Rules
 /// - Goes through the source's cache; a missing footprint is not an error.
+/// - A library that did not answer is an error, so the card does not say that the part has no
+///   footprint.
 /// - The symbol gets the same plain pins as in [`import_part`], so the card can tell that the
 ///   project already holds the part.
 ///
@@ -93,7 +95,8 @@ pub(crate) fn peek_open(source: &dyn CadSource, sku: &str) -> Result<Value, Stri
         .ok_or_else(|| "this part has no library path to open".to_owned())?;
     let symbol = CadRef::new(CadKind::Symbol, library, name).map_err(|e| e.to_string())?;
     let (mut def, _) = read_symbol_with_parents(source, &symbol).map_err(|e| e.to_string())?;
-    let footprint = source.footprint_of(&def).ok().flatten().and_then(|f| {
+    let linked = source.footprint_of(&def).map_err(|e| e.to_string())?;
+    let footprint = linked.and_then(|f| {
         let file = source.fetch_footprint(&f).ok()?;
         let found = read_footprint_file(source, &file).ok()?;
         if is_binary_library(&file.bytes) {
