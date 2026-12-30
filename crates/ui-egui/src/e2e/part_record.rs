@@ -273,7 +273,7 @@ fn a_newcomer_sees_maker_and_part_number_once_on_a_linked_project_library_card()
     );
     app.tool_call(
         "component.set_sourcing",
-        json!({"id": component, "manufacturer": "TestMfg", "mpn": "TEST-SOIC8"}),
+        json!({"id": component, "manufacturer": "CompMfg", "mpn": "COMP-1"}),
     );
     app.refresh();
     let sym = app
@@ -290,15 +290,15 @@ fn a_newcomer_sees_maker_and_part_number_once_on_a_linked_project_library_card()
     app.library_open_part(&ctx, &library_dock::Card::Project(Box::new(sym)));
     settled(&ctx, &mut app);
     assert_eq!(
-        painted_count(&ctx, &mut app, "TestMfg"),
+        painted_count(&ctx, &mut app, "CompMfg"),
         1,
-        "maker should paint once in the Library aside: {}",
+        "component maker should paint once in the Library Sourcing aside: {}",
         app.message
     );
     assert_eq!(
-        painted_count(&ctx, &mut app, "TEST-SOIC8"),
+        painted_count(&ctx, &mut app, "COMP-1"),
         1,
-        "part number should paint once in the Library aside: {}",
+        "component part number should paint once in the Library Sourcing aside: {}",
         app.message
     );
     assert_eq!(
