@@ -128,24 +128,21 @@ fn resolve_profile_by_id(
     {
         return Ok((entry.toml.clone(), "project".into()));
     }
+    match user_profile_text(config, id) {
+        Ok(text) => return Ok((text, "user".into())),
+        Err(e) if e == format!("duplicate user profile {id}") => return Err(e),
+        Err(_) => {}
+    }
     if let Ok(dir) = user_profiles_dir(config) {
         let by_stem = dir.join(format!("{id}.toml"));
         if by_stem.is_file() {
             let text = std::fs::read_to_string(&by_stem)
                 .map_err(|e| format!("read user profile {id}: {e}"))?;
-            interface_profile_from_toml(&text)
+            let doc = interface_profile_from_toml(&text)
                 .map_err(|e| format!("parse user profile {id}: {e}"))?;
-            let loaded = load_user_profiles(config);
-            let count = loaded.iter().filter(|profile| profile.id == id).count();
-            if count > 1 {
-                return Err(format!("duplicate user profile {id}"));
+            if doc.profile.id == id {
+                return Ok((text, "user".into()));
             }
-            return Ok((text, "user".into()));
-        }
-        match user_profile_text(config, id) {
-            Ok(text) => return Ok((text, "user".into())),
-            Err(e) if e == format!("duplicate user profile {id}") => return Err(e),
-            Err(_) => {}
         }
     }
     let builtin = BUILT_INS
@@ -550,17 +547,43 @@ fn user_profile_text(config: &UserConfig, id: &str) -> Result<String, String> {
     }
 }
 
+/// True when `{id}.toml` exists in the user folder but cannot be read or parsed, so the
+/// built-in with the same id must not be listed or returned.
+fn user_stem_blocks_builtin(config: &UserConfig, id: &str) -> bool {
+    let Ok(dir) = user_profiles_dir(config) else {
+        return false;
+    };
+    let stem = dir.join(format!("{id}.toml"));
+    if !stem.is_file() {
+        return false;
+    }
+    let Ok(text) = std::fs::read_to_string(&stem) else {
+        return true;
+    };
+    interface_profile_from_toml(&text).is_err()
+}
+
 /// Lists built-in, user folder and project library profiles with metadata and counts.
 ///
-/// User folder files whose id appears more than once are omitted from `profiles`
-/// and named in `duplicate_ids`.
+/// User folder files whose id appears more than once, and built-in ids shadowed by a
+/// broken `{id}.toml` in the user folder, are omitted from `profiles` and named in
+/// `duplicate_ids`.
 pub fn profile_list(p: &Project, config: &UserConfig) -> Value {
     let user_loaded = load_user_profiles(config);
     let duplicate_ids: BTreeSet<String> = duplicate_user_profile_ids(&user_loaded);
-    let mut duplicate_list: Vec<String> = duplicate_ids.iter().cloned().collect();
+    let mut omitted_ids: BTreeSet<String> = duplicate_ids.clone();
+    for builtin in BUILT_INS {
+        if user_stem_blocks_builtin(config, builtin.id) {
+            omitted_ids.insert(builtin.id.to_owned());
+        }
+    }
+    let mut duplicate_list: Vec<String> = omitted_ids.iter().cloned().collect();
     duplicate_list.sort();
     let mut by_id: BTreeMap<String, (String, String)> = BTreeMap::new();
     for builtin in BUILT_INS {
+        if omitted_ids.contains(builtin.id) {
+            continue;
+        }
         if let Ok(doc) = interface_profile_from_toml(builtin.toml) {
             by_id.insert(
                 doc.profile.id.clone(),

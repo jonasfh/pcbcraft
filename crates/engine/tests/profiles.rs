@@ -781,12 +781,38 @@ fn every_listed_profile_resolves_by_its_id() -> Result<(), Error> {
     ));
     let profiles = base.join("pcbcraft").join("interface-profiles");
     std::fs::create_dir_all(&profiles).map_err(|e| Error::Invalid(e.to_string()))?;
-    std::fs::write(profiles.join("custom-name.toml"), LAB_TEST_PROFILE)
+    let usb2 = include_str!("../profiles/usb2.toml");
+    let text = LAB_TEST_PROFILE;
+    std::fs::write(profiles.join("dup-a.toml"), text).map_err(|e| Error::Invalid(e.to_string()))?;
+    std::fs::write(profiles.join("dup-b.toml"), text).map_err(|e| Error::Invalid(e.to_string()))?;
+    std::fs::write(profiles.join("i2c.toml"), "not valid toml [[[")
+        .map_err(|e| Error::Invalid(e.to_string()))?;
+    let usb2_custom = usb2.replace("id = \"usb2\"", "id = \"usb2-custom\"");
+    std::fs::write(profiles.join("usb2.toml"), usb2_custom)
         .map_err(|e| Error::Invalid(e.to_string()))?;
     let mut session = Session::default();
     session.config = UserConfig::in_folder(base.join("pcbcraft"));
     let out = session.execute("rules.profile_list", json!({}), None)?;
+    let omitted = out["result"]["duplicate_ids"]
+        .as_array()
+        .ok_or_else(missing)?;
+    assert!(
+        omitted.iter().any(|id| id == "lab-test-bus"),
+        "duplicate lab-test-bus should be reported: {omitted:?}"
+    );
+    assert!(
+        omitted.iter().any(|id| id == "i2c"),
+        "broken i2c.toml should be reported: {omitted:?}"
+    );
     let listed = out["result"]["profiles"].as_array().ok_or_else(missing)?;
+    assert!(
+        !listed.iter().any(|row| row["id"] == "lab-test-bus"),
+        "duplicate user ids must not appear in the profile list"
+    );
+    assert!(
+        !listed.iter().any(|row| row["id"] == "i2c"),
+        "a broken i2c.toml must not leave a listed built-in i2c"
+    );
     for row in listed {
         let id = row["id"].as_str().ok_or_else(missing)?;
         let read = session.execute("rules.profile_read", json!({"id": id}), None)?;
@@ -796,6 +822,12 @@ fn every_listed_profile_resolves_by_its_id() -> Result<(), Error> {
             "listed id {id} should read back"
         );
     }
+    let builtin_usb2 = session.execute("rules.profile_read", json!({"id": "usb2"}), None)?;
+    assert_eq!(
+        builtin_usb2["result"]["origin"].as_str(),
+        Some("builtin"),
+        "usb2.toml declaring another id must not shadow the built-in usb2 row"
+    );
     let _ = std::fs::remove_dir_all(&base);
     Ok(())
 }
