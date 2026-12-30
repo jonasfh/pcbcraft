@@ -398,6 +398,7 @@ impl CelestialSource {
             datasheet_url: String::new(),
             product_url: PAGE.into(),
             retrieved_at: (self.clock)(),
+            package: String::new(),
         }
     }
 
