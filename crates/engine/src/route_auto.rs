@@ -428,15 +428,33 @@ fn nets_stay_routed(p: &Project, nets: &BTreeSet<Id>, allowed: &BTreeMap<Id, usi
         .all(|(net, open)| *open <= allowed.get(net).copied().unwrap_or(0))
 }
 
+/// Open airwires on nets the pass does not touch, recorded before improvement starts.
+fn foreign_open_baseline(p: &Project, routed_nets: &BTreeSet<Id>) -> BTreeMap<Id, usize> {
+    let mut foreign = BTreeSet::new();
+    for w in airwires(p) {
+        if !routed_nets.contains(&w.net) {
+            foreign.insert(w.net);
+        }
+    }
+    open_counts(p, &foreign)
+}
+
 /// True when nets outside the pass still match their pre-improve connectivity.
 fn foreign_copper_intact(
     p: &Project,
     routed_nets: &BTreeSet<Id>,
     track_floor: &BTreeMap<Id, usize>,
+    foreign_open_allowed: &BTreeMap<Id, usize>,
 ) -> bool {
-    if airwires(p)
-        .into_iter()
-        .any(|w| !routed_nets.contains(&w.net))
+    let mut foreign = BTreeSet::new();
+    for w in airwires(p) {
+        if !routed_nets.contains(&w.net) {
+            foreign.insert(w.net);
+        }
+    }
+    if !open_counts(p, &foreign)
+        .iter()
+        .all(|(net, open)| *open <= foreign_open_allowed.get(net).copied().unwrap_or(0))
     {
         return false;
     }
@@ -622,6 +640,7 @@ fn improve_routed(
     let mut best_track_length = routed_track_length(p, routed);
     let max_tries = opts.max_attempts.min(candidates.len() as u32 * 16);
     let routed_nets: BTreeSet<Id> = routed.iter().map(|r| r.conn.net).collect();
+    let foreign_open_allowed = foreign_open_baseline(p, &routed_nets);
     let trial_mode = match opts.mode {
         Mode::OctilinearShove => Mode::Octilinear,
         m => m,
@@ -694,7 +713,14 @@ fn improve_routed(
         if !failed && !nets_stay_routed(p, &routed_nets, opts.open_allowed) {
             failed = true;
         }
-        if !failed && !foreign_copper_intact(p, &routed_nets, opts.foreign_track_floor) {
+        if !failed
+            && !foreign_copper_intact(
+                p,
+                &routed_nets,
+                opts.foreign_track_floor,
+                &foreign_open_allowed,
+            )
+        {
             failed = true;
         }
 
@@ -1879,6 +1905,89 @@ mod tests {
         assert!(
             len_with + 0.5 < len_without,
             "improvement should shorten the detour: {len_with} vs {len_without}"
+        );
+        Ok(())
+    }
+
+    fn long_net_track_length(s: &Session, net: Id) -> f64 {
+        s.project
+            .board
+            .tracks
+            .iter()
+            .filter(|t| t.net == net)
+            .map(|t| t.start.distance(t.end))
+            .sum()
+    }
+
+    #[test]
+    fn improvement_on_one_net_works_while_other_nets_stay_open() -> Result<(), Error> {
+        let mut without = detour_auto_route_fixture()?;
+        let n_long = without
+            .project
+            .nets
+            .iter()
+            .find(|n| n.name == "N_LONG")
+            .map(|n| n.id)
+            .ok_or_else(|| Error::Invalid("N_LONG".into()))?;
+        let n_block = without
+            .project
+            .nets
+            .iter()
+            .find(|n| n.name == "N_BLOCK")
+            .map(|n| n.id)
+            .ok_or_else(|| Error::Invalid("N_BLOCK".into()))?;
+        assert!(
+            airwires(&without.project).iter().any(|w| w.net == n_block),
+            "fixture must start with another net still open"
+        );
+        without.execute(
+            "route.auto",
+            json!({
+                "scope":"net",
+                "nets":[n_long],
+                "improve":false,
+                "mode":"octilinear",
+                "seed":1
+            }),
+            None,
+        )?;
+        let len_long_without = long_net_track_length(&without, n_long);
+
+        let mut with = detour_auto_route_fixture()?;
+        let n_long = with
+            .project
+            .nets
+            .iter()
+            .find(|n| n.name == "N_LONG")
+            .map(|n| n.id)
+            .ok_or_else(|| Error::Invalid("N_LONG".into()))?;
+        let n_block = with
+            .project
+            .nets
+            .iter()
+            .find(|n| n.name == "N_BLOCK")
+            .map(|n| n.id)
+            .ok_or_else(|| Error::Invalid("N_BLOCK".into()))?;
+        with.execute(
+            "route.auto",
+            json!({
+                "scope":"net",
+                "nets":[n_long],
+                "improve":true,
+                "mode":"octilinear",
+                "seed":1,
+                "max_improvement_attempts":128
+            }),
+            None,
+        )?;
+        let len_long_with = long_net_track_length(&with, n_long);
+        assert!(
+            airwires(&with.project).iter().any(|w| w.net == n_block),
+            "the foreign net must stay open after auto-route"
+        );
+        assert!(
+            len_long_with + 0.5 < len_long_without,
+            "open foreign nets must not block improvement on the routed net: {len_long_with} vs {len_long_without}"
         );
         Ok(())
     }
