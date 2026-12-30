@@ -808,11 +808,7 @@
   status: browser
   maturity: alpha
   issues: []
-  evidence:
-    - test:a_newcomer_reloads_the_browser_page_and_finds_the_edit
-    - test:a_newcomer_is_told_their_last_session_came_back
-    - test:a_newcomer_is_told_when_the_browser_refuses_to_save_recovery_for_a_small_design
-    - test:a_newcomer_is_told_when_recovery_is_off_because_the_design_is_too_large
+  evidence: [test:a_newcomer_reloads_the_browser_page_and_finds_the_edit, test:a_newcomer_is_told_their_last_session_came_back, test:a_newcomer_is_told_when_the_browser_refuses_to_save_recovery_for_a_small_design, test:a_newcomer_is_told_when_recovery_is_off_because_the_design_is_too_large]
 - area: browser
   name: Project archive
   summary: Write the whole design with its attached files to one archive a colleague can open.
