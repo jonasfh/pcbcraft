@@ -35,8 +35,10 @@ fn a_project_without_backdrills_exports_the_same_files_as_before() -> T {
     for v in &mut without.board.vias {
         v.backdrill = None;
     }
-    let a = pcbcraft_io::gerber_files(&with)?;
-    let b = pcbcraft_io::gerber_files(&without)?;
+    // One fixed clock for both exports: the creation date and the digest over
+    // it would otherwise differ when a second passes between them.
+    let a = pcbcraft_io::with_fixed_clock(0, || pcbcraft_io::gerber_files(&with))?;
+    let b = pcbcraft_io::with_fixed_clock(0, || pcbcraft_io::gerber_files(&without))?;
     for (name, text) in &b {
         if [
             "README-fabrication.txt",
