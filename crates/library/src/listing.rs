@@ -629,7 +629,9 @@ fn family_key(tokens: &[&str]) -> Option<String> {
     let mut exposed = false;
     let mut pitch = None;
     for (i, t) in tokens.iter().enumerate().skip(at + 1) {
-        if t.bytes().all(|b| b.is_ascii_digit()) && numbers.len() < 2 {
+        let digit_run = t.bytes().all(|b| b.is_ascii_digit());
+        let continues_run = i > 0 && tokens[i - 1].bytes().all(|b| b.is_ascii_digit());
+        if digit_run && numbers.len() < 2 && (numbers.is_empty() || continues_run) {
             numbers.push(t);
         } else if *t == "ep" || *t == "exposed" {
             exposed = true;
