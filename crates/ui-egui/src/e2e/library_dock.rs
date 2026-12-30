@@ -1261,6 +1261,7 @@ fn a_newcomer_sees_geometry_in_a_project_part_thumbnail() -> Result<(), String> 
         model: None,
         rules: None,
         box_body: None,
+        source: None,
         raw_source: String::new(),
         unsupported: vec![],
         retained: vec![],
