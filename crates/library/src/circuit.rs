@@ -387,6 +387,11 @@ impl SupportKind {
         }
     }
 
+    /// A numeric literal for storing on a support part so sizing can read it back.
+    pub fn stored_literal(self, value: f64) -> String {
+        format!("{value:e}")
+    }
+
     /// Read a schematic value in ohms, farads or henries.
     ///
     /// # Rules
