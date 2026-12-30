@@ -636,6 +636,23 @@ fn composer(app: &mut App, ui: &mut egui::Ui) {
     });
 }
 
+/// Start a new row when a drop-down showing `words` would not fit in this one: it does not wrap
+/// by itself, and would make the panel wider.
+fn row_for(ui: &mut egui::Ui, words: &str) {
+    let text = egui::WidgetText::from(words).into_galley(
+        ui,
+        Some(egui::TextWrapMode::Extend),
+        f32::INFINITY,
+        egui::TextStyle::Button,
+    );
+    let space = ui.spacing();
+    let around = space.icon_width + space.icon_spacing + 2.0 * space.button_padding.x;
+    let width = text.size().x.max(space.combo_width) + around;
+    if width > ui.available_size_before_wrap().x {
+        ui.end_row();
+    }
+}
+
 /// What the running agent or connection may do without asking.
 fn permission_picker(app: &mut App, ui: &mut egui::Ui) {
     use pcbcraft_assistant::Mode;
@@ -643,6 +660,7 @@ fn permission_picker(app: &mut App, ui: &mut egui::Ui) {
         return;
     };
     let mut chosen = None;
+    row_for(ui, now.label());
     egui::ComboBox::from_id_salt("assistant-permission")
         .selected_text(now.label())
         .show_ui(ui, |ui| {
@@ -726,6 +744,7 @@ fn picker_switcher(app: &mut App, ui: &mut egui::Ui) {
             .map(|e| e.name)
             .unwrap_or_default();
             let mut chosen = None;
+            row_for(ui, &current);
             egui::ComboBox::from_id_salt("assistant-agent")
                 .selected_text(current)
                 .show_ui(ui, |ui| {
@@ -754,6 +773,7 @@ fn picker_switcher(app: &mut App, ui: &mut egui::Ui) {
             .find(|c| c.id == app.preferences.assistant_default)
             .map_or_else(String::new, |c| c.name.clone());
         let mut chosen = None;
+        row_for(ui, &current);
         egui::ComboBox::from_id_salt("assistant-connection")
             .selected_text(current)
             .show_ui(ui, |ui| {
@@ -779,12 +799,18 @@ fn picker_switcher(app: &mut App, ui: &mut egui::Ui) {
 /// A list longer than this gets a box to type part of the name into.
 const FILTER_FROM: usize = 12;
 
+/// Width of the model drop-down; longer names are cut.
+const MODEL_WIDTH: f32 = 180.0;
+
 /// The models the running agent offers, when it reports some.
 fn model_picker(app: &mut App, ui: &mut egui::Ui) {
     if app.assistant.models.is_empty() {
         return;
     }
     let mut chosen = None;
+    if ui.available_size_before_wrap().x < MODEL_WIDTH {
+        ui.end_row();
+    }
     let state = &mut app.assistant;
     let shown = state
         .models
@@ -794,7 +820,7 @@ fn model_picker(app: &mut App, ui: &mut egui::Ui) {
     egui::ComboBox::from_id_salt("assistant-model")
         .selected_text(egui::RichText::new(shown))
         .truncate()
-        .width(180.0)
+        .width(MODEL_WIDTH)
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
         .show_ui(ui, |ui| {
             if state.models.len() > FILTER_FROM {
@@ -845,6 +871,7 @@ fn mode_picker(app: &mut App, ui: &mut egui::Ui) {
         .iter()
         .find(|(id, _)| *id == state.mode)
         .map_or(state.mode.as_str(), |(_, name)| name.as_str());
+    row_for(ui, shown);
     egui::ComboBox::from_id_salt("assistant-agent-mode")
         .selected_text(shown)
         .show_ui(ui, |ui| {

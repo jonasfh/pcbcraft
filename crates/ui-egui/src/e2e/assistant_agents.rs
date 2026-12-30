@@ -698,14 +698,30 @@ fn a_newcomer_lets_one_agent_edit_and_the_next_still_asks() -> Result<(), String
     Ok(())
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn a_newcomer_reaches_send_in_a_long_chat_beside_the_drawing() -> Result<(), String> {
-    let (agent, _) = PlayedAgent::new(vec![], vec![]);
     let ctx = egui::Context::default();
-    let mut app = with_agent(&ctx, agent);
-    app.assistant.active = Some("example".into());
-    settle(&ctx, &mut app);
+    let mut app = with_agents(&ctx, Default::default())?;
     let pane = app.assistant.pane.ok_or("the pane is not drawn")?;
+    let (mut agent, _) = PlayedAgent::new(vec![], vec![]);
+    agent.events.extend([
+        Event::Models {
+            current: "one".into(),
+            available: vec![pcbcraft_assistant::ModelInfo {
+                id: "one".into(),
+                name: "Example maker / A model with a long name".into(),
+                description: String::new(),
+            }],
+        },
+        Event::Modes {
+            current: "build".into(),
+            available: vec![("build".into(), "Build it".into())],
+        },
+    ]);
+    app.assistant_use(Box::new(agent));
+    app.assistant.active = Some("example".into());
+    app.assistant_choose_mode(pcbcraft_assistant::Mode::Edits);
     for n in 0..60 {
         let text = format!("line {n}");
         let error = false;
