@@ -304,13 +304,6 @@ pub(crate) fn add(
             .layer_connection
             .absorb_laser_section(&profile.laser);
     }
-    if a.keep_in_my_machines {
-        save_user_machine(config, &profile)?;
-    }
-    if profile.kind == "laser_galvo" && a.add_to_project {
-        LayerConnection::strip_laser_section(&mut profile.laser);
-    }
-    profile.origin = MachineOrigin::Project;
     profile.validate().map_err(Error::Invalid)?;
     let id = profile.id.clone();
     if a.add_to_project && p.machine_profiles.iter().any(|m| m.id == id) {
@@ -318,6 +311,13 @@ pub(crate) fn add(
             "a machine profile with that id already exists".into(),
         ));
     }
+    if a.keep_in_my_machines {
+        save_user_machine(config, &profile)?;
+    }
+    if profile.kind == "laser_galvo" && a.add_to_project {
+        LayerConnection::strip_laser_section(&mut profile.laser);
+    }
+    profile.origin = MachineOrigin::Project;
     let replaced = if a.add_to_project {
         upsert_machine_profile(&mut p.machine_profiles, profile)?
     } else {

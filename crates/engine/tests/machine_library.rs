@@ -455,6 +455,39 @@ fn adding_a_user_laser_moves_rivets_to_the_board_instead_of_dropping_them() -> R
 }
 
 #[test]
+fn a_refused_add_with_keep_in_my_machines_leaves_the_library_file_unchanged() -> Result<(), String>
+{
+    let (mut s, folder) = session("laser-rivets-refused-add");
+    laser_with_rivets_on_disk(&folder, "shop-laser")?;
+    let path = folder.join("machines").join("shop-laser.toml");
+    run(&mut s, "machine.add", json!({"preset": "shop-laser"}))?;
+    let before = std::fs::read(&path).map_err(|e| e.to_string())?;
+    let refusal = run(
+        &mut s,
+        "machine.add",
+        json!({
+            "preset": "commarker-b6-mopa",
+            "id": "shop-laser",
+            "keep_in_my_machines": true,
+            "add_to_project": true
+        }),
+    )
+    .err()
+    .ok_or("duplicate id on the project is refused")?;
+    assert!(
+        refusal.contains("already exists"),
+        "the refusal names the duplicate: {refusal}"
+    );
+    let after = std::fs::read(&path).map_err(|e| e.to_string())?;
+    assert_eq!(
+        before, after,
+        "the library file stayed byte-for-byte the same"
+    );
+    let _ = std::fs::remove_dir_all(folder);
+    Ok(())
+}
+
+#[test]
 fn saving_a_project_laser_to_the_library_keeps_rivet_rows_on_disk() -> Result<(), String> {
     let (mut s, folder) = session("laser-rivets-save");
     laser_with_rivets_on_disk(&folder, "shop-laser")?;
