@@ -4,7 +4,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { parseFeatures } from '../src/lib/features-core.js';
+import {
+  browserStoryProvesDesignChange,
+  parseFeatures,
+  scanTests,
+} from '../src/lib/features-core.js';
 import { badgeLabelsForFeature } from '../src/lib/status-core.js';
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
@@ -65,6 +69,34 @@ test('browser_status_cannot_claim_design_changes_without_a_browser_story', () =>
   evidence: [test:a_newcomer_asks_the_assistant_to_add_a_resistor, test:a_newcomer_adds_a_key_and_the_assistant_answers_in_the_browser]
 `;
   assert.throws(() => parseFeatures(bad, opts), /design changes without a browser story/);
+});
+
+test('browser_design_claim_evidence_must_live_in_a_browser_story_file', () => {
+  const tests = scanTests(opts.repoRoot);
+  assert.equal(
+    browserStoryProvesDesignChange(tests.get('a_newcomer_asks_the_assistant_to_add_a_resistor')),
+    false,
+    'desktop assistant stories are not browser evidence',
+  );
+  assert.equal(
+    browserStoryProvesDesignChange(tests.get('a_newcomer_adds_a_key_and_the_assistant_answers_in_the_browser')),
+    false,
+    'connecting a model is not a design edit',
+  );
+  assert.equal(
+    browserStoryProvesDesignChange(tests.get('a_newcomer_reloads_the_browser_page_and_finds_the_edit')),
+    true,
+  );
+});
+
+test('browser_status_accepts_design_claim_when_evidence_is_a_browser_edit_story', () => {
+  const ok = `- area: browser
+  name: Demo
+  summary: You can change your design here.
+  status: browser
+  evidence: [test:a_newcomer_reloads_the_browser_page_and_finds_the_edit]
+`;
+  assert.doesNotThrow(() => parseFeatures(ok, opts));
 });
 
 test('edits_survive_a_reload_summary_matches_recovery_behavior', () => {
