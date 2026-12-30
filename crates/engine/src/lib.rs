@@ -23822,7 +23822,7 @@ fn run_command_part_19(
         | "machine.library_remove" => machines::run(config, p, command, params),
         "machine.set" => {
             let a: MachineSetParams = parse(params)?;
-            let mut profile = machine_profile_from_json(&a.profile)?;
+            let profile = machine_profile_from_json(&a.profile)?;
             let stored = p
                 .machine_profiles
                 .iter()
@@ -23833,7 +23833,7 @@ fn run_command_part_19(
                         profile.id
                     ))
                 })?;
-            prepare_laser_rivet_fields_on_set(&mut profile, stored)?;
+            prepare_laser_rivet_fields_on_set(&profile, stored)?;
             let replaced = upsert_machine_profile(&mut p.machine_profiles, profile)?;
             Ok(json!({"replaced": replaced}))
         }
