@@ -4094,6 +4094,42 @@ fn typeahead_in_progress(view: &TreeView, now: f64) -> bool {
     !view.typeahead.is_empty() && now - view.typeahead_at <= TYPEAHEAD_SECONDS
 }
 
+/// True when L should lock the layer instead of starting row type-ahead.
+fn layer_l_lock_shortcut(all: &[Row], current: usize, letter: &str) -> bool {
+    let Some(ctl) = layer_of(all, current).filter(|c| !c.key.is_empty()) else {
+        return false;
+    };
+    let on_header = all[current]
+        .controls
+        .as_ref()
+        .is_some_and(|own| own.key == ctl.key);
+    if !on_header {
+        return true;
+    }
+    match typeahead_row(all, current, letter) {
+        Some(idx) => idx > current,
+        None => true,
+    }
+}
+
+/// True when F should toggle layer focus instead of starting row type-ahead.
+fn layer_f_focus_shortcut(all: &[Row], current: usize, letter: &str) -> bool {
+    let Some(ctl) = layer_of(all, current).filter(|c| c.focusable) else {
+        return false;
+    };
+    let on_header = all[current]
+        .controls
+        .as_ref()
+        .is_some_and(|own| own.key == ctl.key);
+    if !on_header {
+        return true;
+    }
+    match typeahead_row(all, current, letter) {
+        Some(idx) => idx > current,
+        None => true,
+    }
+}
+
 /// Drop text events that duplicate a shortcut key already handled this frame.
 fn drop_text_events(ui: &mut Ui, text: &str) {
     let want = text.to_lowercase();
@@ -4243,20 +4279,22 @@ fn keyboard(
             drop_text_events(ui, " ");
             moved = true;
         }
-    } else if !typing && press(ui, egui::Key::L) {
-        if let Some(ctl) = layer_of(all, current)
-            && !ctl.key.is_empty()
-        {
-            if !view.locked.remove(&ctl.key) {
-                view.locked.insert(ctl.key);
-            }
-            drop_text_events(ui, "l");
-            moved = true;
-        }
     } else if !typing
+        && ui.input(|i| i.key_pressed(egui::Key::L))
+        && layer_l_lock_shortcut(all, current, "l")
+        && press(ui, egui::Key::L)
+        && let Some(ctl) = layer_of(all, current)
+    {
+        if !view.locked.remove(&ctl.key) {
+            view.locked.insert(ctl.key);
+        }
+        drop_text_events(ui, "l");
+        moved = true;
+    } else if !typing
+        && ui.input(|i| i.key_pressed(egui::Key::F))
+        && layer_f_focus_shortcut(all, current, "f")
         && press(ui, egui::Key::F)
         && let Some(ctl) = layer_of(all, current)
-        && ctl.focusable
     {
         let on = env.focus == Some(ctl.key.as_str());
         actions.push(Action::Focus(if on { None } else { Some(ctl.key) }));

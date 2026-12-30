@@ -326,6 +326,20 @@ fn layer_shortcuts_ignore_the_matching_text_event() -> Result<(), String> {
 }
 
 #[test]
+fn a_newcomer_types_to_layer_one_from_another_layer_row() -> Result<(), String> {
+    let (ctx, mut app) = pcb_app();
+    focus_tree_row(&ctx, &mut app, "side:bottom");
+    key_press_with_text(&ctx, &mut app, egui::Key::L, "l");
+    assert_eq!(
+        app.tree.cursor.as_deref(),
+        Some("side:top"),
+        "L from the bottom layer row must type-ahead to Layer 1, not lock: {}",
+        app.message
+    );
+    Ok(())
+}
+
+#[test]
 fn typeahead_finds_rows_whose_labels_start_with_l_or_f() -> Result<(), String> {
     let (ctx, mut app) = pcb_app();
     let net = app.project.nets[0].clone();
