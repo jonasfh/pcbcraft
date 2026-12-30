@@ -77,6 +77,7 @@ fn a_newcomer_lets_an_agent_into_the_window_and_shuts_it_out_again() -> Result<(
     let calls = vec![
         json!({"name":"component.add","arguments":{"kind":"resistor","position":{"x":30,"y":20}}}),
         json!({"name":"save","arguments":{"path":&file}}),
+        json!({"name":"design.list_open","arguments":{}}),
         json!({"name":"new_design","arguments":{}}),
         json!({"name":"open","arguments":{"path":home.join("missing.pcbcraft")}}),
         json!({"name":"open","arguments":{"path":&file}}),
@@ -86,7 +87,13 @@ fn a_newcomer_lets_an_agent_into_the_window_and_shuts_it_out_again() -> Result<(
         .iter()
         .map(|r| r["result"]["isError"] == true)
         .collect();
-    assert_eq!(failed, [false, false, false, true, false], "{replies:?}");
+    assert_eq!(
+        failed,
+        [false, false, false, false, true, false],
+        "{replies:?}"
+    );
+    let listed = &replies[2]["result"]["structuredContent"];
+    assert!(listed.to_string().contains("\"dirty\":false"), "{listed}");
     assert_eq!(app.project.components.len(), 1, "the window shows the part");
     assert_eq!(app.path, file, "and the file the agent opened");
     assert!(!app.setup_wizard.open, "no question an agent cannot answer");
