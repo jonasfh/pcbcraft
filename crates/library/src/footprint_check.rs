@@ -439,7 +439,7 @@ fn singleton_cluster_numbers(
     if clusters.len() != 2 {
         return Vec::new();
     }
-    clusters.sort_by(|a, b| a.1.len().cmp(&b.1.len()));
+    clusters.sort_by_key(|a| a.1.len());
     if clusters[0].1.len() == 1 && clusters[1].1.len() >= 2 {
         clusters[0].1.clone()
     } else {
