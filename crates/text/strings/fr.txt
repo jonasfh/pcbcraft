@@ -1217,6 +1217,7 @@ check.peripheral_instance_conflict = Conflit de périphérique
 check.stub_length = Longueur de dérivation
 check.keepout = Zone interdite
 check.length_group_skew = Déséquilibre du groupe de longueur
+check.layer_change = Changement de couche
 check.mask_covers_pad = Masque couvrant une pastille
 check.min_drill = Perçage minimal
 check.min_space = Espace minimal
