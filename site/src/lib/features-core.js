@@ -53,8 +53,8 @@ const DESIGN_CHANGE_CLAIM =
 /** Rust patterns that show the test edits the design, not only names a change in chat. */
 const DESIGN_CHANGE_PROOF = /"component\.add"|component\.add\b|tool_call\s*\([^)]*"component\./;
 
-/** Browser story modules set this flag somewhere in the file. */
-const BROWSER_STORY_FILE = /app\.browser\s*=\s*true/;
+/** The cited test runs the browser build, not only a mixed desktop and browser file. */
+const BROWSER_TEST_SETUP = /app_in\s*\(\s*true\s*\)|app\.browser\s*=\s*true/;
 
 /** Body of one #[test] fn, from its `fn` line through the closing brace. */
 function testFnBody(lines, fnLine) {
@@ -112,9 +112,9 @@ function scanTests(repoRoot) {
   return out;
 }
 
-/** True when the test lives in a browser story file and its body records a design edit. */
+/** True when the cited test body runs the browser build and records a design edit. */
 function browserStoryProvesDesignChange(meta) {
-  if (!meta || !BROWSER_STORY_FILE.test(meta.fileText)) return false;
+  if (!meta || !BROWSER_TEST_SETUP.test(meta.body)) return false;
   return DESIGN_CHANGE_PROOF.test(meta.body);
 }
 

@@ -87,6 +87,13 @@ test('browser_design_claim_evidence_must_live_in_a_browser_story_file', () => {
     browserStoryProvesDesignChange(tests.get('a_newcomer_reloads_the_browser_page_and_finds_the_edit')),
     true,
   );
+  assert.equal(
+    browserStoryProvesDesignChange(
+      tests.get('the_desktop_build_does_not_write_a_project_copy_into_page_storage'),
+    ),
+    false,
+    'desktop app_in(false) tests must not pass as browser design evidence',
+  );
 });
 
 test('browser_status_accepts_design_claim_when_evidence_is_a_browser_edit_story', () => {
