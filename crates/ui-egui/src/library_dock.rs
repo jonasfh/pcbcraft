@@ -20,7 +20,6 @@ use crate::library_dock_part::BuiltinPartRow;
 use crate::library_dock_series::SeriesRow;
 use crate::library_dock_test_point::OpenTestPoint;
 use crate::library_workspace::Active;
-use crate::targets::TapLink;
 use pcbcraft_library::BipolarPolarity;
 use pcbcraft_library::header_generator::HeaderConnectorKind;
 use pcbcraft_library::led_tvs_generator::LedTvsKind;
@@ -167,7 +166,7 @@ pub(crate) struct Dock {
     pub(crate) test_point: crate::library_dock_test_point::TestPointState,
     /// Frames left in which the row whose form was just opened scrolls to the top.
     reveal: u8,
-    /// The "Add downloaded file" area.
+    /// Symbol and footprint file import: the dialog and the files dropped on the window.
     pub(crate) drop: crate::library_drop::DropState,
     /// Folders to read instead of the user's installed ones (tests).
     pub(crate) roots: Option<Vec<std::path::PathBuf>>,
@@ -989,7 +988,6 @@ impl App {
         ui.add_space(6.0);
         self.dock_chips(ui);
         ui.add_space(4.0);
-        self.dock_file_drop(ui);
         // Above the cards: under a long list nobody would see why no badge shows.
         self.maybe_start_online_update_check(ui.ctx());
         if self.show_online_update_offline_note() {
@@ -1146,14 +1144,6 @@ impl App {
             self.dock_empty_state(ui, &text);
         }
         self.dock_library_notices(ui);
-        ui.add_space(6.0);
-        if ui
-            .tap_link(t!("library.browser.browse_component_libraries"))
-            .on_hover_text(t!("library.browser.browse_component_libraries.tip"))
-            .clicked()
-        {
-            self.change_tab(Tab::Library);
-        }
     }
 
     /// Source and licence lines recorded with parts fetched from open libraries.
@@ -1406,6 +1396,7 @@ impl App {
             SegmentedStyle {
                 full_width: true,
                 group_name: Some(group),
+                ..Default::default()
             },
         )
         .changed();
@@ -2885,7 +2876,7 @@ impl App {
             if icons::icon_label_button(
                 &mut child,
                 "import",
-                &t!("libws.import"),
+                &t!("library.dock.import_online"),
                 &t!("library.dock.import_online.tip"),
                 false,
             )
@@ -2974,7 +2965,7 @@ impl App {
                 edit.push(
                     Item::new(
                         CardAction::Import,
-                        t!("libws.import"),
+                        t!("library.dock.import_online"),
                         t!("library.dock.import_online.tip"),
                     )
                     .icon(glyph::IMPORT)

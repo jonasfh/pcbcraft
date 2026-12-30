@@ -42,7 +42,7 @@ use facts::PartFacts;
 /// Most parts open as tabs at once; opening another closes the oldest that is not showing.
 pub(crate) const MAX_OPEN_PARTS: usize = 8;
 
-/// Width of the Parts, Sources and Collections tabs at the left of the top strip.
+/// Width of the Parts and Sources tabs at the left of the top strip.
 const VIEW_TABS_WIDTH: f32 = 260.0;
 
 /// The pages of one part.
@@ -61,10 +61,9 @@ pub(crate) enum Page {
     Edit,
     /// Second sources and alternates for the part.
     Alternates,
-    /// Where parts come from: the table of library sources. Not a page of a part.
+    /// Where parts come from: the table of library sources, and the symbols and footprints of
+    /// the chosen one. Not a page of a part.
     Sources,
-    /// The folder collections browser and the definitions saved in this project. Not a page of a part.
-    Collections,
 }
 
 /// What the centre shows.
@@ -92,6 +91,11 @@ pub(crate) struct State {
     pub(crate) page: Page,
     /// Sources page: the key of the row shown in Properties.
     pub(crate) sources_selected: Option<String>,
+    /// Sources page: choose a source that holds library files once the listing has arrived,
+    /// and scroll to its parts.
+    pub(crate) sources_want_libraries: bool,
+    /// Sources page: the part of the page to scroll to on the next frame.
+    pub(crate) sources_scroll: Option<sources::Section>,
     /// Alternates page: the manufacturer typed for a new second source.
     pub(crate) alt_manufacturer: String,
     /// Alternates page: the part number typed for a new second source.
@@ -140,6 +144,8 @@ impl Default for State {
             active: Active::Part(0),
             page: Page::Overview,
             sources_selected: None,
+            sources_want_libraries: false,
+            sources_scroll: None,
             alt_manufacturer: String::new(),
             alt_mpn: String::new(),
             alt_symbol: String::new(),
@@ -234,7 +240,7 @@ impl App {
             return;
         }
         if scene == "library-collections" {
-            self.open_library_collections();
+            self.open_library_browse();
             return;
         }
         let demo = scene == "library-3d" || scene == "library-edit";
@@ -452,7 +458,8 @@ impl App {
         f
     }
 
-    /// The tool bar of the Library tab: New part, Edit symbol, Edit footprint, Import, Refresh prices.
+    /// The tool bar of the Library tab: New part, Edit symbol, Edit footprint, Import symbol/footprint
+    /// file, Refresh prices.
     ///
     /// # Rules
     /// - Every button has a tip; one that cannot act says why in its tip.
@@ -467,6 +474,7 @@ impl App {
                 return;
             }
             if self.libws.page == Page::Sources {
+                self.library_import_button(ui);
                 self.library_sources_toolbar(
                     ui,
                     crate::library_workspace::sources::LibrarySourcesSurface::Page,
@@ -512,34 +520,7 @@ impl App {
                 self.libws.page = Page::Edit;
                 self.library_load_footprint_draft(ui.ctx());
             }
-            let import_tip = match showing.as_ref() {
-                Some(Card::Installed(_)) => t!("libws.import.tip"),
-                Some(Card::Online(p, _))
-                    if p.source == pcbcraft_library::open_library::SOURCE_NAME =>
-                {
-                    t!("library.dock.import_online.tip")
-                }
-                _ => t!("libws.import.tip"),
-            };
-            let can_import = showing
-                .as_ref()
-                .map(|card| {
-                    matches!(card, Card::Installed(_)) || self.library_online_import_enabled(card)
-                })
-                .unwrap_or(false);
-            if secondary_button(
-                ui,
-                None,
-                &t!("libws.import"),
-                &import_tip,
-                Size::Normal,
-                can_import,
-            )
-            .clicked()
-                && let Some(card) = showing.clone()
-            {
-                self.dock_import_card(ui.ctx(), &card);
-            }
+            self.library_import_button(ui);
             if secondary_button(
                 ui,
                 None,
@@ -607,7 +588,7 @@ impl App {
             return;
         }
         self.library_poll_draft();
-        if matches!(self.libws.page, Page::Sources | Page::Collections) {
+        if self.libws.page == Page::Sources {
             ui.horizontal(|ui| {
                 ui.add_space(8.0);
                 self.library_view_tabs(ui);
@@ -626,10 +607,13 @@ impl App {
                 .show(ui, |ui| {
                     frame.show(ui, |ui| {
                         ui.spacing_mut().item_spacing.y = theme::SPACE[3];
-                        if self.libws.page == Page::Sources {
-                            self.library_sources_page(ui);
+                        if self.library.editor.mode == 1 && self.datasheet.open {
+                            let (accent, muted) = (self.accent(), self.muted());
+                            self.datasheet
+                                .ui(ui, accent, muted, &mut self.library.editor.mode);
                         } else {
-                            self.library_collections_page(ui);
+                            self.library.editor.mode = 0;
+                            self.library_sources_page(ui);
                         }
                     });
                 });
@@ -678,21 +662,16 @@ impl App {
             });
     }
 
-    /// The page tabs of the Library tab: Parts, Sources and Collections, drawn at the left of
+    /// The page tabs of the Library tab: Parts and Sources, drawn at the left of
     /// the top strip so they cost no height.
     fn library_view_tabs(&mut self, ui: &mut egui::Ui) {
         let labels = [
             (t!("libws.view.parts"), t!("libws.page_tab.parts.tip")),
             (t!("libws.view.sources"), t!("libws.view.sources.tip")),
-            (
-                t!("libws.view.collections"),
-                t!("libws.view.collections.tip"),
-            ),
         ];
         let items: Vec<TabItem<'_>> = labels.iter().map(|(l, tip)| TabItem::new(l, tip)).collect();
         let mut current = match self.libws.page {
             Page::Sources => 1,
-            Page::Collections => 2,
             _ => 0,
         };
         let was = current;
@@ -709,7 +688,6 @@ impl App {
         if current != was {
             self.libws.page = match current {
                 1 => Page::Sources,
-                2 => Page::Collections,
                 _ => Page::Overview,
             };
         }
@@ -862,7 +840,7 @@ impl App {
                     if secondary_button(
                         ui,
                         None,
-                        &t!("libws.import"),
+                        &t!("library.dock.import_online"),
                         &t!("library.dock.import_online.tip"),
                         Size::Large,
                         can_import,
@@ -941,7 +919,7 @@ impl App {
             Page::Model => self.library_model_page(ui, &card),
             Page::Datasheet => self.library_datasheet_page(ui, &card, &facts),
             Page::Alternates => self.library_alternates_page(ui, &card),
-            Page::Sources | Page::Collections => {}
+            Page::Sources => {}
         }
     }
 
@@ -1039,7 +1017,7 @@ impl App {
                             if secondary_button(
                                 ui,
                                 None,
-                                &t!("libws.import"),
+                                &t!("library.dock.import_online"),
                                 &t!("library.dock.import_online.tip"),
                                 Size::Normal,
                                 can_import,
