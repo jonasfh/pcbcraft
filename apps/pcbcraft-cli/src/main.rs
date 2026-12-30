@@ -151,6 +151,12 @@ fn run() -> Result<(), String> {
         }
         "mcp" => {
             let config = session.config.clone();
+            let every = std::env::var("PCBCRAFT_MCP_ALL_TOOLS").is_ok_and(|v| v == "1");
+            let tools = if every || flag(&args, "--all-tools") {
+                pcbcraft_mcp::ToolSet::All
+            } else {
+                pcbcraft_mcp::ToolSet::Core
+            };
             let hub = pcbcraft_mcp::DocumentHub::new(
                 session,
                 option(&args, "--project").map(str::to_string),
@@ -183,6 +189,7 @@ fn run() -> Result<(), String> {
                 )?;
                 let options = pcbcraft_mcp::http::HttpOptions {
                     token,
+                    tools,
                     allow_remote,
                     allow_origins,
                 };
@@ -207,14 +214,16 @@ fn run() -> Result<(), String> {
                     &mut std::io::stdout().lock(),
                     &hub,
                     &pcbcraft_mcp::WindowLink::new(folder),
+                    tools,
                 );
             }
-            pcbcraft_mcp::serve(
+            pcbcraft_mcp::serve_tools(
                 &mut std::io::stdin().lock(),
                 &mut std::io::stdout().lock(),
                 &hub,
                 option(&args, "--connect"),
                 bridge_token.as_deref(),
+                tools,
             )?
         }
         "run" => {
@@ -320,7 +329,7 @@ new: pcbcraft-cli new --out design.pcbcraft [--name TITLE]\n\
 init: pcbcraft-cli init DIRECTORY [--name TITLE] [--force]\n\
 Diff: pcbcraft-cli diff FILE_A FILE_B [--format text|json] (exit 1 when designs differ)\n\
 Tool: pcbcraft-cli tool NAME --args JSON [--save FILE]\n\
-MCP: pcbcraft-cli mcp setup [--client NAME] [--dry-run] [--remove] | mcp [--headless | --connect 127.0.0.1:7991 [--token T]] | --http 127.0.0.1:PORT [--token-file FILE] [--allow-remote [--allow-origin ORIGIN]...]]\n\
+MCP: pcbcraft-cli mcp setup [--client NAME] [--dry-run] [--remove] | mcp [--all-tools] [--headless | --connect 127.0.0.1:7991 [--token T]] | --http 127.0.0.1:PORT [--token-file FILE] [--allow-remote [--allow-origin ORIGIN]...]]\n\
 Desktop: pcbcraft --sample --control 127.0.0.1:7991\n\
 See README.md and docs/mcp.md for schemas and examples."
         ),

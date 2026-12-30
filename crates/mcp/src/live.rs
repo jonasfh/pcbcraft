@@ -19,7 +19,7 @@
 //! - Log or print the token, or put it in an error.
 use crate::gated_bridge::{ToolRequest, UNAUTHORIZED, same_secret, strip_token};
 use crate::{DocumentHub, SharedSession, error_result, forward, handle_rpc, read_message};
-use crate::{rpc_error, serve_with};
+use crate::{ToolSet, rpc_error, serve_with};
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
@@ -458,8 +458,11 @@ pub fn serve_window(
     writer: &mut impl Write,
     hub: &DocumentHub,
     link: &WindowLink,
+    tools: ToolSet,
 ) -> Result<(), String> {
-    serve_with(reader, writer, |request| link.handle(hub, request))
+    serve_with(reader, writer, |request| {
+        tools.answer(request, |request| link.handle(hub, request))
+    })
 }
 
 #[cfg(test)]
