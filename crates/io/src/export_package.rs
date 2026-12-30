@@ -532,7 +532,7 @@ fn render_content(
         }
         "paste_gerbers" => {
             let mut out = Vec::new();
-            for (file, text) in crate::paste_gerber_files_at(p, PACKAGE_CREATION_DATE)? {
+            for (file, text) in crate::paste_gerber_files(p)? {
                 let side = if file.contains("top") {
                     "top"
                 } else {

@@ -207,10 +207,7 @@ pub use export_validate::{
     validate_ipc2581_document, validate_odb_package,
 };
 pub use fab_drawing::{fab_drawing_pdf, fab_drawing_svg};
-pub use fab_export::{
-    DrillFunction, gerber_files as fab_export_mask_paste_drills, via_mask_opening,
-    via_mask_opening_on_face,
-};
+pub use fab_export::{DrillFunction, via_mask_opening, via_mask_opening_on_face};
 /// The fiber laser package.
 /// # Dependencies
 /// - crates/io/src/fiber_laser.rs
@@ -234,7 +231,6 @@ pub use gerber::{gerber_copper, gerber_mask, gerber_paste, gerber_silk};
 pub use gerber_arc::{
     DEFAULT_MAX_DEVIATION_MM, GerberArcOptions, GerberArcReport, validate_gerber_arc,
 };
-pub use gerber_fidelity::{gerber_viafill, mask_stack_gerber_files};
 pub use gerber_job::{gerber_job, gerber_zip, with_fixed_clock};
 /// Re-export of the RGBA image type from the image crate for use by callers.
 pub use image::RgbaImage;
@@ -371,8 +367,8 @@ pub use spice_raw::{
 pub use starter_models::{cache_subdir, materialize, resolve_path};
 pub use stencil::{
     AreaRatioWarning, StencilCutFile, StencilManifest, StencilOptions, area_ratio_warnings,
-    paste_gerber_files, paste_gerber_files_at, stencil_cut_files, stencil_cut_svg, stencil_files,
-    stencil_manifest_text, stencil_options_from_settings, validate_stencil_options,
+    paste_gerber_files, stencil_cut_files, stencil_cut_svg, stencil_files, stencil_manifest_text,
+    stencil_options_from_settings, validate_stencil_options,
 };
 pub use stencil_laser::{LaserBoardCutOptions, laser_board_cut_dxf, laser_board_cut_svg};
 pub use step_read::STEP_TOLERANCE_MM;
@@ -4764,7 +4760,7 @@ fn gerber_files_core(
     let origin = p.board.drill_origin;
     let plated_drill = excellon_drill_file(&hits, origin, inch, scale, Some(true))?;
     let npth_drill = excellon_drill_file(&hits, origin, inch, scale, Some(false))?;
-    let drill_map = fab_export::drill_map_plot_at(p, creation)?;
+    let drill_map = fab_export::drill_map_plot(p)?;
     let mut files = BTreeMap::new();
     for (index, file) in copper.iter().enumerate() {
         let layer = pcbcraft_doc::Layer::from_index(index as u8)?;
@@ -4792,7 +4788,7 @@ fn gerber_files_core(
     ] {
         files.insert(
             format!("pcb-{name}.SilkS.gbr"),
-            gerber::gerber_silk_at(p, layer, creation)?,
+            gerber::gerber_silk(p, layer)?,
         );
     }
     files.insert(
@@ -4808,7 +4804,7 @@ fn gerber_files_core(
     for (name, text) in assembly_profiles::gerber_component_layers(p, None)? {
         files.insert(name, text);
     }
-    let extras = fab_export::gerber_files_at(p, creation)?;
+    let extras = fab_export::gerber_files(p)?;
     for key in [
         "pcb-F.Mask.gbr",
         "pcb-B.Mask.gbr",
@@ -4833,13 +4829,13 @@ fn gerber_files_core(
     if !files.contains_key("pcb-Plated.drl") {
         files.insert("pcb-Plated.drl".into(), plated_drill);
     }
-    for (name, text) in gerber_fidelity::mask_stack_gerber_files_at(p, creation)? {
+    for (name, text) in gerber_fidelity::mask_stack_gerber_files(p)? {
         files.insert(name, text);
     }
     if gerber_fidelity::board_needs_viafill(p) {
         files.insert(
             "pcb-Viafill.gbr".into(),
-            gerber_fidelity::gerber_viafill_at(p, creation)?,
+            gerber_fidelity::gerber_viafill(p)?,
         );
     }
     // One design origin for every layer: the drill writers already subtract

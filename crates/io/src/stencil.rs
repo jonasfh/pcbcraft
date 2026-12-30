@@ -1,7 +1,7 @@
 //! Solder paste stencil package: paste Gerbers, a laser cut path, and a manifest
 //! with area-ratio warnings.
 
-use crate::gerber::{gerber_paste_stencil, gerber_paste_stencil_at};
+use crate::gerber::gerber_paste_stencil;
 use pcbcraft_doc::{Footprint, Layer, Pad, Project};
 use pcbcraft_geom::Point;
 use pcbcraft_geom::poly::{self, Ring};
@@ -456,21 +456,14 @@ pub fn stencil_cut_files(
 
 /// Paste Gerbers for export-package `paste_gerbers` (top and bottom, not mirrored).
 pub fn paste_gerber_files(p: &Project) -> Result<BTreeMap<String, String>, String> {
-    paste_gerber_files_at(p, &crate::gerber_job::now_utc())
-}
-
-pub fn paste_gerber_files_at(
-    p: &Project,
-    creation: &str,
-) -> Result<BTreeMap<String, String>, String> {
     let mut map = BTreeMap::new();
     map.insert(
         "paste-top.gbr".into(),
-        gerber_paste_stencil_at(p, Layer::Front, creation)?,
+        gerber_paste_stencil(p, Layer::Front)?,
     );
     map.insert(
         "paste-bottom.gbr".into(),
-        gerber_paste_stencil_at(p, Layer::Back, creation)?,
+        gerber_paste_stencil(p, Layer::Back)?,
     );
     Ok(map)
 }
