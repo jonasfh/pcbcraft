@@ -1,5 +1,10 @@
 //! Solder paste stencil package: paste Gerbers, a laser cut path, and a manifest
 //! with area-ratio warnings.
+//!
+//! # Rules
+//! - `stencil_files` names cut SVGs from [`StencilOptions::cut_file_name`].
+//! - Export packages name stencil cuts from each package record template in
+//!   `crates/io/src/export_package.rs`; `cut_file_name` does not apply there.
 
 use crate::gerber::gerber_paste_stencil;
 use pcbcraft_doc::{Footprint, Layer, Pad, Project};
@@ -24,7 +29,8 @@ pub struct StencilOptions {
     pub thickness_mm: f64,
     #[serde(default = "default_true")]
     pub cut_file: bool,
-    /// Relative name for each cut SVG; `{side}` is `top` or `bottom`.
+    /// Relative name for each cut SVG in [`stencil_files`]; `{side}` is `top` or
+    /// `bottom`. Package export uses the package record name template instead.
     #[serde(default = "default_cut_file_name")]
     pub cut_file_name: String,
 }
@@ -400,6 +406,10 @@ pub fn stencil_manifest_text(
 }
 
 /// All files in a stencil package keyed by relative name.
+///
+/// # Rules
+/// - Cut SVG keys come from `options.cut_file_name`, not from export package
+///   records. See the file header for package export naming.
 pub fn stencil_files(
     p: &Project,
     options: &StencilOptions,
