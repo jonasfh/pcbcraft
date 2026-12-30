@@ -393,13 +393,14 @@ fn is_letter_dot_letter_immediately_before_dot(text: &str, dot_index: usize) -> 
     let c = rev.next();
     let dot = rev.next();
     let a = rev.next();
-    if rev.next().is_some() {
-        return false;
-    }
-    matches!(
+    if !matches!(
         (a, dot, c),
         (Some(a), Some('.'), Some(c)) if a.is_ascii_alphabetic() && c.is_ascii_alphabetic()
-    )
+    ) {
+        return false;
+    }
+    rev.next()
+        .is_none_or(|ch| !ch.is_ascii_alphanumeric() && ch != '\'')
 }
 
 fn token_before_dot(text: &str, dot_index: usize) -> &str {
