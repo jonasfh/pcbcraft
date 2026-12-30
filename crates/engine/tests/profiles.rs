@@ -742,11 +742,7 @@ fn profile_add_stated_limit_matches_library_validation() -> Result<(), Error> {
 fn oversized_profile_add_text_is_refused_before_parse() -> Result<(), Error> {
     let mut s = Session::default();
     let before = s.project.library.interface_profiles.len();
-    let pad = "#".repeat(MAX_EMBEDDED_TOML.saturating_sub(LAB_TEST_PROFILE.len()) + 1);
-    let huge = format!("{pad}\n{LAB_TEST_PROFILE}");
-    if huge.len() <= MAX_EMBEDDED_TOML {
-        return Err(Error::Invalid("test padding did not exceed the cap".into()));
-    }
+    let huge = "x".repeat(MAX_EMBEDDED_TOML + 1);
     let err = match s.execute("rules.profile_add", json!({"toml": huge}), None) {
         Ok(_) => return Err(Error::Invalid("oversized profile should fail".into())),
         Err(e) => e,
