@@ -137,7 +137,7 @@ fn accepted_together_with(
         preview(trial)
     };
     while let Err(err) = peek(&set) {
-        why.get_or_insert_with(|| err);
+        why.get_or_insert(err);
         let mut fits_without = |k: usize| {
             let mut trial = set.clone();
             trial.remove(k);
@@ -1263,6 +1263,17 @@ impl App {
 }
 
 #[cfg(test)]
+impl App {
+    pub(crate) fn test_selection_moves(
+        &mut self,
+        dx: f64,
+        dy: f64,
+    ) -> (Vec<pcbcraft_engine::Command>, Option<String>) {
+        self.selection_moves(dx, dy)
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use pcbcraft_engine::Command;
@@ -1373,16 +1384,5 @@ mod tests {
             ));
         }
         Ok(())
-    }
-}
-
-#[cfg(test)]
-impl App {
-    pub(crate) fn test_selection_moves(
-        &mut self,
-        dx: f64,
-        dy: f64,
-    ) -> (Vec<pcbcraft_engine::Command>, Option<String>) {
-        self.selection_moves(dx, dy)
     }
 }
