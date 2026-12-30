@@ -107,11 +107,20 @@ fn parse_blocks(text: &str) -> Vec<Block> {
     blocks
 }
 
+/// True when `line` continues the previous `- ` item on the next doc line.
+fn list_item_continuation(line: &str) -> bool {
+    let t = line.trim();
+    !t.is_empty() && !t.starts_with("# ") && !t.starts_with("- ")
+}
+
 /// Splits a block into `# Name` sections with their `- ` items.
 fn sections(block: &Block) -> Vec<Section> {
     let mut out: Vec<Section> = Vec::new();
     for (offset, line) in block.lines.iter().enumerate() {
         let t = line.trim();
+        if t.is_empty() {
+            continue;
+        }
         if let Some(name) = t.strip_prefix("# ") {
             out.push(Section {
                 name: name.trim().to_string(),
@@ -121,6 +130,12 @@ fn sections(block: &Block) -> Vec<Section> {
             section
                 .items
                 .push((block.start + offset, item.trim().to_string()));
+        } else if let Some(section) = out.last_mut()
+            && list_item_continuation(line)
+            && let Some((_, item)) = section.items.last_mut()
+        {
+            item.push(' ');
+            item.push_str(t);
         }
     }
     out
@@ -1072,6 +1087,45 @@ mod tests {
         );
         let text = fx("|//! # Dependencies\n|//! - Cargo.toml\n");
         assert!(check_paths("f.rs", &parse_blocks(&text), &exists_in(&["Cargo.toml"])).is_empty());
+    }
+
+    #[test]
+    fn sections_joins_wrapped_list_item_lines() {
+        let text = fx(
+            "|//! # Dependencies\n|//! - crates/a/src/one.rs matches\n|//!   the board (`crates/a/src/two.rs`).\n",
+        );
+        let blocks = parse_blocks(&text);
+        assert_eq!(blocks.len(), 1);
+        let mut deps_items = Vec::new();
+        for section in sections(&blocks[0]) {
+            if section.name == "Dependencies" {
+                deps_items = section.items;
+                break;
+            }
+        }
+        assert_eq!(deps_items.len(), 1);
+        assert!(deps_items[0].1.contains("crates/a/src/two.rs"));
+    }
+
+    #[test]
+    fn a_path_on_a_wrapped_dependency_line_is_checked() {
+        let text = fx(
+            "|//! # Dependencies\n|//! - crates/a/src/one.rs matches the board\n|//!   (`crates/a/src/gone.rs`, y up).\n",
+        );
+        let bad = check_paths(
+            "f.rs",
+            &parse_blocks(&text),
+            &exists_in(&["crates/a/src/one.rs"]),
+        );
+        assert_eq!(bad.len(), 1);
+        assert!(bad[0].contains("one path per line") || bad[0].contains("does not exist"));
+        let bad = check_paths(
+            "f.rs",
+            &parse_blocks(&text),
+            &exists_in(&["crates/a/src/one.rs", "crates/a/src/gone.rs"]),
+        );
+        assert_eq!(bad.len(), 1);
+        assert!(bad[0].contains("one path per line"));
     }
 
     #[test]
