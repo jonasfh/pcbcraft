@@ -1685,6 +1685,7 @@ check.peripheral_instance_conflict = Conflicto de periférico
 check.stub_length = Longitud de derivación
 check.keepout = Zona prohibida
 check.length_group_skew = Skew de grupo de longitud
+check.layer_change = Cambio de capa
 check.mask_covers_pad = Máscara cubre pad
 check.mask_web = Puente de máscara entre pads
 check.notch_feature = Muesca de pad demasiado fina

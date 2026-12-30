@@ -41,6 +41,10 @@ fn default_true() -> bool {
     true
 }
 
+/// Names `stencil_files` always writes besides cut SVGs.
+const STENCIL_PACKAGE_OUTPUT_NAMES: &[&str] =
+    &["paste-top.gbr", "paste-bottom.gbr", "manifest.json"];
+
 impl Default for StencilOptions {
     fn default() -> Self {
         Self {
@@ -79,6 +83,27 @@ pub fn validate_stencil_options(o: &StencilOptions) -> Result<(), String> {
     }
     if !(0.02..=0.5).contains(&o.thickness_mm) || !o.thickness_mm.is_finite() {
         return Err("stencil thickness must be 0.02 to 0.5 mm".into());
+    }
+    validate_stencil_cut_name_pattern(STENCIL_CUT_FILE_NAME)?;
+    Ok(())
+}
+
+/// Refuse cut SVG names that collide with other files in a stencil package.
+fn validate_stencil_cut_name_pattern(pattern: &str) -> Result<(), String> {
+    let name = pattern.trim();
+    if name.is_empty() {
+        return Err("stencil cut file name must not be empty".into());
+    }
+    if name.contains('/') || name.contains('\\') {
+        return Err("stencil cut file name must be a single file name".into());
+    }
+    for layer in [Layer::Front, Layer::Back] {
+        let resolved = stencil_cut_relative_name(name, layer);
+        if STENCIL_PACKAGE_OUTPUT_NAMES.contains(&resolved.as_str()) {
+            return Err(format!(
+                "stencil cut file name {resolved} is already used by another file in the stencil package"
+            ));
+        }
     }
     Ok(())
 }
@@ -763,6 +788,30 @@ mod stencil_tests {
             .ok_or("bottom side cut")?;
         assert_eq!(top.name, "stencil-cut-top.svg");
         assert_eq!(bottom.name, "stencil-cut-bottom.svg");
+        Ok(())
+    }
+
+    #[test]
+    fn stencil_cut_file_name_equal_to_another_output_is_refused() -> Result<(), String> {
+        for bad in [
+            "paste-top.gbr",
+            "paste-bottom.gbr",
+            "manifest.json",
+            "paste-{side}.gbr",
+        ] {
+            let err = match validate_stencil_cut_name_pattern(bad) {
+                Err(message) => message,
+                Ok(()) => {
+                    return Err(format!(
+                        "expected refusal for stencil cut file name {bad:?}"
+                    ));
+                }
+            };
+            assert!(
+                err.contains("stencil cut file name") && err.contains("stencil package"),
+                "collision with another output is reported clearly: {err}"
+            );
+        }
         Ok(())
     }
 

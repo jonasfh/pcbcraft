@@ -1580,6 +1580,7 @@
   "check.part_keepout": "Area a part must keep clear",
   "check.keepout": "Keepout",
   "check.length_group_skew": "Length group skew",
+  "check.layer_change": "Layer change",
   "check.mask_covers_pad": "Mask covers pad",
   "check.mask_web": "Mask web between pads",
   "check.notch_feature": "Pad notch too fine",
