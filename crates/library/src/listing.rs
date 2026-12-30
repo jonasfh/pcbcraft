@@ -738,7 +738,8 @@ struct TwoRowPadMetrics {
 /// # Rules
 /// Ignores exposed and unplated pads. Requires an even signal pad count of at
 /// least four, one pad aspect ratio on every pad, exactly two row coordinates,
-/// and half the pads on each row.
+/// and half the pads on each row. Pads lie along their leads, so the rows are
+/// apart along the longer side of the pads.
 /// # Dependencies
 /// `crates/library/src/lib.rs` (`FootprintPad`, `FootprintDefinition`).
 /// # Do not
@@ -776,16 +777,16 @@ fn two_row_pad_metrics(fp: &crate::FootprintDefinition) -> Option<TwoRowPadMetri
     let rows_along_x = longer_y > 0;
     let row_coord = |pad: &crate::FootprintPad| {
         if rows_along_x {
-            pad.position.x
-        } else {
             pad.position.y
+        } else {
+            pad.position.x
         }
     };
     let along_coord = |pad: &crate::FootprintPad| {
         if rows_along_x {
-            pad.position.y
-        } else {
             pad.position.x
+        } else {
+            pad.position.y
         }
     };
     let coords: Vec<f64> = signal.iter().map(|p| row_coord(p)).collect();

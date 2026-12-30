@@ -193,6 +193,21 @@ fn soic_name_without_width_uses_pad_row_spacing() -> Result<(), String> {
     Ok(())
 }
 
+/// Turning the footprint a quarter turn does not change its body width.
+#[test]
+fn soic_width_is_the_same_with_rows_along_either_axis() -> Result<(), String> {
+    for (width, want) in [(3.9, "soic-8-w3.9"), (7.5, "soic-8-w7.5")] {
+        let mut fp = generated_soic("U_TEST", 8, width, 4.9)?;
+        assert_eq!(package_key_for_footprint(&fp).key, want);
+        for pad in &mut fp.pads {
+            std::mem::swap(&mut pad.position.x, &mut pad.position.y);
+            std::mem::swap(&mut pad.size.x, &mut pad.size.y);
+        }
+        assert_eq!(package_key_for_footprint(&fp).key, want);
+    }
+    Ok(())
+}
+
 #[test]
 fn ssop_footprint_keys_from_pad_pitch_and_width() -> Result<(), String> {
     let p = LandPatternParams {
