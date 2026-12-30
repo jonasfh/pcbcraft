@@ -2,7 +2,8 @@
 //!
 //! # Rules
 //! - A test point with `Expected reading` set raises `testpoint_reading` when the solved voltage
-//!   on its net differs by more than one percent from that value.
+//!   on its net is outside the same band as a probe target at that voltage with one percent
+//!   tolerance (including the absolute floor at 0 V).
 //! - When the solve cannot run, or the net is not in the circuit, the check stays quiet.
 //!
 //! # Dependencies
@@ -143,6 +144,35 @@ mod tests {
             None,
         )?;
         assert_eq!(reading_findings(&s).len(), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn a_zero_volt_expected_reading_passes_on_ground() -> Result<(), Error> {
+        let mut s = divider_with_test_point()?;
+        s.execute(
+            "component.add",
+            json!({"kind":"test_point","reference":"TPG","position":{"x":20.0,"y":0.0}}),
+            None,
+        )?;
+        s.execute(
+            "netlist.import",
+            json!({"nets":[
+                {"name":"GND","pins":[{"reference":"V1","pin":"2"},{"reference":"R2","pin":"2"},{"reference":"TPG","pin":"1"}]},
+                {"name":"VCC","pins":[{"reference":"V1","pin":"1"},{"reference":"R1","pin":"1"}]},
+                {"name":"MID","pins":[{"reference":"R1","pin":"2"},{"reference":"R2","pin":"1"},{"reference":"TP1","pin":"1"}]},
+            ]}),
+            None,
+        )?;
+        s.execute(
+            "component.field",
+            json!({"reference":"TPG","key": EXPECTED_READING_FIELD,"value":"0"}),
+            None,
+        )?;
+        assert!(
+            reading_findings(&s).is_empty(),
+            "0 V on GND should sit inside the absolute floor band"
+        );
         Ok(())
     }
 
