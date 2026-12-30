@@ -4224,15 +4224,32 @@ mod place_position_tests {
 
     #[test]
     fn place_and_double_click_positions_ignore_the_library_drag_angle_constraint() {
-        let app = app_with_shifted_wire_anchor();
+        let ctx = egui::Context::default();
+        let mut app = app_with_shifted_wire_anchor();
         let center = app.schematic.center;
         let card = Card::BuiltIn("resistor", "Resistor");
         let expected = canvas::snap(center);
-        let at = app.dock_place_position(&card, "schematic", center, false);
+        assert!(matches!(app.tool, Tool::Wire(Some(_))));
+        assert!(!app.wire_route.is_empty());
+        let constrained = app.constrained(expected);
         assert!(
-            (at.x - expected.x).abs() < 1e-9 && (at.y - expected.y).abs() < 1e-9,
-            "direct placement stays at the view centre with Shift held: {:?} vs {:?}",
-            at,
+            (constrained.x - expected.x).abs() > 1e-6 || (constrained.y - expected.y).abs() > 1e-6,
+            "Shift with the wire anchor must move the point off the view centre alone"
+        );
+        let before = app.project.components.len();
+        app.dock_place(&ctx, &card, "schematic", center, false);
+        assert_eq!(
+            app.project.components.len(),
+            before + 1,
+            "direct placement adds one part: {}",
+            app.message
+        );
+        let placed = &app.project.components[before];
+        assert!(
+            (placed.position.x - expected.x).abs() < 1e-9
+                && (placed.position.y - expected.y).abs() < 1e-9,
+            "Place on schematic stays at the view centre with Shift held: {:?} vs {:?}",
+            placed.position,
             expected
         );
         let dragged = app.dock_place_position(&card, "schematic", center, true);

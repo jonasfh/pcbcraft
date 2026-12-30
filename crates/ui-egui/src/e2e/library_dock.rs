@@ -384,34 +384,6 @@ fn a_newcomer_narrows_the_library_with_the_chips_and_clears_them() -> Result<(),
     Ok(())
 }
 
-fn double_click_holding(
-    ctx: &egui::Context,
-    app: &mut App,
-    pos: egui::Pos2,
-    modifiers: egui::Modifiers,
-) {
-    for _ in 0..2 {
-        frame(ctx, app, vec![egui::Event::PointerMoved(pos)], modifiers);
-        for pressed in [true, false] {
-            frame(
-                ctx,
-                app,
-                vec![
-                    egui::Event::PointerMoved(pos),
-                    egui::Event::PointerButton {
-                        pos,
-                        button: egui::PointerButton::Primary,
-                        pressed,
-                        modifiers,
-                    },
-                ],
-                modifiers,
-            );
-        }
-    }
-    frame(ctx, app, vec![], modifiers);
-}
-
 #[test]
 fn a_newcomer_places_from_the_library_at_the_view_centre_while_holding_shift() -> Result<(), String>
 {
@@ -436,26 +408,23 @@ fn a_newcomer_places_from_the_library_at_the_view_centre_while_holding_shift() -
         "the Resistor card is visible"
     );
     let row = card_row_rect(&ctx, &app, "Resistor,")?;
-
-    let before = app.project.components.len();
-    double_click_holding(&ctx, &mut app, row.center(), SHIFT);
-    assert_eq!(
-        app.project.components.len(),
-        before + 1,
-        "double click places one part: {}",
-        app.message
-    );
-    let placed = app.project.components.last().ok_or("a part was placed")?;
     assert!(
-        (placed.position.x - expected.x).abs() < 1e-6
-            && (placed.position.y - expected.y).abs() < 1e-6,
-        "double click leaves the part at the view centre with Shift held: {:?} vs {:?}",
-        placed.position,
+        matches!(&app.tool, Tool::Wire(Some(_))),
+        "the wire tool stays armed before Place on schematic: {:?}",
+        app.tool
+    );
+    assert!(
+        !app.wire_route.is_empty(),
+        "the wire route must still have an anchor for the angle constraint"
+    );
+    let constrained = app.constrained(expected);
+    assert!(
+        (constrained.x - expected.x).abs() > 1e-6 || (constrained.y - expected.y).abs() > 1e-6,
+        "Shift with the wire anchor must move the point off the view centre alone: {:?} vs {:?}",
+        constrained,
         expected
     );
 
-    app.tool_call("undo", json!({}));
-    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     let before = app.project.components.len();
     let secondary = egui::PointerButton::Secondary;
     frame(
