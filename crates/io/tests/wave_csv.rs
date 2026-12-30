@@ -105,6 +105,31 @@ fn csv_roundtrip_name_with_space_before_paren() -> Result<(), String> {
 }
 
 #[test]
+fn csv_roundtrip_unit_with_quote() -> Result<(), String> {
+    let mut waves = WaveSet::default();
+    waves.push(Waveform::listed("len", "in\"", vec![0.0], vec![1.0])?)?;
+    let back = read_wave_csv(&write_wave_csv(&waves)?)?;
+    let wave = back.waves().first().ok_or("one waveform was written")?;
+    if wave.unit() != "in\"" {
+        return Err(wave.unit().to_string());
+    }
+    Ok(())
+}
+
+#[test]
+fn csv_reads_main_style_header_with_paren_in_name() -> Result<(), String> {
+    let back = read_wave_csv("time (s),foo (bar) (V)\n0,1\n")?;
+    let wave = back
+        .waves()
+        .first()
+        .ok_or("one waveform was in the header")?;
+    if wave.name() != "foo (bar)" || wave.unit() != "V" {
+        return Err(format!("{} ({})", wave.name(), wave.unit()));
+    }
+    Ok(())
+}
+
+#[test]
 fn csv_refuses_ragged_row() -> Result<(), String> {
     let why = read_wave_csv("time (s),a (V)\n0,1\n1\n")
         .err()

@@ -2,7 +2,7 @@
 //!
 //! # Rules
 //! - The header is `time (s)` then `name (unit)` per waveform; one row per sample.
-//! - A name ` (` sequence is written as word-joiner plus `(`; a unit with ` (` is quoted.
+//! - A unit ` (` sequence is written as word-joiner plus `(`; names are not encoded.
 //! - All waveforms of a file share one time axis; a writer refuses a set that does not.
 //! - Numbers have 9 significant digits in exponent form (`1.00000000e-3`) with a dot.
 //! - A header cell with a comma, quote or line break is quoted as RFC 4180 states.
@@ -93,19 +93,11 @@ pub fn read_wave_csv(text: &str) -> Result<WaveSet, String> {
     Ok(set)
 }
 
-const NAME_SPACE_OPEN: &str = "\u{2060}(";
+const UNIT_SPACE_OPEN: &str = "\u{2060}(";
 
 fn wave_header_label(name: &str, unit: &str) -> String {
-    let name = name.replace(" (", NAME_SPACE_OPEN);
-    format!("{name} ({})", encode_wave_unit(unit))
-}
-
-fn encode_wave_unit(unit: &str) -> String {
-    if unit.contains(" (") {
-        format!("\"{}\"", unit.replace('"', "\"\""))
-    } else {
-        unit.to_string()
-    }
+    let unit = unit.replace(" (", UNIT_SPACE_OPEN);
+    format!("{name} ({unit})")
 }
 
 fn csv_header_cell(label: &str) -> String {
@@ -117,45 +109,18 @@ fn csv_header_cell(label: &str) -> String {
 }
 
 fn parse_wave_header(cell: &str) -> Result<(String, String), String> {
-    let Some(open) = cell.find(" (") else {
+    let Some(open) = cell.rfind(" (") else {
         return Err(format!("column {cell} is not name (unit)"));
     };
     if !cell.ends_with(')') {
         return Err(format!("column {cell} is not name (unit)"));
     }
-    let name = cell[..open].replace(NAME_SPACE_OPEN, " (");
-    let unit_text = &cell[open + 2..cell.len() - 1];
-    let unit = decode_wave_unit(unit_text)?;
+    let name = cell[..open].to_string();
+    let unit = cell[open + 2..cell.len() - 1].replace(UNIT_SPACE_OPEN, " (");
     if name.is_empty() {
         return Err(format!("column {cell} is not name (unit)"));
     }
     Ok((name, unit))
-}
-
-fn decode_wave_unit(text: &str) -> Result<String, String> {
-    if text.starts_with('"') && text.ends_with('"') && text.len() >= 2 {
-        let inner = &text[1..text.len() - 1];
-        let mut out = String::new();
-        let mut chars = inner.chars();
-        while let Some(ch) = chars.next() {
-            if ch == '"' {
-                match chars.next() {
-                    Some('"') => out.push('"'),
-                    Some(_) => {
-                        return Err(format!("column {text} is not name (unit)"));
-                    }
-                    None => return Err(format!("column {text} is not name (unit)")),
-                }
-            } else {
-                out.push(ch);
-            }
-        }
-        Ok(out)
-    } else if text.contains('"') {
-        Err(format!("column {text} is not name (unit)"))
-    } else {
-        Ok(text.to_string())
-    }
 }
 
 fn shared_times(waves: &[Waveform]) -> Result<(usize, Vec<f64>), String> {
