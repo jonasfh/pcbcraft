@@ -305,6 +305,8 @@ lines. The tracker is `wdunn001/pcbcraft`.
   built from the recorded fixture, so the pull request does not need the network.
   `--check` validates `site/src/data/status.schema.json`, the `features.yaml` joins, missing
   linked issues, maturity and `claim: available` rules, and warns on built issues no feature lists.
+  A number in a feature's `issues:` list names that issue in this tracker. Numbers in merge
+  messages, ROADMAP.md and `issue:` evidence are read as old-tracker numbers first.
 - Each refresh writes a job summary: counted requests, `x-ratelimit-remaining`, warning
   count, and the stale flag.
 - Merge evidence comes from `git log --first-parent` of the checkout. Issue numbers
