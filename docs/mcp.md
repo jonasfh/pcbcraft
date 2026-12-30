@@ -355,6 +355,21 @@ follows `sim.dc`.
 but it is not built yet (#482): a call inside the bounds returns an error that says so. No
 waveform is produced until then.
 
+## The tool list
+
+`pcbcraft-cli mcp` lists 15 tools, about 10 KB, instead of the full list of over 600 tools and
+400 KB, which would fill much of a model's memory. The 15 are the usual ones (`design.summary`,
+`inspect_design`, `checks`, `screenshot`, `batch`, `dry_run`, `undo`, `redo`, `new_design`, `open`,
+`save`, `export`, `help.term`) and two that reach everything else:
+
+- `find_commands {query, limit?}` gives the best matches for a few words, each with its name,
+  description and input schema. `limit` is 5 unless given, 25 at most.
+- `call_command {name, params}` runs one. It is turned into a plain call of that tool, so its own
+  checks apply, and the desktop assistant asks for approval by its real name.
+
+Any tool can still be called by its own name. `--all-tools`, or `PCBCRAFT_MCP_ALL_TOOLS=1`, lists
+them all. The same holds for `--connect` and `--http`. The code is `crates/mcp/src/core_tools.rs`.
+
 ## Limits
 
 MCP requests are capped at 1 MiB, and a reply read from the desktop at 64 MiB. The live bridge is loopback-only trusted

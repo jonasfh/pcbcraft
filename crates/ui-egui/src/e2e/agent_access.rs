@@ -1,7 +1,7 @@
 //! Stories for "Let AI agents connect": an agent started with no address works in this window.
 use super::super::*;
 use super::support::*;
-use pcbcraft_mcp::{DocumentHub, WindowLink, serve_window};
+use pcbcraft_mcp::{DocumentHub, ToolSet, WindowLink, serve_window};
 
 /// What an agent's program does: a handshake, then `calls`, against the window whose connection
 /// file is in `folder`. Gives the reply to each call.
@@ -24,6 +24,7 @@ fn agent(
             &mut out,
             &hub,
             &WindowLink::new(folder),
+            ToolSet::Core,
         )?;
         String::from_utf8_lossy(&out)
             .lines()

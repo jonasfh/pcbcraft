@@ -8,11 +8,13 @@
 //! - crates/engine/src/lib.rs (`Session`, `commands()`)
 //! - crates/mcp/src/document_hub.rs (several open designs)
 //! - crates/mcp/src/agent_setup.rs (our entry in the assistants' own settings)
+//! - crates/mcp/src/core_tools.rs (the short tool list, find and call)
 //! - crates/mcp/src/live.rs (the open window's channel for outside agents)
 //! - crates/mcp/src/tool_files.rs (byte blobs for browser download)
 #![warn(missing_docs)]
 #[cfg(not(target_arch = "wasm32"))]
 pub mod agent_setup;
+mod core_tools;
 mod document_hub;
 #[cfg(not(target_arch = "wasm32"))]
 mod gated_bridge;
@@ -20,6 +22,7 @@ mod gated_bridge;
 pub mod http;
 #[cfg(not(target_arch = "wasm32"))]
 mod live;
+pub use core_tools::ToolSet;
 #[cfg(not(target_arch = "wasm32"))]
 pub use gated_bridge::{ToolRequest, start_gated_bridge};
 #[cfg(not(target_arch = "wasm32"))]
@@ -1130,7 +1133,7 @@ pub fn handle_rpc(
             } else {
                 "2025-11-25"
             };
-            json!({"protocolVersion":version,"capabilities":{"tools":{"listChanged":false},"resources":{"subscribe":false,"listChanged":false},"prompts":{"listChanged":false}},"serverInfo":{"name":"pcbcraft","version":env!("CARGO_PKG_VERSION")},"instructions":"100% Rust EDA engine. Use inspect_design and list_commands before edits; batches are atomic. Check capability limits and checks.scope."})
+            json!({"protocolVersion":version,"capabilities":{"tools":{"listChanged":false},"resources":{"subscribe":false,"listChanged":false},"prompts":{"listChanged":false}},"serverInfo":{"name":"pcbcraft","version":env!("CARGO_PKG_VERSION")},"instructions":"100% Rust EDA engine. Read design.summary before edits; batches are atomic. Check capability limits and checks.scope."})
         }
         "ping" => json!({}),
         "tools/list" => tool_list(),
@@ -1240,8 +1243,21 @@ pub fn serve(
     connect: Option<&str>,
     bridge_token: Option<&str>,
 ) -> Result<(), String> {
+    serve_tools(reader, writer, hub, connect, bridge_token, ToolSet::All)
+}
+/// [`serve`], listing only the tools in `tools`.
+pub fn serve_tools(
+    reader: &mut impl BufRead,
+    writer: &mut impl Write,
+    hub: &DocumentHub,
+    connect: Option<&str>,
+    bridge_token: Option<&str>,
+    tools: ToolSet,
+) -> Result<(), String> {
     serve_with(reader, writer, |request| {
-        handle_rpc(hub, request, connect, bridge_token)
+        tools.answer(request, |request| {
+            handle_rpc(hub, request, connect, bridge_token)
+        })
     })
 }
 /// The loop behind [`serve`]: `answer` gets each request once the session is initialized.

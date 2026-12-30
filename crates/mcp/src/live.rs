@@ -18,9 +18,10 @@
 //! # Do not
 //! - Log or print the token, or put it in an error.
 use crate::gated_bridge::{UNAUTHORIZED, same_secret, strip_token};
-use crate::read_message;
-use crate::{DocumentHub, SharedSession, error_result, forward, forward_within, handle_rpc};
-use crate::{rpc_error, serve_with};
+use crate::{
+    DocumentHub, SharedSession, ToolSet, error_result, forward, forward_within, handle_rpc,
+};
+use crate::{read_message, rpc_error, serve_with};
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
@@ -512,8 +513,11 @@ pub fn serve_window(
     writer: &mut impl Write,
     hub: &DocumentHub,
     link: &WindowLink,
+    tools: ToolSet,
 ) -> Result<(), String> {
-    serve_with(reader, writer, |request| link.handle(hub, request))
+    serve_with(reader, writer, |request| {
+        tools.answer(request, |request| link.handle(hub, request))
+    })
 }
 
 #[cfg(test)]
