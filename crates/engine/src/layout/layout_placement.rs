@@ -186,9 +186,9 @@ fn supply_pin<'a>(
         .find(|pin| pin.electrical_type == "power_in" && pin.net.is_some_and(|n| nets.contains(&n)))
 }
 
-/// Integrated circuit anchor for decoupling: same definition as missing-decoupling checks,
-/// without power connectors.
-fn is_decoupling_ic_anchor(c: &Component) -> bool {
+/// Integrated circuit anchor for decoupling and crystal placement: ic-like kind or `U`
+/// reference, never a connector or connector_power.
+fn is_placement_ic_anchor(c: &Component) -> bool {
     if kind_matches(&c.kind, "connector") || kind_matches(&c.kind, "connector_power") {
         return false;
     }
@@ -207,7 +207,7 @@ fn decoupling_anchor(p: &Project, satellite: Id, anchor: Option<Id>) -> Result<A
             .components
             .iter()
             .find(|c| {
-                c.id != satellite && is_decoupling_ic_anchor(c) && supply_pin(p, sat, c).is_some()
+                c.id != satellite && is_placement_ic_anchor(c) && supply_pin(p, sat, c).is_some()
             })
             .ok_or_else(|| {
                 Error::Invalid(format!(
@@ -243,8 +243,7 @@ fn infer_ic_anchor(p: &Project, satellite: &Component) -> Result<AnchorPin, Erro
         if other.id == satellite.id {
             continue;
         }
-        let ic = matches!(other.kind.as_str(), "ic" | "mcu");
-        if !ic {
+        if !is_placement_ic_anchor(other) {
             continue;
         }
         if let Some(net) = signal_nets(p, satellite, other).into_iter().next() {
