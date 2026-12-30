@@ -3950,6 +3950,7 @@ dependencies = [
 name = "pcbcraft-assistant"
 version = "0.1.0"
 dependencies = [
+ "image",
  "nix",
  "pcbcraft-clock",
  "pcbcraft-engine",

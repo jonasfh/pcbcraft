@@ -24,6 +24,7 @@ use pcbcraft_assistant::{
     PermissionOption, PromptPart, ProviderBackend, StartContext, StepState, ThreadTransport,
     ToolRequest, Transcript, Transport, Turn, Verdict, load_agent_prefs, save_agent_prefs,
 };
+use pcbcraft_assistant::{Attachment, MAX_FILES, Takes};
 #[cfg(not(target_arch = "wasm32"))]
 use pcbcraft_mcp::{self, start_gated_bridge};
 use serde_json::{Value, json};
@@ -81,6 +82,12 @@ pub(crate) struct State {
     pub(crate) input: String,
     /// Send a picture of the view with the next message.
     pub(crate) attach: bool,
+    /// Files that go with the next message.
+    pub(crate) files: Vec<Attachment>,
+    /// Where the pane was drawn last, for files dropped on it.
+    pub(crate) pane: Option<egui::Rect>,
+    /// The running agent reads PDFs.
+    takes_documents: bool,
     /// What the last message told the model, to send only changes next time.
     sent: Option<pcbcraft_assistant::Sent>,
     /// The text of the last context note (shown under "Show what was sent").
@@ -101,6 +108,7 @@ pub(crate) struct State {
     pub(crate) failed: bool,
     /// The last message sent, for Retry.
     last_prompt: String,
+    last_files: Vec<Attachment>,
     turn: Option<Turn>,
     tools: (Sender<ToolRequest>, Receiver<ToolRequest>),
     waiting: Vec<Waiting>,
@@ -166,6 +174,9 @@ impl Default for State {
             transcript: Transcript::default(),
             input: String::new(),
             attach: false,
+            files: Vec::new(),
+            pane: None,
+            takes_documents: false,
             sent: None,
             last_note: String::new(),
             saved_items: 0,
@@ -178,6 +189,7 @@ impl Default for State {
             stopped: false,
             failed: false,
             last_prompt: String::new(),
+            last_files: Vec::new(),
             turn: None,
             tools: channel(),
             waiting: Vec::new(),
@@ -595,6 +607,7 @@ impl App {
         self.assistant.stopped = false;
         self.assistant.cut = false;
         self.assistant.takes_pictures = false;
+        self.assistant.takes_documents = false;
         self.assistant.models.clear();
         self.assistant.model.clear();
         self.assistant.modes.clear();
@@ -697,7 +710,7 @@ impl App {
     }
 
     /// Take the waiting message at `at` out of the conversation and return its text.
-    pub(crate) fn assistant_unqueue(&mut self, at: usize) -> Option<String> {
+    pub(crate) fn assistant_unqueue(&mut self, at: usize) -> Option<(String, Vec<Attachment>)> {
         if !matches!(
             self.assistant.transcript.items.get(at),
             Some(Item::Queued { .. })
@@ -705,14 +718,17 @@ impl App {
             return None;
         }
         match self.assistant.transcript.items.remove(at) {
-            Item::Queued { text } => Some(text),
+            Item::Queued { text, files } => Some((text, files)),
             _ => None,
         }
     }
 
     /// Put a waiting message back into the box, after what is typed there.
     pub(crate) fn assistant_edit_queued(&mut self, at: usize) {
-        if let Some(text) = self.assistant_unqueue(at) {
+        if let Some((text, mut files)) = self.assistant_unqueue(at) {
+            files.append(&mut self.assistant.files);
+            files.truncate(MAX_FILES);
+            self.assistant.files = files;
             if !self.assistant.input.trim().is_empty() {
                 self.assistant.input.push('\n');
             }
@@ -722,12 +738,12 @@ impl App {
 
     /// Send a waiting message before all others, stopping what the model does now.
     pub(crate) fn assistant_queued_now(&mut self, at: usize) {
-        let Some(text) = self.assistant_unqueue(at) else {
+        let Some((text, files)) = self.assistant_unqueue(at) else {
             return;
         };
         let first = self.assistant_queue().first().copied();
         let items = &mut self.assistant.transcript.items;
-        items.insert(first.unwrap_or(items.len()), Item::Queued { text });
+        items.insert(first.unwrap_or(items.len()), Item::Queued { text, files });
         let busy = self.assistant.busy;
         if busy {
             self.assistant_stop();
@@ -750,7 +766,7 @@ impl App {
     /// With the chosen agent not running, the message starts it.
     pub(crate) fn assistant_send(&mut self) {
         let text = self.assistant.input.trim().to_string();
-        if text.is_empty() || !self.assistant_can_type() {
+        if text.is_empty() && self.assistant.files.is_empty() || !self.assistant_can_type() {
             return;
         }
         if self.assistant_queue().len() >= MAX_QUEUED {
@@ -765,25 +781,33 @@ impl App {
             return;
         }
         self.assistant.input.clear();
+        let files = std::mem::take(&mut self.assistant.files);
         if self.assistant.backend.is_none() {
             self.assistant_reconnect();
         }
         if self.assistant.busy || !self.assistant.ready {
-            self.assistant.transcript.push(Item::Queued { text });
+            self.assistant.transcript.push(Item::Queued { text, files });
             return;
         }
-        self.assistant_prompt(text);
+        self.assistant_prompt(text, files);
     }
 
-    fn assistant_prompt(&mut self, text: String) {
+    fn assistant_prompt(&mut self, text: String, files: Vec<Attachment>) {
         self.assistant
             .transcript
             .push(Item::User { text: text.clone() });
-        self.assistant_begin(&text);
+        if !files.is_empty() {
+            let names: Vec<&str> = files.iter().map(|f| f.name.as_str()).collect();
+            self.assistant.transcript.push(Item::Note {
+                text: text::files_sent(&names.join(", ")),
+                error: false,
+            });
+        }
+        self.assistant_begin(&text, files);
     }
 
     /// Start a turn for a message that is already in the conversation.
-    fn assistant_begin(&mut self, text: &str) {
+    fn assistant_begin(&mut self, text: &str, files: Vec<Attachment>) {
         self.assistant.stopped = false;
         self.assistant.failed = false;
         self.assistant.last_prompt = text.to_string();
@@ -794,10 +818,11 @@ impl App {
         self.assistant.turn = Some(Turn::new(revision, history, text.to_string()));
         self.assistant.busy = true;
         let parts = if std::mem::take(&mut self.assistant.cut) {
-            self.assistant_parts(&format!("{CUT_NOTE}\n\n{text}"))
+            self.assistant_parts(&format!("{CUT_NOTE}\n\n{text}"), &files)
         } else {
-            self.assistant_parts(text)
+            self.assistant_parts(text, &files)
         };
+        self.assistant.last_files = files;
         if let Some(b) = self.assistant.backend.as_mut() {
             b.prompt(&parts);
         }
@@ -805,7 +830,7 @@ impl App {
 
     /// The parts of a message: the context note (whole the first time, then only changes) with
     /// the user's words, and a picture of the view when Attach view is on.
-    fn assistant_parts(&mut self, text: &str) -> Vec<PromptPart> {
+    fn assistant_parts(&mut self, text: &str, files: &[Attachment]) -> Vec<PromptPart> {
         let context = self.assistant_context();
         let note = pcbcraft_assistant::note(&context, self.assistant.sent.as_ref());
         self.assistant.sent = Some(context.sent());
@@ -819,7 +844,11 @@ impl App {
             text: format!("context: {} bytes", note.len()),
             error: false,
         });
+        let takes = self.assistant_takes();
+        let room = pcbcraft_assistant::MAX_PROMPT.saturating_sub(body.chars().count());
+        let body = body + &pcbcraft_assistant::files_note(files, takes, room);
         let mut parts = vec![PromptPart::Text(body)];
+        parts.extend(pcbcraft_assistant::file_parts(files, takes));
         if self.assistant.attach {
             let view = if matches!(self.tab, Tab::Pcb) {
                 "pcb"
@@ -829,13 +858,7 @@ impl App {
             let reply =
                 pcbcraft_mcp::call_tool(&self.session, "screenshot", &json!({"view": view}));
             let data = reply.pointer("/content/0/data").and_then(Value::as_str);
-            let takes = self
-                .preferences
-                .assistant_connections
-                .iter()
-                .find(|c| Some(&c.id) == self.assistant.active.as_ref())
-                .map_or(self.assistant.takes_pictures, |c| c.images);
-            match pcbcraft_assistant::picture(takes, data) {
+            match pcbcraft_assistant::picture(takes.pictures, data) {
                 Ok(part) => parts.push(part),
                 Err(reason) => self.assistant.transcript.push(Item::Note {
                     text: reason,
@@ -844,6 +867,71 @@ impl App {
             }
         }
         parts
+    }
+
+    /// What the running agent or connection reads besides words.
+    fn assistant_takes(&self) -> Takes {
+        let connection = self
+            .preferences
+            .assistant_connections
+            .iter()
+            .find(|c| Some(&c.id) == self.assistant.active.as_ref());
+        Takes {
+            pictures: connection.map_or(self.assistant.takes_pictures, |c| c.images),
+            documents: connection.is_none() && self.assistant.takes_documents,
+            paths: connection.is_none() && self.assistant_uses_agent(),
+        }
+    }
+
+    /// Add a file to the next message, or say why it cannot go with it.
+    pub(crate) fn assistant_attach(
+        &mut self,
+        name: &str,
+        path: Option<&std::path::Path>,
+        bytes: Vec<u8>,
+    ) {
+        if self.assistant.files.len() >= MAX_FILES {
+            self.message = text::files_full(MAX_FILES);
+            return;
+        }
+        match pcbcraft_assistant::attach(name, path, bytes) {
+            // Before the agent has said what it reads, the file is kept.
+            Ok(file) if self.assistant.ready && !file.reaches(self.assistant_takes()) => {
+                self.message = text::file_not_taken(name);
+            }
+            Ok(file) => self.assistant.files.push(file),
+            Err(reason) => self.message = reason,
+        }
+    }
+
+    /// Add a file of this computer to the next message.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn assistant_attach_path(&mut self, path: &std::path::Path) {
+        let name = path.file_name().map_or_else(
+            || path.display().to_string(),
+            |n| n.to_string_lossy().into_owned(),
+        );
+        let read = std::fs::metadata(path).and_then(|meta| {
+            if !meta.is_file() || meta.len() > pcbcraft_assistant::MAX_READ_BYTES {
+                return Ok(None);
+            }
+            std::fs::read(path).map(Some)
+        });
+        match read {
+            Ok(Some(bytes)) => self.assistant_attach(&name, Some(path), bytes),
+            Ok(None) => self.message = text::file_too_large(&name),
+            Err(why) => self.message = text::file_unreadable(&name, &why.to_string()),
+        }
+    }
+
+    /// Whether files dropped now land on the pane.
+    pub(crate) fn assistant_drop_here(&self, ctx: &egui::Context) -> bool {
+        shown(self)
+            && self.assistant_can_type()
+            && ctx
+                .pointer_latest_pos()
+                .zip(self.assistant.pane)
+                .is_some_and(|(pointer, pane)| pane.contains(pointer))
     }
 
     /// What the model should know now: the design summary, the view and the selection.
@@ -1017,8 +1105,9 @@ impl App {
     /// Send the last message again after the endpoint failed.
     pub(crate) fn assistant_retry(&mut self) {
         let text = self.assistant.last_prompt.clone();
-        if self.assistant.failed && !text.is_empty() && !self.assistant.busy {
-            self.assistant_prompt(text);
+        if self.assistant.failed && !self.assistant.busy {
+            let files = std::mem::take(&mut self.assistant.last_files);
+            self.assistant_prompt(text, files);
         }
     }
 
@@ -1322,7 +1411,8 @@ impl App {
                     self.assistant_apply_saved_model();
                     if std::mem::take(&mut self.assistant.resend) {
                         let text = self.assistant.last_prompt.clone();
-                        self.assistant_begin(&text);
+                        let files = std::mem::take(&mut self.assistant.last_files);
+                        self.assistant_begin(&text, files);
                     }
                 }
                 Event::AuthRequired { methods } => {
@@ -1345,6 +1435,7 @@ impl App {
                     self.assistant.failed = reason == "error";
                     self.assistant_finish_turn();
                 }
+                Event::Documents(takes) => self.assistant.takes_documents = takes,
                 Event::Models { current, available } => {
                     if !available.is_empty() {
                         self.assistant.models = available;
@@ -1380,9 +1471,9 @@ impl App {
                 .items
                 .iter()
                 .position(|i| matches!(i, Item::Queued { .. }))
-            && let Item::Queued { text } = self.assistant.transcript.items.remove(at)
+            && let Item::Queued { text, files } = self.assistant.transcript.items.remove(at)
         {
-            self.assistant_prompt(text);
+            self.assistant_prompt(text, files);
         }
     }
 

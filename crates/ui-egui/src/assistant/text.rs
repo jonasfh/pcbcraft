@@ -214,6 +214,42 @@ pub(super) fn copy_code_tip() -> String {
     t!("assistant.code.copy.tip")
 }
 
+pub(super) fn add_file() -> String {
+    t!("assistant.file.add")
+}
+
+pub(super) fn add_file_tip() -> String {
+    t!("assistant.file.add.tip")
+}
+
+pub(super) fn files_sent(names: &str) -> String {
+    t!("assistant.file.sent", names = names)
+}
+
+pub(super) fn files_full(max: usize) -> String {
+    t!("assistant.file.full", max = max)
+}
+
+pub(super) fn file_not_taken(name: &str) -> String {
+    t!("assistant.file.not_taken", name = name)
+}
+
+pub(super) fn file_too_large(name: &str) -> String {
+    t!("assistant.file.too_large", name = name)
+}
+
+pub(super) fn file_chip(name: &str) -> String {
+    t!("assistant.file.chip", name = name)
+}
+
+pub(super) fn file_chip_tip(name: &str) -> String {
+    t!("assistant.file.chip.tip", name = name)
+}
+
+pub(super) fn file_unreadable(name: &str, why: &str) -> String {
+    t!("assistant.file.unreadable", name = name, why = why)
+}
+
 pub(super) fn connect_title() -> String {
     t!("assistant.connect.title")
 }

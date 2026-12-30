@@ -235,7 +235,7 @@ impl ChatBackend for PlayedAgent {
             .map(|part| match part {
                 PromptPart::Text(text) => text.lines().last().unwrap_or(""),
                 PromptPart::Picture { .. } => "[picture]",
-                _ => "[other]",
+                PromptPart::Document { .. } => "[document]",
             })
             .collect();
         if let Ok(mut heard) = self.heard.lock() {
@@ -380,7 +380,7 @@ fn queued(app: &App) -> Vec<&str> {
     let items = app.assistant.transcript.items.iter();
     items
         .filter_map(|item| match item {
-            pcbcraft_assistant::Item::Queued { text } => Some(text.as_str()),
+            pcbcraft_assistant::Item::Queued { text, .. } => Some(text.as_str()),
             _ => None,
         })
         .collect()
@@ -429,5 +429,52 @@ fn a_newcomer_uses_the_keys_of_the_message_box() -> Result<(), String> {
     key(&ctx, &mut app, egui::Key::Escape, egui::Modifiers::NONE);
     assert_eq!(heard(&lines)?.last().map(String::as_str), Some("stop"));
     assert_eq!(app.assistant.phase(), crate::assistant::Phase::Stopped);
+    Ok(())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn a_newcomer_sends_files_with_her_message() -> Result<(), String> {
+    let folder = std::env::temp_dir().join(format!("pcbcraft-attach-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+    let write = |name: &str, bytes: &[u8]| {
+        let path = folder.join(name);
+        std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
+        Ok::<_, String>(path)
+    };
+    let sheet = write("sheet.pdf", b"%PDF-1.7 example")?;
+    let notes = write("notes.txt", b"use 0402 parts")?;
+    let empty = write("empty.txt", b"")?;
+    let (mut agent, lines) = PlayedAgent::new(vec![], vec![]);
+    agent.events.push(Event::Documents(true));
+    let ctx = egui::Context::default();
+    let mut app = with_agent(&ctx, agent);
+    for path in [&sheet, &notes, &empty] {
+        app.assistant_attach_path(path);
+    }
+    assert!(app.message.contains("empty"), "{}", app.message);
+    settle(&ctx, &mut app);
+    let names: Vec<&str> = app
+        .assistant
+        .files
+        .iter()
+        .map(|f| f.name.as_str())
+        .collect();
+    assert_eq!(names, ["sheet.pdf", "notes.txt"]);
+    say(&ctx, &mut app, "read these")?;
+    assert!(app.assistant.files.is_empty(), "they went with the message");
+    assert_eq!(
+        heard(&lines)?,
+        ["``` [document]"],
+        "the text file ends the words"
+    );
+    app.assistant_attach_path(&notes);
+    settle(&ctx, &mut app);
+    authoring::tests::tap(&ctx, &mut app, "notes.txt  \u{d7}")?;
+    assert!(
+        app.assistant.files.is_empty(),
+        "pressing a file takes it off"
+    );
+    let _ = std::fs::remove_dir_all(&folder);
     Ok(())
 }

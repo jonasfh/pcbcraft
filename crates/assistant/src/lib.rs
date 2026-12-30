@@ -2,6 +2,7 @@
 mod acp;
 mod agent_prefs;
 mod api;
+mod attach;
 mod backend;
 mod connections;
 mod context;
@@ -36,6 +37,7 @@ pub use api::{
     MAX_TOOL_TEXT, Protocol, anthropic_model_list, anthropic_tools, endpoint, http_error,
     key_safe_for, model_list, openai_tools, test_anthropic_endpoint, test_endpoint,
 };
+pub use attach::{Attachment, MAX_FILES, MAX_READ_BYTES, Takes, attach, file_parts, files_note};
 pub use backend::{
     AuthKind, AuthMethod, ChatBackend, Event, HttpFn, HttpRequest, HttpResponse, HttpStreamPart,
     ModelInfo, PermissionOption, PromptPart, SourceLink, StartContext, ToolStatus, base64,

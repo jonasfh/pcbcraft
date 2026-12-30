@@ -653,11 +653,9 @@ fn a_newcomer_presses_stop_and_the_assistant_stops_within_a_frame() -> Result<()
         "the state word reads Stopped"
     );
     assert!(
-        app.assistant
-            .transcript
-            .items
-            .iter()
-            .any(|i| matches!(i, pcbcraft_assistant::Item::Queued { text } if text == "second")),
+        app.assistant.transcript.items.iter().any(
+            |i| matches!(i, pcbcraft_assistant::Item::Queued { text, .. } if text == "second")
+        ),
         "the queued message stays"
     );
     Ok(())

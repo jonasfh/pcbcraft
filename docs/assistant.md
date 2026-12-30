@@ -58,6 +58,8 @@ session `configOptions`) and keeps the model chosen for each agent.
 When the agent asks before it runs something of its own, the pane shows its question with
 its options. Questions about PCBCraft's own tools are allowed at once, because the
 review card already asks about the change.
+Add file (or a drop on the pane) sends pictures, text files and PDFs with a message, up to
+eight at a time; `crates/assistant/src/attach.rs` holds the limits.
 Replies are drawn from their Markdown; a code block has a Copy button.
 Enter sends, Shift+Enter starts a new line and Escape stops the model. Messages sent
 while it works wait above the box, where each can be edited, removed or sent at once

@@ -14,6 +14,14 @@ use pcbcraft_assistant::{Item, StepState};
 /// Draw the pane into `ui`.
 pub(crate) fn show(app: &mut App, ui: &mut egui::Ui) {
     let muted = app.muted();
+    let pane = ui.available_rect_before_wrap().intersect(ui.clip_rect());
+    app.assistant.pane = Some(pane);
+    #[cfg(not(target_arch = "wasm32"))]
+    if app.assistant_drop_here(ui.ctx()) {
+        for file in ui.input_mut(|i| std::mem::take(&mut i.raw.dropped_files)) {
+            app.assistant_attach_path(file.path());
+        }
+    }
     egui::Frame::new()
         .inner_margin(egui::Margin::ZERO)
         .show(ui, |ui| {
@@ -42,6 +50,12 @@ pub(crate) fn show(app: &mut App, ui: &mut egui::Ui) {
                 .filter(|i| matches!(i, Item::Queued { .. }))
                 .count();
             let queue_height = (queued as f32 * QUEUED_ROW).min(3.0 * QUEUED_ROW);
+            let files_height = if app.assistant.files.is_empty() {
+                0.0
+            } else {
+                FILES_ROW
+            };
+            let queue_height = queue_height + files_height;
             let height = (ui.available_height() - 110.0 - waiting_height - queue_height).max(40.0);
             let mut pressed = None;
             let history = app.session.lock().map_or(0, |s| s.history_len());
@@ -162,7 +176,7 @@ pub(crate) fn show(app: &mut App, ui: &mut egui::Ui) {
                     });
             }
             if queued > 0
-                && let Some(p) = queue(app, ui, queue_height)
+                && let Some(p) = queue(app, ui, queue_height - files_height)
             {
                 pressed = Some(p);
             }
@@ -193,6 +207,36 @@ pub(crate) fn show(app: &mut App, ui: &mut egui::Ui) {
         });
 }
 
+/// Height of the row of files above the message box.
+const FILES_ROW: f32 = 34.0;
+
+/// The files that go with the next message; pressing one takes it off.
+fn file_chips(app: &mut App, ui: &mut egui::Ui) {
+    if app.assistant.files.is_empty() {
+        return;
+    }
+    let mut remove = None;
+    egui::ScrollArea::horizontal()
+        .id_salt("assistant-files")
+        .max_height(FILES_ROW)
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                for (at, file) in app.assistant.files.iter().enumerate() {
+                    if ui
+                        .button(text::file_chip(&file.name))
+                        .on_hover_text(text::file_chip_tip(&file.name))
+                        .clicked()
+                    {
+                        remove = Some(at);
+                    }
+                }
+            });
+        });
+    if let Some(at) = remove {
+        app.assistant.files.remove(at);
+    }
+}
+
 /// Height of one waiting message above the message box.
 const QUEUED_ROW: f32 = 30.0;
 
@@ -206,7 +250,7 @@ fn queue(app: &App, ui: &mut egui::Ui, height: f32) -> Option<Pressed> {
         .auto_shrink([false, true])
         .show(ui, |ui| {
             for (at, item) in app.assistant.transcript.items.iter().enumerate() {
-                let Item::Queued { text } = item else {
+                let Item::Queued { text, files } = item else {
                     continue;
                 };
                 ui.push_id(at, |ui| {
@@ -234,7 +278,10 @@ fn queue(app: &App, ui: &mut egui::Ui, height: f32) -> Option<Pressed> {
                                 pressed = Some(press);
                             }
                         }
-                        let line = crate::t!("assistant.queued_line", text = text.as_str());
+                        let mut line = crate::t!("assistant.queued_line", text = text.as_str());
+                        for file in files {
+                            line.push_str(&format!(" [{}]", file.name));
+                        }
                         ui.add(egui::Label::new(crate::fonts::caption(line)).truncate())
                             .on_hover_text(format!("{text}\n{}", text::queued_tip()));
                     });
@@ -444,6 +491,7 @@ fn composer(app: &mut App, ui: &mut egui::Ui) {
             .on_hover_text(text::show_sent_tip());
     }
     let off = !app.assistant_can_type();
+    file_chips(app, ui);
     let next = matches!(
         app.assistant.transcript.items.last(),
         Some(Item::Suggestions(_))
@@ -484,6 +532,14 @@ fn composer(app: &mut App, ui: &mut egui::Ui) {
     ui.horizontal(|ui| {
         ui.checkbox(&mut app.assistant.attach, text::attach())
             .on_hover_text(text::attach_tip());
+        #[cfg(not(target_arch = "wasm32"))]
+        if ui
+            .add_enabled(!off, egui::Button::new(text::add_file()))
+            .on_hover_text(text::add_file_tip())
+            .clicked()
+        {
+            app.open_chooser(crate::path_chooser::Purpose::AssistantFile);
+        }
         permission_picker(app, ui);
     });
     ui.horizontal(|ui| {
