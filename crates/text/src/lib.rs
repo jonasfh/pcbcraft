@@ -2250,6 +2250,29 @@ mod area_tests {
     }
 
     #[test]
+    fn impedance_and_reference_panels_take_units_and_status_from_the_catalog() -> Result<(), String>
+    {
+        let ui_src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../ui-egui/src");
+        let imp = std::fs::read_to_string(ui_src.join("impedance_panel.rs"))
+            .map_err(|e| e.to_string())?;
+        for needle in [".suffix(\" ohm\")", "track.tune_length · committed"] {
+            if imp.contains(needle) {
+                return Err(format!("impedance_panel.rs still contains `{needle}`"));
+            }
+        }
+        let reference = std::fs::read_to_string(ui_src.join("reference_panel.rs"))
+            .map_err(|e| e.to_string())?;
+        if reference.contains(".suffix(\" mm/px\")") {
+            return Err("reference_panel.rs still contains `.suffix(\" mm/px\")`".into());
+        }
+        let english = Catalog::english();
+        for key in ["unit.ohm", "unit.mm_per_px"] {
+            assert!(english.defines(key), "en.json must define {key}");
+        }
+        Ok(())
+    }
+
+    #[test]
     fn the_guard_fails_on_a_string_that_builds_a_plural_with_an_inline_s() {
         let bad = r#"format!("{} item{}", n, if n == 1 { "" } else { "s" })"#;
         assert_eq!(scan::plural_s_violations(bad).len(), 1);
