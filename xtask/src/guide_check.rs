@@ -294,9 +294,9 @@ fn sentence_length_errors(body: &str, rel: &str) -> Vec<String> {
 
 /// Splits prose into sentences for the word-count rule.
 ///
-/// Stops on `!` and `?`. Stops on `.` only when it is not an ordinal marker (`1.`),
-/// a one-letter abbreviation (`e.` before `g.`), or glued to the next token (`file.md`).
-/// Multi-letter abbreviations like `Dr.` can still split early; keep those rare in the guide.
+/// Stops on `!` and `?`. Stops on `.` only when `period_ends_sentence` says the dot is a
+/// sentence end. Ordinals, one-letter abbrevs and `e.g.`/`i.e.` are resolved on the token
+/// before the dot, not the whole line. Multi-letter abbrevs like `Dr.` can still split early.
 fn split_sentences(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut start = 0;
@@ -328,24 +328,54 @@ fn push_sentence(text: &str, start: usize, end_inclusive: usize, out: &mut Vec<S
     }
 }
 
+/// True when a `.` at `dot_index` ends a guide sentence for the word-count rule.
 fn period_ends_sentence(text: &str, dot_index: usize) -> bool {
-    let before = text[..dot_index].trim_start();
-    if before.chars().all(|c| c.is_ascii_digit()) {
+    let token = token_before_dot(text, dot_index);
+    if !token.is_empty() && token.chars().all(|c| c.is_ascii_digit()) {
         return false;
     }
-    if before.len() == 1
-        && before
+    if token.len() == 1
+        && token
             .chars()
             .next()
             .is_some_and(|c| c.is_ascii_alphabetic())
     {
         return false;
     }
+    if is_letter_dot_letter_abbrev(token) {
+        return false;
+    }
     match text[dot_index + 1..].chars().next() {
         None => true,
         Some(next) if next.is_whitespace() => true,
+        Some('"') | Some('\'') | Some(')') | Some(']') => false,
         _ => false,
     }
+}
+
+fn token_before_dot(text: &str, dot_index: usize) -> &str {
+    let before = &text[..dot_index];
+    let start = before
+        .char_indices()
+        .rev()
+        .find(|(_, c)| !c.is_ascii_alphanumeric())
+        .map(|(i, c)| i + c.len_utf8())
+        .unwrap_or(0);
+    before[start..].trim()
+}
+
+fn is_letter_dot_letter_abbrev(token: &str) -> bool {
+    let mut chars = token.chars();
+    let Some(a) = chars.next() else {
+        return false;
+    };
+    let Some(b) = chars.next() else {
+        return false;
+    };
+    let Some(c) = chars.next() else {
+        return false;
+    };
+    chars.next().is_none() && a.is_ascii_alphabetic() && b == '.' && c.is_ascii_alphabetic()
 }
 
 fn resolve_link(from_rel: &str, target: &str) -> String {
@@ -915,6 +945,24 @@ mod tests {
     fn a_dotted_filename_does_not_split_early() {
         let sentences = split_sentences("See file.md for details.");
         assert_eq!(sentences.len(), 1);
+    }
+
+    #[test]
+    fn eg_abbreviation_mid_line_stays_one_sentence() {
+        let sentences = split_sentences("Prefer tabs, e.g. when the guide names a shortcut.");
+        assert_eq!(sentences.len(), 1, "{sentences:?}");
+    }
+
+    #[test]
+    fn a_period_before_a_quote_does_not_end_the_sentence() {
+        let sentences = split_sentences(r#"Say "stop." then continue."#);
+        assert_eq!(sentences.len(), 1, "{sentences:?}");
+    }
+
+    #[test]
+    fn a_period_before_a_closing_paren_does_not_end_the_sentence() {
+        let sentences = split_sentences("See note (fig.) for art.");
+        assert_eq!(sentences.len(), 1, "{sentences:?}");
     }
 
     #[test]
