@@ -131,10 +131,11 @@ fn a_short_file_with_a_huge_point_count_is_refused() -> Result<(), String> {
     let text = format!(
         "Title: generated\nPlotname: Transient Analysis\nFlags: real forward\nNo. Variables: 1\nNo. Points: {n_points}\nVariables:\n\t0\ttime\ttime\nValues:\n0\t0.0\n"
     );
-    if read_spice_raw(text.as_bytes()).is_ok() {
-        return Err("a huge point count with one Values line was accepted".to_string());
+    match read_spice_raw(text.as_bytes()) {
+        Err(msg) if msg.contains("needs at least") => Ok(()),
+        Err(msg) => Err(format!("expected early Values line refusal, got: {msg}")),
+        Ok(_) => Err("a huge point count with one Values line was accepted".to_string()),
     }
-    Ok(())
 }
 
 #[test]
