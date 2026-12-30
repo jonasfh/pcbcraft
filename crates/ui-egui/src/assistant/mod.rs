@@ -1580,6 +1580,9 @@ impl App {
     /// A design was opened or replaced: questions about the old one are declined. Opening a
     /// file brings back that design's saved conversation; a new or example design starts empty.
     pub(crate) fn assistant_design_opened(&mut self, name: &str) {
+        if matches!(name, "open" | "new_design" | "sample_design") {
+            crate::browser_recovery::clear_browser_recovery_banner_on_design_change(self);
+        }
         let waiting: Vec<u64> = self.assistant.waiting.iter().map(|w| w.id).collect();
         for id in waiting {
             self.assistant_answer(id, false, false);
