@@ -935,7 +935,7 @@ impl Open {
                             )
                             .named(&label)
                             .on_hover_text(t!("part_draft.size.tip"));
-                        ui.label("mm");
+                        ui.label(t!("unit.mm"));
                         if response.changed() {
                             fact.value = Span::parse(&text);
                             changed = true;
