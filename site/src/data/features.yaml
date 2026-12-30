@@ -129,7 +129,7 @@
   name: Teardrops
   summary: Grow teardrop copper where tracks meet pads and vias.
   status: browser
-  issues: [393]
+  issues: [911]
   evidence: [command:teardrop.add]
 - area: layout
   name: Step and repeat
@@ -216,14 +216,14 @@
   summary: Search installed symbol and footprint libraries and place a part that is ready to use.
   status: desktop
   key: true
-  issues: [769, 772]
+  issues: [104]
   evidence: [mcp:library.search, test:a_newcomer_searches_for_a_part_and_it_is_ready_to_place]
 - area: libraries
   name: Footprint generator
   summary: Build a land pattern from a package family and its parameters.
   status: browser
   key: true
-  issues: [976]
+  issues: [168]
   evidence: [command:library.footprint.generate]
 - area: libraries
   name: Symbol and footprint editors
@@ -348,7 +348,7 @@
   summary: Find shorts, clearance problems, unrouted nets and more, grouped by check.
   status: browser
   key: true
-  issues: [393, 1052]
+  issues: [110, 158]
   evidence: [mcp:checks, test:a_newcomer_sees_findings_as_rows_in_the_bottom_sheet]
 - area: rules
   name: Fabrication presets
