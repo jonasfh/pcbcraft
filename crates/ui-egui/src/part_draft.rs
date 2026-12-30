@@ -15,13 +15,13 @@
 //! - crates/datasheet/src/document.rs
 use super::*;
 use crate::a11y::Named;
+use crate::canvas::text_style::{TextRole, role_font};
 use crate::targets::TapButton;
 use crate::ui_kit::button::{Size, secondary_button};
 use crate::ui_kit::checkbox::checkbox;
 use crate::ui_kit::chip::BadgeKind;
 use crate::ui_kit::dialog::{self, Dialog, Outcome};
 use crate::ui_kit::select::select;
-use crate::canvas::text_style::{TextRole, role_font};
 use crate::ui_kit::tab_bar::TabItem;
 use egui::{Color32, Rect, Sense, TextureHandle, TextureOptions};
 use pcbcraft_assistant::{ModelProvider, PromptPart};
