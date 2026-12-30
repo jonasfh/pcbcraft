@@ -100,24 +100,23 @@ fn type_tree(ctx: &egui::Context, app: &mut App, text: &str) {
     frame(ctx, app, vec![], egui::Modifiers::NONE);
 }
 
-/// One frame with a key press and the text event a real key also sends.
+/// One key stroke as a real keyboard sends it: a frame with the press and its text,
+/// then a frame with the release.
 fn key_press_with_text(ctx: &egui::Context, app: &mut App, which: egui::Key, text: &str) {
+    let stroke = |pressed: bool| egui::Event::Key {
+        key: which,
+        physical_key: Some(which),
+        pressed,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    };
     frame(
         ctx,
         app,
-        vec![
-            egui::Event::Key {
-                key: which,
-                physical_key: Some(which),
-                pressed: true,
-                repeat: false,
-                modifiers: egui::Modifiers::NONE,
-            },
-            egui::Event::Text(text.to_owned()),
-        ],
+        vec![stroke(true), egui::Event::Text(text.to_owned())],
         egui::Modifiers::NONE,
     );
-    key(ctx, app, which);
+    frame(ctx, app, vec![stroke(false)], egui::Modifiers::NONE);
 }
 
 #[test]
