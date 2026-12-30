@@ -3028,6 +3028,7 @@
   "sheet.open_folder.done": "Opened the make folder.",
   "sheet.open_folder.failed": "Could not open the folder: {reason}",
   "sheet.open_folder.no_folder": "Choose a make folder in Project settings first.",
+  "sheet.open_folder.missing": "The make folder is missing or empty: {path}.",
   "sheet.open_folder.browser": "Opening folders is not available in the browser build.",
   "sheet.open_folder.unavailable": "No file manager command succeeded on this computer.",
   "sheet.console_detail": "Developer detail",

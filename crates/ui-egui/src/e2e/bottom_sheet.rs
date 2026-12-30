@@ -323,6 +323,31 @@ fn a_newcomer_clicks_a_finding_row_and_selects_its_copper() -> Result<(), String
 }
 
 #[test]
+fn a_newcomer_sees_the_make_folder_path_when_open_folder_finds_no_directory() -> Result<(), String>
+{
+    let (_ctx, mut app) = pcb_app();
+    let missing = std::env::temp_dir().join(format!(
+        "pcbcraft-open-folder-missing-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&missing);
+    app.make_dir = missing.to_string_lossy().into_owned();
+    app.open_sheet(SheetTab::Output);
+    app.open_make_folder();
+    assert!(
+        app.message.contains(&app.make_dir),
+        "Open folder should name the configured path, got {}",
+        app.message
+    );
+    assert!(
+        !app.message.contains("Project settings"),
+        "Open folder should not ask for settings when a path is set, got {}",
+        app.message
+    );
+    Ok(())
+}
+
+#[test]
 fn a_newcomer_opens_the_simulation_tab() -> Result<(), String> {
     let (ctx, mut app) = pcb_app();
     app.change_tab(Tab::Pcb);

@@ -969,7 +969,7 @@ fn console_lines(item: &pcbcraft_assistant::Item, detail: bool) -> Vec<String> {
 fn open_folder_in_file_manager(directory: &str) -> Result<(), String> {
     let path = std::path::Path::new(directory);
     if !path.is_dir() {
-        return Err(t!("sheet.open_folder.no_folder"));
+        return Err(t!("sheet.open_folder.missing", path = directory));
     }
     #[cfg(target_arch = "wasm32")]
     {
@@ -1003,5 +1003,34 @@ fn open_folder_in_file_manager(directory: &str) -> Result<(), String> {
         Ok(())
     } else {
         Err(t!("sheet.open_folder.unavailable"))
+    }
+}
+
+#[cfg(test)]
+mod open_folder_tests {
+    use super::open_folder_in_file_manager;
+
+    #[test]
+    fn a_missing_directory_names_the_path() -> Result<(), String> {
+        let path = std::env::temp_dir().join(format!(
+            "pcbcraft-sheet-open-missing-{}",
+            std::process::id()
+        ));
+        let text = path.to_string_lossy().into_owned();
+        let _ = std::fs::remove_dir_all(&path);
+        let err = match open_folder_in_file_manager(&text) {
+            Err(reason) => reason,
+            Ok(()) => return Err("a missing directory should not open".into()),
+        };
+        assert!(
+            err.contains(&text),
+            "the message should name the folder, got {err}"
+        );
+        let lower = err.to_lowercase();
+        assert!(
+            lower.contains("missing") || lower.contains("empty"),
+            "the message should say missing or empty, got {err}"
+        );
+        Ok(())
     }
 }

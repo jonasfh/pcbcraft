@@ -3269,6 +3269,7 @@ sheet.output_open_folder.tip = Ouvrir le dossier de fabrication dans le gestionn
 sheet.open_folder.done = Dossier de fabrication ouvert.
 sheet.open_folder.failed = Impossible d'ouvrir le dossier : {reason}
 sheet.open_folder.no_folder = Choisissez d'abord un dossier de fabrication dans les réglages du projet.
+sheet.open_folder.missing = Le dossier de fabrication est absent ou vide : {path}.
 sheet.open_folder.browser = L'ouverture de dossiers n'est pas disponible dans la version navigateur.
 sheet.open_folder.unavailable = Aucune commande du gestionnaire de fichiers n'a réussi sur cet ordinateur.
 sheet.console_detail = Détail développeur

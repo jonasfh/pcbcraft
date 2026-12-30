@@ -3340,6 +3340,7 @@ sheet.output_open_folder.tip = Den Fertigungsordner im Dateimanager öffnen.
 sheet.open_folder.done = Der Fertigungsordner wurde geöffnet.
 sheet.open_folder.failed = Ordner konnte nicht geöffnet werden: {reason}
 sheet.open_folder.no_folder = Wähle zuerst im Projektdialog einen Fertigungsordner.
+sheet.open_folder.missing = Der Fertigungsordner fehlt oder ist leer: {path}.
 sheet.open_folder.browser = Ordner öffnen ist in der Browser-Version nicht verfügbar.
 sheet.open_folder.unavailable = Auf diesem Rechner hat kein Dateimanager-Befehl funktioniert.
 sheet.console_detail = Entwicklerdetails
