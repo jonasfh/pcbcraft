@@ -255,6 +255,10 @@ pub(super) fn no_http_body() -> String {
     t!("assistant.no_http_body")
 }
 
+pub(super) fn no_reading_model() -> String {
+    t!("part_draft.read.no_model")
+}
+
 pub(super) fn show() -> String {
     t!("assistant.show")
 }

@@ -19,9 +19,9 @@ mod text;
 use super::{App, Tab};
 use pcbcraft_assistant::{
     AcpBackend, AcpDetection, AgentPrefs, ApiBackend, AssistantBackend, AuthMethod, ChatBackend,
-    CloudProvider, Event, HttpFn, Item, ModelKeyStore, PromptPart, ProviderBackend, StartContext,
-    StepState, ToolRequest, Transcript, Transport, Turn, Verdict, load_agent_prefs,
-    save_agent_prefs,
+    CloudProvider, Event, HttpFn, Item, ModelKeyStore, ModelProvider, PromptPart, ProviderBackend,
+    StartContext, StepState, ThreadTransport, ToolRequest, Transcript, Transport, Turn, Verdict,
+    load_agent_prefs, save_agent_prefs,
 };
 #[cfg(not(target_arch = "wasm32"))]
 use pcbcraft_mcp::{self, start_gated_bridge};
@@ -324,6 +324,46 @@ impl App {
             .folder()
             .map(|d| d.join("assistant").join("work"))
             .unwrap_or_else(|| std::env::temp_dir().join("pcbcraft-agent-work"))
+    }
+
+    /// The default connection as a one-question model, and whether it takes pictures.
+    ///
+    /// Why: reading a datasheet needs an answer, not a chat; the desktop app and the browser
+    /// reach the model in different ways.
+    ///
+    /// # Rules
+    /// - The key is read by the provider for each request, never here.
+    pub(crate) fn assistant_provider(&self) -> Result<(Arc<dyn ModelProvider>, bool), String> {
+        #[cfg(test)]
+        if let Some(provider) = &self.part_draft.test_model {
+            return Ok((provider.clone(), true));
+        }
+        let connection = self
+            .preferences
+            .assistant_connections
+            .iter()
+            .find(|c| c.id == self.preferences.assistant_default)
+            .filter(|_| shown(self))
+            .ok_or_else(text::no_reading_model)?;
+        let host = &self.assistant.host;
+        let transport: Arc<dyn Transport> = match (&host.http, &host.transport) {
+            (Some(http), _) => Arc::new(ThreadTransport(http.clone())),
+            (None, Some(transport)) => transport.clone(),
+            (None, None) => return Err(text::no_http_body()),
+        };
+        let keys = host.keys.clone().ok_or_else(text::no_http_body)?;
+        let key = connection
+            .has_key
+            .then(|| pcbcraft_assistant::key_id(&connection.id));
+        let provider = CloudProvider::new(
+            connection.protocol,
+            &connection.base_url,
+            &connection.model,
+            key,
+            keys,
+            transport,
+        );
+        Ok((Arc::new(provider), connection.images))
     }
 
     /// Start the default connection's backend, once per change of settings. Nothing starts

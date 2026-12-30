@@ -368,11 +368,12 @@ fn test(without_stories: bool) -> Result<(), String> {
         pinned.push((STORY_PROGRAMS, programs.as_str()));
     }
     // Only CI passes a plan; `cargo xtask test` without the flag runs everything.
-    let plan = if without_stories {
+    let mut plan = if without_stories {
         ci_plan()?
     } else {
         ci_select::Plan::full("local run")
     };
+    plan.strip_standalone_packages();
     if has_cargo_subcommand("nextest") {
         let filter = test_partition::unit_filter(&plan);
         let mut args = vec![
@@ -449,7 +450,10 @@ fn shots_tests() -> Result<(), String> {
 fn ci_plan() -> Result<ci_select::Plan, String> {
     match std::env::var("PCB_CI_PLAN") {
         Ok(text) if !text.trim().is_empty() => {
-            serde_json::from_str(&text).map_err(|e| format!("PCB_CI_PLAN: {e}"))
+            let mut plan: ci_select::Plan =
+                serde_json::from_str(&text).map_err(|e| format!("PCB_CI_PLAN: {e}"))?;
+            plan.strip_standalone_packages();
+            Ok(plan)
         }
         _ => Ok(ci_select::Plan::full("no plan given")),
     }
@@ -497,6 +501,8 @@ fn ci_select_run(args: &[String]) -> Result<(), String> {
             baseline.as_deref(),
         )
     };
+    let mut plan = plan;
+    plan.strip_standalone_packages();
     let text = serde_json::to_string(&plan).map_err(|e| e.to_string())?;
     println!("{text}");
     if let Some(path) = std::env::var_os("GITHUB_OUTPUT") {
