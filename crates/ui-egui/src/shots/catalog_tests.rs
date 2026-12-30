@@ -7,6 +7,7 @@ use super::hashes::{
     DIFF_MAX_FAILED, DIFF_THRESHOLD, ShotHash, WriteDecision, fingerprint, images_match_yiq,
     write_png,
 };
+use super::run::{collect_guide_cites, load_catalog};
 use super::runner::{audit_id_for_key, render_twice_stable, same_shot_bytes};
 use super::{render_shot, shot_app};
 use image::{ImageBuffer, Rgba};
@@ -50,6 +51,40 @@ fn catalog_parses_every_field() -> Result<(), String> {
     }
     if shot.steps.len() != 3 || shot.crop.is_none() || shot.after.as_deref() != Some("other") {
         return Err("steps or optional fields did not round-trip".into());
+    }
+    Ok(())
+}
+
+/// The runner loads this file before it renders anything, so one bad row stops every shot.
+#[test]
+fn the_committed_catalog_loads_and_passes_the_gates() -> Result<(), String> {
+    let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let shots = load_catalog(&repo)?;
+    if !shots.iter().any(|s| s.group != "guide") {
+        return Err("the catalog has no shot for the runner to take".into());
+    }
+    Ok(())
+}
+
+#[test]
+fn a_repeated_shot_id_fails_the_catalog() -> Result<(), String> {
+    match parse_catalog(&format!("{FIXTURE}{FIXTURE}")) {
+        Err(e) if e == "duplicate shot id `full`" => Ok(()),
+        other => Err(format!("expected the duplicate id error, got {other:?}")),
+    }
+}
+
+#[test]
+fn guide_cites_are_read_from_the_section_folders() -> Result<(), String> {
+    let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let section = dir.path().join("howto");
+    std::fs::create_dir_all(&section).map_err(|e| e.to_string())?;
+    std::fs::write(section.join("page.md"), "![](shot:in-a-section)\n")
+        .map_err(|e| e.to_string())?;
+    let mut cited = BTreeSet::new();
+    collect_guide_cites(dir.path(), &mut cited)?;
+    if !cited.contains("in-a-section") {
+        return Err(format!("the page in the section was not read: {cited:?}"));
     }
     Ok(())
 }

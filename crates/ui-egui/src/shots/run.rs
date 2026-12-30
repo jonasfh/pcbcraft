@@ -7,6 +7,7 @@
 //! # Dependencies
 //! - docs/shots/catalog.toml
 //! - crates/text/strings/en.json
+//! - docs/guide/en/
 //!
 //! # Do not
 //! - Commit PNG masters; callers upload them as artifacts.
@@ -19,14 +20,20 @@ use serde_json::json;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-/// Run every shot in the catalog and write outputs under `out`.
-pub fn run_catalog(repo: &Path, out: &Path) -> Result<(), String> {
+/// Read the committed catalog and check it against the guide and the English strings.
+pub(super) fn load_catalog(repo: &Path) -> Result<Vec<Shot>, String> {
     let catalog_path = repo.join("docs/shots/catalog.toml");
     let catalog_text = std::fs::read_to_string(&catalog_path)
         .map_err(|e| format!("{}: {e}", catalog_path.display()))?;
     let shots = parse_catalog(&catalog_text)?;
     let en_keys = english_catalog_keys(repo)?;
     validate_all(&shots, &en_keys, repo)?;
+    Ok(shots)
+}
+
+/// Run every shot in the catalog and write outputs under `out`.
+pub fn run_catalog(repo: &Path, out: &Path) -> Result<(), String> {
+    let shots = load_catalog(repo)?;
     let mut hashes = load(&repo.join("docs/shots/hashes.toml"))?;
     std::fs::create_dir_all(out).map_err(|e| format!("{}: {e}", out.display()))?;
     let mut manifest = Vec::new();
@@ -99,7 +106,7 @@ fn english_catalog_keys(repo: &Path) -> Result<BTreeSet<String>, String> {
 fn validate_all(shots: &[Shot], en_keys: &BTreeSet<String>, repo: &Path) -> Result<(), String> {
     let catalog_ids: BTreeSet<String> = shots.iter().map(|s| s.id.clone()).collect();
     let mut cited = BTreeSet::new();
-    collect_guide_cites(repo, &mut cited)?;
+    collect_guide_cites(&repo.join("docs/guide/en"), &mut cited)?;
     let mut errors = Vec::new();
     for shot in shots {
         for key in missing_en_keys(shot, en_keys) {
@@ -122,14 +129,18 @@ fn validate_all(shots: &[Shot], en_keys: &BTreeSet<String>, repo: &Path) -> Resu
     }
 }
 
-fn collect_guide_cites(repo: &Path, cited: &mut BTreeSet<String>) -> Result<(), String> {
-    let guide = repo.join("docs/guide/en");
-    if !guide.is_dir() {
+/// Add the shot ids cited by every page under `dir`; the guide keeps its pages in section folders.
+pub(super) fn collect_guide_cites(dir: &Path, cited: &mut BTreeSet<String>) -> Result<(), String> {
+    if !dir.is_dir() {
         return Ok(());
     }
-    for entry in std::fs::read_dir(&guide).map_err(|e| format!("{}: {e}", guide.display()))? {
+    for entry in std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))? {
         let entry = entry.map_err(|e| e.to_string())?;
         let path = entry.path();
+        if path.is_dir() {
+            collect_guide_cites(&path, cited)?;
+            continue;
+        }
         if path.extension().and_then(|e| e.to_str()) != Some("md") {
             continue;
         }
