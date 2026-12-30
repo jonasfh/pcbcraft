@@ -154,3 +154,33 @@ fn a_newcomer_sees_why_a_part_is_not_verified() -> Result<(), String> {
     }
     Err("Verify now should name the pin missing its pad".into())
 }
+
+#[test]
+fn a_newcomer_places_a_part_record_from_its_library_card() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let part_id = seed_soic8_part_record(&shared, "TEST-SOIC8-PLACE", false)?;
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    app.change_tab(Tab::Schematic);
+    let ctx = egui::Context::default();
+    settled(&ctx, &mut app);
+    let before = app.project.components.len();
+    app.dock_place_card(&ctx, &library_dock::Card::Record(part_id));
+    settled(&ctx, &mut app);
+    assert_eq!(
+        app.project.components.len(),
+        before + 1,
+        "place on schematic should add one component"
+    );
+    let placed = app
+        .project
+        .components
+        .iter()
+        .find(|c| c.part == Some(part_id))
+        .ok_or("the new part should link to the library record")?;
+    assert_eq!(
+        placed.value, "TEST-SOIC8-PLACE",
+        "the placed part carries the record MPN"
+    );
+    Ok(())
+}

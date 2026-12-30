@@ -3531,11 +3531,58 @@ impl App {
         }
     }
 
+    /// Place a project-library part record and link the new component to it.
+    ///
+    /// # Rules
+    /// - One undo step: `part.place` then `part.attach`.
+    fn dock_place_record(&mut self, part_id: Id, target: &str, at: Point, sheet: Option<Id>) {
+        let Some(part) = self.project_part_record(part_id).cloned() else {
+            return;
+        };
+        if part.symbol.trim().is_empty() {
+            return;
+        }
+        let component_id = match self.session.lock() {
+            Ok(s) => s.collab_next_id(),
+            Err(_) => {
+                self.message = t!("dialogs.run.session_unavailable");
+                return;
+            }
+        };
+        let place_params = with_sheet(
+            json!({
+                "target": target,
+                "position": at,
+                "name": part.symbol,
+                "value": part.mpn,
+            }),
+            sheet,
+        );
+        let attach_params = json!({"component": component_id, "part": part_id});
+        let ok = self.run_together(&[
+            pcbcraft_engine::Command {
+                command: "part.place".into(),
+                params: place_params,
+            },
+            pcbcraft_engine::Command {
+                command: "part.attach".into(),
+                params: attach_params,
+            },
+        ]);
+        if ok {
+            if self.selected != Some(component_id) {
+                self.selected_unit = 1;
+            }
+            self.selected = Some(component_id);
+            self.dock_after_place(target);
+        }
+    }
+
     /// Put a part on the drawing: the symbol on the schematic, or the
     /// footprint on the board with the part added to the schematic.
     ///
     /// # Rules
-    /// - One undo step per part (`part.place`).
+    /// - One undo step per part (`part.place`, or place plus attach for a record).
     /// - An installed part is read on a worker first, then placed.
     fn dock_place(&mut self, ctx: &egui::Context, card: &Card, target: &str, at: Point) {
         let at = self.dock_place_position(card, target, at);
@@ -3571,7 +3618,7 @@ impl App {
                     sheet,
                 },
             ),
-            Card::Record(_) => {}
+            Card::Record(id) => self.dock_place_record(*id, target, at, sheet),
         }
     }
 
