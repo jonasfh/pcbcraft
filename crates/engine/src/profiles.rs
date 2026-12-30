@@ -128,13 +128,10 @@ fn resolve_profile_by_id(
     {
         return Ok((entry.toml.clone(), "project".into()));
     }
-    if let Ok(dir) = user_profiles_dir(config) {
-        let path = dir.join(format!("{id}.toml"));
-        if path.is_file() {
-            let text = std::fs::read_to_string(&path)
-                .map_err(|e| format!("read user profile {id}: {e}"))?;
-            return Ok((text, "user".into()));
-        }
+    if user_profiles_dir(config).is_ok()
+        && let Ok(text) = user_profile_text(config, id)
+    {
+        return Ok((text, "user".into()));
     }
     let builtin = BUILT_INS
         .iter()
@@ -480,7 +477,13 @@ fn profile_list_row(doc: &InterfaceProfileDocument, origin: &str) -> Value {
     row
 }
 
-fn user_profile_entries(config: &UserConfig) -> Vec<(String, String)> {
+struct LoadedUserProfile {
+    id: String,
+    text: String,
+}
+
+/// Every valid TOML file in the user interface-profiles folder, keyed by id inside the file.
+fn load_user_profiles(config: &UserConfig) -> Vec<LoadedUserProfile> {
     let mut out = Vec::new();
     let Ok(dir) = user_profiles_dir(config) else {
         return out;
@@ -493,23 +496,55 @@ fn user_profile_entries(config: &UserConfig) -> Vec<(String, String)> {
         if path.extension().and_then(|e| e.to_str()) != Some("toml") {
             continue;
         }
-        let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
-            continue;
-        };
-        if validate_profile_id(stem).is_err() {
-            continue;
-        }
         let Ok(text) = std::fs::read_to_string(&path) else {
             continue;
         };
-        out.push((stem.to_owned(), text));
+        let Ok(doc) = interface_profile_from_toml(&text) else {
+            continue;
+        };
+        let id = doc.profile.id.clone();
+        if validate_profile_id(&id).is_err() {
+            continue;
+        }
+        out.push(LoadedUserProfile { id, text });
     }
-    out.sort_by(|a, b| a.0.cmp(&b.0));
+    out.sort_by(|a, b| a.id.cmp(&b.id));
     out
 }
 
+fn duplicate_user_profile_ids(profiles: &[LoadedUserProfile]) -> BTreeSet<String> {
+    let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+    for profile in profiles {
+        *counts.entry(profile.id.clone()).or_insert(0) += 1;
+    }
+    counts
+        .into_iter()
+        .filter(|(_, count)| *count > 1)
+        .map(|(id, _)| id)
+        .collect()
+}
+
+fn user_profile_text(config: &UserConfig, id: &str) -> Result<String, String> {
+    let loaded: Vec<&LoadedUserProfile> = load_user_profiles(config)
+        .iter()
+        .filter(|profile| profile.id == id)
+        .collect();
+    match loaded.len() {
+        0 => Err(format!("no user profile {id}")),
+        1 => Ok(loaded[0].text.clone()),
+        _ => Err(format!("duplicate user profile {id}")),
+    }
+}
+
 /// Lists built-in, user folder and project library profiles with metadata and counts.
+///
+/// User folder files whose id appears more than once are omitted from `profiles`
+/// and named in `duplicate_ids`.
 pub fn profile_list(p: &Project, config: &UserConfig) -> Value {
+    let user_loaded = load_user_profiles(config);
+    let duplicate_ids: BTreeSet<String> = duplicate_user_profile_ids(&user_loaded);
+    let mut duplicate_list: Vec<String> = duplicate_ids.iter().cloned().collect();
+    duplicate_list.sort();
     let mut by_id: BTreeMap<String, (String, String)> = BTreeMap::new();
     for builtin in BUILT_INS {
         if let Ok(doc) = interface_profile_from_toml(builtin.toml) {
@@ -519,8 +554,11 @@ pub fn profile_list(p: &Project, config: &UserConfig) -> Value {
             );
         }
     }
-    for (id, text) in user_profile_entries(config) {
-        by_id.insert(id, ("user".into(), text));
+    for profile in user_loaded {
+        if duplicate_ids.contains(&profile.id) {
+            continue;
+        }
+        by_id.insert(profile.id, ("user".into(), profile.text));
     }
     for entry in &p.library.interface_profiles {
         by_id.insert(entry.id.clone(), ("project".into(), entry.toml.clone()));
@@ -532,7 +570,7 @@ pub fn profile_list(p: &Project, config: &UserConfig) -> Value {
             Some(profile_list_row(&doc, &origin))
         })
         .collect();
-    json!({"profiles": profiles})
+    json!({"profiles": profiles, "duplicate_ids": duplicate_list})
 }
 
 fn profile_is_builtin(id: &str) -> bool {

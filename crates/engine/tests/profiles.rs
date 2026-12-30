@@ -771,6 +771,88 @@ fn profile_record_fields_round_trip_through_toml() -> Result<(), Error> {
 }
 
 #[test]
+fn every_listed_profile_resolves_by_its_id() -> Result<(), Error> {
+    let mut s = Session::default();
+    s.execute("rules.profile_add", json!({"toml": LAB_TEST_PROFILE}), None)?;
+    let out = s.execute("rules.profile_list", json!({}), None)?;
+    let profiles = out["result"]["profiles"].as_array().ok_or_else(missing)?;
+    for row in profiles {
+        let id = row["id"].as_str().ok_or_else(missing)?;
+        let read = s.execute("rules.profile_read", json!({"id": id}), None)?;
+        assert_eq!(
+            read["result"]["id"].as_str(),
+            Some(id),
+            "listed id {id} should read back"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn profile_list_reports_duplicate_user_profile_ids() -> Result<(), Error> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let base = std::env::temp_dir().join(format!(
+        "pcbcraft-profile-dup-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    let profiles = base.join("pcbcraft").join("interface-profiles");
+    std::fs::create_dir_all(&profiles).map_err(|e| Error::Invalid(e.to_string()))?;
+    let text = LAB_TEST_PROFILE;
+    std::fs::write(profiles.join("a.toml"), text).map_err(|e| Error::Invalid(e.to_string()))?;
+    std::fs::write(profiles.join("b.toml"), text).map_err(|e| Error::Invalid(e.to_string()))?;
+    let mut session = Session::default();
+    session.config = UserConfig::in_folder(base.join("pcbcraft"));
+    let out = session.execute("rules.profile_list", json!({}), None)?;
+    let dupes = out["result"]["duplicate_ids"]
+        .as_array()
+        .ok_or_else(missing)?;
+    assert!(
+        dupes.iter().any(|id| id == "lab-test-bus"),
+        "duplicate id should be reported: {dupes:?}"
+    );
+    let listed = out["result"]["profiles"].as_array().ok_or_else(missing)?;
+    assert!(
+        !listed
+            .iter()
+            .any(|row| row["id"] == "lab-test-bus" && row["origin"] == "user"),
+        "ambiguous user profiles should not be listed"
+    );
+    let _ = std::fs::remove_dir_all(&base);
+    Ok(())
+}
+
+#[test]
+fn profile_read_resolves_a_user_file_when_the_file_name_differs_from_its_id() -> Result<(), Error> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let base = std::env::temp_dir().join(format!(
+        "pcbcraft-profile-stem-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    let profiles = base.join("pcbcraft").join("interface-profiles");
+    std::fs::create_dir_all(&profiles).map_err(|e| Error::Invalid(e.to_string()))?;
+    std::fs::write(profiles.join("custom-name.toml"), LAB_TEST_PROFILE)
+        .map_err(|e| Error::Invalid(e.to_string()))?;
+    let mut session = Session::default();
+    session.config = UserConfig::in_folder(base.join("pcbcraft"));
+    let list = session.execute("rules.profile_list", json!({}), None)?;
+    let row = list["result"]["profiles"]
+        .as_array()
+        .ok_or_else(missing)?
+        .iter()
+        .find(|p| p["id"] == "lab-test-bus")
+        .ok_or_else(missing)?;
+    assert_eq!(row["origin"].as_str(), Some("user"));
+    let read = session.execute("rules.profile_read", json!({"id": "lab-test-bus"}), None)?;
+    assert_eq!(read["result"]["origin"].as_str(), Some("user"));
+    let _ = std::fs::remove_dir_all(&base);
+    Ok(())
+}
+
+#[test]
 fn profile_read_loads_a_user_file_from_the_session_folder() -> Result<(), Error> {
     use std::sync::atomic::{AtomicU64, Ordering};
     static NEXT: AtomicU64 = AtomicU64::new(0);
