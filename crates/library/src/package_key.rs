@@ -231,6 +231,52 @@ fn mil_width_from_name(name: &str) -> Option<f64> {
     None
 }
 
+/// Cluster pad centres on one axis within `tol` and return sorted bucket centres.
+fn cluster_axis(values: impl Iterator<Item = f64>, tol: f64) -> Vec<f64> {
+    let mut sorted: Vec<f64> = values.filter(|v| v.is_finite()).collect();
+    sorted.sort_by(|a, b| a.total_cmp(b));
+    let mut centers = Vec::new();
+    for v in sorted {
+        if let Some(last) = centers.last_mut() {
+            if (v - *last).abs() <= tol {
+                *last = (*last + v) / 2.0;
+                continue;
+            }
+        }
+        centers.push(v);
+    }
+    centers
+}
+
+/// True when pads fill an nx by ny grid with at least three rows and columns.
+///
+/// Two row gull wing parts can touch all four sides of the origin without
+/// forming a ball grid. Perimeter quad packages leave interior cells empty.
+fn is_full_pad_grid(pads: &[&crate::FootprintPad], pitch_mm: f64) -> bool {
+    let tol = pitch_mm.clamp(0.1, 5.0) * 0.4;
+    let xs = cluster_axis(pads.iter().map(|p| p.position.x), tol);
+    let ys = cluster_axis(pads.iter().map(|p| p.position.y), tol);
+    let (nx, ny) = (xs.len(), ys.len());
+    if nx < 3 || ny < 3 || pads.len() != nx * ny {
+        return false;
+    }
+    let mut filled = vec![false; nx * ny];
+    for p in pads {
+        let Some(xi) = xs.iter().position(|c| (p.position.x - c).abs() <= tol) else {
+            return false;
+        };
+        let Some(yi) = ys.iter().position(|c| (p.position.y - c).abs() <= tol) else {
+            return false;
+        };
+        let idx = yi * nx + xi;
+        if filled[idx] {
+            return false;
+        }
+        filled[idx] = true;
+    }
+    filled.iter().all(|cell| *cell)
+}
+
 fn estimate_pitch(pads: &[&crate::FootprintPad]) -> Result<f64, String> {
     let mut pitches = Vec::new();
     for a in pads {
@@ -281,7 +327,7 @@ fn classify(
     }
     if sides >= 4 && pin_count >= 16 {
         let grid = (pin_count as f64).sqrt();
-        if (grid - grid.round()).abs() < 0.01 {
+        if (grid - grid.round()).abs() < 0.01 && is_full_pad_grid(pads, pitch_mm) {
             return Ok((
                 PackageFamily::Bga,
                 span_x.max(span_y),

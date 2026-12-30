@@ -2,8 +2,8 @@ use pcbcraft_library::listing::{
     ListingPackageKeyCompare, compare_listing_package_keys, package_key, package_key_for_footprint,
 };
 use pcbcraft_library::{
-    FootprintDefinition, LandPatternDensity, LandPatternParams, PackageKey, ParamBody,
-    generate_footprint,
+    FootprintDefinition, LandPatternDensity, LandPatternParams, PackageFamily, PackageKey,
+    ParamBody, generate_footprint,
 };
 
 fn generated_soic(
@@ -39,6 +39,39 @@ fn distributor_soic_listing(pins: u32, width: f64) -> String {
         7.5 => format!("{pins}-SOIC (0.295\", 7.50mm Width)"),
         _ => String::new(),
     }
+}
+
+#[test]
+fn soic16_from_footprint_is_not_classified_as_bga() -> Result<(), String> {
+    let fp = generated_soic("SOIC16", 16, 7.5, 10.3)?;
+    let key = PackageKey::from_footprint(&fp)?;
+    assert_eq!(key.family, PackageFamily::GullWing);
+    Ok(())
+}
+
+#[test]
+fn full_bga_grid_from_footprint_is_classified_as_bga() -> Result<(), String> {
+    let p = LandPatternParams {
+        name: "BGA16".into(),
+        description: String::new(),
+        keywords: String::new(),
+        pitch: 0.8,
+        pin_count: 16,
+        body_length: 4.0,
+        body_width: 4.0,
+        row_spacing: 0.0,
+        lead_width: 0.0,
+        pad_length: 0.0,
+        lead_diameter: 0.0,
+        grid_rows: 4,
+        grid_cols: 4,
+        thermal_size: 0.0,
+        pad_number: String::new(),
+    };
+    let fp = generate_footprint("bga", LandPatternDensity::Nominal, &p)?;
+    let key = PackageKey::from_footprint(&fp)?;
+    assert_eq!(key.family, PackageFamily::Bga);
+    Ok(())
 }
 
 #[test]
