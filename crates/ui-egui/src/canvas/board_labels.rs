@@ -289,7 +289,10 @@ impl PlacedLabelSpatialIndex {
         }
     }
 
-    fn overlaps(&self, candidate: Rect) -> bool {
+    fn each_rect_in_buckets<F>(&self, candidate: Rect, mut visit: F) -> bool
+    where
+        F: FnMut(usize) -> bool,
+    {
         let (x0, x1, y0, y1) = spatial_grid_cell_bounds(candidate, PLACED_LABEL_GRID_CELL_PX);
         for cx in x0..=x1 {
             for cy in y0..=y1 {
@@ -297,7 +300,7 @@ impl PlacedLabelSpatialIndex {
                     continue;
                 };
                 for &index in list {
-                    if self.rects[index].intersects(candidate) {
+                    if visit(index) {
                         return true;
                     }
                 }
@@ -306,18 +309,17 @@ impl PlacedLabelSpatialIndex {
         false
     }
 
+    fn overlaps(&self, candidate: Rect) -> bool {
+        self.each_rect_in_buckets(candidate, |index| self.rects[index].intersects(candidate))
+    }
+
     #[cfg(test)]
     fn label_bucket_probe_count(&self, candidate: Rect) -> usize {
         let mut probes = 0usize;
-        let (x0, x1, y0, y1) = spatial_grid_cell_bounds(candidate, PLACED_LABEL_GRID_CELL_PX);
-        for cx in x0..=x1 {
-            for cy in y0..=y1 {
-                let Some(list) = self.buckets.get(&(cx, cy)) else {
-                    continue;
-                };
-                probes += list.len();
-            }
-        }
+        self.each_rect_in_buckets(candidate, |_| {
+            probes += 1;
+            false
+        });
         probes
     }
 }
