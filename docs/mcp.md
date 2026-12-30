@@ -3,8 +3,8 @@
 ## Getting started
 
 Build the CLI, start MCP on stdio, and call `design.summary` and `inspect_design` before any edit.
-For the same project the desktop shows, run the app with `--control` and connect
-with `pcbcraft-cli mcp --connect`. Tool and command counts on fork `main` are in
+To work in the design the desktop shows, turn on **Let AI agents connect** in
+Preferences, Assistant (see [The open window](#the-open-window)). Tool and command counts on fork `main` are in
 [getting-started.md](getting-started.md).
 
 ```sh
@@ -33,7 +33,30 @@ Example client configuration after `cargo build -p pcbcraft-cli`:
 }
 ```
 
-For a visible session, launch:
+### The open window
+
+Preferences, Assistant, **Let AI agents connect** is off for a new install. While it is on,
+`pcbcraft-cli mcp` with no flags edits the design in the open window, and the person sees each
+change and can undo it.
+
+- The window listens on a free loopback port. Other computers cannot reach it.
+- It writes `control/PORT.json` in the PCBCraft settings folder, with the address and a random
+  token made for this launch. Only the user can read the file and its folder. The file goes when
+  the setting is turned off or the app closes.
+- A request without the token is refused with error `-32001` and runs nothing.
+- `open`, `save`, `new_design` and `sample_design` are answered by the window itself, so its title
+  and file follow. The other tools also work while the window is minimised.
+- With several windows, the one that turned the setting on last is used.
+- With no window, the tools work on a private design. Once that design has edits the session stays
+  on it. Once a session has used a window and the window goes away, calls fail and say why, until a
+  window is back.
+- `--headless`, `--project FILE` and `--sample` always use a private design.
+
+The code is `crates/mcp/src/live.rs` and `crates/ui-egui/src/agent_access.rs`.
+
+### A fixed port without a token
+
+For local automation, launch:
 
 ```sh
 pcbcraft --sample --control 127.0.0.1:7991
@@ -286,7 +309,7 @@ waveform is produced until then.
 
 ## Limits
 
-MCP messages are capped at 1 MiB. The live bridge is loopback-only trusted
+MCP requests are capped at 1 MiB, and a reply read from the desktop at 64 MiB. The live bridge is loopback-only trusted
 automation with no remote authentication. Initial checks exposed through `checks`
 are not full ERC/DRC. Preview `export` supports PNG and SVG for schematic/PCB
 views; it does not write fabrication BMP rasters (those PNGs come from output
