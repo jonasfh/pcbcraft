@@ -505,7 +505,7 @@ fn the_user_guide_matches_the_app() -> Result<(), String> {
 
 #[cfg(test)]
 mod menu_path_tests {
-    use super::{menu_paths, walk_menu_path, Run};
+    use super::{Run, menu_paths, walk_menu_path};
     use std::collections::BTreeSet;
     use std::path::PathBuf;
 
