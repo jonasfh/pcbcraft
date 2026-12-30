@@ -566,6 +566,27 @@ fn ui_source_haystack(root: &Path) -> Result<String, String> {
     Ok(hay)
 }
 
+/// True when UI sources pass `key` as the first argument to a `t!(...)` call.
+fn sources_reference_t_key(sources: &str, key: &str) -> bool {
+    let mut from = 0;
+    while let Some(rel) = sources[from..].find("t!(") {
+        let at = from + rel + 3;
+        from = at.saturating_add(1);
+        let rest = sources[at..].trim_start();
+        let Some((lit, after)) = take_string(rest) else {
+            continue;
+        };
+        if lit != key {
+            continue;
+        }
+        let after = after.trim_start();
+        if after.starts_with(')') || after.starts_with(',') {
+            return true;
+        }
+    }
+    false
+}
+
 /// Read the catalog and every scanned UI source into one haystack.
 fn doc_example_haystack(root: &Path) -> Result<String, String> {
     let mut hay = String::new();
@@ -620,8 +641,7 @@ pub fn check_tooltip_standard_doc(root: &Path) -> Result<(), String> {
     }
     let sources = ui_source_haystack(root)?;
     for key in &named_keys {
-        let needle = format!(r#"t!("{key}")"#);
-        if !sources.contains(&needle) {
+        if !sources_reference_t_key(&sources, key) {
             return Err(format!(
                 "{TOOLTIP_DOC} catalog key not used as t!(...) in {SOURCE_DIR}: {key}"
             ));
@@ -871,6 +891,33 @@ fn fixture_ui() {
             err.contains("fixture.missing.tip") && err.contains(&format!("missing from {CATALOG}")),
             "unexpected error: {err}"
         );
+        let _ = std::fs::remove_dir_all(&root);
+        Ok(())
+    }
+
+    #[test]
+    fn tooltip_standard_doc_fixture_accepts_multiline_t_and_args() -> Result<(), String> {
+        let root = fresh_tooltip_doc_fixture_dir("multiline_t");
+        let _ = std::fs::remove_dir_all(&root);
+        write_tooltip_standard_doc_fixture(&root)?;
+        let ui_path = root.join(SOURCE_DIR).join("fixture_ui.rs");
+        let ui = r#"
+fn fixture_ui() {
+    let _ = t!(
+        "menu.file.save.tip"
+    );
+    let _ = t!("library.browser.tab_library.tip");
+    let _ = t!(
+        "library.browser.search_parts_by_name.tip",
+        extra = 1
+    );
+    let _ = t!("board.board3d.3d_board_drag_to_turn.tip");
+    let _ = t!("menu.edit.undo.tip");
+    let _ = t!("menu.edit.undo.none");
+}
+"#;
+        std::fs::write(&ui_path, ui).map_err(|e| e.to_string())?;
+        check_tooltip_standard_doc(&root)?;
         let _ = std::fs::remove_dir_all(&root);
         Ok(())
     }
