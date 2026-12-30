@@ -1830,7 +1830,10 @@ fn copper_outside_edge_overshoot(board: &Board, a: &Copper) -> f64 {
     };
     let points: Vec<Point> = match &a.outline {
         Some(outline) => outline.clone(),
-        None => vec![a.start, a.end],
+        None => {
+            let (start, end) = copper_segment(a);
+            vec![start, end]
+        }
     };
     let mut max_out: f64 = 0.0;
     for p in points {
@@ -1855,7 +1858,8 @@ fn copper_board_edge_threshold(board: &Board, a: &Copper) -> f64 {
             .fold(f64::INFINITY, f64::min)
             - a.outline_error
     } else {
-        board_edge_distance(board, a.start, a.end) - a.radius
+        let (start, end) = copper_segment(a);
+        board_edge_distance(board, start, end) - a.radius
     }
 }
 
@@ -2144,13 +2148,16 @@ fn copper_findings(
             }
             if (a.net != b.net || a.net == 0) && a.layer == b.layer {
                 let mid = |c: &Copper| {
-                    Point::new((c.start.x + c.end.x) / 2.0, (c.start.y + c.end.y) / 2.0)
+                    let (start, end) = copper_segment(c);
+                    Point::new((start.x + end.x) / 2.0, (start.y + end.y) / 2.0)
                 };
                 let required = project
                     .required_clearance_at(a.net, b.net, mid(a), mid(b), a.layer, b.layer)
                     .max(a.clearance.unwrap_or(0.0))
                     .max(b.clearance.unwrap_or(0.0));
-                if segment_distance(a.start, a.end, b.start, b.end) - a.radius - b.radius > required
+                let (a_start, a_end) = copper_segment(a);
+                let (b_start, b_end) = copper_segment(b);
+                if segment_distance(a_start, a_end, b_start, b_end) - a.radius - b.radius > required
                 {
                     continue;
                 }
@@ -2203,7 +2210,10 @@ fn copper_findings(
                 (Some(points), None) => {
                     region_opening_distance(points, &a.cutouts, cut) - a.outline_error
                 }
-                (None, _) => cut.segment_gap(a.start, a.end) - a.radius,
+                (None, _) => {
+                    let (start, end) = copper_segment(a);
+                    cut.segment_gap(start, end) - a.radius
+                }
             };
             if clearance + 1e-6 < board.clearance {
                 result.push(Finding {
