@@ -163,7 +163,7 @@ fn parse_plot(header_text: String, binary: &[u8]) -> Result<SpiceRawPlot, String
             }
             HeaderMode::Variables => {
                 if line.starts_with("Binary:") {
-                    return Err("Binary must start the payload section".to_string());
+                    return Err(format!("the variable line is not valid: {line}"));
                 }
                 variables.push(parse_variable_line(line)?);
             }
