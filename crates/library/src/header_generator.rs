@@ -335,11 +335,10 @@ fn map_name_suffix(default: &PinPadMap, actual: &PinPadMap) -> Option<String> {
     use std::collections::hash_map::DefaultHasher;
     use std::hash::{Hash, Hasher};
     let mut hasher = DefaultHasher::new();
+    actual.rows.len().hash(&mut hasher);
     for row in &actual.rows {
         row.pin.hash(&mut hasher);
-        for pad in &row.pads {
-            pad.hash(&mut hasher);
-        }
+        row.pads.hash(&mut hasher);
     }
     let tag = hasher.finish();
     Some(format!("-m{tag:016x}"))
@@ -1102,6 +1101,50 @@ mod tests {
         assert_ne!(
             part_a.name, part_b.name,
             "maps that only differed by the old 16 bit suffix must still get distinct names"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn different_multi_pad_row_maps_do_not_share_one_part_name() -> Result<(), String> {
+        use crate::pin_pad_map::PinPadRow;
+        let mut input = base_input(HeaderConnectorKind::PinHeader, 1, HeaderPinout::Linear);
+        input.positions_per_row = 3;
+        let map_a = PinPadMap {
+            rows: vec![
+                PinPadRow {
+                    pin: "1".into(),
+                    pads: vec!["1".into()],
+                },
+                PinPadRow {
+                    pin: "2".into(),
+                    pads: vec!["2".into(), "3".into()],
+                },
+            ],
+            ..Default::default()
+        };
+        let map_b = PinPadMap {
+            rows: vec![
+                PinPadRow {
+                    pin: "1".into(),
+                    pads: vec!["1".into(), "2".into()],
+                },
+                PinPadRow {
+                    pin: "2".into(),
+                    pads: vec!["3".into()],
+                },
+            ],
+            ..Default::default()
+        };
+        let mut gen_a = input.clone();
+        gen_a.pin_pad_map = Some(map_a);
+        let mut gen_b = input.clone();
+        gen_b.pin_pad_map = Some(map_b);
+        let part_a = generate_header(&gen_a)?;
+        let part_b = generate_header(&gen_b)?;
+        assert_ne!(
+            part_a.name, part_b.name,
+            "different row groupings must not collapse to the same map name suffix"
         );
         Ok(())
     }
