@@ -182,41 +182,45 @@ fn ic_context() -> Context {
 }
 
 #[test]
-fn eight_pin_soic_without_stated_width_may_preselect_generated() {
-    let package = read_package("8-SOIC", ic_context()).expect("package");
+fn eight_pin_soic_without_stated_width_may_preselect_generated() -> Result<(), String> {
+    let package = read_package("8-SOIC", ic_context()).ok_or("8-SOIC package")?;
     let wanted = Wanted {
         mpn: "U".into(),
         package: Some(package),
         shape: Some(PartShape::Numbered),
     };
     assert!(generated_footprint_confident(&wanted, []));
+    Ok(())
 }
 
 #[test]
-fn sixteen_pin_soic_without_stated_width_does_not_preselect_generated() {
-    let package = read_package("16-SOIC", ic_context()).expect("package");
+fn sixteen_pin_soic_without_stated_width_does_not_preselect_generated() -> Result<(), String> {
+    let package = read_package("16-SOIC", ic_context()).ok_or("16-SOIC package")?;
     let wanted = Wanted {
         mpn: "U".into(),
         package: Some(package),
         shape: Some(PartShape::Numbered),
     };
     assert!(!generated_footprint_confident(&wanted, []));
+    Ok(())
 }
 
 #[test]
-fn sixteen_pin_soic_with_stated_narrow_width_may_preselect_generated() {
-    let package = read_package("16-SOIC (3.90mm Width)", ic_context()).expect("package");
+fn sixteen_pin_soic_with_stated_narrow_width_may_preselect_generated() -> Result<(), String> {
+    let package =
+        read_package("16-SOIC (3.90mm Width)", ic_context()).ok_or("16-SOIC narrow package")?;
     let wanted = Wanted {
         mpn: "U".into(),
         package: Some(package),
         shape: Some(PartShape::Numbered),
     };
     assert!(generated_footprint_confident(&wanted, []));
+    Ok(())
 }
 
 #[test]
-fn generated_soic_is_not_preselected_when_installed_patterns_disagree() {
-    let package = read_package("8-SOIC", ic_context()).expect("package");
+fn generated_soic_is_not_preselected_when_installed_patterns_disagree() -> Result<(), String> {
+    let package = read_package("8-SOIC", ic_context()).ok_or("8-SOIC package")?;
     let wanted = Wanted {
         mpn: "U".into(),
         package: Some(package),
@@ -227,4 +231,5 @@ fn generated_soic_is_not_preselected_when_installed_patterns_disagree() {
         ("local", "SOIC-8_5.3x5.3mm_P1.27mm"),
     ];
     assert!(!generated_footprint_confident(&wanted, names));
+    Ok(())
 }

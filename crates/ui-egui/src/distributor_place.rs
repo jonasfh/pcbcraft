@@ -326,6 +326,13 @@ impl Draft {
                 })
             })
             .or_else(|| self.suggestion.shape.map(SymbolPick::Shape));
+        let matched_confident = self.matched.is_some() && {
+            let names = self
+                .found()
+                .iter()
+                .flat_map(|found| found.footprints.iter().map(|f| ("", f.name.as_str())));
+            generated_footprint_confident(&self.wanted, names)
+        };
         let footprint = self
             .found()
             .iter()
@@ -341,17 +348,7 @@ impl Draft {
                     FootPick::Installed(name.name.clone())
                 })
             })
-            .or_else(|| {
-                self.matched
-                    .as_ref()
-                    .filter(|_| {
-                        let names = self.found().iter().flat_map(|found| {
-                            found.footprints.iter().map(|f| ("", f.name.as_str()))
-                        });
-                        generated_footprint_confident(&self.wanted, names)
-                    })
-                    .map(|_| FootPick::Matched)
-            });
+            .or_else(|| matched_confident.then_some(FootPick::Matched));
         if !self.touched_symbol {
             self.symbol = symbol.unwrap_or_default();
         }
