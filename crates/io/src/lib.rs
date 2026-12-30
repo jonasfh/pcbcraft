@@ -4811,6 +4811,8 @@ fn gerber_files_core(
     for (name, text) in assembly_profiles::gerber_component_layers(p, None)? {
         files.insert(name, text);
     }
+    let stack_masks = gerber_fidelity::mask_stack_gerber_files_at(p, creation)?;
+    let skip_fab_masks = gerber_fidelity::fab_soldermask_keys_superseded_by_stack(p);
     let extras = fab_export::gerber_files_at(p, creation)?;
     for key in [
         "pcb-F.Mask.gbr",
@@ -4821,6 +4823,9 @@ fn gerber_files_core(
         "pcb-NPTH.drl",
         "pcb-Rout.drl",
     ] {
+        if skip_fab_masks.iter().any(|omit| *omit == key) {
+            continue;
+        }
         if let Some(text) = extras.get(key) {
             files.insert(key.to_string(), text.clone());
         }
@@ -4836,7 +4841,7 @@ fn gerber_files_core(
     if !files.contains_key("pcb-Plated.drl") {
         files.insert("pcb-Plated.drl".into(), plated_drill);
     }
-    for (name, text) in gerber_fidelity::mask_stack_gerber_files_at(p, creation)? {
+    for (name, text) in stack_masks {
         files.insert(name, text);
     }
     if gerber_fidelity::board_needs_viafill(p) {

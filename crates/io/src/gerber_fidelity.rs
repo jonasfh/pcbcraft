@@ -241,6 +241,30 @@ fn mask_kind(rec: &pcbcraft_doc::LayerRecord) -> &str {
     }
 }
 
+/// Fab package mask keys to omit when the recorded stack already lists soldermask on that side.
+pub(crate) fn fab_soldermask_keys_superseded_by_stack(p: &Project) -> Vec<&'static str> {
+    let mut top = false;
+    let mut bottom = false;
+    for rec in &p.board.layer_records {
+        if mask_kind(rec) != "soldermask" {
+            continue;
+        }
+        if mask_side(rec) == "bottom" {
+            bottom = true;
+        } else {
+            top = true;
+        }
+    }
+    let mut out = Vec::new();
+    if top {
+        out.push("pcb-F.Mask.gbr");
+    }
+    if bottom {
+        out.push("pcb-B.Mask.gbr");
+    }
+    out
+}
+
 /// Extra mask-layer Gerber files from the recorded stack (variants and outward index).
 pub(crate) fn mask_stack_gerber_files_at(
     p: &Project,

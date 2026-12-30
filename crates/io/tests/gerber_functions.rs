@@ -472,6 +472,10 @@ fn each_mask_variant_gets_its_file_function_and_outward_index() -> Result<(), St
     let files = pcbcraft_io::gerber_files(&p)?;
     let top_soldermask = files.get("pcb-F-Mask.gbr").ok_or("top soldermask row")?;
     assert!(
+        !files.contains_key("pcb-F.Mask.gbr"),
+        "one top soldermask file when the stack names F.Mask"
+    );
+    assert!(
         top_soldermask.contains("%TF.FileFunction,Soldermask,Top,1*%"),
         "first top mask from the board outward"
     );
@@ -481,6 +485,10 @@ fn each_mask_variant_gets_its_file_function_and_outward_index() -> Result<(), St
         "second top mask variant"
     );
     let bot = files.get("pcb-B-Mask.gbr").ok_or("bottom mask row")?;
+    assert!(
+        !files.contains_key("pcb-B.Mask.gbr"),
+        "one bottom soldermask file when the stack names B.Mask"
+    );
     assert!(
         bot.contains("%TF.FileFunction,Soldermask,Bot,1*%"),
         "bottom soldermask index"
