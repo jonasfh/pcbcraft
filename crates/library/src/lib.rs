@@ -110,9 +110,9 @@ pub mod service_client;
 pub mod starter_models;
 pub mod vendor_fields;
 pub use builtin_part::{
-    BuiltinPartListing, GeneratedBuiltinPart, LandBasis, LandPattern, LandStyle, PackagePin,
-    PackageVariant, PartFile, builtin_ids, catalog_listings, generate_builtin_part,
-    library_listings, listing_for, load_builtin, parse_part_file,
+    BuiltinPartListing, CitedHole, CitedPad, GeneratedBuiltinPart, LandBasis, LandPattern,
+    LandStyle, PackagePin, PackageVariant, PartFile, builtin_ids, catalog_listings,
+    generate_builtin_part, library_listings, listing_for, load_builtin, parse_part_file,
 };
 pub use connector_parametric::{
     ConnectorParametricSpec, PARAMETRIC_MODEL_PATH, body_fits_courtyard, housing_length_mm,
