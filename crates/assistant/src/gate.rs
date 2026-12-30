@@ -224,7 +224,11 @@ fn is_engine_command(name: &str) -> bool {
 /// and `dry_run`, and from a command called as a tool of its own name.
 pub fn engine_commands(tool: &str, args: &Value) -> Vec<Value> {
     match tool {
-        "execute" => vec![args.clone()],
+        // Only the command itself: the call may also carry the revision it expects.
+        "execute" => vec![serde_json::json!({
+            "command": args.get("command"),
+            "params": args.get("params"),
+        })],
         "batch" | "dry_run" => args
             .get("commands")
             .and_then(Value::as_array)
@@ -677,6 +681,27 @@ mod tests {
             describe("batch", &json!({"commands":[{},{}]}), None),
             "Batch of 2 commands"
         );
+    }
+
+    #[test]
+    fn the_commands_of_every_call_are_engine_commands() -> Result<(), String> {
+        let value = json!({"id": 1, "value": "1k"});
+        let one = json!({"command": "component.value", "params": value});
+        let mut expecting = one.clone();
+        expecting["expected_revision"] = json!(3);
+        for (tool, args) in [
+            ("execute", expecting),
+            ("batch", json!({"commands": [one], "expected_revision": 3})),
+            ("component.value", value.clone()),
+        ] {
+            let list = Value::Array(engine_commands(tool, &args));
+            let list: Vec<pcbcraft_engine::Command> =
+                serde_json::from_value(list).map_err(|e| format!("{tool}: {e}"))?;
+            assert_eq!(list.len(), 1, "{tool}");
+            assert_eq!(list[0].command, "component.value", "{tool}");
+            assert_eq!(list[0].params, value, "{tool}");
+        }
+        Ok(())
     }
 
     #[test]
