@@ -499,15 +499,17 @@ fn same_net_gap_skipped_when_track_fills_space_past_a_slotted_inner_barrel_end()
         preserved: pcbcraft_doc::PreservedSource::default(),
     };
     // Beyond the +Y slot end (centre 10.0 + half length 1.2); a bridge reaches the run track.
+    // Run centre y=11.44 leaves 0.14 mm edge gap (limit 0.15); y=11.45 would sit on the limit.
+    let run_y = 11.44;
     p.board.tracks.push(inner_track(
         70,
         Point::new(12.0, 11.25),
-        Point::new(12.0, 11.45),
+        Point::new(12.0, run_y),
     ));
     p.board.tracks.push(inner_track(
         71,
-        Point::new(12.0, 11.45),
-        Point::new(25.0, 11.45),
+        Point::new(12.0, run_y),
+        Point::new(25.0, run_y),
     ));
     p.validate()?;
     assert!(
