@@ -1180,22 +1180,22 @@ impl App {
                 }
                 _ => open.note = t!("part_draft.attach_in_browser"),
             }
-            return;
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            let (tx, rx) = channel();
-            open.loading = Some(rx);
-            let ctx = ctx.clone();
-            let spawned = std::thread::Builder::new()
-                .name("pcbcraft-part-draft-load".into())
-                .spawn(move || {
-                    let bytes = pcbcraft_datasheet::load_bytes(&url).map_err(|e| e.to_string());
-                    let _ = tx.send(bytes);
-                    ctx.request_repaint();
-                });
-            if let Err(why) = spawned {
-                open.note = why.to_string();
+        } else {
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                let (tx, rx) = channel();
+                open.loading = Some(rx);
+                let ctx = ctx.clone();
+                let spawned = std::thread::Builder::new()
+                    .name("pcbcraft-part-draft-load".into())
+                    .spawn(move || {
+                        let bytes = pcbcraft_datasheet::load_bytes(&url).map_err(|e| e.to_string());
+                        let _ = tx.send(bytes);
+                        ctx.request_repaint();
+                    });
+                if let Err(why) = spawned {
+                    open.note = why.to_string();
+                }
             }
         }
     }
