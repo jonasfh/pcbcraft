@@ -13,7 +13,7 @@ fn place(session: &SharedSession, reference: &str) -> Result<(), String> {
 }
 
 /// A window with one part in its design.
-fn window(folder: &Path) -> Result<(LiveServer, SharedSession, Receiver<ToolRequest>), String> {
+fn window(folder: &Path) -> Result<(LiveServer, SharedSession, Receiver<WindowCall>), String> {
     let session = crate::shared(pcbcraft_engine::Session::default());
     place(&session, "R1")?;
     let (tx, rx) = channel();
@@ -143,6 +143,9 @@ fn tools_that_change_the_shown_design_are_answered_by_the_window() -> Result<(),
         let call = calls
             .recv_timeout(Duration::from_secs(20))
             .map_err(|e| e.to_string())?;
+        if !call.begin() {
+            return Err("withdrawn too early".into());
+        }
         let reply = tool_reply(Ok(json!({"path":"from the window"})));
         call.reply.send(reply).map_err(|e| e.to_string())?;
         Ok((call.name, call.args))
@@ -174,9 +177,46 @@ fn a_file_left_by_a_window_that_crashed_is_skipped_and_cleaned_up() -> Result<()
     std::fs::write(&dead, text).map_err(|e| e.to_string())?;
     assert!(find_window(dir.path()).is_none());
     let (server, _session, _calls) = window(dir.path())?;
+    let started = pcbcraft_clock::instant_now();
+    while dead.exists() && started.elapsed() < Duration::from_secs(30) {
+        std::thread::yield_now();
+    }
     assert!(!dead.exists(), "the next window clears it");
     let found = find_window(dir.path()).ok_or("the live window is found")?;
     assert_eq!(found.address, server.address.to_string());
+    Ok(())
+}
+
+#[test]
+fn a_call_the_agent_gave_up_on_never_runs_later() -> Result<(), String> {
+    let (window, calls) = channel();
+    let channel = Channel {
+        hub: private_hub()?,
+        token: String::new(),
+        window,
+        wake: Box::new(|| {}),
+        stop: Arc::default(),
+        open: AtomicUsize::new(0),
+        patience: Duration::ZERO,
+    };
+    let reply = channel.ask_window("new_design", json!({}));
+    assert!(reply.to_string().contains("nothing was run"), "{reply}");
+    let late = calls.try_recv().map_err(|e| e.to_string())?;
+    assert!(!late.begin(), "the busy window must skip it");
+    Ok(())
+}
+
+#[test]
+fn a_program_that_never_answers_does_not_hold_anything_up() -> Result<(), String> {
+    let dir = folder()?;
+    // Takes connections and says nothing, on a port a crashed window's file still names.
+    let silent = TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
+    let address = silent.local_addr().map_err(|e| e.to_string())?;
+    let text = json!({"address": address.to_string(), "token": "t".repeat(64)}).to_string();
+    std::fs::write(dir.path().join("old.json"), text).map_err(|e| e.to_string())?;
+    let started = pcbcraft_clock::instant_now();
+    assert!(find_window(dir.path()).is_none());
+    assert!(started.elapsed() < Duration::from_secs(60));
     Ok(())
 }
 
@@ -202,8 +242,11 @@ fn the_session_says_whether_a_person_is_watching() -> Result<(), String> {
             .ok_or_else(|| reply.to_string())
     };
     assert!(text(link.handle(&hub, hello.clone()))?.contains("Let AI agents connect"));
-    let (_server, _session, _calls) = window(dir.path())?;
-    assert!(text(link.handle(&hub, hello))?.contains("Connected to the open PCBCraft window"));
+    let (server, _session, _calls) = window(dir.path())?;
+    let watched = text(link.handle(&hub, hello.clone()))?;
+    assert!(watched.contains("Connected to the open PCBCraft window"));
+    drop(server);
+    assert!(text(link.handle(&hub, hello))?.contains("calls are refused until it is back"));
     Ok(())
 }
 
