@@ -21,7 +21,7 @@ pub use parse::{
     parse_part_file, validate_part_file,
 };
 
-use crate::listing::{Category, Lifecycle, ListingSource, PartListing};
+use crate::listing::{Category, Lifecycle, ListingSource, PartListing, package_key};
 use std::sync::OnceLock;
 
 const BUILTIN_LISTING_SOURCE_ID: &str = "builtin-part";
@@ -107,7 +107,7 @@ fn part_listing(row: BuiltinPartListing) -> Result<PartListing, String> {
         description: row.description,
         category,
         source_category: source_category.into(),
-        package_key: package.id.clone(),
+        package_key: package_key(&package.label).key,
         package_text: row.package_labels.join(", "),
         value: None,
         value_unit: None,
@@ -140,7 +140,8 @@ fn part_listing(row: BuiltinPartListing) -> Result<PartListing, String> {
 ///
 /// # Rules
 /// - The listing must be `generated` with source id `builtin-part`.
-/// - `package_key` picks the package when set; otherwise the first package is used.
+/// - `package_key` is the canonical key from the listing; it picks the variant whose
+///   label maps to that key, otherwise the first package is used.
 ///
 /// # Dependencies
 /// - crates/library/src/builtin_part/generate.rs `generate_builtin_part`
@@ -154,12 +155,33 @@ pub fn generate_builtin_from_listing(
     {
         return Err("not a built-in part listing".into());
     }
-    let package = if listing.package_key.is_empty() {
+    let file = load_builtin(&listing.source_ref)?;
+    let key = if listing.package_key.is_empty() {
         None
     } else {
         Some(listing.package_key.as_str())
     };
-    generate_builtin_catalog_part(&listing.source_ref, package)
+    let package_id = package_id_for_canonical_key(&file, key)?;
+    generate_builtin_part(&file, &package_id)
+}
+
+fn package_id_for_canonical_key(
+    file: &PartFile,
+    canonical_key: Option<&str>,
+) -> Result<String, String> {
+    if let Some(key) = canonical_key.filter(|k| !k.is_empty()) {
+        if let Some(pkg) = file
+            .package
+            .iter()
+            .find(|p| package_key(&p.label).key == key)
+        {
+            return Ok(pkg.id.clone());
+        }
+    }
+    file.package
+        .first()
+        .ok_or_else(|| format!("{} has no package", file.part.id))
+        .map(|p| p.id.clone())
 }
 
 /// Build one cited part for a catalog id and optional package variant.
@@ -169,13 +191,9 @@ pub fn generate_builtin_catalog_part(
 ) -> Result<GeneratedBuiltinPart, String> {
     let file = load_builtin(part_id)?;
     let package_id = match package_id.filter(|id| !id.is_empty()) {
-        Some(id) => id.to_string(),
-        None => file
-            .package
-            .first()
-            .ok_or_else(|| format!("{part_id} has no package"))?
-            .id
-            .clone(),
+        None => package_id_for_canonical_key(&file, None)?,
+        Some(id) if file.package.iter().any(|p| p.id == id) => id.to_string(),
+        Some(key) => package_id_for_canonical_key(&file, Some(key))?,
     };
     generate_builtin_part(&file, &package_id)
 }
