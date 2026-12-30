@@ -157,6 +157,87 @@ fn escape_during_a_drag_leaves_the_design_and_the_history_unchanged() -> Result<
     Ok(())
 }
 
+/// Escape puts back a pin, a whole shape and a shape corner in the symbol editor, off-grid
+/// positions included, and a drag that is let go normally survives a later Escape.
+#[test]
+fn escape_during_a_library_drag_puts_the_symbol_back_as_it_was() -> Result<(), String> {
+    use crate::authoring::{Draft, tests as library};
+    use pcbcraft_library::Graphic;
+    let (_shared, mut app, ctx) = library::editor("symbol-editor")?;
+    library::tap(&ctx, &mut app, "Fit")?;
+    library::tap(&ctx, &mut app, "Select")?;
+    let Some(Draft::Symbol(def)) = app.library.editor.draft.as_mut() else {
+        return Err("the symbol editor should hold a symbol".into());
+    };
+    let pin = Point::new(-4.8, 0.2);
+    let corner = Point::new(3.2, 2.2);
+    def.pins
+        .first_mut()
+        .ok_or("a new symbol should have a pin")?
+        .position = pin;
+    let Some(Graphic::Rectangle { start, end, .. }) =
+        def.graphics.first_mut().map(|g| &mut g.primitive)
+    else {
+        return Err("a new symbol should have a rectangle".into());
+    };
+    *start = Point::new(-2.8, -1.8);
+    *end = corner;
+    let before = library::draft_symbol(&app)?;
+
+    // The last spot is empty canvas: dragging there moves the shape that is still picked.
+    for (what, from) in [
+        ("a pin", pin),
+        ("a whole shape", Point::new(0.0, -1.8)),
+        ("a shape corner", corner),
+        ("the picked shape from empty canvas", Point::new(0.0, 1.0)),
+    ] {
+        frame(&ctx, &mut app, vec![], Modifiers::NONE);
+        let rect = app
+            .library
+            .editor
+            .canvas_rect
+            .ok_or("the library canvas should be on screen")?;
+        let camera = app.library.editor.camera;
+        let at = camera.screen(from, rect);
+        let to = camera.screen(from.offset(Point::new(1.0, 1.0)), rect);
+        hover(&ctx, &mut app, at, Modifiers::NONE);
+        press(&ctx, &mut app, at, true, Modifiers::NONE);
+        hover(&ctx, &mut app, to, Modifiers::NONE);
+        frame(&ctx, &mut app, vec![], Modifiers::NONE);
+        assert_ne!(
+            library::draft_symbol(&app)?,
+            before,
+            "dragging {what} moves it before Escape"
+        );
+        key(&ctx, &mut app, egui::Key::Escape);
+        assert_eq!(
+            library::draft_symbol(&app)?,
+            before,
+            "Escape puts {what} back exactly where it was"
+        );
+        let on = to + vec2(20.0, 0.0);
+        hover(&ctx, &mut app, on, Modifiers::NONE);
+        press(&ctx, &mut app, on, false, Modifiers::NONE);
+        frame(&ctx, &mut app, vec![], Modifiers::NONE);
+        assert_eq!(
+            library::draft_symbol(&app)?,
+            before,
+            "letting go after Escape does not move {what}"
+        );
+    }
+
+    library::library_world_drag(&ctx, &mut app, pin, pin.offset(Point::new(1.0, 1.0)))?;
+    let moved = library::draft_symbol(&app)?;
+    assert_ne!(moved, before, "a drag that is let go moves the pin");
+    key(&ctx, &mut app, egui::Key::Escape);
+    assert_eq!(
+        library::draft_symbol(&app)?,
+        moved,
+        "Escape after a finished drag leaves the pin where it was put"
+    );
+    Ok(())
+}
+
 #[test]
 fn a_toolbar_button_acts_on_release_not_on_press() -> Result<(), String> {
     let (mut app, ctx) = sample(Tab::Pcb);
