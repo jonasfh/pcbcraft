@@ -4088,6 +4088,7 @@ impl App {
                 }
             }
             KeyAction::ReturnToSelect => {
+                self.cancel_canvas_pointer_drag();
                 self.cancel_schematic_gestures();
                 self.tool = Tool::Select;
                 self.drag = None;
