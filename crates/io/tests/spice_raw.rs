@@ -185,7 +185,10 @@ Binary: misplaced\n\
 Values:\n\
 0\t0.0\n\
 \t1.0\n";
-    let err = read_spice_raw(text.as_bytes()).unwrap_err();
+    let err = match read_spice_raw(text.as_bytes()) {
+        Err(e) => e,
+        Ok(_) => return Err("expected parse to fail for a Binary marker in Variables".into()),
+    };
     if !err.contains("Binary: misplaced") {
         return Err(format!(
             "expected the bad variable line in the error, got: {err}"
