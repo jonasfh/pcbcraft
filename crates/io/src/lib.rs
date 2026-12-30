@@ -11537,6 +11537,36 @@ mod tests {
     }
 
     #[test]
+    fn four_layer_odb_package_passes_when_inner_copper_name_contains_spaces() -> Result<(), String>
+    {
+        let mut project = four_layer_sig_gnd_fixture()?;
+        for rec in &mut project.board.layer_records {
+            if rec.name == "In1.Cu" {
+                rec.name = "Inner GND".into();
+                break;
+            }
+        }
+        project.validate()?;
+        let package = odb_package(&project)?;
+        validate_odb_package(&package)?;
+        let names = stored_zip_entry_names(&package)?;
+        let prefix = names[0]
+            .split('/')
+            .next()
+            .filter(|s| !s.is_empty())
+            .ok_or("ODB package has no job folder")?;
+        let matrix_path = format!("{prefix}/matrix/matrix");
+        let matrix =
+            String::from_utf8(stored_zip_entry(&package, &matrix_path).map_err(|e| e.to_string())?)
+                .map_err(|_| "matrix file is not UTF-8".to_string())?;
+        assert!(
+            matrix.contains(".Layer inner_gnd GP"),
+            "matrix type token must stay one word when the layer name has spaces"
+        );
+        Ok(())
+    }
+
+    #[test]
     fn four_layer_ipc2581_lists_copper_layers_and_stackup_section() -> Result<(), String> {
         let project = four_layer_sig_gnd_fixture()?;
         let ipc = ipc2581_text(&project)?;

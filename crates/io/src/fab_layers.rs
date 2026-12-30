@@ -99,6 +99,9 @@ pub fn odb_layer_suffix(p: &Project, layer: Layer) -> &'static str {
     if layer.index() + 1 == p.copper_layer_count() {
         return "GBL";
     }
+    if p.copper_layer_is_plane(layer) {
+        return "GP";
+    }
     let name = p.layer_name(layer);
     let role = p
         .copper_layer_records()
@@ -119,7 +122,12 @@ pub fn odb_features_key(p: &Project, layer: Layer) -> String {
     } else if p.copper_layer_count() <= 2 && layer.index() == 1 {
         "bottom".into()
     } else {
-        p.layer_name(layer).replace('.', "_").to_ascii_lowercase()
+        let normalized = p.layer_name(layer).replace('.', "_");
+        normalized
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join("_")
+            .to_ascii_lowercase()
     }
 }
 
@@ -186,6 +194,62 @@ mod tests {
         assert_eq!(odb_layer_suffix(&project, Layer::from_index(1)?), "GP");
         assert_eq!(odb_layer_suffix(&project, Layer::from_index(2)?), "SG");
         assert_eq!(odb_layer_suffix(&project, Layer::from_index(3)?), "GBL");
+        Ok(())
+    }
+
+    #[test]
+    fn odb_layer_suffix_uses_gp_when_plane_role_comes_from_board_command() -> Result<(), String> {
+        let mut project = Project::default();
+        project.board.layer_records = vec![
+            pcbcraft_doc::LayerRecord {
+                name: "F.Cu".into(),
+                kind: "copper".into(),
+                ..Default::default()
+            },
+            pcbcraft_doc::LayerRecord {
+                name: "In1.Cu".into(),
+                kind: "copper".into(),
+                copper_role: Some("signal".into()),
+                ..Default::default()
+            },
+            pcbcraft_doc::LayerRecord {
+                name: "B.Cu".into(),
+                kind: "copper".into(),
+                ..Default::default()
+            },
+        ];
+        let inner = Layer::from_index(1)?;
+        project.set_copper_layer_plane_role(inner, "ground")?;
+        project.validate()?;
+        assert_eq!(odb_layer_suffix(&project, inner), "GP");
+        Ok(())
+    }
+
+    #[test]
+    fn odb_features_key_collapses_whitespace_for_matrix_and_feature_paths() -> Result<(), String> {
+        let mut project = Project::default();
+        project.board.layer_records = vec![
+            pcbcraft_doc::LayerRecord {
+                name: "F.Cu".into(),
+                kind: "copper".into(),
+                ..Default::default()
+            },
+            pcbcraft_doc::LayerRecord {
+                name: "Inner GND".into(),
+                kind: "copper".into(),
+                ..Default::default()
+            },
+            pcbcraft_doc::LayerRecord {
+                name: "B.Cu".into(),
+                kind: "copper".into(),
+                ..Default::default()
+            },
+        ];
+        project.validate()?;
+        assert_eq!(
+            odb_features_key(&project, Layer::from_index(1)?),
+            "inner_gnd"
+        );
         Ok(())
     }
 
