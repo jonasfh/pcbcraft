@@ -607,7 +607,7 @@ fn builtin_part_open(
     settle(&ctx, &mut app);
     type_into(&ctx, &mut app, "textinput:Keyword or part number", mpn)?;
     let steady = waits_until(&ctx, &mut app, |app| {
-        app.dock.applied == app.dock.requests_sent
+        app.dock.requests_sent > 0 && app.dock.applied == app.dock.requests_sent
     });
     assert!(steady, "the dock finished searching for {mpn}");
     // The list draws only the rows in view, so the row can take a few frames to appear.
