@@ -8,14 +8,14 @@
 //! - `FabRules::mounting_hardware_position_tolerance` grows the circle when set.
 //! - Copper closer than the circle radius to its edge counts as under the hardware.
 //! - A placed part counts when its courtyard meets the hardware circle.
-//! - The drill-shaped copper ring of the hole itself is skipped.
+//! - Unplated drill keep-outs are skipped (see `hole_copper::is_drill_shape`).
 //!
 //! Dependencies: `crates/rules/src/lib.rs` (`copper`, `point_to_copper`),
 //! `crates/rules/src/courtyard.rs` (`footprint_meets_hardware_circle`),
+//! `crates/rules/src/hole_copper.rs` (`is_drill_shape`, `unplated_holes`),
 //! `crates/doc/src/lib.rs`, `crates/geom/src/lib.rs`.
-use super::{Copper, Finding, FindingMarkers, copper, courtyard, point_to_copper};
-use pcbcraft_doc::{Hole, Id, Project};
-use pcbcraft_geom::point_segment;
+use super::{Finding, FindingMarkers, copper, courtyard, hole_copper, point_to_copper};
+use pcbcraft_doc::{Id, Project};
 
 const SLACK_MM: f64 = 1e-6;
 
@@ -34,15 +34,6 @@ fn position_tolerance(project: &Project) -> f64 {
         .unwrap_or(0.0)
 }
 
-fn is_hole_drill_copper(hole: &Hole, item: &Copper) -> bool {
-    if item.pad || item.net != 0 || item.outline.is_some() {
-        return false;
-    }
-    let center = hole.center();
-    (item.radius - hole.diameter / 2.0).abs() < 1e-9
-        && point_segment(center, item.start, item.end) < 1e-6
-}
-
 fn footprint_label(project: &Project, id: Id) -> String {
     project
         .board
@@ -58,6 +49,7 @@ fn footprint_label(project: &Project, id: Id) -> String {
 pub fn mounting_hardware_findings(project: &Project) -> Vec<Finding> {
     let tolerance = position_tolerance(project);
     let items = copper(project);
+    let unplated_drills = hole_copper::unplated_holes(project);
     let mut out = vec![];
     for hole in &project.board.holes {
         let center = hole.center();
@@ -84,7 +76,7 @@ pub fn mounting_hardware_findings(project: &Project) -> Vec<Finding> {
             }
             let radius = circle.diameter / 2.0 + tolerance;
             for item in &items {
-                if is_hole_drill_copper(hole, item) {
+                if hole_copper::is_drill_shape(item, &unplated_drills) {
                     continue;
                 }
                 let gap = point_to_copper(item, center);
@@ -143,7 +135,7 @@ mod tests {
         component_template,
     };
     use pcbcraft_geom::Point;
-    use pcbcraft_library::{FootprintDefinition, Graphic};
+    use pcbcraft_library::{Drill, FootprintDefinition, FootprintPad, Graphic};
 
     fn bare_project() -> Project {
         let mut p = Project::default();
@@ -311,6 +303,105 @@ mod tests {
             .find(|f| f.code == "mounting_hole_screw_head" && f.message.contains("R2"))
             .map(|f| f.message.clone());
         assert!(msg.is_some_and(|m| m.contains("sits under")));
+    }
+
+    #[test]
+    fn mounting_hole_ignores_other_unplated_board_holes_under_screw_head() {
+        let mut p = bare_project();
+        p.board.holes.push(hole_with((Some(10.0), None, None)));
+        p.board.holes.push(Hole {
+            id: 51,
+            position: Point::new(24.0, 30.0),
+            diameter: 2.0,
+            end: None,
+            screw_head_diameter: None,
+            washer_diameter: None,
+            standoff_diameter: None,
+        });
+        assert_eq!(mounting_hardware_findings(&p).len(), 0);
+    }
+
+    #[test]
+    fn mounting_hole_still_warns_on_track_beside_unplated_hole_under_screw_head() {
+        let mut p = bare_project();
+        p.board.holes.push(hole_with((Some(10.0), None, None)));
+        p.board.holes.push(Hole {
+            id: 51,
+            position: Point::new(24.0, 30.0),
+            diameter: 2.0,
+            end: None,
+            screw_head_diameter: None,
+            washer_diameter: None,
+            standoff_diameter: None,
+        });
+        p.board.tracks.push(track_at_y(35.0));
+        assert_eq!(count_code(&p, "mounting_hole_screw_head"), 1);
+    }
+
+    fn unplated_drill_footprint(p: &mut Project, component_id: Id, at: Point, drill_mm: f64) {
+        let peg = FootprintPad {
+            number: String::new(),
+            pad_type: "unplated".into(),
+            shape: "circle".into(),
+            position: Point::default(),
+            rotation: 0.0,
+            size: Point::default(),
+            layers: vec![],
+            drill: Some(Drill {
+                size: Point::new(drill_mm, drill_mm),
+                offset: Point::default(),
+            }),
+            roundrect_ratio: None,
+            chamfer: None,
+            polygon: vec![],
+            raw_source: String::new(),
+        };
+        if let Some(mut c) = component_template("peg", component_id, format!("H{component_id}"), at)
+        {
+            c.library_footprint = Some(LibraryFootprint {
+                library: "test".into(),
+                definition: FootprintDefinition {
+                    name: "peg".into(),
+                    description: String::new(),
+                    keywords: String::new(),
+                    pads: vec![peg.clone()],
+                    graphics: vec![],
+                    model: None,
+                    rules: None,
+                    box_body: None,
+                    source: None,
+                    raw_source: String::new(),
+                    unsupported: vec![],
+                    retained: vec![],
+                },
+            });
+            p.components.push(c);
+        }
+        p.board.footprints.push(Footprint {
+            preserved: pcbcraft_doc::PreservedSource::default(),
+            id: component_id + 10,
+            component: component_id,
+            position: at,
+            rotation: 0.0,
+            locked: None,
+            side: None,
+            pads: vec![Pad {
+                number: String::new(),
+                offset: Point::default(),
+                diameter: 0.0,
+                net: None,
+                castellated: None,
+                geometry: Some(peg),
+            }],
+        });
+    }
+
+    #[test]
+    fn mounting_hole_ignores_unplated_footprint_drill_under_screw_head() {
+        let mut p = bare_project();
+        p.board.holes.push(hole_with((Some(10.0), None, None)));
+        unplated_drill_footprint(&mut p, 2, Point::new(24.0, 30.0), 2.0);
+        assert_eq!(mounting_hardware_findings(&p).len(), 0);
     }
 
     #[test]

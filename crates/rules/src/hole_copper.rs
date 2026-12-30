@@ -26,7 +26,7 @@ use std::collections::BTreeMap;
 const SLACK_MM: f64 = 1e-6;
 
 /// One unplated drill, as a capsule in board space.
-struct Unplated {
+pub(crate) struct Unplated {
     owner: Id,
     label: String,
     start: Point,
@@ -36,7 +36,7 @@ struct Unplated {
     pad_at: Option<Point>,
 }
 
-fn unplated_holes(project: &Project) -> Vec<Unplated> {
+pub(crate) fn unplated_holes(project: &Project) -> Vec<Unplated> {
     let mut all = vec![];
     for h in &project.board.holes {
         all.push(Unplated {
@@ -100,7 +100,7 @@ fn same_point(a: Point, b: Point) -> bool {
 }
 
 /// True when `item` is the copper-layer stand-in of an unplated drill.
-fn is_drill_shape(item: &Copper, drills: &[Unplated]) -> bool {
+pub(crate) fn is_drill_shape(item: &Copper, drills: &[Unplated]) -> bool {
     !item.pad
         && item.net == 0
         && item.outline.is_none()
