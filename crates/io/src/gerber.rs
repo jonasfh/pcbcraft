@@ -224,9 +224,7 @@ pub fn gerber_copper(p: &Project, layer: Layer) -> Result<String, String> {
             if !pad_exports_on_layer(p, f, pad, layer) {
                 continue;
             }
-            let Some(center) = f.pad_position(&pad.number) else {
-                continue;
-            };
+            let center = f.pad_world_position(pad);
             let rotation = f.rotation + pad.geometry.as_ref().map(|g| g.rotation).unwrap_or(0.0);
             let quarter = rotation.rem_euclid(90.0);
             let axis_aligned = quarter < 1e-9 || 90.0 - quarter < 1e-9;
@@ -599,9 +597,7 @@ pub fn gerber_mask(p: &Project, layer: Layer) -> Result<String, String> {
             if !pad_on_side(f, pad, layer) {
                 continue;
             }
-            let Some(at) = f.pad_position(&pad.number) else {
-                continue;
-            };
+            let at = f.pad_world_position(pad);
             let opening = pad_opening(f, pad, margin)?;
             let code = sheet.define(opening, smd_aperture_function(f, pad))?;
             sheet.flash(code, at)?;
@@ -659,9 +655,7 @@ fn gerber_paste_layer(
             if !pad_on_side(f, pad, layer) || !pad_is_smd(pad) {
                 continue;
             }
-            let Some(at) = f.pad_position(&pad.number) else {
-                continue;
-            };
+            let at = f.pad_world_position(pad);
             let opening = pad_opening(f, pad, margin)?;
             let code = sheet.define(opening, "SMDPad,CuDef")?;
             sheet.flash(code, at)?;
@@ -953,9 +947,7 @@ pub(crate) fn gerber_mask_for_stack_row_at(
             if !f.pad_on_copper(pad, layer) {
                 continue;
             }
-            let Some(at) = f.pad_position(&pad.number) else {
-                continue;
-            };
+            let at = f.pad_world_position(pad);
             let opening = pad_opening(f, pad, margin)?;
             let code = sheet.define(opening, smd_aperture_function(f, pad))?;
             sheet.flash(code, at)?;
@@ -1184,6 +1176,7 @@ mod tests {
             clearance: None,
             mask_margin: Some(MASK_RULE),
             paste_margin: Some(PASTE_RULE),
+            keepouts: Vec::new(),
         };
         let mut front = component(
             1,
