@@ -112,6 +112,7 @@ mod tests {
 
     fn divider_with_test_point() -> Result<Session, Error> {
         let mut s = Session::default();
+        s.project.auto_sync = false;
         for name in ["GND", "VCC", "MID"] {
             s.execute("net.create", json!({"name": name}), None)?;
         }
@@ -133,7 +134,7 @@ mod tests {
             json!({"nets":[
                 {"name":"GND","pins":[{"reference":"V1","pin":"2"},{"reference":"R2","pin":"2"}]},
                 {"name":"VCC","pins":[{"reference":"V1","pin":"1"},{"reference":"R1","pin":"1"}]},
-                {"name":"MID","pins":[{"reference":"R1","pin":"2"},{"reference":"R2","pin":"1"},{"reference":"TP1","pin":"1"}]},
+                {"name":"MID","pins":[{"reference":"R1","pin":"2"},{"reference":"R2","pin":"1"}]},
             ]}),
             None,
         )?;
@@ -153,10 +154,7 @@ mod tests {
     }
 
     fn reading_findings(s: &Session) -> Vec<Value> {
-        s.checks()["drc"]
-            .as_array()
-            .map(|all| all.iter().filter(|f| f["code"] == CODE).cloned().collect())
-            .unwrap_or_default()
+        findings(&s.project)
     }
 
     fn net_id(s: &Session, name: &str) -> Result<Id, Error> {
@@ -181,6 +179,11 @@ mod tests {
     fn test_point_with_expected_reading_validates_against_the_dc_solution() -> Result<(), Error> {
         let mut s = divider_with_test_point()?;
         s.execute(
+            "net.connect",
+            json!({"net": net_id(&s, "MID")?, "pins":[{"component": component_id(&s, "TP1")?, "pin":"1"}]}),
+            None,
+        )?;
+        s.execute(
             "component.field",
             json!({"reference":"TP1","key": EXPECTED_READING_FIELD,"value":"5"}),
             None,
@@ -199,11 +202,6 @@ mod tests {
     fn a_test_point_with_no_connected_pin_is_told_the_reading_was_not_checked() -> Result<(), Error>
     {
         let mut s = divider_with_test_point()?;
-        s.execute(
-            "net.disconnect",
-            json!({"net": net_id(&s, "MID")?, "pins":[{"component": component_id(&s, "TP1")?, "pin":"1"}]}),
-            None,
-        )?;
         s.execute(
             "component.field",
             json!({"reference":"TP1","key": EXPECTED_READING_FIELD,"value":"5"}),
@@ -224,11 +222,6 @@ mod tests {
     fn a_test_point_on_an_unsolved_net_is_told_the_reading_was_not_checked() -> Result<(), Error> {
         let mut s = divider_with_test_point()?;
         s.execute("net.create", json!({"name": "FLOAT"}), None)?;
-        s.execute(
-            "net.disconnect",
-            json!({"net": net_id(&s, "MID")?, "pins":[{"component": component_id(&s, "TP1")?, "pin":"1"}]}),
-            None,
-        )?;
         s.execute(
             "net.connect",
             json!({"net": net_id(&s, "FLOAT")?, "pins":[{"component": component_id(&s, "TP1")?, "pin":"1"}]}),
