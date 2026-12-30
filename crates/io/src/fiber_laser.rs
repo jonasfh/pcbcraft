@@ -1932,7 +1932,7 @@ mod tests {
         let p = two_sided_with_paste()?;
         let machine = machine_with_stencil_kerf(-0.01)?;
         let laser = fiber_laser_package(&p, &machine, &FiberLaserOptions::default());
-        if !laser.is_err_and(|e| e == MSG) {
+        if !laser.as_ref().is_err_and(|e| e == MSG) {
             return Err(format!(
                 "fiber laser export must refuse negative kerf with {MSG:?}, got {laser:?}"
             ));
@@ -1942,7 +1942,7 @@ mod tests {
             ..stencil::StencilOptions::default()
         };
         let cut = stencil::stencil_cut_svg(&p, Layer::Front, &opts);
-        if !cut.is_err_and(|e| e == MSG) {
+        if !cut.as_ref().is_err_and(|e| e == MSG) {
             return Err(format!(
                 "stencil cut must refuse negative kerf with {MSG:?}, got {cut:?}"
             ));
@@ -1956,7 +1956,7 @@ mod tests {
         let p = two_sided_with_paste()?;
         let machine = machine_with_stencil_kerf(0.51)?;
         let laser = fiber_laser_package(&p, &machine, &FiberLaserOptions::default());
-        if !laser.is_err_and(|e| e == MSG) {
+        if !laser.as_ref().is_err_and(|e| e == MSG) {
             return Err(format!(
                 "fiber laser export must refuse oversized kerf with {MSG:?}, got {laser:?}"
             ));
@@ -1966,7 +1966,7 @@ mod tests {
             ..stencil::StencilOptions::default()
         };
         let cut = stencil::stencil_cut_svg(&p, Layer::Front, &opts);
-        if !cut.is_err_and(|e| e == MSG) {
+        if !cut.as_ref().is_err_and(|e| e == MSG) {
             return Err(format!(
                 "stencil cut must refuse oversized kerf with {MSG:?}, got {cut:?}"
             ));
