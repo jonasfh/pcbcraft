@@ -221,19 +221,16 @@ impl App {
                             let single_template = row.export_templates.len() == 1;
                             for template in &row.export_templates {
                                 let export_enabled = row.approved;
-                                let export_tip = if export_enabled {
-                                    if template.description.is_empty() {
-                                        t!("plugins.panel.export.tip")
-                                    } else {
-                                        template.description.clone()
-                                    }
+                                let export_tip = if template.description.is_empty() {
+                                    t!("plugins.panel.export.tip")
                                 } else {
-                                    t!("plugins.panel.export_blocked.tip")
+                                    template.description.clone()
                                 };
                                 let label = plugin_export_button_label(single_template, template);
                                 if ui
                                     .add_enabled(export_enabled, egui::Button::new(label))
                                     .on_hover_text(export_tip)
+                                    .on_disabled_hover_text(t!("plugins.panel.export_blocked.tip"))
                                     .clicked()
                                 {
                                     action = Some(PluginAction::Export {
