@@ -13,6 +13,8 @@
 //! - crates/library/src/part_draft/mod.rs
 //! - crates/ui-egui/src/distributor_place.rs (opens this window and places the result)
 //! - crates/datasheet/src/document.rs
+mod circuit_tab;
+
 use super::*;
 use crate::a11y::Named;
 use crate::targets::TapButton;
@@ -168,6 +170,7 @@ fn section_text(section: Section) -> (String, String) {
         Section::Pins => (t!("part_draft.pins"), t!("part_draft.pins.tip")),
         Section::Package => (t!("part_draft.package"), t!("part_draft.package.tip")),
         Section::Land => (t!("part_draft.land"), t!("part_draft.land.tip")),
+        Section::Circuit => (t!("part_draft.circuit"), t!("part_draft.circuit.tip")),
     }
 }
 
@@ -176,6 +179,7 @@ fn tick_text(section: Section) -> String {
         Section::Pins => t!("part_draft.tick.pins"),
         Section::Package => t!("part_draft.tick.package"),
         Section::Land => t!("part_draft.tick.land"),
+        Section::Circuit => t!("part_draft.tick.circuit"),
     }
 }
 
@@ -546,7 +550,11 @@ impl Open {
                 {
                     sheet.page = (page as usize).saturating_sub(1);
                 }
-                (topic == Topic::Pins).then_some(Topic::Package)
+                match topic {
+                    Topic::Pins => Some(Topic::Package),
+                    Topic::Package => Some(Topic::Circuit),
+                    Topic::Circuit => None,
+                }
             }
             Err(why) => {
                 self.note = t!("part_draft.read.failed", reason = why);
@@ -565,6 +573,7 @@ impl Open {
                 ui.label(match topic {
                     Topic::Pins => t!("part_draft.read.pins"),
                     Topic::Package => t!("part_draft.read.package"),
+                    Topic::Circuit => t!("part_draft.read.circuit"),
                 });
                 stop = secondary_button(
                     ui,
@@ -1018,6 +1027,8 @@ impl Open {
                 };
                 ui.label(crate::fonts::caption(how).color(muted));
             }
+            // The rows show the sizes; the drawing is the datasheet's own page beside them.
+            Section::Circuit => {}
         }
     }
 
@@ -1049,6 +1060,12 @@ impl Open {
             Section::Land => {
                 ui.add(egui::Label::new(t!("part_draft.land.hint")).wrap());
                 self.sizes_ui(ui, &PackageField::LAND, issues, ask);
+            }
+            Section::Circuit => {
+                self.circuit_ui(ui, issues, ask);
+                if self.draft.circuit.is_none() {
+                    return;
+                }
             }
         }
         ui.add_space(8.0);
