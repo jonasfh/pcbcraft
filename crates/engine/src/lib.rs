@@ -48224,6 +48224,15 @@ mod tests {
         assert!(
             s.execute(
                 "library.symbol.clear_extends",
+                json!({"name": "LM358", "extends": "LM2904"}),
+                None
+            )
+            .is_err(),
+            "extends on clear_extends is refused"
+        );
+        assert!(
+            s.execute(
+                "library.symbol.clear_extends",
                 json!({"name": "NOPE"}),
                 None
             )

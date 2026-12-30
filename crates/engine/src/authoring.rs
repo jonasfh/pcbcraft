@@ -515,20 +515,31 @@ struct GeometryParams {
     axis: Option<String>,
 }
 
-/// Parameters of `library.symbol.set_extends` and `library.symbol.clear_extends`.
+/// Parameters of `library.symbol.set_extends`.
 ///
 /// # Rules
-/// - Symbol `name` is 1 to 128 bytes.
-/// - `set_extends` needs parent `extends` 1 to 128 bytes that exists and differs from `name`; `clear_extends` omits it.
+/// - Symbol `name` and parent `extends` are each 1 to 128 bytes; `extends` must name another symbol, not `name`.
 ///
 /// # Dependencies
 /// - crates/library/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct SymbolExtendsParams {
+struct SetSymbolExtendsParams {
     name: String,
-    #[serde(default)]
-    extends: Option<String>,
+    extends: String,
+}
+
+/// Parameters of `library.symbol.clear_extends`.
+///
+/// # Rules
+/// - Symbol `name` is 1 to 128 bytes; no other fields are accepted.
+///
+/// # Dependencies
+/// - crates/library/src/lib.rs
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ClearSymbolExtendsParams {
+    name: String,
 }
 
 /// Parameters of `library.symbol.rename` and `library.footprint.rename`.
@@ -4039,40 +4050,55 @@ pub(super) fn run(
             p.validate()?;
             Ok(json!({"name": a.new_name}))
         }
-        "library.symbol.set_extends" | "library.symbol.clear_extends" => {
-            let a: SymbolExtendsParams = parse(params)?;
+        "library.symbol.set_extends" => {
+            let a: SetSymbolExtendsParams = parse(params)?;
             if a.name.is_empty() || a.name.len() > 128 {
                 return Err(Error::Invalid("symbol names must be 1 to 128 bytes".into()));
             }
-            let parent = if command == "library.symbol.set_extends" {
-                let parent = a.extends.as_deref().unwrap_or_default();
-                if parent.is_empty() || parent.len() > 128 {
-                    return Err(Error::Invalid(
-                        "parent symbol name must be 1 to 128 bytes".into(),
-                    ));
-                }
-                Some(parent.to_owned())
-            } else {
-                None
-            };
-            let name = a.name.clone();
-            if let Some(parent) = &parent {
-                if *parent == name {
-                    return Err(Error::Invalid("a symbol cannot inherit from itself".into()));
-                }
-                if !p.library.symbols.iter().any(|s| s.name == *parent) {
-                    return Err(Error::Invalid(format!(
-                        "no symbol named {parent} to inherit from"
-                    )));
-                }
+            if a.extends.is_empty() || a.extends.len() > 128 {
+                return Err(Error::Invalid(
+                    "parent symbol name must be 1 to 128 bytes".into(),
+                ));
             }
+            if a.extends == a.name {
+                return Err(Error::Invalid("a symbol cannot inherit from itself".into()));
+            }
+            if !p.library.symbols.iter().any(|s| s.name == a.extends) {
+                return Err(Error::Invalid(format!(
+                    "no symbol named {} to inherit from",
+                    a.extends
+                )));
+            }
+            let name = a.name.clone();
+            let parent = a.extends;
             let symbol = p
                 .library
                 .symbols
                 .iter_mut()
                 .find(|s| s.name == name)
                 .ok_or_else(missing)?;
-            symbol.extends = parent;
+            symbol.extends = Some(parent);
+            let linked = symbol.extends.clone();
+            symbol
+                .validate()
+                .map_err(|e| Error::Invalid(e.to_string()))?;
+            p.library.validate()?;
+            p.validate()?;
+            Ok(json!({"name": name, "extends": linked}))
+        }
+        "library.symbol.clear_extends" => {
+            let a: ClearSymbolExtendsParams = parse(params)?;
+            if a.name.is_empty() || a.name.len() > 128 {
+                return Err(Error::Invalid("symbol names must be 1 to 128 bytes".into()));
+            }
+            let name = a.name.clone();
+            let symbol = p
+                .library
+                .symbols
+                .iter_mut()
+                .find(|s| s.name == name)
+                .ok_or_else(missing)?;
+            symbol.extends = None;
             let linked = symbol.extends.clone();
             symbol
                 .validate()
