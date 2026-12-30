@@ -992,39 +992,97 @@ fn bounds(min: f64, max: f64) -> String {
 
 #[cfg(test)]
 mod cnc_isolation_cache_tests {
-    use super::cnc_isolation_preview_cache_fresh;
+    use super::*;
+    use pcbcraft_doc::MachineProfile;
+    use pcbcraft_engine::Session;
+    use pcbcraft_mcp::SharedSession;
     use serde_json::json;
 
-    #[test]
-    fn isolation_preview_cache_stays_fresh_for_the_same_revision_and_tool_params()
-    -> Result<(), String> {
-        let params = json!({"side": "top", "tool": {"diameter_mm": 0.2}});
-        assert!(cnc_isolation_preview_cache_fresh(
-            3, "mill-a", &params, 3, "mill-a", &params,
-        ));
-        Ok(())
+    /// A board with copper and a built-in mill machine, session and app revision in sync.
+    fn app_with_mill() -> Result<(App, MachineProfile, SharedSession), String> {
+        let shared = pcbcraft_mcp::shared(Session::default());
+        let mut session = shared.lock().map_err(|e| e.to_string())?;
+        session
+            .execute(
+                "board.set_outline",
+                json!({"points":[[0.0,0.0],[40.0,0.0],[40.0,30.0],[0.0,30.0]]}),
+                None,
+            )
+            .map_err(|e| e.to_string())?;
+        let net = session
+            .execute("net.create", json!({"name":"SIG"}), None)
+            .map_err(|e| e.to_string())?["result"]["id"]
+            .as_u64()
+            .ok_or("the preview board needs a net id")?;
+        session
+            .execute(
+                "track.add",
+                json!({"net":net,"start":[5.0,5.0],"end":[15.0,5.0],"width":0.3,"layer":"F.Cu"}),
+                None,
+            )
+            .map_err(|e| e.to_string())?;
+        session
+            .execute(
+                "machine.add",
+                json!({"preset": "snapmaker-2-a350t-200w-cnc"}),
+                None,
+            )
+            .map_err(|e| e.to_string())?;
+        drop(session);
+        let mut app = App::create(shared.clone(), Preferences::default(), None, None);
+        app.refresh();
+        let machine = app
+            .project
+            .machine_profiles
+            .iter()
+            .find(|m| m.kind == "cnc_mill")
+            .cloned()
+            .ok_or("the project needs a mill machine")?;
+        Ok((app, machine, shared))
     }
 
     #[test]
-    fn isolation_preview_cache_is_stale_after_a_revision_change() -> Result<(), String> {
-        let params = json!({"side": "top", "tool": {"diameter_mm": 0.2}});
-        assert!(!cnc_isolation_preview_cache_fresh(
-            2, "mill-a", &params, 3, "mill-a", &params,
-        ));
-        Ok(())
-    }
-
-    #[test]
-    fn isolation_preview_cache_is_stale_when_the_machine_or_tool_params_change()
+    fn isolation_preview_reuses_the_cache_when_the_session_revision_runs_ahead_of_the_ui()
     -> Result<(), String> {
-        let params = json!({"side": "top", "tool": {"diameter_mm": 0.2}});
-        let wider = json!({"side": "top", "tool": {"diameter_mm": 0.25}});
-        assert!(!cnc_isolation_preview_cache_fresh(
-            1, "mill-a", &params, 1, "mill-b", &params,
-        ));
-        assert!(!cnc_isolation_preview_cache_fresh(
-            1, "mill-a", &params, 1, "mill-a", &wider,
-        ));
+        let ctx = egui::Context::default();
+        let (mut app, machine, shared) = app_with_mill()?;
+        let first = app
+            .cnc_isolation_preview(&ctx, &machine)
+            .ok_or("the first preview must return paths")?;
+        assert!(
+            first
+                .get("paths")
+                .and_then(Value::as_array)
+                .is_some_and(|a| !a.is_empty()),
+            "the preview must include toolpaths"
+        );
+        let net = app.project.nets.first().ok_or("a routed net")?.id;
+        shared
+            .lock()
+            .map_err(|e| e.to_string())?
+            .execute(
+                "track.add",
+                json!({"net":net,"start":[20.0,5.0],"end":[30.0,5.0],"width":0.3,"layer":"F.Cu"}),
+                None,
+            )
+            .map_err(|e| e.to_string())?;
+        let second = app
+            .cnc_isolation_preview(&ctx, &machine)
+            .ok_or("a cache hit must still return paths while the UI revision is stale")?;
+        assert_eq!(
+            second, first,
+            "without the cache the stale revision guard would return None"
+        );
+        let mut wider_machine = machine.clone();
+        wider_machine.mill.tool[0].diameter_mm += 0.05;
+        app.refresh();
+        let third = app
+            .cnc_isolation_preview(&ctx, &wider_machine)
+            .ok_or("a wider tool must still preview")?;
+        assert_ne!(
+            third, first,
+            "a change to the mill tool must recompute the preview"
+        );
         Ok(())
     }
 }
