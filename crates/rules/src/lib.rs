@@ -57,7 +57,7 @@ mod via_current;
 mod vscore_edge;
 mod width_advice;
 
-pub use net_pair_leg::pair_leg_matches_net;
+pub use net_pair_leg::{pair_leg_matches_net, profile_leg_matches_net};
 pub use si_codes::{SIGNAL_INTEGRITY_CODES, is_signal_integrity};
 
 pub use circuit::{circuit_board_findings, circuit_findings, fitted_support};
