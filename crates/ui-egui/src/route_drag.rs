@@ -25,12 +25,13 @@ impl End {
 
 /// One end of a route the pointer has hold of.
 ///
-/// A pad is named by its footprint and pad number. A via has no such name,
+/// A pad is named by its footprint, its pad number and where it sits, since
+/// several pads may share a number. A via has no such name,
 /// so it travels as the point it sits at and the net it carries, which is
 /// the other form `track.route` accepts.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum RouteEnd {
-    Pad(Id, String),
+    Pad(Id, String, Point),
     Via(Point, Id),
 }
 
@@ -351,10 +352,9 @@ impl App {
                 && net.is_some()
                 && op.net == net
                 && from.pad() != Some((other, number.as_str()))
-                && let centre = of.pad_world_position(op)
             {
                 painter.circle_stroke(
-                    camera.screen(centre, rect),
+                    camera.screen(of.pad_world_position(op), rect),
                     (op.diameter as f32 * camera.zoom / 2.0) + 4.0,
                     Stroke::new(2.0, accent),
                 );

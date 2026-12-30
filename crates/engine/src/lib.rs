@@ -24675,8 +24675,8 @@ fn run_command_part_20(
                 .ok_or_else(missing)?;
             let (mut min_x, mut min_y, mut max_x, mut max_y): (f64, f64, f64, f64) =
                 (f64::MAX, f64::MAX, 0.0, 0.0);
-            for pad in footprint.pads.iter().cloned() {
-                let center = footprint.pad_world_position(&pad);
+            for pad in &footprint.pads {
+                let center = footprint.pad_world_position(pad);
                 let radius = pad.bounding_radius();
                 min_x = min_x.min(center.x - radius);
                 min_y = min_y.min(center.y - radius);
