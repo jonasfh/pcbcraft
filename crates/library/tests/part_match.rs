@@ -233,8 +233,8 @@ fn merged_sixteen_pin_soic_with_no_stated_width_anywhere_is_not_confident() -> R
 }
 
 #[test]
-fn merged_soic_attribute_without_pins_and_sixteen_soic_description_is_not_confident(
-) -> Result<(), String> {
+fn merged_soic_attribute_without_pins_and_sixteen_soic_description_is_not_confident()
+-> Result<(), String> {
     let package = read_packages("SOIC", "IC SHIFT REGISTER 8BIT 16SOIC", ic_context())
         .ok_or("merged SOIC and 16SOIC package")?;
     assert!(package.standard_body, "neither text states a body width");
@@ -249,8 +249,8 @@ fn merged_soic_attribute_without_pins_and_sixteen_soic_description_is_not_confid
 
 #[test]
 fn merged_eight_pin_sop_and_soic_text_does_not_preselect_generated() -> Result<(), String> {
-    let package = read_packages("8-SOP", "8SOIC", ic_context())
-        .ok_or("merged 8-SOP and 8SOIC package")?;
+    let package =
+        read_packages("8-SOP", "8SOIC", ic_context()).ok_or("merged 8-SOP and 8SOIC package")?;
     assert!(
         package.width.is_none(),
         "SOP keeps no borrowed standard width"
