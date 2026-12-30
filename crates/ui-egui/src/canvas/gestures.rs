@@ -1132,11 +1132,12 @@ impl App {
     /// Apply the live angle or axis constraint to a point, from the tool's anchor.
     ///
     /// # Rules
-    /// - Draw layer, Measure, Move and an active library card drag use their
-    ///   anchor; other tools return `pos` unchanged.
+    /// - An active library card drag uses its start point, not the canvas tool.
+    /// - Draw layer, Measure, Move and Wire use their anchor; other tools return
+    ///   `pos` unchanged.
     pub(crate) fn constrained(&self, pos: Point) -> Point {
         let live = self.edit.live;
-        let anchor = match self.tool {
+        let anchor = self.dock.dragged_from().or_else(|| match self.tool {
             Tool::DrawLayer => self.art_points.last().copied().or(self.art_start),
             Tool::Measure => match self.edit.measure {
                 Some((first, None)) => Some(first),
@@ -1150,8 +1151,7 @@ impl App {
                     .or_else(|| self.project.footprint(id).map(|f| f.position))
             }),
             _ => None,
-        };
-        let anchor = anchor.or(self.dock.dragged_from());
+        });
         let Some(a) = anchor else {
             return pos;
         };
