@@ -327,8 +327,8 @@ impl Draft {
             })
             .or_else(|| self.suggestion.shape.map(SymbolPick::Shape));
         let matched_confident = self.matched.is_some() && {
-            let names = self
-                .found()
+            let found = self.found();
+            let names = found
                 .iter()
                 .flat_map(|found| found.footprints.iter().map(|f| ("", f.name.as_str())));
             generated_footprint_confident(&self.wanted, names)
