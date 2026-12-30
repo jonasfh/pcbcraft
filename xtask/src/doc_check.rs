@@ -145,7 +145,7 @@ fn normalized_path_token(token: &str) -> String {
     token
         .trim()
         .trim_matches('`')
-        .trim_end_matches(|c: char| matches!(c, '.' | ',' | ';' | ':'))
+        .trim_end_matches(['.', ',', ';', ':'])
         .split('#')
         .next()
         .unwrap_or("")
