@@ -470,7 +470,7 @@ fn canvas_block(
         let h = height.max(CANVAS_MIN_HEIGHT);
         let (rect, _) = ui.allocate_exact_size(egui::vec2(w, h), egui::Sense::hover());
         let response = ui.interact(rect, plot_canvas_id(), egui::Sense::click_and_drag());
-        response.named(&t!("a11y.plot_viewer_canvas"));
+        response.clone().named(&t!("a11y.plot_viewer_canvas"));
         paint_canvas(ui, state, package, rect, theme, response);
     });
 }
