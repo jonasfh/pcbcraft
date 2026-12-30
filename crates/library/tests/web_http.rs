@@ -47,27 +47,6 @@ fn calls(made: &Mutex<usize>) -> usize {
 }
 
 #[test]
-fn a_request_that_passes_the_limit_between_two_checks_records_the_timeout() -> Result<(), String> {
-    let limit = Duration::from_millis(200);
-    let route = WebHttp::with_limits(
-        Box::new(Silent),
-        WEB_HOSTS,
-        Arc::new(AtomicBool::new(false)),
-        limit,
-        Duration::from_secs(10),
-    );
-    let request = get("https://api.digikey.com/x");
-    assert!(route.call(&request).is_err());
-    assert_eq!(route.waiting(), 1);
-    std::thread::sleep(limit.saturating_sub(Duration::from_millis(30)));
-    assert_eq!(route.waiting(), 1);
-    std::thread::sleep(Duration::from_millis(80));
-    assert_eq!(route.waiting(), 0);
-    timeout_err(&route, &request)?;
-    Ok(())
-}
-
-#[test]
 fn a_request_with_no_reply_fails_after_the_limit() -> Result<(), String> {
     let limit = Duration::from_millis(200);
     let route = WebHttp::with_limits(

@@ -211,3 +211,29 @@ impl HttpClient for WebHttp {
         self.pending_served.load(Ordering::SeqCst)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::http_client::get;
+
+    /// A pending entry past the limit must survive `retain` until `settle_pending` runs.
+    #[test]
+    fn a_pending_entry_past_the_limit_is_not_dropped_as_expired() -> Result<(), String> {
+        let limit = Duration::from_millis(200);
+        let started = pcbcraft_clock::instant_now()
+            .checked_sub(limit + Duration::from_millis(50))
+            .ok_or_else(|| "the clock went backwards".to_string())?;
+        let kept = Kept {
+            request: get("https://api.digikey.com/x"),
+            started,
+            reply: None,
+        };
+        if kept.expired(limit, KEEP_FAILED) {
+            return Err(
+                "retain must not drop a pending entry before settle_pending runs".into(),
+            );
+        }
+        Ok(())
+    }
+}
