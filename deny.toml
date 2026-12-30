@@ -8,9 +8,10 @@ all-features = true
 unmaintained = "workspace"
 yanked = "deny"
 ignore = [
-    # zbus: keyring 3 still pulls zbus 4 on Linux; no patched 4.x release. The 5.x
-    # stack is bumped in Cargo.lock; 4.x stays until issue 1119.
+    # zbus: only fixed in 6.9.0, which our dependencies cannot use yet. A local
+    # bus peer can cut the app off from the bus. Remove with issue 1119.
     "RUSTSEC-2026-0724",
+    # keyring still pulls zbus 4.x with no patched release; lockfile carries 5.19.2 elsewhere.
     "RUSTSEC-2026-0740",
     "RUSTSEC-2026-0741",
 ]
