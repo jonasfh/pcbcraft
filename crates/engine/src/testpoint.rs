@@ -159,6 +159,24 @@ mod tests {
             .unwrap_or_default()
     }
 
+    fn net_id(s: &Session, name: &str) -> Result<Id, Error> {
+        s.project
+            .nets
+            .iter()
+            .find(|n| n.name == name)
+            .map(|n| n.id)
+            .ok_or_else(|| Error::Invalid(format!("net {name} missing")))
+    }
+
+    fn component_id(s: &Session, reference: &str) -> Result<Id, Error> {
+        s.project
+            .components
+            .iter()
+            .find(|c| c.reference == reference)
+            .map(|c| c.id)
+            .ok_or_else(|| Error::Invalid(format!("component {reference} missing")))
+    }
+
     #[test]
     fn test_point_with_expected_reading_validates_against_the_dc_solution() -> Result<(), Error> {
         let mut s = divider_with_test_point()?;
@@ -182,12 +200,8 @@ mod tests {
     {
         let mut s = divider_with_test_point()?;
         s.execute(
-            "netlist.import",
-            json!({"nets":[
-                {"name":"GND","pins":[{"reference":"V1","pin":"2"},{"reference":"R2","pin":"2"}]},
-                {"name":"VCC","pins":[{"reference":"V1","pin":"1"},{"reference":"R1","pin":"1"}]},
-                {"name":"MID","pins":[{"reference":"R1","pin":"2"},{"reference":"R2","pin":"1"}]},
-            ]}),
+            "net.disconnect",
+            json!({"net": net_id(&s, "MID")?, "pins":[{"component": component_id(&s, "TP1")?, "pin":"1"}]}),
             None,
         )?;
         s.execute(
@@ -211,13 +225,13 @@ mod tests {
         let mut s = divider_with_test_point()?;
         s.execute("net.create", json!({"name": "FLOAT"}), None)?;
         s.execute(
-            "netlist.import",
-            json!({"nets":[
-                {"name":"GND","pins":[{"reference":"V1","pin":"2"},{"reference":"R2","pin":"2"}]},
-                {"name":"VCC","pins":[{"reference":"V1","pin":"1"},{"reference":"R1","pin":"1"}]},
-                {"name":"MID","pins":[{"reference":"R1","pin":"2"},{"reference":"R2","pin":"1"}]},
-                {"name":"FLOAT","pins":[{"reference":"TP1","pin":"1"}]},
-            ]}),
+            "net.disconnect",
+            json!({"net": net_id(&s, "MID")?, "pins":[{"component": component_id(&s, "TP1")?, "pin":"1"}]}),
+            None,
+        )?;
+        s.execute(
+            "net.connect",
+            json!({"net": net_id(&s, "FLOAT")?, "pins":[{"component": component_id(&s, "TP1")?, "pin":"1"}]}),
             None,
         )?;
         s.execute(
