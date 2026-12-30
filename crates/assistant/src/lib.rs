@@ -9,6 +9,7 @@ mod describe;
 mod gate;
 mod guard;
 mod http;
+pub mod markdown;
 mod prompt;
 mod provider;
 mod provider_backend;

@@ -56,6 +56,7 @@ pub(crate) fn show(app: &mut App, ui: &mut egui::Ui) {
                     let view = cards::View {
                         muted,
                         undo_live: false,
+                        at: 0,
                         list_all: app.assistant.list_all,
                     };
                     let working = matches!(phase, Phase::Working | Phase::Waiting);
@@ -117,6 +118,7 @@ pub(crate) fn show(app: &mut App, ui: &mut egui::Ui) {
                         }
                         let v = cards::View {
                             undo_live: live == Some(n),
+                            at: n,
                             ..view
                         };
                         if let Some(p) = cards::item(ui, it, &v) {
@@ -149,6 +151,7 @@ pub(crate) fn show(app: &mut App, ui: &mut egui::Ui) {
                                     &cards::View {
                                         muted,
                                         undo_live: false,
+                                        at: 0,
                                         list_all: app.assistant.list_all,
                                     },
                                 )

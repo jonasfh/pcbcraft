@@ -11,6 +11,7 @@ mod agents;
 pub(crate) mod agents_settings;
 mod capture;
 mod cards;
+mod markdown_view;
 pub(crate) mod pane;
 pub(crate) mod settings;
 mod steps;

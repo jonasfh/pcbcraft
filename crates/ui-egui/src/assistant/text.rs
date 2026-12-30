@@ -210,6 +210,10 @@ pub(super) fn queue_full(max: usize) -> String {
     t!("assistant.queued.full", max = max)
 }
 
+pub(super) fn copy_code_tip() -> String {
+    t!("assistant.code.copy.tip")
+}
+
 pub(super) fn connect_title() -> String {
     t!("assistant.connect.title")
 }

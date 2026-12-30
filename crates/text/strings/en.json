@@ -1832,6 +1832,7 @@
   "assistant.permission.pick": "What may run without asking",
   "assistant.permission.pick.tip": "Choose which changes run without asking you first.",
   "assistant.queued.full": "At most {max} messages can wait. Remove one first.",
+  "assistant.code.copy.tip": "Copy this block of text.",
   "assistant.connect.title": "Connect a coding agent",
   "assistant.connect.body": "Use the agent you already have. It runs on this computer and changes the design only as far as you allow.",
   "assistant.connect.none": "No coding agent was found on this computer. Copy an install command, run it in a terminal, then press Refresh.",

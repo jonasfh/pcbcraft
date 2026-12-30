@@ -50,6 +50,8 @@ pub(super) enum Pressed {
 pub(super) struct View {
     pub(super) muted: egui::Color32,
     pub(super) undo_live: bool,
+    /// The item's place in the conversation.
+    pub(super) at: usize,
     pub(super) list_all: bool,
 }
 
@@ -74,7 +76,7 @@ pub(super) fn item(ui: &mut egui::Ui, item: &Item, view: &View) -> Option<Presse
             None
         }
         Item::Assistant { text } => {
-            ui.add(egui::Label::new(text.as_str()).wrap());
+            super::markdown_view::show(ui, view.at, text);
             None
         }
         Item::Thought { text } => {
