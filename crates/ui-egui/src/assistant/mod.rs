@@ -80,6 +80,8 @@ const EXIT_LINES: usize = 6;
 pub(crate) struct State {
     pub(crate) transcript: Transcript,
     pub(crate) input: String,
+    /// The message box had the focus at the last frame.
+    pub(crate) typing: bool,
     /// Send a picture of the view with the next message.
     pub(crate) attach: bool,
     /// Files that go with the next message.
@@ -173,6 +175,7 @@ impl Default for State {
         Self {
             transcript: Transcript::default(),
             input: String::new(),
+            typing: false,
             attach: false,
             files: Vec::new(),
             pane: None,
@@ -318,6 +321,16 @@ impl App {
             self.assistant_poll_detection();
             self.assistant_autoconnect();
             self.assistant_poll();
+        }
+    }
+
+    /// Escape in the message box stops the working model, before the drawing takes the key.
+    pub(crate) fn assistant_stop_key(&mut self, ctx: &egui::Context) {
+        if self.assistant.typing
+            && matches!(self.assistant.phase(), Phase::Working | Phase::Waiting)
+            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+        {
+            self.assistant_stop();
         }
     }
 
