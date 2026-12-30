@@ -171,7 +171,7 @@ fn three_d_tab_shows_correct_tools() -> Result<(), String> {
         t!("board.board3d.show_copper"),
     ] {
         assert!(
-            names.iter().any(|n| *n == want),
+            names.contains(&want),
             "the 3D tool bar lists {want}: {names:?}"
         );
     }
@@ -428,7 +428,7 @@ fn toolbar_buttons_have_accessible_names() -> Result<(), String> {
         "Preview",
     ] {
         assert!(
-            names.iter().any(|n| *n == want),
+            names.contains(&want),
             "{want} is named for screen readers: {names:?}"
         );
     }
