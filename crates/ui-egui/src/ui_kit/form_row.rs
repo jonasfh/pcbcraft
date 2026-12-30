@@ -377,7 +377,6 @@ mod tests {
 
         let mut ltr_row_left = 0.0f32;
         let mut ltr_box_x = 0.0f32;
-        let mut ltr_label_x = 0.0f32;
         let ltr_out = frame(&ctx, vec![], |ui| {
             ui.set_width(ROW_W);
             ltr_row_left = ui.cursor().min.x;
@@ -385,14 +384,13 @@ mod tests {
             let response = toggle_row(ui, FormWidth::Aside, LABEL, TIP, &mut on);
             ltr_box_x = response.rect.center().x;
         });
-        ltr_label_x = label_left_x(&ltr_out, LABEL).ok_or("LTR row should paint the label")?;
+        let ltr_label_x = label_left_x(&ltr_out, LABEL).ok_or("LTR row should paint the label")?;
         let ltr_row_right = ltr_row_left + ROW_W;
 
         let rtl = Arc::new(Catalog::for_language(FIXTURE_RTL_TAG));
         activate(&rtl);
         let mut rtl_row_left = 0.0f32;
         let mut rtl_box_x = 0.0f32;
-        let mut rtl_label_x = 0.0f32;
         let rtl_out = frame(&ctx, vec![], |ui| {
             ui.set_width(ROW_W);
             rtl_row_left = ui.cursor().min.x;
@@ -400,7 +398,7 @@ mod tests {
             let response = toggle_row(ui, FormWidth::Aside, LABEL, TIP, &mut on);
             rtl_box_x = response.rect.center().x;
         });
-        rtl_label_x = label_left_x(&rtl_out, LABEL).ok_or("RTL row should paint the label")?;
+        let rtl_label_x = label_left_x(&rtl_out, LABEL).ok_or("RTL row should paint the label")?;
         let rtl_row_right = rtl_row_left + ROW_W;
 
         activate(&english);
