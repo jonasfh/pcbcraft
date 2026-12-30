@@ -3,7 +3,8 @@
 //! # Rules
 //! - The header is `time (s)` then `name (unit)` per waveform; one row per sample.
 //! - All waveforms of a file share one time axis; a writer refuses a set that does not.
-//! - Numbers have 9 significant digits in exponent form (`1.00000000e-3`) with a dot.
+//! - Numbers have 10 significant digits in exponent form (`1.000000000e-3`) with a dot.
+//!   A write then read round trip keeps each sample within 1e-9 relative of the original.
 //! - A header cell with a comma, quote or line break is quoted as RFC 4180 states.
 //! - Lines end with LF. A reader makes listed waveforms and names a bad row by its
 //!   number, counting the header as row 1.
@@ -151,9 +152,9 @@ fn format_sample(value: f64) -> Result<String, String> {
         return Err("a sample is not a finite number".to_string());
     }
     if value == 0.0 {
-        return Ok("0.00000000e0".to_string());
+        return Ok("0.000000000e0".to_string());
     }
-    let raw = format!("{value:.8e}");
+    let raw = format!("{value:.9e}");
     let Some((mantissa, exp)) = raw.split_once('e') else {
         return Err("could not format a sample".to_string());
     };
