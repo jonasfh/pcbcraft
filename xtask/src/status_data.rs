@@ -1587,6 +1587,11 @@ fn snapshot_age_days(fetched_at: &str) -> Option<u64> {
 ///
 /// # Do not
 /// - Read the clock here; callers pass the time so tests can fix it.
+/// True when status data is built from the recorded tracker fixture in tests or pull request CI.
+fn recorded_fixture_snapshot(path: &Path) -> bool {
+    path.components().any(|c| c.as_os_str() == "fixtures")
+}
+
 fn snapshot_age_days_at(fetched_at: &str, now_secs: i64) -> Option<u64> {
     let then_secs = epoch_secs(fetched_at)?;
     let age_secs = now_secs.saturating_sub(then_secs);
@@ -1646,7 +1651,7 @@ fn check_joins(root: &Path, doc: &Value) -> Result<(), String> {
 /// # Rules
 /// - Every entry lists at least one issue number in `issues:`.
 /// - Issue references resolve like [`generate`], including old-tracker numbers from `migrated_from`.
-/// - A missing snapshot row is an error for beta, stable or `claim: available`; otherwise a warning.
+/// - A missing snapshot row is an error; the recorded fixture check warns instead (see `source.recorded_fixture`).
 /// - `claim: available` needs delivery state built or released.
 /// - `maturity: beta` needs at least one linked non-epic issue; each must be built or released with `owner_tested`.
 /// - `maturity: stable` needs feature state `released`.
@@ -1677,6 +1682,10 @@ pub fn check_feature_rules(features_yaml: &str, doc: &Value) -> Result<Vec<Strin
             .flatten()
             .find(|i| i["number"].as_u64() == Some(n))
     };
+    let recorded_fixture = doc
+        .pointer("/source/recorded_fixture")
+        .and_then(Value::as_bool)
+        == Some(true);
     let mut errors = Vec::new();
     let mut warnings = Vec::new();
     for entry in parse_features(features_yaml) {
@@ -1684,15 +1693,13 @@ pub fn check_feature_rules(features_yaml: &str, doc: &Value) -> Result<Vec<Strin
         if entry.issues.is_empty() {
             errors.push(format!("feature `{id}` lists no issues"));
         }
-        let strict_snapshot =
-            entry.maturity == "beta" || entry.maturity == "stable" || entry.claim == "available";
         for number in &entry.issues {
             if resolver.resolve(*number).is_none() {
                 let msg = format!("feature `{id}` lists issue #{number} missing from snapshot");
-                if strict_snapshot {
-                    errors.push(msg);
-                } else {
+                if recorded_fixture {
                     warnings.push(msg);
+                } else {
+                    errors.push(msg);
                 }
             }
         }
@@ -1963,6 +1970,11 @@ fn run_with_client(args: &[String], root: &Path, client: &mut dyn ApiClient) -> 
         &scan_tests(root),
         stale,
     )?;
+    if recorded_fixture_snapshot(&snapshot_path)
+        && let Some(source) = doc.get_mut("source").and_then(Value::as_object_mut)
+    {
+        source.insert("recorded_fixture".into(), true.into());
+    }
     if let Some(warning) = refresh_warning
         && let Some(list) = doc["warnings"].as_array_mut()
     {

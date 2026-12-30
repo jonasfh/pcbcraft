@@ -995,7 +995,7 @@ fn check_doc(yaml: &str, doc: &Value) -> Result<Vec<String>, String> {
 fn missing_issue_fails_with_feature_id() {
     let doc = make(&snapshot());
     let yaml = format!(
-        "{}\n- area: test\n  id: missing-link\n  name: Missing link\n  summary: x\n  status: browser\n  maturity: beta\n  issues: [99999]\n  evidence: [command:layer.record]\n",
+        "{}\n- area: test\n  id: missing-link\n  name: Missing link\n  summary: x\n  status: browser\n  issues: [99999]\n  evidence: [command:layer.record]\n",
         load("features.yaml")
     );
     assert!(check_doc(&yaml, &doc).is_err_and(|err| {
