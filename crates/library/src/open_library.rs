@@ -74,6 +74,9 @@ pub enum FetchError {
 /// - `crates/ui-egui/src/e2e/distributor_match.rs`
 /// - `crates/ui-egui/src/e2e/support.rs`
 /// - `crates/ui-egui/src/e2e/celestial.rs`
+/// - `crates/ui-egui/src/e2e/multi_pad.rs`
+/// - `crates/ui-egui/src/e2e/footprint_keepout.rs`
+/// - `crates/library/tests/open_library.rs`
 /// - `crates/ui-egui/src/sources.rs`
 /// - `apps/pcbcraft-web/src/transport.rs`
 pub trait Fetcher: Send + Sync {
@@ -181,6 +184,14 @@ const FOOTPRINT_FAMILIES: &[(&[&str], &[&str])] = &[
     (&["lga"], &["Package_LGA"]),
     (&["plcc", "lcc"], &["Package_LCC"]),
     (&["sod", "sma", "smb", "smc"], &["Diode_SMD"]),
+    // Radio modules are named after the maker's part, and their folder sorts after every
+    // folder a search without a family reads.
+    (
+        &[
+            "esp", "wroom", "wrover", "rfm", "nina", "dwm", "rak", "mdbt", "cyble", "rn", "nrf",
+        ],
+        &["RF_Module"],
+    ),
 ];
 
 /// Which kind of card a search returns.
