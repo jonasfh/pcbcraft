@@ -1911,6 +1911,15 @@ mod generate_tests {
             washer_diameter: None,
             standoff_diameter: None,
         });
+        project.board.holes.push(pcbcraft_doc::Hole {
+            id: 2,
+            position: pcbcraft_geom::Point::new(20.0, 15.0),
+            diameter: 0.2,
+            end: None,
+            screw_head_diameter: None,
+            washer_diameter: None,
+            standoff_diameter: None,
+        });
         project
             .machine_profiles
             .push(crate::machine_profile::builtin_machine_profile(
