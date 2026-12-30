@@ -953,6 +953,59 @@ fn a_newcomer_sees_stable_reference_when_panning() -> Result<(), String> {
 }
 
 #[test]
+fn a_newcomer_selects_a_crowded_part_and_reads_its_reference() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    let ctx = egui::Context::default();
+    let (center, hidden_id) = fill_hidden_reference_board(&mut app)?;
+    settle_board_shell(&ctx, &mut app);
+    let unselected = board_output(&mut app, &ctx, 20.0, center);
+    assert!(
+        board_text_rect(&app, &unselected, "R13").is_none(),
+        "layout hides R13 until the part is selected"
+    );
+    app.region().left_tab = "layers".to_owned();
+    app.tree.expanded.insert("side:top".to_owned());
+    app.tree.expanded.insert("side:top/components".to_owned());
+    let row = format!("side:top/components/fp:{hidden_id}");
+    app.tree.focus_row(&row);
+    for _ in 0..6 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    key(&ctx, &mut app, egui::Key::Enter);
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert_eq!(
+        app.selected,
+        Some(hidden_id),
+        "Enter on the Layers tree row selects the crowded footprint"
+    );
+    let reference = app
+        .project
+        .component(
+            app.project
+                .board
+                .footprints
+                .iter()
+                .find(|f| f.id == hidden_id)
+                .ok_or("R13 footprint exists on the board")?
+                .component,
+        )
+        .map(|c| c.reference.clone())
+        .ok_or("R13 has a component reference")?;
+    assert_eq!(reference, "R13", "the crowded part keeps its designator");
+    let selected = board_output(&mut app, &ctx, 20.0, center);
+    let label = board_text_rect(&app, &selected, "R13")
+        .ok_or("selecting R13 paints its reference on the board")?;
+    assert!(
+        label.width() > 4.0 && label.height() > 4.0,
+        "the newcomer can read the reference text box on the canvas: {:?}",
+        label
+    );
+    reference_not_obscured_by_later_shapes(&ctx, &app, &selected, "R13")?;
+    Ok(())
+}
+
+#[test]
 fn a_newcomer_sees_selected_reference_when_layout_hides_it() -> Result<(), String> {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
     let mut app = App::create(shared, Preferences::default(), None, None);
