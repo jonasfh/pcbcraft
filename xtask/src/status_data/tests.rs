@@ -4,6 +4,7 @@
 //! # Rules
 //! - The golden file is rewritten only with `STATUS_BLESS=1`; review the diff before committing it.
 use super::*;
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 fn dir() -> PathBuf {
@@ -1010,6 +1011,22 @@ fn beta_needs_owner_tested() {
     assert!(check_doc(yaml, &doc).is_err_and(|err| {
         err.contains("feature `beta-item` is beta but issue #642 is not owner-tested")
     }));
+}
+
+#[test]
+fn listed_issue_numbers_combines_explicit_issues_and_issue_evidence() {
+    let entry = FeatureEntry {
+        id: String::new(),
+        area: "test".into(),
+        name: "Demo".into(),
+        status: "browser".into(),
+        maturity: String::new(),
+        claim: String::new(),
+        evidence: vec!["command:layer.record".into(), "issue:#100".into()],
+        issues: vec![642],
+        platforms: BTreeMap::new(),
+    };
+    assert_eq!(listed_issue_numbers(&entry), vec![642, 100]);
 }
 
 #[test]

@@ -616,15 +616,12 @@ pub fn feature_id(entry: &FeatureEntry) -> String {
     slug(&format!("{} {}", entry.area, entry.name))
 }
 
-/// Issue numbers that join a feature to tracker state: explicit `issues:` plus `issue:` evidence
-/// when the entry sets no explicit list.
+/// Issue numbers that join a feature to tracker state: explicit `issues:` plus `issue:` evidence.
 fn listed_issue_numbers(entry: &FeatureEntry) -> Vec<u64> {
     let mut ids = entry.issues.clone();
-    if ids.is_empty() {
-        for e in &entry.evidence {
-            if let Some(("issue", v)) = e.split_once(':') {
-                ids.extend(all_refs(v));
-            }
+    for e in &entry.evidence {
+        if let Some(("issue", v)) = e.split_once(':') {
+            ids.extend(all_refs(v));
         }
     }
     ids
