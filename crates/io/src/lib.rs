@@ -3338,6 +3338,7 @@ pub fn kicad_board(p: &Project) -> Result<String, String> {
         };
         let corners: Vec<String> = corners
             .into_iter()
+            .rev()
             .map(|c| format!("(xy {} {})", c.x, down(c).y))
             .collect();
         s.push_str(&format!(

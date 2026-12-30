@@ -355,7 +355,9 @@ fn pour(
 /// # Do not
 /// - Read a new input in `pour` without adding it to `key`.
 mod memo {
-    use super::{CopperZone, Item, Kind, Project, Ring, ZoneFill, ZonePour, board_piece};
+    use super::{
+        CopperZone, Item, Kind, Project, Ring, ZoneFill, ZonePour, board_piece, keepout_shapes,
+    };
     use pcbcraft_geom::Point;
     use std::collections::VecDeque;
     use std::hash::{DefaultHasher, Hash, Hasher};

@@ -47,10 +47,7 @@ fn keepout_messages(s: &Session) -> Vec<String> {
 
 /// Whether a short track at this place is reported. The board is left as it was.
 fn forbidden(s: &Session, net: Id, layer: &str, x: f64, y: f64) -> Result<bool, Error> {
-    let mut probe = Session {
-        project: s.project.clone(),
-        ..Session::default()
-    };
+    let mut probe = s.clone();
     probe.execute(
         "track.add",
         json!({"net":net,"start":{"x":x,"y":y},"end":{"x":x + 0.4,"y":y},"width":0.2,"layer":layer}),
@@ -103,7 +100,7 @@ fn the_area_moves_turns_and_flips_with_the_part_and_goes_with_it() -> Result<(),
     // A quarter turn counter clockwise puts the antenna on the left.
     assert!(forbidden(&s, net, "F.Cu", 39.0, 37.0)?);
     assert!(!forbidden(&s, net, "F.Cu", 37.0, 61.0)?);
-    s.execute("footprint.rotate", json!({"id":id,"degrees":-90}), None)?;
+    s.execute("footprint.rotate", json!({"id":id,"degrees":270}), None)?;
     s.execute("footprint.flip", json!({"id":id}), None)?;
     // Turned over, the long end of the area is on the other side.
     assert!(forbidden(&s, net, "B.Cu", 63.0, 61.0)?);

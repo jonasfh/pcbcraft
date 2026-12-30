@@ -62,7 +62,7 @@ pub fn keepout_shapes(project: &Project) -> Vec<KeepoutShape> {
             .library_footprint
             .as_ref()
             .and_then(|l| l.definition.rules.as_ref())
-            .map_or(&[][..], |r| &r.keepouts);
+            .map_or(&[][..], |r| r.keepouts.as_slice());
         if keepouts.is_empty() {
             continue;
         }
