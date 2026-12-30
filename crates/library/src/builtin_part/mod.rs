@@ -169,14 +169,13 @@ fn package_id_for_canonical_key(
     file: &PartFile,
     canonical_key: Option<&str>,
 ) -> Result<String, String> {
-    if let Some(key) = canonical_key.filter(|k| !k.is_empty()) {
-        if let Some(pkg) = file
+    if let Some(key) = canonical_key.filter(|k| !k.is_empty())
+        && let Some(pkg) = file
             .package
             .iter()
             .find(|p| package_key(&p.label).key == key)
-        {
-            return Ok(pkg.id.clone());
-        }
+    {
+        return Ok(pkg.id.clone());
     }
     file.package
         .first()
