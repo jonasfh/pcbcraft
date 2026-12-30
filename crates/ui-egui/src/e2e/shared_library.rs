@@ -198,7 +198,7 @@ fn a_newcomer_keeps_an_imported_archive_when_a_shared_part_arrives_later() -> Re
         app.message
     );
     // Now a library that does have the part answers.
-    app.use_open_source(repository("INA180A1IDBVR"), None);
+    app.use_open_source(repository("INA180A1IDBVR", |_| {})?, None);
     let lookup = app.shared_ask(&ctx, "Texas Instruments", "INA180A1IDBVR", String::new());
     app.distributor_place
         .draft
