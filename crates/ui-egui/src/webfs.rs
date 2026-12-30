@@ -79,6 +79,8 @@ enum Purpose {
     Import,
     /// Preview as a rule profile.
     RuleProfile,
+    /// Add a symbol or footprint file to the project library.
+    LibraryPart,
 }
 
 impl App {
@@ -164,6 +166,11 @@ impl App {
         self.webfs_request_types(accept, Purpose::Import);
     }
 
+    /// Ask the host for a symbol or footprint file to add to the project library.
+    pub(crate) fn webfs_pick_library_part(&mut self) {
+        self.webfs_request_types(".kicad_sym,.kicad_mod", Purpose::LibraryPart);
+    }
+
     /// Ask the host for a rule profile file; it is previewed when it arrives.
     pub(crate) fn webfs_pick_profile(&mut self) {
         self.webfs_request_types(".toml", Purpose::RuleProfile);
@@ -191,6 +198,7 @@ impl App {
                 Purpose::Design if import_open => self.import_take(name, bytes),
                 Purpose::Design => self.webfs_open_bytes(&name, &bytes, ctx),
                 Purpose::Library => self.library_load_text(&name, &bytes),
+                Purpose::LibraryPart => self.import_library_file(&name, Ok(bytes)),
                 Purpose::Baseline => self.webfs_compare_bytes(&name, &bytes),
                 Purpose::RuleProfile => match String::from_utf8(bytes) {
                     Ok(text) => self.preview_profile(json!({ "text": text })),
@@ -247,19 +255,6 @@ impl App {
         }
     }
 
-    /// True when the Library aside's drop area is visible and owns `.kicad_sym`/`.kicad_mod` drops.
-    fn library_drop_active(&mut self, ctx: &egui::Context) -> bool {
-        let has_library = self
-            .workspace()
-            .left_tabs()
-            .iter()
-            .any(|t| t.id == "library");
-        !self.home_open
-            && !Self::narrow_window(ctx)
-            && has_library
-            && self.region().left_tab == "library"
-    }
-
     /// Read files dropped on the browser window and open designs or PDFs from bytes.
     fn webfs_drop_frame(&mut self, ctx: &egui::Context) {
         // An open Import window takes dropped files itself.
@@ -283,10 +278,7 @@ impl App {
             let dropped = ctx.input(|i| i.raw.dropped_files.clone());
             for file in dropped {
                 let name = library_drop::dropped_file_name(&file);
-                if name.to_ascii_lowercase().ends_with(".pdf") {
-                    continue;
-                }
-                if library_active && library_drop::is_library_file(&name) {
+                if !webfs_window_drop_queues_read(&name, library_active) {
                     continue;
                 }
                 library_drop::read(file, self.webfs.dropped_inbox.clone(), ctx.clone());
@@ -373,7 +365,7 @@ impl App {
                 }
                 match HayroRenderer.open(bytes) {
                     Ok(_) => {
-                        self.open_library_collections();
+                        self.open_library_sources();
                         self.library.editor.mode = 1;
                         let recovery_chars = serde_json::to_string(&self.project)
                             .map(|text| text.len())
@@ -629,5 +621,30 @@ impl App {
                 false
             }
         }
+    }
+}
+
+/// True when the window drop handler should queue a file for read on the first pass.
+fn webfs_window_drop_queues_read(name: &str, library_active: bool) -> bool {
+    if name.to_ascii_lowercase().ends_with(".pdf") {
+        return false;
+    }
+    !(library_active && library_drop::is_library_file(name))
+}
+
+#[cfg(test)]
+mod window_drop_tests {
+    use super::*;
+
+    #[test]
+    fn the_window_drop_handler_skips_pdfs() {
+        assert!(
+            !webfs_window_drop_queues_read("sheet.pdf", false),
+            "PDF drops are left for webfs_strip_dropped_pdfs and webfs_open_bytes"
+        );
+        assert!(
+            webfs_window_drop_queues_read("design.pcbcraft", false),
+            "non-PDF drops are still queued for read"
+        );
     }
 }
