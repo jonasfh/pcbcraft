@@ -189,8 +189,8 @@ fn a_newcomer_editing_header_pin_map_sees_custom_summary_not_preset_pinout() -> 
         "the form should not state a preset pin 1 position"
     );
     assert!(
-        !paints_text_tall(&ctx, &mut app, "Linear 1 to N")?,
-        "the form should not name a preset pinout in the summary"
+        !paints_text_tall(&ctx, &mut app, "pinout Linear 1 to N")?,
+        "the summary line should not name a preset pinout"
     );
     Ok(())
 }

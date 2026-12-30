@@ -353,6 +353,17 @@ fn map_name_suffix(default: &PinPadMap, actual: &PinPadMap) -> Option<String> {
     Some(format!("-m{tag:04x}"))
 }
 
+fn physical_pad_number_suffix(footprint: &FootprintDefinition) -> String {
+    use std::collections::hash_map::DefaultHasher;
+    use std::hash::{Hash, Hasher};
+    let mut hasher = DefaultHasher::new();
+    for pad in &footprint.pads {
+        pad.number.trim().hash(&mut hasher);
+    }
+    let tag = hasher.finish() & 0xffff;
+    format!("-m{tag:04x}")
+}
+
 fn part_name(
     input: &HeaderGeneratorInput,
     voltage: &Option<String>,
@@ -534,7 +545,11 @@ pub fn generate_header(input: &HeaderGeneratorInput) -> Result<GeneratedHeader, 
         symbol = generic_symbol_for(&footprint).map_err(|e| e.to_string())?;
     }
     align_pin1_silk_mark(&mut footprint);
-    let name_suffix = map_name_suffix(&default_map, &user_map);
+    let name_suffix = if custom_map {
+        Some(physical_pad_number_suffix(&footprint))
+    } else {
+        map_name_suffix(&default_map, &user_map)
+    };
     let pin_pad_map = if custom_map {
         let mut stored = user_map;
         stored.pad_roles = default_map.pad_roles;
@@ -575,6 +590,7 @@ pub fn generate_header(input: &HeaderGeneratorInput) -> Result<GeneratedHeader, 
     symbol.name.clone_from(&name);
     symbol.value.clone_from(&name);
     symbol.footprint.clone_from(&name);
+    symbol.description.clone_from(&footprint.description);
     Ok(GeneratedHeader {
         name,
         footprint,
@@ -848,6 +864,51 @@ mod tests {
         assert_eq!(part.voltage_rating.as_deref(), Some("30 V"));
         assert!(part.current_rating.is_none());
         assert!(part.footprint.description.contains("30 V"));
+        assert_eq!(part.symbol.description, part.footprint.description);
+        assert!(part.symbol.description.contains("generic generated part"));
+        Ok(())
+    }
+
+    #[test]
+    fn the_same_pin_swap_on_two_presets_gets_two_part_names() -> Result<(), String> {
+        let mut linear = base_input(HeaderConnectorKind::PinHeader, 1, HeaderPinout::Linear);
+        linear.positions_per_row = 5;
+        let mut reverse = base_input(
+            HeaderConnectorKind::PinHeader,
+            1,
+            HeaderPinout::LinearReverse,
+        );
+        reverse.positions_per_row = 5;
+        let linear_base = generate_header(&linear)?;
+        let reverse_base = generate_header(&reverse)?;
+        let phys_linear =
+            header_physical_pad_labels(linear.pinout, linear.positions_per_row, linear.rows);
+        let phys_reverse =
+            header_physical_pad_labels(reverse.pinout, reverse.positions_per_row, reverse.rows);
+        let mut map_linear = linear_base.pin_pad_map.clone();
+        swap_pin_pad_on_strip(&mut map_linear, "1", phys_linear.get(4).ok_or("pad 5")?);
+        let mut map_reverse = reverse_base.pin_pad_map.clone();
+        swap_pin_pad_on_strip(&mut map_reverse, "1", phys_reverse.first().ok_or("pad 5")?);
+        let mut edited_linear = linear;
+        edited_linear.pin_pad_map = Some(map_linear);
+        let mut edited_reverse = reverse;
+        edited_reverse.pin_pad_map = Some(map_reverse);
+        let from_linear = generate_header(&edited_linear)?;
+        let from_reverse = generate_header(&edited_reverse)?;
+        assert_ne!(
+            from_linear.name, from_reverse.name,
+            "physical pad numbering differs so the custom names must differ"
+        );
+        assert!(
+            from_linear.name.contains("-custom-m"),
+            "custom linear map should carry a physical suffix: {}",
+            from_linear.name
+        );
+        assert!(
+            from_reverse.name.contains("-custom-m"),
+            "custom reverse map should carry a physical suffix: {}",
+            from_reverse.name
+        );
         Ok(())
     }
 
@@ -1095,6 +1156,7 @@ mod tests {
             part.name
         );
         let desc = &part.footprint.description;
+        assert_eq!(part.symbol.description, *desc);
         assert!(
             !desc.contains("Linear 1 to N"),
             "description should not name a preset pinout: {desc}"
