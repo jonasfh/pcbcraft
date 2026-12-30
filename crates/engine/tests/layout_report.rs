@@ -1251,6 +1251,122 @@ fn crystal_auto_anchor_uses_the_integrated_circuit_not_a_connector() -> Result<(
 }
 
 #[test]
+fn crystal_auto_anchor_skips_a_test_point_on_the_clock_net() -> Result<(), Error> {
+    let mut s = Session::default();
+    s.project.auto_sync = false;
+    let u1 = id(&s.execute(
+        "component.add",
+        json!({"kind":"resistor","reference":"U1","value":"MCU","position":{"x":10,"y":10}}),
+        None,
+    )?)?;
+    let tp1 = id(&s.execute(
+        "component.add",
+        json!({"kind":"resistor","reference":"TP1","value":"XIN","position":{"x":5,"y":10}}),
+        None,
+    )?)?;
+    let y1 = id(&s.execute(
+        "component.add",
+        json!({"kind":"resistor","reference":"Y1","value":"16 MHz","position":{"x":40,"y":10}}),
+        None,
+    )?)?;
+    let clk = id(&s.execute("net.create", json!({"name":"CLK"}), None)?)?;
+    for c in &mut s.project.components {
+        if c.id == u1 {
+            c.kind = "mcu".into();
+        }
+        if c.id == tp1 {
+            c.kind = "test_point".into();
+        }
+        if c.id == y1 {
+            c.kind = "crystal".into();
+        }
+    }
+    s.execute(
+        "wire.connect",
+        json!({"net":clk,"from":{"component":tp1,"pin":"1"},"to":{"component":y1,"pin":"1"}}),
+        None,
+    )?;
+    s.execute(
+        "wire.connect",
+        json!({"net":clk,"from":{"component":u1,"pin":"1"},"to":{"component":y1,"pin":"1"}}),
+        None,
+    )?;
+    s.execute("board.sync", json!({}), None)?;
+    s.project
+        .components
+        .sort_by_key(|c| match c.reference.as_str() {
+            "TP1" => 0,
+            "U1" => 1,
+            _ => 2,
+        });
+    place(&mut s, u1, 10.0, 10.0)?;
+    place(&mut s, tp1, 5.0, 10.0)?;
+    place(&mut s, y1, 40.0, 10.0)?;
+    let r = s.execute("layout.rules_for", json!({"component": y1}), None)?["result"].clone();
+    assert_eq!(
+        r["anchor"],
+        json!(u1),
+        "a test point on the clock net must not anchor the crystal"
+    );
+    Ok(())
+}
+
+#[test]
+fn crystal_auto_anchor_uses_the_mcu_on_clock_not_ldo_on_supply() -> Result<(), Error> {
+    let mut s = Session::default();
+    s.project.auto_sync = false;
+    let u_ldo = id(&s.execute(
+        "component.add",
+        json!({"kind":"resistor","reference":"U1","value":"LDO","position":{"x":0,"y":10}}),
+        None,
+    )?)?;
+    let u_mcu = id(&s.execute(
+        "component.add",
+        json!({"kind":"resistor","reference":"U2","value":"MCU","position":{"x":10,"y":10}}),
+        None,
+    )?)?;
+    let y1 = id(&s.execute(
+        "component.add",
+        json!({"kind":"resistor","reference":"Y1","value":"16 MHz","position":{"x":40,"y":10}}),
+        None,
+    )?)?;
+    let clk = id(&s.execute("net.create", json!({"name":"CLK"}), None)?)?;
+    let vcc = id(&s.execute("net.create", json!({"name":"VCC"}), None)?)?;
+    for c in &mut s.project.components {
+        if c.id == u_ldo {
+            c.kind = "ldo".into();
+        }
+        if c.id == u_mcu {
+            c.kind = "mcu".into();
+        }
+        if c.id == y1 {
+            c.kind = "crystal".into();
+        }
+    }
+    s.execute(
+        "wire.connect",
+        json!({"net":vcc,"from":{"component":u_ldo,"pin":"1"},"to":{"component":y1,"pin":"2"}}),
+        None,
+    )?;
+    s.execute(
+        "wire.connect",
+        json!({"net":clk,"from":{"component":u_mcu,"pin":"1"},"to":{"component":y1,"pin":"1"}}),
+        None,
+    )?;
+    s.execute("board.sync", json!({}), None)?;
+    place(&mut s, u_ldo, 0.0, 10.0)?;
+    place(&mut s, u_mcu, 10.0, 10.0)?;
+    place(&mut s, y1, 40.0, 10.0)?;
+    let r = s.execute("layout.rules_for", json!({"component": y1}), None)?["result"].clone();
+    assert_eq!(
+        r["anchor"],
+        json!(u_mcu),
+        "crystal placement must anchor on the clock net, not an earlier supply-only part"
+    );
+    Ok(())
+}
+
+#[test]
 fn crystal_placement_returns_candidates_within_limit() -> Result<(), Error> {
     let mut s = Session::default();
     s.project.auto_sync = false;
