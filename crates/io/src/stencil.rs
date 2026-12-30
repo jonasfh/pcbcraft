@@ -2,9 +2,9 @@
 //! with area-ratio warnings.
 //!
 //! # Rules
-//! - `stencil_files` names cut SVGs from [`StencilOptions::cut_file_name`].
+//! - `stencil_files` names cut SVGs with [`STENCIL_CUT_FILE_NAME`].
 //! - Export packages name stencil cuts from each package record template in
-//!   `crates/io/src/export_package.rs`; `cut_file_name` does not apply there.
+//!   `crates/io/src/export_package.rs`, not `STENCIL_CUT_FILE_NAME`.
 
 use crate::gerber::gerber_paste_stencil;
 use pcbcraft_doc::{Footprint, Layer, Pad, Project};
@@ -17,6 +17,8 @@ use std::collections::BTreeMap;
 pub const DEFAULT_MIN_AREA_RATIO: f64 = 0.66;
 /// Default stencil foil thickness used when settings omit one.
 pub const DEFAULT_STENCIL_THICKNESS_MM: f64 = 0.12;
+/// Relative cut SVG name inside a [`stencil_files`] package; `{side}` is `top` or `bottom`.
+pub const STENCIL_CUT_FILE_NAME: &str = "stencil-cut-{side}.svg";
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -29,10 +31,6 @@ pub struct StencilOptions {
     pub thickness_mm: f64,
     #[serde(default = "default_true")]
     pub cut_file: bool,
-    /// Relative name for each cut SVG in [`stencil_files`]; `{side}` is `top` or
-    /// `bottom`. Package export uses the package record name template instead.
-    #[serde(default = "default_cut_file_name")]
-    pub cut_file_name: String,
 }
 
 fn default_thickness() -> f64 {
@@ -43,10 +41,6 @@ fn default_true() -> bool {
     true
 }
 
-fn default_cut_file_name() -> String {
-    "stencil-cut-{side}.svg".into()
-}
-
 impl Default for StencilOptions {
     fn default() -> Self {
         Self {
@@ -54,7 +48,6 @@ impl Default for StencilOptions {
             reduction_pct: 0.0,
             thickness_mm: DEFAULT_STENCIL_THICKNESS_MM,
             cut_file: true,
-            cut_file_name: default_cut_file_name(),
         }
     }
 }
@@ -86,13 +79,6 @@ pub fn validate_stencil_options(o: &StencilOptions) -> Result<(), String> {
     }
     if !(0.02..=0.5).contains(&o.thickness_mm) || !o.thickness_mm.is_finite() {
         return Err("stencil thickness must be 0.02 to 0.5 mm".into());
-    }
-    let name = o.cut_file_name.trim();
-    if name.is_empty() {
-        return Err("stencil cut file name must not be empty".into());
-    }
-    if name.contains('/') || name.contains('\\') {
-        return Err("stencil cut file name must be a single file name".into());
     }
     Ok(())
 }
@@ -408,8 +394,7 @@ pub fn stencil_manifest_text(
 /// All files in a stencil package keyed by relative name.
 ///
 /// # Rules
-/// - Cut SVG keys come from `options.cut_file_name`, not from export package
-///   records. See the file header for package export naming.
+/// - Cut SVG keys use [`STENCIL_CUT_FILE_NAME`], not export package records.
 pub fn stencil_files(
     p: &Project,
     options: &StencilOptions,
@@ -455,7 +440,7 @@ pub fn stencil_cut_files(
         if rings.is_empty() {
             continue;
         }
-        let name = stencil_cut_relative_name(&options.cut_file_name, layer);
+        let name = stencil_cut_relative_name(STENCIL_CUT_FILE_NAME, layer);
         if out.iter().any(|f| f.name == name) {
             return Err(format!(
                 "stencil cut file name {name} is shared by more than one side; put {{side}} in the name"
@@ -766,32 +751,6 @@ mod stencil_tests {
             .ok_or("bottom side cut")?;
         assert_eq!(top.name, "stencil-cut-top.svg");
         assert_eq!(bottom.name, "stencil-cut-bottom.svg");
-        Ok(())
-    }
-
-    #[test]
-    fn duplicate_stencil_cut_names_error() -> Result<(), String> {
-        let mut p = Project::default();
-        let at = Point::new(10.0, 20.0);
-        p.board.footprints = vec![
-            smd_footprint(3, 1, at, None),
-            smd_footprint(4, 2, at, Some(Layer::Back)),
-        ];
-        p.components = vec![smd_component(1, "U1"), smd_component(2, "U2")];
-        crate::test_support::embed_pad_geometry(&mut p);
-        p.validate()?;
-        let opts = StencilOptions {
-            cut_file_name: "stencil.svg".into(),
-            ..StencilOptions::default()
-        };
-        let err = match stencil_cut_files(&p, &opts) {
-            Err(message) => message,
-            Ok(_) => return Err("expected duplicate stencil cut name error".into()),
-        };
-        assert!(
-            err.contains("stencil.svg") && err.contains("{side}"),
-            "duplicate cut name is reported clearly: {err}"
-        );
         Ok(())
     }
 

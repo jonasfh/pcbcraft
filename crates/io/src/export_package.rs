@@ -4,8 +4,8 @@
 //! - [`CONTENT_FORMATS`] lists writer ids. A format with no writer is unavailable, with its reason and tracking issue.
 //! - A package that uses an unavailable format never builds a partial file set.
 //! - Unknown options are refused. `{date}` and `{rev}` come from project metadata.
-//! - `stencil_cut` names files from the content name template; it ignores
-//!   `StencilOptions::cut_file_name` and only uses default cut geometry options.
+//! - `stencil_cut` names files from the content name template, with default cut
+//!   geometry from [`crate::StencilOptions`].
 //! # Dependencies
 //! - crates/doc/src/package_def.rs (`PackageDef`, `check_template`)
 //! - crates/io/src/package.rs (`package_zip`, `package_manifest`, `PackageEntry`)
@@ -1268,7 +1268,7 @@ mod tests {
     }
 
     #[test]
-    fn package_stencil_cut_names_entries_from_the_record_not_cut_file_name() -> Result<(), String> {
+    fn package_stencil_cut_names_entries_from_the_record_template() -> Result<(), String> {
         use pcbcraft_doc::{Component, Footprint};
         use pcbcraft_geom::Point;
 
@@ -1332,16 +1332,6 @@ mod tests {
         crate::test_support::embed_pad_geometry(&mut p);
         p.validate()?;
 
-        let custom = crate::StencilOptions {
-            cut_file_name: "ignored-cut-{side}.svg".into(),
-            ..crate::StencilOptions::default()
-        };
-        let cuts = crate::stencil_cut_files(&p, &custom)?;
-        assert!(
-            cuts.iter().any(|c| c.name == "ignored-cut-top.svg"),
-            "stencil_files naming uses cut_file_name"
-        );
-
         let def = bundled_packages()
             .iter()
             .find(|d| d.id == "stencil")
@@ -1354,10 +1344,8 @@ mod tests {
             out.entries
         );
         assert!(
-            !out.entries
-                .iter()
-                .any(|e| e.contains("ignored-cut") || e.contains("stencil-cut-")),
-            "package export must not use cut_file_name: {:?}",
+            !out.entries.iter().any(|e| e == "stencil-cut-top.svg"),
+            "package export must not use stencil package cut names: {:?}",
             out.entries
         );
         Ok(())
