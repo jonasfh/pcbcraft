@@ -2340,8 +2340,29 @@ mod tests {
             other_nets_have_routed_copper(&s.project, &nets),
             "the blocking net leaves foreign copper on the board"
         );
+        let runs = selected_runs(&s.project, &selected);
+        assert_eq!(
+            runs.len(),
+            1,
+            "one selected segment on one polyline piece must be one run"
+        );
+        let run_ids: BTreeSet<Id> = runs[0].ids.iter().copied().collect();
+        assert!(
+            run_ids.len() >= 2,
+            "the detour must span multiple segments in the run that gets replaced"
+        );
+        assert!(
+            on_net.iter().all(|id| run_ids.contains(id)),
+            "partial selection must still replace every segment on the long net run"
+        );
         let before_cost = net_copper_cost(&s.project, &nets);
         s.execute("route.improve", json!({"tracks":[pick],"seed":1}), None)?;
+        for id in &run_ids {
+            assert!(
+                !s.project.board.tracks.iter().any(|t| t.id == *id),
+                "improve must replace track {id} from the ripped run"
+            );
+        }
         let after_cost = net_copper_cost(&s.project, &nets);
         assert!(
             after_cost + 1e-5 < before_cost,
