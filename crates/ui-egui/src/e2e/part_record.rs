@@ -232,3 +232,84 @@ fn a_newcomer_sees_maker_and_part_number_once_when_linked() -> Result<(), String
     );
     Ok(())
 }
+
+#[test]
+fn a_newcomer_sees_maker_and_part_number_once_on_a_linked_project_library_card(
+) -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared.clone(), Preferences::default(), None, None);
+    app.refresh();
+    app.tool_call("sample_design", json!({}));
+    let part_id = seed_soic8_part_record(&shared, "TEST-SOIC8", false)?;
+    app.refresh();
+    let at = app.schematic.center;
+    app.run(
+        "part.place",
+        json!({
+            "target": "schematic",
+            "position": {"x": at.x, "y": at.y},
+            "name": "U8"
+        }),
+    );
+    app.refresh();
+    let component = app
+        .project
+        .components
+        .iter()
+        .find(|c| {
+            c.library_symbol
+                .as_ref()
+                .is_some_and(|s| s.definition.name == "U8")
+        })
+        .map(|c| c.id)
+        .ok_or("U8 should be on the schematic")?;
+    assert!(
+        app.tool_call(
+            "part.attach",
+            json!({"component": component, "part": part_id}),
+        ),
+        "linking should succeed: {}",
+        app.message
+    );
+    app.tool_call(
+        "component.set_sourcing",
+        json!({"id": component, "manufacturer": "TestMfg", "mpn": "TEST-SOIC8"}),
+    );
+    app.refresh();
+    let sym = app
+        .project
+        .library
+        .symbols
+        .iter()
+        .find(|s| s.name == "U8")
+        .cloned()
+        .ok_or("the project library carries U8")?;
+    app.change_tab(Tab::Library);
+    let ctx = egui::Context::default();
+    settled(&ctx, &mut app);
+    app.library_open_part(&ctx, &library_dock::Card::Project(Box::new(sym)));
+    settled(&ctx, &mut app);
+    assert_eq!(
+        painted_count(&ctx, &mut app, "TestMfg"),
+        1,
+        "maker should paint once in the Library aside: {}",
+        app.message
+    );
+    assert_eq!(
+        painted_count(&ctx, &mut app, "TEST-SOIC8"),
+        1,
+        "part number should paint once in the Library aside: {}",
+        app.message
+    );
+    assert_eq!(
+        control_count(&ctx, &app, "textinput:Manufacturer"),
+        1,
+        "Sourcing should keep the maker field on a project library card"
+    );
+    assert_eq!(
+        control_count(&ctx, &app, "textinput:Manufacturer part number"),
+        1,
+        "Sourcing should keep the part number field on a project library card"
+    );
+    Ok(())
+}

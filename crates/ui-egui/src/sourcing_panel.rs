@@ -4,7 +4,7 @@
 //! - Edits go through `component.set_sourcing` or `component.set_supplier`.
 //! - A text box commits on Enter or when it loses focus.
 //! - Draft text lives in egui memory keyed by part and field. It resets when the document value changes.
-//! - When the component links to a project part record, maker and MPN stay in the part record aside only.
+//! - Callers pass whether maker and MPN already appear in the part record aside; only then are they omitted here.
 //!
 //! # Dependencies
 //! - crates/ui-egui/src/ui_kit/section.rs
@@ -104,14 +104,20 @@ impl App {
     /// - Each edit is one undo step through an engine command; a refused edit shows the
     ///   engine's message in the status line and leaves the document alone.
     /// - Clearing a text box clears the typed value; the free-form property stays.
-    /// - Linked parts skip maker and MPN rows; the part record aside already shows them.
+    /// - When `maker_mpn_in_record_aside` is true, maker and MPN rows are omitted here.
     ///
     /// # Dependencies
     /// - crates/ui-egui/src/properties.rs `part_properties` calls it.
+    /// - crates/ui-egui/src/library_workspace/mod.rs `library_properties` calls it.
     ///
     /// # Do not
     /// - Keep the edited values on `App`.
-    pub(crate) fn sourcing_section(&mut self, ui: &mut egui::Ui, c: &pcbcraft_doc::Component) {
+    pub(crate) fn sourcing_section(
+        &mut self,
+        ui: &mut egui::Ui,
+        c: &pcbcraft_doc::Component,
+        maker_mpn_in_record_aside: bool,
+    ) {
         let id = c.id;
         let s = &c.sourcing;
         section(
@@ -121,8 +127,7 @@ impl App {
             &t!("props.sourcing.tip"),
             |ui| {
                 let mut set: Vec<(&str, Value)> = vec![];
-                let linked = c.part.is_some();
-                if !linked {
+                if !maker_mpn_in_record_aside {
                     if let Some(v) = Self::sourcing_text(
                         ui,
                         "manufacturer",
