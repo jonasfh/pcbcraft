@@ -153,16 +153,39 @@ fn item_path(item: &str) -> String {
     token.split('#').next().unwrap_or("").to_string()
 }
 
-/// True when `token` names a file named in a dependency or implementations list.
+/// True when `ext` is a normal repo file suffix, not an engine command segment like `add`.
+fn repo_file_extension(ext: &str) -> bool {
+    matches!(
+        ext,
+        "rs" | "md" | "toml" | "json" | "yaml" | "yml" | "lock" | "svg" | "html"
+    )
+}
+
+/// True when `token` is an engine command id (`track.add`), not a repo path.
+fn command_name_token(token: &str) -> bool {
+    let t = token.trim().trim_matches('`');
+    if !t.contains('.') || t.contains('/') {
+        return false;
+    }
+    if let Some(ext) = Path::new(t).extension().and_then(|e| e.to_str())
+        && repo_file_extension(ext)
+    {
+        return false;
+    }
+    t.chars()
+        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '.')
+}
+
+/// True when `token` is a bare filename in a parenthetical list, not a command id.
 fn pathish_list_token(token: &str) -> bool {
     let t = token.trim();
-    !t.is_empty() && Path::new(t).extension().is_some()
+    !t.is_empty() && !command_name_token(t) && Path::new(t).extension().is_some()
 }
 
 /// True when `token` is a repo-root file or directory path on a dependency line.
 fn dependency_path_token(token: &str) -> bool {
     let t = token.trim();
-    if t.is_empty() {
+    if t.is_empty() || command_name_token(t) {
         return false;
     }
     if Path::new(t).extension().is_some() {
@@ -295,6 +318,9 @@ fn push_path_existence_error(
     path: &str,
     exists: &dyn Fn(&str) -> bool,
 ) {
+    if command_name_token(path) {
+        return;
+    }
     if !path.contains('/') && Path::new(path).extension().is_none() {
         errors.push(format!(
             "{file}:{line}: `{path}` is not a repo-root relative path"
@@ -1184,6 +1210,32 @@ mod tests {
         assert!(
             bad.iter()
                 .all(|m| m.contains("f.rs:3") && m.contains("one path per line"))
+        );
+    }
+
+    #[test]
+    fn command_names_in_a_parenthetical_are_not_reported_as_paths() {
+        let text = fx(
+            "|//!\n|//! # Dependencies\n|//! - crates/engine/src/lib.rs commands (`track.add`, `zone.place`, `graphic.add`)\n",
+        );
+        let bad = check_paths(
+            "f.rs",
+            &parse_blocks(&text),
+            &exists_in(&["crates/engine/src/lib.rs"]),
+        );
+        assert!(
+            bad.is_empty(),
+            "engine command ids in parentheses must not count as extra paths: {bad:?}"
+        );
+    }
+
+    #[test]
+    fn comma_separated_command_names_on_a_dependency_line_are_not_paths() {
+        let text = fx("|//!\n|//! # Dependencies\n|//! - `track.add`, `zone.place`\n");
+        let bad = check_paths("f.rs", &parse_blocks(&text), &exists_in(&[]));
+        assert!(
+            bad.is_empty(),
+            "command names must not be treated as file paths: {bad:?}"
         );
     }
 
