@@ -520,7 +520,8 @@ mod tests {
         body.lines()
             .filter_map(|line| {
                 let rest = line.strip_prefix("| {{ui:")?;
-                rest.strip_suffix("}} |").map(|key| key.trim().to_string())
+                let (key, _) = rest.split_once("}} |")?;
+                Some(key.trim().to_string())
             })
             .collect()
     }
