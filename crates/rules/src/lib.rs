@@ -7584,8 +7584,8 @@ mod tests {
 mod pour_tests {
     use super::*;
     use pcbcraft_doc::{
-        CopperZone, Cutout, DiffPair, Footprint, Id, Keepout, Label, LengthGroup, Net, NetClass,
-        Pad, RuleArea, RuleRegion, Track, Via, ZoneIslands, ZonePour, component_template,
+        CopperZone, Cutout, DiffPair, Footprint, Id, Keepout, Label, LayerRecord, LengthGroup, Net,
+        NetClass, Pad, RuleArea, RuleRegion, Track, Via, ZoneIslands, ZonePour, component_template,
     };
     use pcbcraft_library::{Drill, FootprintPad};
 
@@ -8175,6 +8175,20 @@ mod pour_tests {
             arc: None,
             preserved: Default::default(),
         });
+    }
+
+    fn four_layer_project() -> Project {
+        let mut p = Project::default();
+        for name in ["F.Cu", "In1.Cu", "In2.Cu", "B.Cu"] {
+            p.board.layer_records.push(LayerRecord {
+                name: name.into(),
+                kind: "copper".into(),
+                thickness: 0.035,
+                copper_role: None,
+                ..Default::default()
+            });
+        }
+        p
     }
 
     fn length_group(id: Id, name: &str, nets: Vec<Id>, tolerance: f64) -> LengthGroup {
