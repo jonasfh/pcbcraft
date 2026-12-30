@@ -35935,11 +35935,7 @@ mod tests {
                     .count()
             })
         }
-        s.execute(
-            "net.set_length",
-            json!({"id":sig,"max_length":12.0}),
-            None,
-        )?;
+        s.execute("net.set_length", json!({"id":sig,"max_length":12.0}), None)?;
         assert!(
             s.project
                 .nets
@@ -35947,7 +35943,11 @@ mod tests {
                 .any(|n| n.id == sig && n.max_length == Some(12.0)),
             "the ceiling is stored on the net"
         );
-        assert_eq!(too_long(&s, sig), 1, "15 mm routed length exceeds a 12 mm ceiling");
+        assert_eq!(
+            too_long(&s, sig),
+            1,
+            "15 mm routed length exceeds a 12 mm ceiling"
+        );
         s.execute("net.set_length", json!({"id":sig}), None)?;
         assert!(
             s.project
@@ -35957,17 +35957,9 @@ mod tests {
             "omitting max_length clears the ceiling"
         );
         assert_eq!(too_long(&s, sig), 0, "no ceiling means no too-long finding");
-        s.execute(
-            "net.set_length",
-            json!({"id":sig,"max_length":10.0}),
-            None,
-        )?;
+        s.execute("net.set_length", json!({"id":sig,"max_length":10.0}), None)?;
         assert_eq!(too_long(&s, sig), 1);
-        s.execute(
-            "net.set_length",
-            json!({"id":sig,"max_length":null}),
-            None,
-        )?;
+        s.execute("net.set_length", json!({"id":sig,"max_length":null}), None)?;
         assert!(
             s.project
                 .nets
