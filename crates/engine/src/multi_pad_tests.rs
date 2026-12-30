@@ -198,8 +198,10 @@ fn renumbering_and_removing_act_on_the_whole_pin() -> Result<(), Error> {
     // in place, so its pads can be renumbered.
     let (placed, _, _) = placed()?;
     let text = pcbcraft_io::kicad_board(&placed.project).map_err(Error::Invalid)?;
-    let mut s = Session::default();
-    s.project = pcbcraft_io::read_board_interchange(&text).map_err(Error::Invalid)?;
+    let mut s = Session {
+        project: pcbcraft_io::read_board_interchange(&text).map_err(Error::Invalid)?,
+        ..Session::default()
+    };
     let footprint = s.project.board.footprints.first().ok_or_else(gone)?.id;
     s.execute(
         "pad.edit",
