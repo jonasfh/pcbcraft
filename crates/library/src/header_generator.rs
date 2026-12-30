@@ -68,32 +68,25 @@ impl HeaderPinout {
         }
     }
 
-    /// Short label for the library form.
-    pub fn label(self) -> &'static str {
+    /// Catalog key for the short label in the library form.
+    pub fn label_key(self) -> &'static str {
         match self {
-            HeaderPinout::Linear => "Linear 1 to N",
-            HeaderPinout::LinearReverse => "Linear N to 1",
-            HeaderPinout::DualInterleaved => "Dual interleaved",
-            HeaderPinout::DualRowMajor => "Dual by row",
+            HeaderPinout::Linear => "library.dock.header.pinout.linear",
+            HeaderPinout::LinearReverse => "library.dock.header.pinout.linear_reverse",
+            HeaderPinout::DualInterleaved => "library.dock.header.pinout.dual_interleaved",
+            HeaderPinout::DualRowMajor => "library.dock.header.pinout.dual_row_major",
         }
     }
 
-    /// Plain sentence describing where pin 1 sits and how numbering runs.
-    pub fn numbering_sentence(self, rows: u32, positions: u32) -> String {
-        let n = positions * rows;
+    /// Catalog key for the sentence describing where pin 1 sits and how numbering runs.
+    pub fn numbering_key(self) -> &'static str {
         match self {
-            HeaderPinout::Linear => {
-                format!("Pin 1 is the left pad; pins count up to {n} along the row.")
-            }
-            HeaderPinout::LinearReverse => {
-                format!("Pin 1 is the right pad; pins count up to {n} toward the left.")
-            }
+            HeaderPinout::Linear => "library.dock.header.pinout.numbering.linear",
+            HeaderPinout::LinearReverse => "library.dock.header.pinout.numbering.linear_reverse",
             HeaderPinout::DualInterleaved => {
-                format!("Pin 1 is the first pad on the top row; pins zigzag by column up to {n}.")
+                "library.dock.header.pinout.numbering.dual_interleaved"
             }
-            HeaderPinout::DualRowMajor => format!(
-                "Pin 1 is the first pad on the top row; the top row is 1 to {positions}, then the bottom row."
-            ),
+            HeaderPinout::DualRowMajor => "library.dock.header.pinout.numbering.dual_row_major",
         }
     }
 }
@@ -432,8 +425,6 @@ fn pin1_silk_placement_ok(fp: &FootprintDefinition) -> bool {
 fn build_description(
     kind: HeaderConnectorKind,
     pinout: HeaderPinout,
-    rows: u32,
-    positions: u32,
     voltage: &Option<String>,
     current: &Option<String>,
 ) -> String {
@@ -442,9 +433,8 @@ fn build_description(
         HeaderConnectorKind::Socket => "Socket strip",
     };
     let mut out = format!(
-        "{kind_word}, generic generated part, no manufacturer part number. Pinout: {}. {}",
-        pinout.label(),
-        pinout.numbering_sentence(rows, positions)
+        "{kind_word}, generic generated part, no manufacturer part number. Pinout: {}.",
+        pinout.id()
     );
     if let Some(v) = voltage {
         out.push_str(" Voltage rating: ");
@@ -494,14 +484,8 @@ pub fn generate_header(input: &HeaderGeneratorInput) -> Result<GeneratedHeader, 
     };
     let mut footprint = generate_footprint(family, LandPatternDensity::Nominal, &params)?;
     apply_pinout_numbers(&mut footprint, input.pinout, input.positions_per_row);
-    footprint.description = build_description(
-        input.kind,
-        input.pinout,
-        input.rows,
-        input.positions_per_row,
-        &voltage_rating,
-        &current_rating,
-    );
+    footprint.description =
+        build_description(input.kind, input.pinout, &voltage_rating, &current_rating);
     footprint.validate().map_err(|e| e.to_string())?;
     let mut symbol = generic_symbol_for(&footprint).map_err(|e| e.to_string())?;
     let physical_labels =
@@ -952,6 +936,28 @@ mod tests {
                             "pin 1 silk at {pitch_mm} mm {rows}x{positions} {pinout:?}"
                         );
                     }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn form_pinout_catalog_keys_are_defined_in_english() -> Result<(), String> {
+        let english = include_str!("../../text/strings/en.json");
+        let doc: serde_json::Value = serde_json::from_str(english).map_err(|e| e.to_string())?;
+        let keys = doc
+            .as_object()
+            .ok_or_else(|| "en.json root must be an object".to_string())?;
+        for &rows in [1u32, 2] {
+            for &pinout in HeaderPinout::for_rows(rows) {
+                let label_key = pinout.label_key();
+                if !keys.contains_key(label_key) {
+                    return Err(format!("en.json is missing key {label_key}"));
+                }
+                let numbering_key = pinout.numbering_key();
+                if !keys.contains_key(numbering_key) {
+                    return Err(format!("en.json is missing key {numbering_key}"));
                 }
             }
         }

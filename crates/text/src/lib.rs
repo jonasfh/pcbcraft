@@ -2354,6 +2354,11 @@ fn inspector(ui: &mut egui::Ui) {
     }
 
     #[test]
+    fn every_key_used_by_library_header_generator_exists() -> Result<(), String> {
+        keys_exist(&[("library_dock_header.rs", "dock_header_panel")])
+    }
+
+    #[test]
     fn every_key_used_by_dialogs_exists() -> Result<(), String> {
         keys_exist(&[
             ("lib.rs", "start_home"),
