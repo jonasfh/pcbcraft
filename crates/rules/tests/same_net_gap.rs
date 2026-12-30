@@ -481,7 +481,9 @@ fn same_net_gap_skipped_when_track_fills_space_past_a_slotted_inner_barrel_end()
         pads: vec![Pad {
             number: "1".into(),
             offset: Point::default(),
-            diameter: 3.0,
+            // Land is 3 mm from geometry; a small contact disc keeps the run
+            // track off the inner layer until the vertical bridge ties the net.
+            diameter: 1.6,
             net: Some(1),
             castellated: None,
             geometry: Some(pad_geom),
