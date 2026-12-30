@@ -546,6 +546,18 @@ mod stencil_tests {
     /// The offset of a pad counts once and the part's rotation counts too:
     /// a 1.2 by 0.8 pad, 2 mm right of a part turned a quarter.
     #[test]
+    fn saved_stencil_settings_reject_removed_cut_file_name() -> Result<(), String> {
+        let settings = serde_json::json!({"cut_file_name": "x-{side}.svg"});
+        if stencil_options_from_settings(&settings).is_ok() {
+            return Err(
+                "legacy stencil cut_file_name settings must be refused after the field was removed"
+                    .into(),
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
     fn stencil_kerf_must_stay_between_zero_and_half_a_millimetre() -> Result<(), String> {
         const MSG: &str = "stencil kerf must be 0 to 0.5 mm";
         for bad in [-0.01, 0.51, f64::NAN, f64::INFINITY] {
