@@ -419,4 +419,44 @@ mod tests {
         assert!(mid_for_radius(a, b, 4.0, true).is_none());
         assert!(mid_for_radius(a, b, 10.0, true).is_some());
     }
+
+    /// Four corners with a short spike: doc removal is fine but the engine
+    /// refuses the flat triangle left behind.
+    #[test]
+    fn removing_a_corner_returns_false_when_the_commit_is_rejected() -> Result<(), String> {
+        let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+        let mut app = App::create(shared, Preferences::default(), None, None);
+        app.refresh();
+        app.run(
+            "board.set_outline",
+            json!({"points": [
+                {"x": 0.0, "y": 0.0},
+                {"x": 10.0, "y": 0.0},
+                {"x": 5.0, "y": 0.0},
+                {"x": 5.0, "y": 0.01}
+            ], "keep_position": true}),
+        );
+        let outline = app.project.board.outline.clone();
+        let revision = app.revision;
+        assert!(
+            pcbcraft_doc::remove_corner(
+                outline.as_ref().ok_or("outline")?,
+                &app.project.board.outline_arcs,
+                3,
+            )
+            .is_ok(),
+            "the doc layer accepts removing the spike"
+        );
+        assert!(
+            !app.shape_remove_corner(3),
+            "commit refusal returns false: {}",
+            app.message
+        );
+        assert_eq!(
+            app.project.board.outline, outline,
+            "the outline is unchanged"
+        );
+        assert_eq!(app.revision, revision, "the revision is unchanged");
+        Ok(())
+    }
 }
