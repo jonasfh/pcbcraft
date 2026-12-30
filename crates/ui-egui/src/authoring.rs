@@ -62,8 +62,20 @@ fn pin_style_tip(style: &str) -> String {
 /// A half-built symbol or footprint, kept until the editor writes it.
 #[derive(Clone)]
 pub(super) enum Draft {
-    Symbol(SymbolDefinition),
-    Footprint(FootprintDefinition),
+    Symbol(Box<SymbolDefinition>),
+    Footprint(Box<FootprintDefinition>),
+}
+
+impl Draft {
+    /// A symbol draft; both kinds are boxed so the draft stays small.
+    pub(super) fn symbol(def: SymbolDefinition) -> Self {
+        Self::Symbol(Box::new(def))
+    }
+
+    /// A footprint draft.
+    pub(super) fn footprint(def: FootprintDefinition) -> Self {
+        Self::Footprint(Box::new(def))
+    }
 }
 
 /// The tool active in the library editor.
@@ -197,7 +209,7 @@ impl Editor {
 pub(super) fn initial_editor(tab: Option<&str>, project: &Project) -> Editor {
     match tab {
         Some("symbol-editor") => Editor {
-            draft: Some(Draft::Symbol(
+            draft: Some(Draft::symbol(
                 project
                     .library
                     .symbols
@@ -209,7 +221,7 @@ pub(super) fn initial_editor(tab: Option<&str>, project: &Project) -> Editor {
             ..Default::default()
         },
         Some("footprint-editor") => Editor {
-            draft: Some(Draft::Footprint(
+            draft: Some(Draft::footprint(
                 project
                     .library
                     .footprints
@@ -1399,8 +1411,8 @@ impl App {
             && response.rect.height() > 40.0
         {
             let (symbol, footprint) = match &draft {
-                Draft::Symbol(s) => (Some(s), None),
-                Draft::Footprint(f) => (None, Some(f)),
+                Draft::Symbol(s) => (Some(&**s), None),
+                Draft::Footprint(f) => (None, Some(&**f)),
             };
             let paths = super::library::library_geometry_paths(
                 symbol,
@@ -1912,7 +1924,7 @@ impl App {
                 .on_hover_text(t!("library.library_workspaces.new_symbol.tip"))
                 .clicked()
             {
-                self.library.editor.draft = Some(Draft::Symbol(new_symbol()));
+                self.library.editor.draft = Some(Draft::symbol(new_symbol()));
                 self.library_show_editor();
             }
             if ui
@@ -1920,7 +1932,7 @@ impl App {
                 .on_hover_text(t!("library.library_workspaces.new_footprint.tip"))
                 .clicked()
             {
-                self.library.editor.draft = Some(Draft::Footprint(new_footprint()));
+                self.library.editor.draft = Some(Draft::footprint(new_footprint()));
                 self.library_show_editor();
             }
             if ui
@@ -2033,7 +2045,7 @@ impl App {
                     .on_hover_text(t!("library.project_library.edit.tip"))
                     .clicked()
                 {
-                    self.library.editor.draft = Some(Draft::Symbol(def.clone()));
+                    self.library.editor.draft = Some(Draft::symbol(def.clone()));
                     self.library_show_editor();
                 }
                 let supported = pcbcraft_doc::library_component(
@@ -2124,7 +2136,7 @@ impl App {
                     .on_hover_text(t!("library.project_library.edit.tip"))
                     .clicked()
                 {
-                    self.library.editor.draft = Some(Draft::Footprint(def.clone()));
+                    self.library.editor.draft = Some(Draft::footprint(def.clone()));
                     self.library_show_editor();
                 }
                 let selected = self.selected.and_then(|id| self.project.component(id));
@@ -2673,7 +2685,7 @@ pub(crate) mod tests {
         let mut definition = new_symbol();
         definition.raw_source = "(original unknown metadata)".into();
         definition.unsupported = vec!["unknown original expression".into()];
-        app.library.editor.draft = Some(Draft::Symbol(definition.clone()));
+        app.library.editor.draft = Some(Draft::symbol(definition.clone()));
         app.library.editor.notice = Some("Original source and data license retained".into());
         let ctx = egui::Context::default();
         let output = frame(&ctx, &mut app, vec![]);
@@ -2885,7 +2897,7 @@ pub(crate) mod tests {
             .draft
             .as_ref()
             .map(|draft| match draft {
-                Draft::Symbol(def) => Ok(def.clone()),
+                Draft::Symbol(def) => Ok((**def).clone()),
                 Draft::Footprint(_) => Err("the draft is a footprint".to_string()),
             })
             .unwrap_or_else(|| Err("there is no draft".to_string()))

@@ -364,7 +364,7 @@ impl App {
             });
         if use_it && let Ok(mut def) = built {
             def.source = self.library.editor.wizard.source.clone();
-            self.library.editor.draft = Some(super::authoring::Draft::Footprint(def));
+            self.library.editor.draft = Some(super::authoring::Draft::footprint(def));
             self.library.editor.notice = None;
             self.library.editor.wizard.open = false;
         }

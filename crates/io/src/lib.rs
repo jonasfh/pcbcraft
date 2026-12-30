@@ -20030,6 +20030,7 @@ mod tests {
                         keywords: String::new(),
                         pads: vec![oval_geometry()],
                         graphics: vec![],
+                        source: None,
                         raw_source: String::new(),
                         unsupported: vec![],
                         box_body: Default::default(),
