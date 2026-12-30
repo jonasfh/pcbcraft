@@ -95,6 +95,7 @@ a11y.library_source = Origen de biblioteca
 a11y.board_edge_corner_radius = Radio de esquina del borde
 a11y.path_to_copper_and_drill_files = Ruta a archivos de cobre y taladro
 a11y.part_unit = Unidad del componente
+a11y.plot_viewer_canvas = Lienzo de vista previa del plot
 a11y.png_file_path = Ruta del archivo PNG
 a11y.picture_opacity = Opacidad de la imagen
 a11y.picture_size = Tamaño de la imagen
