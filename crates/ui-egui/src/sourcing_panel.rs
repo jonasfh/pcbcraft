@@ -4,6 +4,7 @@
 //! - Edits go through `component.set_sourcing` or `component.set_supplier`.
 //! - A text box commits on Enter or when it loses focus.
 //! - Draft text lives in egui memory keyed by part and field. It resets when the document value changes.
+//! - When the component links to a project part record, maker and MPN stay in the part record aside only.
 //!
 //! # Dependencies
 //! - crates/ui-egui/src/ui_kit/section.rs
@@ -103,6 +104,7 @@ impl App {
     /// - Each edit is one undo step through an engine command; a refused edit shows the
     ///   engine's message in the status line and leaves the document alone.
     /// - Clearing a text box clears the typed value; the free-form property stays.
+    /// - Linked parts skip maker and MPN rows; the part record aside already shows them.
     ///
     /// # Dependencies
     /// - crates/ui-egui/src/properties.rs `part_properties` calls it.
@@ -119,25 +121,28 @@ impl App {
             &t!("props.sourcing.tip"),
             |ui| {
                 let mut set: Vec<(&str, Value)> = vec![];
-                if let Some(v) = Self::sourcing_text(
-                    ui,
-                    "manufacturer",
-                    &t!("props.sourcing.manufacturer"),
-                    &t!("props.sourcing.manufacturer"),
-                    &t!("props.sourcing.manufacturer.tip"),
-                    c.manufacturer(),
-                ) {
-                    set.push(("manufacturer", json!(v)));
-                }
-                if let Some(v) = Self::sourcing_text(
-                    ui,
-                    "mpn",
-                    &t!("props.sourcing.mpn"),
-                    &t!("props.sourcing.mpn.name"),
-                    &t!("props.sourcing.mpn.tip"),
-                    c.mpn(),
-                ) {
-                    set.push(("mpn", json!(v)));
+                let linked = c.part.is_some();
+                if !linked {
+                    if let Some(v) = Self::sourcing_text(
+                        ui,
+                        "manufacturer",
+                        &t!("props.sourcing.manufacturer"),
+                        &t!("props.sourcing.manufacturer"),
+                        &t!("props.sourcing.manufacturer.tip"),
+                        c.manufacturer(),
+                    ) {
+                        set.push(("manufacturer", json!(v)));
+                    }
+                    if let Some(v) = Self::sourcing_text(
+                        ui,
+                        "mpn",
+                        &t!("props.sourcing.mpn"),
+                        &t!("props.sourcing.mpn.name"),
+                        &t!("props.sourcing.mpn.tip"),
+                        c.mpn(),
+                    ) {
+                        set.push(("mpn", json!(v)));
+                    }
                 }
                 if let Some(v) = Self::sourcing_text(
                     ui,

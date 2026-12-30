@@ -154,3 +154,81 @@ fn a_newcomer_sees_why_a_part_is_not_verified() -> Result<(), String> {
     }
     Err("Verify now should name the pin missing its pad".into())
 }
+
+/// How many times `needle` is painted as one text shape this frame.
+fn painted_count(ctx: &egui::Context, app: &mut App, needle: &str) -> usize {
+    let output = frame(ctx, app, vec![], egui::Modifiers::NONE);
+    output
+        .shapes
+        .iter()
+        .filter(|s| matches!(&s.shape, egui::Shape::Text(t) if t.galley.text() == needle))
+        .count()
+}
+
+/// How many named controls match `id` this frame.
+fn control_count(ctx: &egui::Context, app: &App, id: &str) -> usize {
+    super::audit::controls(ctx, app)
+        .into_iter()
+        .filter(|c| c.id.as_deref() == Some(id))
+        .count()
+}
+
+#[test]
+fn a_newcomer_sees_maker_and_part_number_once_when_linked() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared.clone(), Preferences::default(), None, None);
+    app.refresh();
+    app.tool_call("sample_design", json!({}));
+    let part_id = seed_soic8_part_record(&shared, "TEST-SOIC8", false)?;
+    app.refresh();
+    let resistor = app
+        .project
+        .components
+        .iter()
+        .find(|c| c.reference.starts_with('R'))
+        .map(|c| c.id)
+        .ok_or("the practice design carries a resistor")?;
+    assert!(
+        app.tool_call(
+            "part.attach",
+            json!({"component": resistor, "part": part_id}),
+        ),
+        "linking should succeed: {}",
+        app.message
+    );
+    app.change_tab(Tab::Pcb);
+    app.select(Some(
+        app.project
+            .board
+            .footprints
+            .iter()
+            .find(|f| f.component == resistor)
+            .ok_or("the resistor has a footprint")?
+            .id,
+    ));
+    let ctx = egui::Context::default();
+    settled(&ctx, &mut app);
+    assert_eq!(
+        painted_count(&ctx, &mut app, "TestMfg"),
+        1,
+        "manufacturer from the record should paint once: {}",
+        app.message
+    );
+    assert_eq!(
+        painted_count(&ctx, &mut app, "TEST-SOIC8"),
+        1,
+        "part number from the record should paint once: {}",
+        app.message
+    );
+    assert_eq!(
+        control_count(&ctx, &app, "textinput:Manufacturer"),
+        0,
+        "Sourcing should not repeat the maker field when linked"
+    );
+    assert_eq!(
+        control_count(&ctx, &app, "textinput:Manufacturer part number"),
+        0,
+        "Sourcing should not repeat the part number field when linked"
+    );
+    Ok(())
+}
