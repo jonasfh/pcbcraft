@@ -61,6 +61,30 @@ fn csv_roundtrip_1000_rows() -> Result<(), String> {
 }
 
 #[test]
+fn csv_roundtrip_name_with_line_break() -> Result<(), String> {
+    let mut waves = WaveSet::default();
+    waves.push(Waveform::listed(
+        "probe\nline",
+        "V",
+        vec![0.0, 1e-3],
+        vec![0.0, 1.0],
+    )?)?;
+    let text = write_wave_csv(&waves)?;
+    let read = read_wave_csv(&text)?;
+    let got = read.waves().first().ok_or("one waveform was written")?;
+    if got.name() != "probe\nline" || got.unit() != "V" {
+        return Err(format!(
+            "name {} ({}) came back as {} ({})",
+            "probe\\nline",
+            "V",
+            got.name(),
+            got.unit()
+        ));
+    }
+    Ok(())
+}
+
+#[test]
 fn csv_refuses_ragged_row() -> Result<(), String> {
     let why = read_wave_csv("time (s),a (V)\n0,1\n1\n")
         .err()
