@@ -154,7 +154,9 @@ fn a_written_single_pulse_matches_the_builtin_wave() -> Result<(), String> {
         ("period", args[6]),
     ] {
         if value <= 0.0 {
-            return Err(format!("written {label} is {value}, expected a positive time"));
+            return Err(format!(
+                "written {label} is {value}, expected a positive time"
+            ));
         }
     }
     let written = SourceWave::Pulse(Pulse {
