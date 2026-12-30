@@ -162,11 +162,13 @@ impl App {
                 if self.assistant.dialog.is_some() {
                     ui.add_space(theme::SPACE[3]);
                 }
+                if !self.browser {
+                    self.agent_access_card(ui);
+                    ui.add_space(theme::SPACE[3]);
+                }
                 assistant::settings::knowledge_card(self, ui);
                 ui.add_space(theme::SPACE[3]);
                 assistant::settings::behaviour_card(self, ui);
-                ui.add_space(theme::SPACE[3]);
-                self.agent_access_card(ui);
             }
             _ => {}
         }
