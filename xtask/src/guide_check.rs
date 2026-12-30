@@ -304,8 +304,7 @@ fn strip_list_marker(text: &str) -> &str {
         .unwrap_or(t.len());
     if digit_end > 0 {
         let rest = &t[digit_end..];
-        if rest.starts_with('.') {
-            let after_dot = &rest[1..];
+        if let Some(after_dot) = rest.strip_prefix('.') {
             if after_dot.is_empty() {
                 return "";
             }
