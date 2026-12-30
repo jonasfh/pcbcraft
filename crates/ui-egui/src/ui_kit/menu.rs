@@ -351,7 +351,7 @@ pub fn request_capture(ctx: &Context, tag: Option<&str>) {
 /// - Returns the picked value once, on the frame it is picked.
 ///
 /// # Dependencies
-/// - crates/ui-egui/src/ui_kit/menu.rs#show .
+/// - crates/ui-egui/src/ui_kit/menu.rs `show`.
 ///
 /// # Do not
 /// - Mutate app state inside `entries`; act on the returned value.

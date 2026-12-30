@@ -362,7 +362,7 @@ fn is_zero(v: &f64) -> bool {
 /// - A bound of 0 means no bound. A height bound only applies when the part states its height.
 ///
 /// # Dependencies
-/// - crates/doc/src/placement_machine.rs applies the rows
+/// - crates/doc/src/placement_machine.rs applies the rows.
 ///
 /// # Do not
 /// - Name a nozzle that the profile's nozzle list does not hold; validation refuses it.

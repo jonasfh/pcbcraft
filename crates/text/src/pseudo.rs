@@ -33,7 +33,7 @@ fn accent(c: char) -> char {
 /// - Padding is words of `~~` so the line can still wrap; an empty value stays empty.
 ///
 /// # Dependencies
-/// - crates/text/strings/en.json supplies the values
+/// - `crates/text/strings/en.json` supplies the values.
 ///
 /// # Do not
 /// - Ship the result as a language; it exists for tests.

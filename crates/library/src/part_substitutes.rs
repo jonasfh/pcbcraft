@@ -9,7 +9,7 @@
 //! is another project-library symbol name, optionally with a footprint name.
 //!
 //! # Dependencies
-//! - crates/doc/src/lib.rs
+//! - `crates/doc/src/lib.rs` stores [`PartSubstitutes`] on [`ProjectLibrary`].
 //!
 //! # Do not
 //! - Resolve or fetch parts here; callers validate names against the library.

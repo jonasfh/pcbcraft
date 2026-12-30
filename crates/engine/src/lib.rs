@@ -11888,7 +11888,7 @@ fn label_style(kind: &str, style: Option<&str>) -> Result<String, Error> {
 /// - The name is 1 to 128 bytes after trimming and holds no control characters.
 ///
 /// # Dependencies
-/// - crates/engine/src/lib.rs#net.rename
+/// - crates/engine/src/lib.rs for `net.rename` applies the same length bound
 ///
 /// # Do not
 /// - Store the untrimmed text: a stray space would make two labels of one

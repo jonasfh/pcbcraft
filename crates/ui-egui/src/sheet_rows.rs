@@ -6,8 +6,8 @@
 //! - Visibility and locks are view state in `Preferences::hidden_layers` and `TreeView::locked`, named by `layers_tree::page_row_name`.
 //!
 //! # Dependencies
-//! - crates/engine/src/lib.rs#schematic.set_page_setting
-//! - crates/engine/src/lib.rs#label.place
+//! - crates/engine/src/lib.rs for `schematic.set_page_setting`
+//! - crates/engine/src/lib.rs for `label.place`
 //! - crates/ui-egui/src/layers_tree.rs (`sheet_row_of`, `page_row_name`)
 //! - crates/ui-egui/src/ui_kit/form_row.rs
 //! - crates/ui-egui/src/ui_kit/section.rs
@@ -199,7 +199,7 @@ impl App {
     /// - Text fields commit when they lose focus; Escape cancels.
     ///
     /// # Dependencies
-    /// - crates/ui-egui/src/layers_tree.rs
+    /// - `crates/ui-egui/src/layers_tree.rs` `tree_row_properties` routes here from the row's key.
     pub(crate) fn sheet_row_properties(&mut self, ui: &mut egui::Ui, page: Id, row: &str) {
         if matches!(row, "power" | "labels" | "buses") {
             // These groups list their items in the tree; selecting one shows the page.

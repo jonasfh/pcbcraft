@@ -146,7 +146,7 @@ impl App {
     /// - Side flips the footprint; Lock position toggles `footprint.set_locked`.
     ///
     /// # Dependencies
-    /// - crates/engine/src/lib.rs
+    /// - crates/engine/src/lib.rs for the commands named above.
     ///
     /// # Do not
     /// - Offer a parts-list or placement toggle: the document has no per-part flag for them.
@@ -765,9 +765,9 @@ impl App {
     /// - Refusals from the engine are shown in the status line and change nothing.
     ///
     /// # Dependencies
-    /// - crates/engine/src/layout.rs#layout.rules_for
-    /// - crates/engine/src/layout.rs#layout.place_suggest
-    /// - crates/engine/src/layout.rs#layout.place_apply
+    /// - crates/engine/src/layout.rs for `layout.rules_for`
+    /// - crates/engine/src/layout.rs for `layout.place_suggest`
+    /// - crates/engine/src/layout.rs for `layout.place_apply`
     fn place_satellite_by_rule(&mut self, component: u64) {
         let revision = self.revision;
         let (rule, reference, position) = {

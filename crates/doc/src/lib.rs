@@ -2816,7 +2816,7 @@ pub struct Artifact {
 /// - Exact lowercase strings; saved files depend on them.
 ///
 /// # Dependencies
-/// - crates/io/src/generate.rs dispatches on these
+/// - `crates/io/src/generate.rs` dispatches on these.
 ///
 /// # Do not
 /// - Rename or remove a kind that saved projects may hold.
@@ -2959,7 +2959,7 @@ impl Artifact {
 /// - Paths match the table in issue #387 so migrated jobs write familiar files.
 ///
 /// # Dependencies
-/// - crates/doc/src/lib.rs#Project::migrate_output_jobs_to_artifacts
+/// - `crates/doc/src/lib.rs` for `Project::migrate_output_jobs_to_artifacts` below.
 ///
 /// # Do not
 /// - Use it for new outputs; add an artifact kind instead.
@@ -3005,7 +3005,7 @@ impl Project {
     /// - A no-op once any artifact exists; ids are taken from `next_id`.
     ///
     /// # Dependencies
-    /// - crates/io/src/generate.rs#migrate_loaded_project
+    /// - `crates/io/src/generate.rs` `migrate_loaded_project` calls it on load.
     ///
     /// # Do not
     /// - Remove the legacy `output_jobs`; they stay until retired.
@@ -3061,7 +3061,7 @@ impl Project {
     ///   and does not stand in for `pdf`.
     ///
     /// # Dependencies
-    /// - crates/io/src/generate.rs#migrate_loaded_project
+    /// - `crates/io/src/generate.rs` `migrate_loaded_project` calls this on load.
     ///
     /// # Do not
     /// - Rewrite records the user attached to a `fab_drawing` job kind alone.
@@ -4672,7 +4672,7 @@ pub fn valid_parameter_value(value: f64) -> bool {
 ///
 /// # Dependencies
 /// - crates/rules/src/decoupling.rs (reads the rule)
-/// - crates/engine/src/lib.rs#rules.decoupling_set
+/// - crates/engine/src/lib.rs for writes the rule via `rules.decoupling_set`
 ///
 /// # Do not
 /// - Store per-part overrides here; part rules belong on the component rule record.

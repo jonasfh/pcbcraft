@@ -5,8 +5,8 @@
 //! - The table is read only; it changes when the design does.
 //!
 //! # Dependencies
-//! - crates/io/src/drill_table.rs
-//! - crates/text/strings/en.json
+//! - `crates/io/src/drill_table.rs` (`drill_table`, `DrillRow`).
+//! - `crates/text/strings/en.json` keys under `drill_table.`.
 //!
 //! # Do not
 //! - Compute counts here; ask the io crate.
@@ -20,7 +20,7 @@ impl App {
     /// - Open by default; says so in words when the design has no holes.
     ///
     /// # Dependencies
-    /// - crates/io/src/drill_table.rs#drill_table
+    /// - crates/io/src/drill_table.rs `drill_table`.
     ///
     /// # Do not
     /// - Draw anything when the project is invalid; show the reason instead.

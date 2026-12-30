@@ -58,7 +58,7 @@ impl App {
     /// - Returns nothing; the menu stays in `canvas_menu` until it closes or a row is picked.
     ///
     /// # Dependencies
-    /// - crates/ui-egui/src/ui_kit/menu.rs#show
+    /// - crates/ui-egui/src/ui_kit/menu.rs `show`.
     ///
     /// # Do not
     /// - Call when `canvas_menu` is empty.

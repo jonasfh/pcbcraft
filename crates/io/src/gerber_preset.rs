@@ -721,7 +721,7 @@ pub struct DrillHole {
 /// - Bounded: at most 50 000 holes.
 ///
 /// # Dependencies
-/// - crates/io/src/drill_table.rs for the header lines the drill file writes
+/// - crates/io/src/drill_table.rs for the header lines the drill file writes.
 ///
 /// # Do not
 /// - Use it for files from other sources without checking the digit counts.

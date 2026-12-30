@@ -7,8 +7,8 @@
 //! after them.
 //!
 //! # Dependencies
-//! - crates/doc/src/compliance.rs for the data the rules read
-//! - crates/engine/src/lib.rs
+//! - `crates/doc/src/compliance.rs` for the data the rules read.
+//! - `crates/engine/src/lib.rs` calls [`compliance_check`].
 mod blue_uas;
 mod eccn;
 mod entity_match;

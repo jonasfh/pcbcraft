@@ -1089,7 +1089,7 @@ impl App {
     ///
     /// # Dependencies
     /// - crates/engine/src/net_names.rs (`NetMerge` is the shape of each entry)
-    /// - crates/text/strings/en.json#schematic.merge.notice
+    /// - crates/text/strings/en.json for `schematic.merge.notice`
     ///
     /// # Do not
     /// - Merge anything here: the engine already did, as one undo step.

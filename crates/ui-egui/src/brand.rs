@@ -34,7 +34,7 @@ const ICON_512: &[u8] = include_bytes!(
 /// - Returns one of 16, 32, 128 or 512.
 ///
 /// # Dependencies
-/// - assets/brand/generated/linux/hicolor holds the PNGs
+/// - `assets/brand/generated/linux/hicolor` holds the PNGs.
 ///
 /// # Do not
 /// - Scale a larger icon down when a smaller embedded one is close enough.
@@ -72,7 +72,7 @@ fn decode(bytes: &[u8]) -> Option<image::RgbaImage> {
 /// - The result is a 256 by 256 RGBA image.
 ///
 /// # Dependencies
-/// - apps/pcbcraft/src/main.rs#egui_viewport is the caller
+/// - `apps/pcbcraft/src/main.rs` `egui_viewport` is the caller.
 ///
 /// # Do not
 /// - Fall back to a blank icon with a panic; callers keep the default icon on `None`.
@@ -92,8 +92,8 @@ pub fn window_icon() -> Option<egui::IconData> {
 /// - The alt text is the catalog name `brand.mark`.
 ///
 /// # Dependencies
-/// - crates/text/strings/en.json#brand.mark
-/// - crates/text/strings/en.json#brand.mark.tip
+/// - crates/text/strings/en.json for `brand.mark`
+/// - crates/text/strings/en.json for `brand.mark.tip`
 ///
 /// # Do not
 /// - Make the image clickable here; the app bar wraps it in its own button.

@@ -355,7 +355,7 @@ impl App {
     /// - `values` of `None` starts from the format's defaults.
     ///
     /// # Dependencies
-    /// - crates/io/src/formats.rs#FORMATS
+    /// - crates/io/src/formats.rs `FORMATS`.
     ///
     /// # Do not
     /// - Run anything; the dialog's button does.
@@ -1442,7 +1442,7 @@ fn format_list(ui: &mut egui::Ui, d: &mut DialogState, project: &Project, muted:
 ///
 /// # Dependencies
 /// - crates/ui-egui/src/path_chooser.rs (`Purpose::PreviousPackage`)
-/// - crates/text/strings/en.json#export.package.previous*
+/// - crates/text/strings/en.json for `export.package.previous*`
 ///
 /// # Do not
 /// - Read or list files here; the engine reads the package when it exports.
@@ -2005,7 +2005,7 @@ impl App {
 ///   touched sends its default.
 ///
 /// # Dependencies
-/// - crates/io/src/formats.rs#OptionSpec .
+/// - crates/io/src/formats.rs `OptionSpec`.
 ///
 /// # Do not
 /// - Add a directory here; the caller owns where files go.

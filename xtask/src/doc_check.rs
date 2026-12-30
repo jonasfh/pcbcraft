@@ -138,16 +138,51 @@ fn item_path(item: &str) -> String {
     token.split('#').next().unwrap_or("").to_string()
 }
 
-/// True when `token` is a repo-root file or directory path on a dependency line.
-fn dependency_path_token(token: &str) -> bool {
-    let t = token.trim();
+const REPO_PATH_PREFIXES: &[&str] = &["crates/", "apps/", "xtask/", "docs/"];
+
+/// Trailing punctuation stripped before classifying a dependency token.
+fn normalized_path_token(token: &str) -> String {
+    token
+        .trim()
+        .trim_matches('`')
+        .trim_end_matches(|c: char| matches!(c, '.' | ',' | ';' | ':'))
+        .split('#')
+        .next()
+        .unwrap_or("")
+        .to_string()
+}
+
+/// True when `token` names a bare filename in a list, for example `authoring.rs` after `and`.
+fn pathish_list_token(token: &str) -> bool {
+    let t = normalized_path_token(token);
+    !t.is_empty()
+        && !t.contains('/')
+        && Path::new(&t).extension().is_some_and(|ext| !ext.is_empty())
+}
+
+/// True when `token` is a repo-root relative file or directory path.
+fn repo_relative_path_token(token: &str) -> bool {
+    let t = normalized_path_token(token);
     if t.is_empty() {
         return false;
     }
-    if Path::new(t).extension().is_some() {
+    if REPO_PATH_PREFIXES
+        .iter()
+        .any(|prefix| t.starts_with(prefix))
+    {
         return true;
     }
-    t.contains('/')
+    !t.contains('/')
+        && Path::new(&t).extension().is_some_and(|ext| !ext.is_empty())
+        && matches!(
+            t.as_str(),
+            "Cargo.toml" | "README.md" | "AGENTS.md" | "CONTRIBUTING.md"
+        )
+}
+
+/// True when `token` counts as a path on a dependency or implementations line.
+fn dependency_path_token(token: &str) -> bool {
+    repo_relative_path_token(token) || pathish_list_token(token)
 }
 
 /// Splits a list item on commas and ` and ` not inside parentheses.
@@ -212,9 +247,14 @@ fn parenthetical_path_tokens(item: &str) -> Vec<String> {
                 if depth == 0 {
                     for fragment in inner.split(',') {
                         for word in fragment.split_whitespace() {
+                            let word = word.trim_end_matches(',');
                             let token = list_item_word_token(word);
-                            if dependency_path_token(&token) {
+                            if repo_relative_path_token(&token) {
                                 out.push(token);
+                                break;
+                            }
+                            if pathish_list_token(word) {
+                                out.push(normalized_path_token(word));
                                 break;
                             }
                         }
@@ -241,24 +281,12 @@ fn list_item_word_token(word: &str) -> String {
         .to_string()
 }
 
-/// File paths in `item` that contain `/` and a file extension, anywhere in the line.
+/// Repo-root paths introduced after the line-leading path, anywhere in the item text.
 fn slash_file_path_tokens(item: &str) -> Vec<String> {
     let mut out = Vec::new();
     for word in item.split_whitespace() {
         let token = list_item_word_token(word);
-        if token.contains('/') && Path::new(&token).extension().is_some() {
-            out.push(token);
-        }
-    }
-    out
-}
-
-/// Repo-root file or directory paths as whitespace tokens anywhere in the item.
-fn dependency_path_word_tokens(item: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    for word in item.split_whitespace() {
-        let token = list_item_word_token(word);
-        if dependency_path_token(&token) {
+        if token.contains('/') && repo_relative_path_token(&token) {
             out.push(token);
         }
     }
@@ -275,9 +303,7 @@ fn item_lists_multiple_paths(item: &str) -> bool {
         }
     }
     path_count += parenthetical_path_tokens(item).len();
-    path_count = path_count
-        .max(slash_file_path_tokens(item).len())
-        .max(dependency_path_word_tokens(item).len());
+    path_count = path_count.max(slash_file_path_tokens(item).len());
     path_count > 1
 }
 
@@ -1219,6 +1245,44 @@ mod tests {
             bad.iter()
                 .all(|m| m.contains("f.rs:2") && m.contains("one path per line"))
         );
+    }
+
+    #[test]
+    fn prose_after_one_path_with_a_sentence_period_is_accepted() {
+        let text = fx(
+            "|//! # Dependencies\n|//! - crates/geom/src/lib.rs Point type for all position calculations.\n",
+        );
+        let bad = check_paths(
+            "f.rs",
+            &parse_blocks(&text),
+            &exists_in(&["crates/geom/src/lib.rs"]),
+        );
+        assert!(bad.is_empty());
+    }
+
+    #[test]
+    fn a_command_name_in_prose_after_one_path_is_accepted() {
+        let text = fx(
+            "|//! # Dependencies\n|//! - crates/ui-egui/src/layers_tree.rs uses net.rename in the panel.\n",
+        );
+        let bad = check_paths(
+            "f.rs",
+            &parse_blocks(&text),
+            &exists_in(&["crates/ui-egui/src/layers_tree.rs"]),
+        );
+        assert!(bad.is_empty());
+    }
+
+    #[test]
+    fn slashed_prose_such_as_i_o_after_one_path_is_accepted() {
+        let text =
+            fx("|//! # Dependencies\n|//! - crates/io/src/lib.rs buffers for I/O and streaming.\n");
+        let bad = check_paths(
+            "f.rs",
+            &parse_blocks(&text),
+            &exists_in(&["crates/io/src/lib.rs"]),
+        );
+        assert!(bad.is_empty());
     }
 
     #[test]

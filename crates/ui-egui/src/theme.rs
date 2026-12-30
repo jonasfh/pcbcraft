@@ -8,8 +8,8 @@
 //! sets never mix. No egui context or app state is stored here.
 //!
 //! # Dependencies
-//! - crates/ui-egui/src/contrast.rs checks the role pairs below
-//! - crates/ui-egui/src/fonts.rs sets the text styles `apply` installs
+//! - crates/ui-egui/src/contrast.rs checks the role pairs below.
+//! - crates/ui-egui/src/fonts.rs sets the text styles `apply` installs.
 //!
 //! # Do not
 //! - Add a literal colour, size or radius to a widget; add a field or constant here.
@@ -84,7 +84,7 @@ pub enum Theme {
 /// - Tint fields are translucent; composite them over `panel` before measuring contrast.
 ///
 /// # Dependencies
-/// - crates/ui-egui/src/contrast.rs measures the pairs
+/// - crates/ui-egui/src/contrast.rs measures the pairs.
 ///
 /// # Do not
 /// - Use for canvas drawing; use `CanvasColors`.
@@ -375,7 +375,7 @@ pub fn composite(src: Color32, bg: Color32) -> Color32 {
 /// - No shadows, no striping; borders are 1 px.
 ///
 /// # Dependencies
-/// - crates/ui-egui/src/theme.rs#Tokens
+/// - crates/ui-egui/src/theme.rs (`Tokens`).
 ///
 /// # Do not
 /// - Read app state; keep this pure so tests can build it.

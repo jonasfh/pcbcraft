@@ -60,7 +60,7 @@ pub struct GcodeStats {
 /// - `tool` is the tool number active during the segment (0 if none selected).
 ///
 /// # Dependencies
-/// - crates/io/src/gcode_stats.rs#gcode_toolpath produces these
+/// - `crates/io/src/gcode_stats.rs` `gcode_toolpath` produces these.
 ///
 /// # Do not
 /// - Use this for time estimates; use `GcodeStats` for that.
@@ -313,7 +313,7 @@ pub fn gcode_stats(text: &str) -> Result<GcodeStats, String> {
 /// - Arcs are split into chords of at most 5 degrees.
 ///
 /// # Dependencies
-/// - crates/io/src/gcode_stats.rs#GcodeParser
+/// - `crates/io/src/gcode_stats.rs` `GcodeParser` (shared line parser).
 ///
 /// # Do not
 /// - Use this for time estimates; use `gcode_stats` for that.

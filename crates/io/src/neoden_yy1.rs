@@ -71,7 +71,7 @@ pub struct NeodenYy1Options {
 /// - Matches `Artifact::placement_yy1_settings_valid`; defaults match the export command.
 ///
 /// # Dependencies
-/// - crates/doc/src/lib.rs#Artifact::placement_yy1_settings_valid .
+/// - `crates/doc/src/lib.rs` `Artifact::placement_yy1_settings_valid`.
 pub fn neoden_yy1_from_artifact_settings(
     settings: &serde_json::Value,
 ) -> Result<(YySide, NeodenYy1Options), String> {

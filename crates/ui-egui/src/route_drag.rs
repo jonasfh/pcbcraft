@@ -113,7 +113,7 @@ impl State {
 /// - Chamfer off means right angles, whatever the shove preference says.
 ///
 /// # Dependencies
-/// - crates/ui-egui/src/lib.rs#Preferences
+/// - `crates/ui-egui/src/lib.rs` for `Preferences`.
 ///
 /// # Do not
 /// - Read the preferences anywhere else to pick a mode.
@@ -189,7 +189,7 @@ impl App {
     /// - Two point-form ends carry the net with them, since neither names one.
     ///
     /// # Dependencies
-    /// - crates/ui-egui/src/canvas.rs
+    /// - `crates/ui-egui/src/canvas.rs` `pair_mates`; engine commands `track.route`,
     ///   `track.route_pair` in `crates/engine/src/lib.rs`.
     ///
     /// # Do not

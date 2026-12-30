@@ -449,7 +449,7 @@ pub fn plural_category(tag: &str, count: u64) -> Category {
 /// `.one` or `.other` in the test.
 ///
 /// # Dependencies
-/// - crates/text/strings/en.json supplies the one and other plural suffix keys
+/// - `crates/text/strings/en.json` supplies the one and other plural suffix keys.
 pub fn plural_format(catalog: &Catalog, base: &str, count: u64, args: &[(&str, &str)]) -> String {
     let suffix = plural_category(catalog.number_tag(), count).suffix();
     let key = format!("{base}.{suffix}");
@@ -1136,6 +1136,56 @@ mod tests {
                 "de.txt keeps the placeholders of {key}"
             );
         }
+    }
+
+    #[test]
+    fn decoupling_limit_strings_use_native_accents_in_de_es_and_fr() {
+        let german = Catalog::english().with_language("de", GERMAN_DE);
+        let tip_de = german.get("rules.fab.decoupling_limit.tip");
+        assert!(
+            tip_de.contains("Längster"),
+            "de.txt decoupling_limit.tip should use an umlaut: {tip_de}"
+        );
+        assert!(
+            !tip_de.contains("Laengster"),
+            "de.txt decoupling_limit.tip should not spell Laengster: {tip_de}"
+        );
+
+        let spanish = Catalog::english().with_language("es", SPANISH_ES);
+        assert_eq!(
+            spanish.get("rules.fab.decoupling_limit"),
+            "Límite de distancia de desacople"
+        );
+        let tip_es = spanish.get("rules.fab.decoupling_limit.tip");
+        assert!(
+            tip_es.contains("más largo") && tip_es.contains("alimentación"),
+            "es.txt decoupling_limit.tip should use accents: {tip_es}"
+        );
+        let clear_tip_es = spanish.get("rules.fab.decoupling_limit.clear.tip");
+        assert!(
+            clear_tip_es.contains("límite"),
+            "es.txt decoupling_limit.clear.tip should use an accent: {clear_tip_es}"
+        );
+
+        let french = Catalog::english().with_language("fr", FRENCH_FR);
+        assert_eq!(
+            french.get("rules.fab.decoupling_limit"),
+            "Limite de distance de découplage"
+        );
+        let tip_fr = french.get("rules.fab.decoupling_limit.tip");
+        assert!(
+            tip_fr.contains("intégré"),
+            "fr.txt decoupling_limit.tip should use an accent: {tip_fr}"
+        );
+        assert_eq!(
+            french.get("rules.fab.decoupling_limit.clear"),
+            "Valeur par défaut"
+        );
+        let clear_tip_fr = french.get("rules.fab.decoupling_limit.clear.tip");
+        assert!(
+            clear_tip_fr.contains("découplage"),
+            "fr.txt decoupling_limit.clear.tip should use an accent: {clear_tip_fr}"
+        );
     }
 
     #[test]

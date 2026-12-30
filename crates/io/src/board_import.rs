@@ -77,7 +77,7 @@ pub struct ImportReport {
 /// - Same behaviour as [`read_board_interchange_report`], report dropped.
 ///
 /// # Dependencies
-/// - crates/io/src/board_import.rs#read_board_interchange_report .
+/// - `crates/io/src/board_import.rs` `read_board_interchange_report`.
 pub fn read_board_interchange(text: &str) -> Result<Project, String> {
     read_board_interchange_report(text).map(|(project, _)| project)
 }
@@ -89,7 +89,7 @@ pub fn read_board_interchange(text: &str) -> Result<Project, String> {
 /// - The returned project passed `Project::validate`.
 ///
 /// # Dependencies
-/// - crates/library/src/sexpr.rs
+/// - `crates/library/src/sexpr.rs` parser limits (4 million nodes here).
 ///
 /// # Do not
 /// - Add a panic path; use a notice for anything unexpected.
@@ -106,7 +106,7 @@ pub fn read_board_interchange_report(text: &str) -> Result<(Project, ImportRepor
 ///   a notice; it never fails the import.
 ///
 /// # Dependencies
-/// - crates/engine/src/lib.rs passes the sibling project file of the board
+/// - `crates/engine/src/lib.rs` passes the sibling project file of the board.
 pub fn read_board_interchange_with_rules(
     text: &str,
     project_file: Option<&str>,

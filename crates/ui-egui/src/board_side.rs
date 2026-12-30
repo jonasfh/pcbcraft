@@ -23,7 +23,7 @@ pub(crate) const VIEW_FROM_BELOW: &str = "view.from_below";
 /// - Takes an empty object; `App::run` flips the preference.
 ///
 /// # Dependencies
-/// - crates/ui-egui/src/lib.rs#App::run intercepts the id; the console list chains this entry
+/// - `crates/ui-egui/src/lib.rs` `App::run` intercepts the id; the console list chains this entry.
 ///
 /// # Do not
 /// - Send this id to `Session::execute`; the engine does not know it.
@@ -169,8 +169,8 @@ impl App {
     /// - A pinned layer view moves with the target.
     ///
     /// # Dependencies
-    /// - crates/ui-egui/src/draw_target.rs#App::set_target
-    /// - crates/ui-egui/src/workspace.rs#RegionLayout::bottom_side
+    /// - `crates/ui-egui/src/draw_target.rs` `App::set_target`.
+    /// - `crates/ui-egui/src/workspace.rs` `RegionLayout::bottom_side`.
     /// # Do not
     /// - Touch the document; the side of a view is a display preference.
     pub(crate) fn set_view_side(&mut self, below: bool) {

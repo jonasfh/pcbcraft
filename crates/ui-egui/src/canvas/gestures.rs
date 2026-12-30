@@ -267,7 +267,7 @@ impl App {
     /// - Reach is in screen points, so it feels the same at every zoom.
     ///
     /// # Dependencies
-    /// - crates/ui-egui/src/canvas.rs
+    /// - `crates/ui-egui/src/canvas.rs` pickers.
     pub(crate) fn hit_at(&self, pos: Point, zoom: f32) -> Hit {
         let near = |d: f64, px: f64| d * zoom as f64 <= px;
         if self.tab == Tab::Schematic {

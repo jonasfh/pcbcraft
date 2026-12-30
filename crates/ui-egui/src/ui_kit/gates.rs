@@ -236,8 +236,8 @@ mod tests {
     /// - A plain name passes; a revision counter and a snake_case id do not.
     ///
     /// # Dependencies
-    /// - crates/ui-egui/src/ui_kit/button.rs
-    /// - crates/ui-egui/src/a11y.rs
+    /// - crates/ui-egui/src/ui_kit/button.rs draws the button under test.
+    /// - crates/ui-egui/src/a11y.rs reports the names it exposes.
     ///
     /// # Do not
     /// - Compare rendered text against the catalog here; the catalog gate does that.

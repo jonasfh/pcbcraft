@@ -507,8 +507,8 @@ pub fn artwork(g: &mut Gen) -> Res<()> {
 /// - Uses the same test the design check uses, so the check stays quiet.
 ///
 /// # Dependencies
-/// - crates/rules/src/lib.rs#via_in_pad_message .
-/// - crates/engine/src/via_protection.rs#via.set_covering .
+/// - crates/rules/src/lib.rs `via_in_pad_message`.
+/// - crates/engine/src/via_protection.rs `via.set_covering`.
 ///
 /// # Do not
 /// - Move a via; only its protection changes.

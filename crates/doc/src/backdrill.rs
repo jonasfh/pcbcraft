@@ -11,7 +11,7 @@
 //! - crates/doc/src/lib.rs (Layer)
 //! - crates/doc/src/lib.rs (NetClass)
 //! - crates/doc/src/lib.rs (Project::via_span)
-//! - crates/doc/src/lib.rs#Project::board.layer_records
+//! - crates/doc/src/lib.rs for Project::board.layer_records
 //!
 //! # Do not
 //! - Store the stub or drilled layers.

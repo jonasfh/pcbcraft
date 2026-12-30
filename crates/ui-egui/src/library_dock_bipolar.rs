@@ -11,7 +11,7 @@
 //! # Dependencies
 //! - crates/library/src/bipolar_generator.rs
 //! - crates/library/src/bjt_pinout.rs
-//! - crates/engine/src/authoring.rs#part.place
+//! - crates/engine/src/authoring.rs for `part.place`
 //! - crates/ui-egui/src/library_dock.rs
 //!
 //! # Do not

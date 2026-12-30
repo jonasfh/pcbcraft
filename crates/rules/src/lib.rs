@@ -3111,7 +3111,7 @@ pub fn via_aspect_warning(project: &Project, via: &pcbcraft_doc::Via) -> Option<
 /// - A via counts only when its span reaches an outer layer, and is inside the pad when its centre is within the pad outline.
 ///
 /// # Dependencies
-/// - crates/doc/src/via_protection.rs#Project::via_protection_type .
+/// - crates/doc/src/via_protection.rs `Project::via_protection_type`.
 ///
 /// # Do not
 /// - Report a buried via; it never meets a pad.
