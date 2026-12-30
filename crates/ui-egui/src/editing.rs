@@ -640,7 +640,7 @@ impl App {
                 let why = plan.refused.or(refused);
                 return (commands, why);
             }
-            if let Ok(session) = self.session.lock() {
+            let advanced = if let Ok(session) = self.session.lock() {
                 let build = |ids: &[Id], move_dx: f64, move_dy: f64| {
                     self.commands_for_members(ids, move_dx, move_dy)
                 };
@@ -650,7 +650,7 @@ impl App {
                         .map(|_| ())
                         .map_err(|e| e.to_string())
                 };
-                if let Some((commands, accepted, plan_refused)) = advance_cached_selection_move(
+                advance_cached_selection_move(
                     &plan.accepted,
                     &members,
                     dx,
@@ -658,11 +658,14 @@ impl App {
                     plan.refused,
                     build,
                     &mut peek,
-                ) {
-                    let why = plan_refused.clone().or(refused);
-                    self.store_selection_move_plan(members, accepted, plan_refused, dx, dy);
-                    return (commands, why);
-                }
+                )
+            } else {
+                None
+            };
+            if let Some((commands, accepted, plan_refused)) = advanced {
+                let why = plan_refused.clone().or(refused);
+                self.store_selection_move_plan(members, accepted, plan_refused, dx, dy);
+                return (commands, why);
             }
         }
         let candidates = self.commands_for_members(&members, dx, dy);
@@ -1497,7 +1500,7 @@ mod tests {
         }
         let mut second_calls = 0_u32;
         let mut preview_second = preview_without_members(&refused);
-        let wrap = |trial: &[Command]| -> Result<(), String> {
+        let mut wrap = |trial: &[Command]| -> Result<(), String> {
             second_calls += 1;
             preview_second(trial)
         };
