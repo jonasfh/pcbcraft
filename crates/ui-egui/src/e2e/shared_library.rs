@@ -95,8 +95,9 @@ fn a_newcomer_places_a_part_from_the_shared_library_after_comparing_it() -> Resu
         "checkbox:I compared the pins with the datasheet",
     )?;
     tap_id(&ctx, &mut app, "button:Place")?;
-    let placed = app.project.components.last().ok_or("not placed")?;
-    assert_eq!(app.project.components.len(), parts + 1, "{}", app.message);
+    // The part itself, and the one part its record says it needs.
+    assert_eq!(app.project.components.len(), parts + 2, "{}", app.message);
+    let placed = &app.project.components[parts];
     assert!(placed.library_footprint.is_some());
     let record = app.project.library.parts.last().ok_or("no part record")?;
     assert_eq!(record.requirements.len(), 2, "what it needs stays with it");
