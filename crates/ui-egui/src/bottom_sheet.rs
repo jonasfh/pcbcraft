@@ -126,8 +126,16 @@ impl App {
     ///
     /// # Rules
     /// - Opens the bottom sheet on Output. `tick_sheet_output_run` does the work.
+    /// - Refuses when a batch is still writing and leaves that run in place.
     pub(crate) fn begin_sheet_output_run(&mut self, ids: Vec<Id>, directory: String) {
         if ids.is_empty() {
+            return;
+        }
+        if matches!(
+            self.sheet.output_run.as_ref(),
+            Some(run) if !run.cancelled && run.done < run.total
+        ) {
+            self.message = t!("sheet.output_already_running");
             return;
         }
         let total = ids.len();
