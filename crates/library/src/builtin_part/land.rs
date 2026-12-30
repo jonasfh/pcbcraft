@@ -406,7 +406,7 @@ fn mark_pin_one(footprint: &mut FootprintDefinition, style: LandStyle, body_l: f
             let size = first.size;
             Point::new(at.x - size.x / 2.0 - MARK_GAP, at.y)
         }
-        LandStyle::Dip | LandStyle::Dual | LandStyle::Cited => {
+        LandStyle::Dip | LandStyle::Dual | LandStyle::Cited | LandStyle::Single => {
             let top = (first.position.y - first.size.y / 2.0).min(-body_w / 2.0);
             Point::new(-(body_l / 2.0 + MARK_GAP), top - MARK_GAP)
         }
