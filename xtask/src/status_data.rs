@@ -1580,6 +1580,11 @@ fn snapshot_age_days(fetched_at: &str) -> Option<u64> {
     snapshot_age_days_at(fetched_at, epoch_secs("now")?)
 }
 
+/// True when status data is built from the recorded tracker fixture in tests or pull request CI.
+fn recorded_fixture_snapshot(path: &Path) -> bool {
+    path.components().any(|c| c.as_os_str() == "fixtures")
+}
+
 /// Returns the age of a snapshot in whole days at `now_secs`, or None if unparseable.
 ///
 /// # Rules
@@ -1587,11 +1592,6 @@ fn snapshot_age_days(fetched_at: &str) -> Option<u64> {
 ///
 /// # Do not
 /// - Read the clock here; callers pass the time so tests can fix it.
-/// True when status data is built from the recorded tracker fixture in tests or pull request CI.
-fn recorded_fixture_snapshot(path: &Path) -> bool {
-    path.components().any(|c| c.as_os_str() == "fixtures")
-}
-
 fn snapshot_age_days_at(fetched_at: &str, now_secs: i64) -> Option<u64> {
     let then_secs = epoch_secs(fetched_at)?;
     let age_secs = now_secs.saturating_sub(then_secs);
