@@ -79,6 +79,7 @@ fn setup_says_what_is_wrong_and_gives_an_entry_to_paste() -> Result<(), String> 
         &["--client", "nobody"],
         &["--dryrun"],
         &["--client", "opencode", "opencode"],
+        &["--client", "opencode", "--client", "cursor"],
     ] {
         assert!(!setup(home.path(), wrong)?.status.success(), "{wrong:?}");
     }

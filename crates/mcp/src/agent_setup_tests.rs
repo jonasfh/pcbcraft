@@ -395,6 +395,10 @@ fn a_file_that_does_not_parse_is_reported_and_not_changed() -> Done {
         "{\"a\": 1} x",
         "{\"mcp\": 3}",
         "{ nope",
+        "{\"mcp\": {}, \"theme\": tru}",
+        "{\"mcp\": {} \"theme\": 1}",
+        "{\"mcp\": {},, \"theme\": 1}",
+        "{\"mcp\": {}, \"list\": [1 2]}",
         "/*",
     ] {
         home.write(OPENCODE, bad)?;
