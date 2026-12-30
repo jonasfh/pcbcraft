@@ -85,6 +85,13 @@ pub(crate) struct OutputRun {
     cancelled: bool,
 }
 
+/// Why a file-manager child exit counts as failure (language-neutral; translate on the UI thread).
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FolderOpenWaitError {
+    Unavailable,
+}
+
 /// State of the bottom sheet.
 #[derive(Debug, Default)]
 pub(crate) struct SheetState {
@@ -100,7 +107,7 @@ pub(crate) struct SheetState {
     pub(crate) output_lines: Vec<String>,
     /// Set while a background thread waits on the file manager child.
     #[cfg(not(target_arch = "wasm32"))]
-    open_folder_pending: Option<std::sync::mpsc::Receiver<Result<(), String>>>,
+    open_folder_pending: Option<std::sync::mpsc::Receiver<Result<(), FolderOpenWaitError>>>,
 }
 
 impl App {
@@ -243,13 +250,9 @@ impl App {
                 return;
             };
             match rx.try_recv() {
-                Ok(Ok(())) => {
+                Ok(outcome) => {
                     self.sheet.open_folder_pending = None;
-                    self.message = t!("sheet.open_folder.done");
-                }
-                Ok(Err(reason)) => {
-                    self.sheet.open_folder_pending = None;
-                    self.message = t!("sheet.open_folder.failed", reason = reason);
+                    self.message = folder_open_message_after_wait(outcome);
                 }
                 Err(TryRecvError::Empty) => {
                     ctx.request_repaint_after(Duration::from_millis(100));
@@ -1021,11 +1024,23 @@ fn open_folder_in_file_manager(directory: &str) -> Result<(), String> {
     Err(t!("sheet.open_folder.browser"))
 }
 
+/// Builds the status-line message after the background thread reports how the child exited.
+#[cfg(not(target_arch = "wasm32"))]
+fn folder_open_message_after_wait(result: Result<(), FolderOpenWaitError>) -> String {
+    match result {
+        Ok(()) => t!("sheet.open_folder.done"),
+        Err(FolderOpenWaitError::Unavailable) => {
+            let reason = t!("sheet.open_folder.unavailable");
+            t!("sheet.open_folder.failed", reason = reason)
+        }
+    }
+}
+
 /// Spawns the host file manager on `directory` and returns a channel for its exit outcome.
 #[cfg(not(target_arch = "wasm32"))]
 fn start_open_folder_in_file_manager(
     directory: &str,
-) -> Result<std::sync::mpsc::Receiver<Result<(), String>>, String> {
+) -> Result<std::sync::mpsc::Receiver<Result<(), FolderOpenWaitError>>, String> {
     use std::process::Stdio;
     use std::sync::mpsc;
     let path = std::path::Path::new(directory);
@@ -1044,7 +1059,7 @@ fn start_open_folder_in_file_manager(
     std::thread::spawn(move || {
         let outcome = match child.wait() {
             Ok(status) => outcome_after_folder_open_wait(status, ignore_exit_code),
-            Err(_) => Err(t!("sheet.open_folder.unavailable")),
+            Err(_) => Err(FolderOpenWaitError::Unavailable),
         };
         let _ = tx.send(outcome);
     });
@@ -1056,11 +1071,11 @@ fn start_open_folder_in_file_manager(
 fn outcome_after_folder_open_wait(
     status: std::process::ExitStatus,
     ignore_exit_code: bool,
-) -> Result<(), String> {
+) -> Result<(), FolderOpenWaitError> {
     if ignore_exit_code || status.success() {
         Ok(())
     } else {
-        Err(t!("sheet.open_folder.unavailable"))
+        Err(FolderOpenWaitError::Unavailable)
     }
 }
 
@@ -1151,13 +1166,10 @@ mod tests {
                 .status()
                 .map_err(|e| e.to_string())?;
             let outcome = outcome_after_folder_open_wait(status, false);
-            let Err(reason) = outcome else {
-                return Err("a failed launcher must not be reported as success".to_string());
-            };
             assert_eq!(
-                reason,
-                t!("sheet.open_folder.unavailable"),
-                "the status line reason matches main"
+                outcome,
+                Err(FolderOpenWaitError::Unavailable),
+                "a failed launcher must not be reported as success"
             );
         }
         #[cfg(not(unix))]
@@ -1166,7 +1178,37 @@ mod tests {
             status.args(["/C", "exit", "1"]);
             let status = status.status().map_err(|e| e.to_string())?;
             let outcome = outcome_after_folder_open_wait(status, false);
-            assert!(outcome.is_err());
+            assert_eq!(outcome, Err(FolderOpenWaitError::Unavailable));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_failed_folder_open_status_line_is_fully_translated() -> Result<(), String> {
+        use std::sync::Arc;
+        use std::sync::mpsc;
+        #[cfg(unix)]
+        {
+            let status = std::process::Command::new("false")
+                .status()
+                .map_err(|e| e.to_string())?;
+            let outcome = outcome_after_folder_open_wait(status, false);
+            let (tx, rx) = mpsc::channel();
+            let _ = tx.send(outcome);
+            let from_channel = rx.recv().map_err(|e| e.to_string())?;
+            let german = Arc::new(pcbcraft_text::Catalog::for_language("de"));
+            pcbcraft_text::activate(&german);
+            let message = folder_open_message_after_wait(from_channel);
+            let english_unavailable =
+                pcbcraft_text::Catalog::english().get("sheet.open_folder.unavailable");
+            assert!(
+                !message.contains(&english_unavailable),
+                "the status line must not embed English when German is active: {message}"
+            );
+            assert!(
+                message.contains("Ordner konnte nicht"),
+                "the failure prefix is translated: {message}"
+            );
         }
         Ok(())
     }
