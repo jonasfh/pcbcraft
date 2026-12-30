@@ -134,6 +134,42 @@ fn accepted_together(
     (set, why)
 }
 
+/// Commands from `pending` that preview on top of `base`, retried until a full
+/// pass adds nothing. Updates `refused` with the first rejection reason.
+fn append_previewed(
+    session: &pcbcraft_engine::Session,
+    mut commands: Vec<pcbcraft_engine::Command>,
+    pending: Vec<pcbcraft_engine::Command>,
+    refused: &mut Option<String>,
+) -> Vec<pcbcraft_engine::Command> {
+    let mut pending = pending;
+    loop {
+        let mut next = Vec::new();
+        let mut progressed = false;
+        for candidate in pending {
+            let mut trial = commands.clone();
+            trial.push(candidate.clone());
+            match session.preview(&trial) {
+                Ok(_) => {
+                    commands.push(candidate);
+                    progressed = true;
+                }
+                Err(err) => {
+                    if refused.is_none() {
+                        *refused = Some(err.to_string());
+                    }
+                    next.push(candidate);
+                }
+            }
+        }
+        if !progressed {
+            break;
+        }
+        pending = next;
+    }
+    commands
+}
+
 impl App {
     /// Every selected object, the primary one first, at most `MAX_SELECTED`.
     pub(super) fn selection(&self) -> Vec<Id> {
@@ -525,15 +561,7 @@ impl App {
         } else {
             (Vec::new(), candidates)
         };
-        for candidate in tail {
-            let mut trial = commands.clone();
-            trial.push(candidate.clone());
-            match session.preview(&trial) {
-                Ok(_) => commands.push(candidate),
-                Err(err) if refused.is_none() => refused = Some(err.to_string()),
-                Err(_) => {}
-            }
-        }
+        commands = append_previewed(&session, commands, tail, &mut refused);
         (commands, refused)
     }
 
@@ -1162,5 +1190,89 @@ impl App {
                 );
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod selection_preview_tests {
+    use super::append_previewed;
+    use pcbcraft_doc::PinRef;
+    use pcbcraft_engine::{Command, Session};
+    use pcbcraft_geom::Point;
+    use serde_json::json;
+
+    fn run(
+        session: &mut Session,
+        id: &str,
+        params: serde_json::Value,
+    ) -> Result<serde_json::Value, String> {
+        Ok(session
+            .execute(id, params, None)
+            .map_err(|e| e.to_string())?["result"]
+            .clone())
+    }
+
+    fn id_of(value: &serde_json::Value) -> Result<u64, String> {
+        value
+            .get("id")
+            .and_then(|id| id.as_u64())
+            .ok_or_else(|| "the command should return an id".into())
+    }
+
+    /// Port before part in the pending list: the port is retried once the part move is in the batch.
+    #[test]
+    fn a_move_that_needs_a_later_command_is_retried_after_the_first_pass() -> Result<(), String> {
+        let mut session = Session::default();
+        let part = id_of(&run(
+            &mut session,
+            "component.add",
+            json!({"kind":"resistor","position":{"x":20.0,"y":20.0}}),
+        )?)?;
+        let pin = session
+            .project
+            .pin_position(&PinRef {
+                component: part,
+                pin: "1".into(),
+                unit: None,
+            })
+            .ok_or("the resistor should expose pin 1")?;
+        let at = Point::new(pin.x - 10.0, pin.y - 10.0);
+        let net = id_of(&run(&mut session, "net.create", json!({"name":"SIG"}))?)?;
+        let port = id_of(&run(
+            &mut session,
+            "schematic.place_port",
+            json!({"name":"SIG","net":net,"sheet":0,"position":at}),
+        )?)?;
+        run(
+            &mut session,
+            "wire.place",
+            json!({"points":[pin, Point::new(at.x, pin.y), at],
+                   "pins":[{"component":part,"pin":"1"}],"net":net}),
+        )?;
+        let origin = session
+            .project
+            .component(part)
+            .ok_or("the part should exist")?
+            .position;
+        let (dx, dy) = (5.0, 3.0);
+        let to = Point::new(origin.x + dx, origin.y + dy);
+        let port_cmd = Command {
+            command: "schematic.move_port".into(),
+            params: json!({"id":port,"position":Point::new(at.x + dx, at.y + dy)}),
+        };
+        let part_cmd = Command {
+            command: "component.move".into(),
+            params: json!({"id":part,"position":to}),
+        };
+        let mut refused = None;
+        let commands = append_previewed(&session, vec![], vec![port_cmd, part_cmd], &mut refused);
+        assert_eq!(
+            commands.len(),
+            2,
+            "both moves should preview after retry, not {:?}",
+            refused
+        );
+        session.preview(&commands).map_err(|e| e.to_string())?;
+        Ok(())
     }
 }
