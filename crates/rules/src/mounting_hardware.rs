@@ -8,10 +8,12 @@
 //! - `FabRules::mounting_hardware_position_tolerance` grows the circle when set.
 //! - Copper closer than the circle radius to its edge counts as under the hardware.
 //! - A placed part counts when its courtyard meets the hardware circle.
+//! - When that courtyard is the pad-and-drawing estimate, the message says so.
 //! - The drill-shaped copper ring of the hole itself is skipped.
 //!
 //! Dependencies: `crates/rules/src/lib.rs` (`copper`, `point_to_copper`),
-//! `crates/rules/src/courtyard.rs` (`footprint_meets_hardware_circle`),
+//! `crates/rules/src/courtyard.rs` (`footprint_meets_hardware_circle`,
+//! `estimated_courtyard_note`),
 //! `crates/doc/src/lib.rs`, `crates/geom/src/lib.rs`.
 use super::{Copper, Finding, FindingMarkers, copper, courtyard, point_to_copper};
 use pcbcraft_doc::{Hole, Id, Project};
@@ -113,16 +115,21 @@ pub fn mounting_hardware_findings(project: &Project) -> Vec<Finding> {
                 if fp.id == hole.id {
                     continue;
                 }
-                if courtyard::footprint_meets_hardware_circle(project, fp, center, radius, SLACK_MM)
-                {
+                if let Some(estimated) = courtyard::footprint_meets_hardware_circle(
+                    project, fp, center, radius, SLACK_MM,
+                ) {
                     let reference = footprint_label(project, fp.id);
+                    let mut message = format!(
+                        "Mounting hole {}: {reference} sits under the {} ({:.3} mm circle)",
+                        hole.id, circle.label, circle.diameter
+                    );
+                    if estimated {
+                        message.push_str(&courtyard::estimated_courtyard_note(project, &reference));
+                    }
                     out.push(Finding {
                         code: circle.code,
                         severity: project.rule_severity(circle.code, "warning"),
-                        message: format!(
-                            "Mounting hole {}: {reference} sits under the {} ({:.3} mm circle)",
-                            hole.id, circle.label, circle.diameter
-                        ),
+                        message,
                         objects: vec![hole.id, fp.id],
                         hint: None,
                         markers: FindingMarkers::default(),
@@ -310,6 +317,46 @@ mod tests {
             .into_iter()
             .find(|f| f.code == "mounting_hole_screw_head" && f.message.contains("R2"))
             .map(|f| f.message.clone());
+        assert!(msg.is_some_and(|m| m.contains("sits under")));
+        assert!(msg.is_some_and(|m| !m.contains("estimated")));
+    }
+
+    fn part_without_courtyard(p: &mut Project, component_id: pcbcraft_doc::Id, at: Point) {
+        if let Some(c) =
+            component_template("resistor", component_id, format!("R{component_id}"), at)
+        {
+            p.components.push(c);
+        }
+        p.board.footprints.push(Footprint {
+            preserved: pcbcraft_doc::PreservedSource::default(),
+            id: component_id + 10,
+            component: component_id,
+            position: at,
+            rotation: 0.0,
+            locked: None,
+            side: None,
+            pads: vec![Pad {
+                number: "1".into(),
+                offset: Point::new(6.0, 0.0),
+                diameter: 1.0,
+                net: None,
+                castellated: None,
+                geometry: None,
+            }],
+        });
+    }
+
+    #[test]
+    fn mounting_hole_warns_with_estimated_note_when_fallback_courtyard_meets_screw() {
+        let mut p = bare_project();
+        p.board.holes.push(hole_with((Some(10.0), None, None)));
+        part_without_courtyard(&mut p, 2, Point::new(24.0, 30.0));
+        assert_eq!(count_code(&p, "mounting_hole_screw_head"), 1);
+        let msg = drc(&p)
+            .into_iter()
+            .find(|f| f.code == "mounting_hole_screw_head" && f.message.contains("R2"))
+            .map(|f| f.message.clone());
+        assert!(msg.is_some_and(|m| m.contains("estimated")));
         assert!(msg.is_some_and(|m| m.contains("sits under")));
     }
 
