@@ -995,12 +995,25 @@ fn check_doc(yaml: &str, doc: &Value) -> Result<Vec<String>, String> {
 fn missing_issue_fails_with_feature_id() {
     let doc = make(&snapshot());
     let yaml = format!(
-        "{}\n- area: test\n  id: missing-link\n  name: Missing link\n  summary: x\n  status: browser\n  issues: [99999]\n  evidence: [command:layer.record]\n",
+        "{}\n- area: test\n  id: missing-link\n  name: Missing link\n  summary: x\n  status: browser\n  maturity: beta\n  issues: [99999]\n  evidence: [command:layer.record]\n",
         load("features.yaml")
     );
     assert!(check_doc(&yaml, &doc).is_err_and(|err| {
         err.contains("feature `missing-link` lists issue #99999 missing from snapshot")
     }));
+}
+
+#[test]
+fn features_list_their_issues() {
+    let doc = make(&snapshot());
+    let yaml = format!(
+        "{}\n- area: test\n  id: no-issues\n  name: No issues\n  summary: x\n  status: browser\n  issues: []\n  evidence: [command:layer.record]\n",
+        load("features.yaml")
+    );
+    assert!(
+        check_doc(&yaml, &doc)
+            .is_err_and(|err| { err.contains("feature `no-issues` lists no issues") })
+    );
 }
 
 #[test]
@@ -1015,15 +1028,15 @@ fn beta_needs_owner_tested() {
 #[test]
 fn beta_issue_evidence_must_resolve() {
     let doc = make(&snapshot());
-    let yaml = "- area: test\n  id: beta-evidence\n  name: Beta evidence\n  summary: x\n  status: browser\n  maturity: beta\n  issues: []\n  evidence: [issue:#99999]\n";
+    let yaml = "- area: test\n  id: beta-evidence\n  name: Beta evidence\n  summary: x\n  status: browser\n  maturity: beta\n  issues: [99999]\n  evidence: [command:layer.record]\n";
     assert!(check_doc(yaml, &doc).is_err_and(|err| {
-        err.contains("feature `beta-evidence` lists 1 issues that match no issue")
+        err.contains("feature `beta-evidence` lists issue #99999 missing from snapshot")
     }));
 }
 
 #[test]
 fn beta_follows_an_old_number_to_the_issue_generate_links() {
-    let yaml = "- area: test\n  id: beta-old\n  name: Beta old\n  summary: x\n  status: browser\n  maturity: beta\n  issues: []\n  evidence: [issue:#798]\n";
+    let yaml = "- area: test\n  id: beta-old\n  name: Beta old\n  summary: x\n  status: browser\n  maturity: beta\n  issues: [798]\n  evidence: [command:layer.record]\n";
     let want = "feature `beta-old` is beta but issue #642 is not owner-tested";
     // 798 is only the old number of 642.
     let doc = make(&snapshot());
@@ -1040,14 +1053,11 @@ fn beta_follows_an_old_number_to_the_issue_generate_links() {
     }
     let doc = make(&snap);
     assert_eq!(issue(&doc, 798)["number"], 798);
-    let listed = yaml.replace("issues: []", "issues: [798]");
-    for yaml in [yaml, listed.as_str()] {
-        let found = check_doc(yaml, &doc);
-        assert!(
-            found.as_ref().is_err_and(|err| err == want),
-            "shared number: {found:?}"
-        );
-    }
+    let found = check_doc(yaml, &doc);
+    assert!(
+        found.as_ref().is_err_and(|err| err == want),
+        "shared number: {found:?}"
+    );
 }
 
 #[test]
@@ -1067,7 +1077,7 @@ fn unlisted_built_issue_warns() {
         ],
         "features": [{"id": "demo", "issues": [], "state": "unlinked"}]
     });
-    let yaml = "- area: test\n  name: Demo\n  summary: x\n  status: browser\n  evidence: [command:layer.record]\n";
+    let yaml = "- area: test\n  name: Demo\n  summary: x\n  status: browser\n  issues: [42]\n  evidence: [command:layer.record]\n";
     let warnings = check_doc(yaml, &doc).unwrap_or_default();
     assert!(
         warnings

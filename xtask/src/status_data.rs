@@ -1644,7 +1644,9 @@ fn check_joins(root: &Path, doc: &Value) -> Result<(), String> {
 /// Build-time rules for the features list and the generated status document.
 ///
 /// # Rules
+/// - Every entry lists at least one issue number in `issues:`.
 /// - Issue references resolve like [`generate`], including old-tracker numbers from `migrated_from`.
+/// - A missing snapshot row is an error for beta, stable or `claim: available`; otherwise a warning.
 /// - `claim: available` needs delivery state built or released.
 /// - `maturity: beta` needs at least one linked non-epic issue; each must be built or released with `owner_tested`.
 /// - `maturity: stable` needs feature state `released`.
@@ -1676,13 +1678,22 @@ pub fn check_feature_rules(features_yaml: &str, doc: &Value) -> Result<Vec<Strin
             .find(|i| i["number"].as_u64() == Some(n))
     };
     let mut errors = Vec::new();
+    let mut warnings = Vec::new();
     for entry in parse_features(features_yaml) {
         let id = feature_id(&entry);
+        if entry.issues.is_empty() {
+            errors.push(format!("feature `{id}` lists no issues"));
+        }
+        let strict_snapshot =
+            entry.maturity == "beta" || entry.maturity == "stable" || entry.claim == "available";
         for number in &entry.issues {
             if resolver.resolve(*number).is_none() {
-                errors.push(format!(
-                    "feature `{id}` lists issue #{number} missing from snapshot"
-                ));
+                let msg = format!("feature `{id}` lists issue #{number} missing from snapshot");
+                if strict_snapshot {
+                    errors.push(msg);
+                } else {
+                    warnings.push(msg);
+                }
             }
         }
         let state = by_id
@@ -1737,7 +1748,6 @@ pub fn check_feature_rules(features_yaml: &str, doc: &Value) -> Result<Vec<Strin
     if !errors.is_empty() {
         return Err(errors.join("\n"));
     }
-    let mut warnings = Vec::new();
     let mut listed_by_feature = BTreeSet::new();
     for feature in doc["features"].as_array().into_iter().flatten() {
         for n in feature["issues"].as_array().into_iter().flatten() {
