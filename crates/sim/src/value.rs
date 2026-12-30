@@ -55,7 +55,7 @@ pub fn parse_value(input: &str) -> Result<f64, String> {
         has_exponent = true;
     }
     rest = rest.trim_start();
-    let (scale, used) = scale_of(rest).map_err(|why| fail(&why))?;
+    let (ten_exp, used) = scale_exponent(rest).map_err(|why| fail(&why))?;
     rest = &rest[used..];
     if used > 0 && !has_exponent && !lead.contains('.') {
         let digits = rest
@@ -80,11 +80,25 @@ pub fn parse_value(input: &str) -> Result<f64, String> {
     let base: f64 = number
         .parse()
         .map_err(|_| fail("the number is malformed"))?;
-    let value = base * scale;
+    let value = combine_scaled(base, ten_exp);
     if !value.is_finite() {
         return Err(fail("the number is out of range"));
     }
     Ok(value)
+}
+
+/// Combines an integer mantissa with a power-of-ten scale without `1e-9`-style float products.
+fn combine_scaled(base: f64, ten_exp: i32) -> f64 {
+    if base.fract() != 0.0 || !base.is_finite() || base == 0.0 {
+        return base * 10_f64.powi(ten_exp);
+    }
+    let shift = base.abs().log10().floor() as i32;
+    let mant = if shift > 0 {
+        base / 10_f64.powi(shift)
+    } else {
+        base
+    };
+    mant * 10_f64.powi(ten_exp + shift)
 }
 
 /// Length of an exponent such as `e-3` at the start of `rest`, if there is one.
@@ -104,25 +118,25 @@ fn exponent_len(rest: &str) -> Option<usize> {
     (at > start).then_some(at)
 }
 
-/// The scale factor at the start of `rest` and how many bytes it used.
-fn scale_of(rest: &str) -> Result<(f64, usize), String> {
+/// The power-of-ten exponent at the start of `rest` and how many bytes it used.
+fn scale_exponent(rest: &str) -> Result<(i32, usize), String> {
     if rest.len() >= 3 && rest.is_char_boundary(3) && rest[..3].eq_ignore_ascii_case("meg") {
-        return Ok((1e6, 3));
+        return Ok((6, 3));
     }
     let Some(first) = rest.chars().next() else {
-        return Ok((1.0, 0));
+        return Ok((0, 0));
     };
     match first {
         'M' => Err("a bare M is ambiguous; write meg for mega or m for milli".to_string()),
-        'm' => Ok((1e-3, 1)),
-        'k' | 'K' => Ok((1e3, 1)),
-        'u' | 'U' => Ok((1e-6, 1)),
-        'n' | 'N' => Ok((1e-9, 1)),
-        'p' | 'P' => Ok((1e-12, 1)),
-        'g' | 'G' => Ok((1e9, 1)),
-        't' | 'T' => Ok((1e12, 1)),
-        'r' | 'R' => Ok((1.0, 1)),
-        _ => Ok((1.0, 0)),
+        'm' => Ok((-3, 1)),
+        'k' | 'K' => Ok((3, 1)),
+        'u' | 'U' => Ok((-6, 1)),
+        'n' | 'N' => Ok((-9, 1)),
+        'p' | 'P' => Ok((-12, 1)),
+        'g' | 'G' => Ok((9, 1)),
+        't' | 'T' => Ok((12, 1)),
+        'r' | 'R' => Ok((0, 1)),
+        _ => Ok((0, 0)),
     }
 }
 
@@ -211,6 +225,16 @@ mod tests {
             Ok(())
         } else {
             Err(format!("4k7 read as {ohms}"))
+        }
+    }
+
+    #[test]
+    fn five_hundred_nanoseconds_is_exact_fivee_minus_seven() -> Result<(), String> {
+        let seconds = parse_value("500n")?;
+        if seconds == 5e-7 {
+            Ok(())
+        } else {
+            Err(format!("500n read as {seconds:?}, wanted 5e-7"))
         }
     }
 }
