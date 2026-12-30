@@ -52,6 +52,7 @@ pub mod package_text;
 mod pad_kind;
 pub mod param_body;
 pub mod part_archive;
+pub mod part_draft;
 pub mod part_import;
 pub mod part_match;
 mod part_record_validation;

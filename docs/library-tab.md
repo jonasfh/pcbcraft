@@ -321,3 +321,27 @@ In the web app the same cards work, with two conditions that each card states.
 The server must allow cross-origin requests from the app's page, including the `Authorization` header.
 The address is `https://`, or `http://` on this computer; browsers block plain `http` elsewhere.
 The token is sent only to requests under the address you saved, and the page follows no redirects.
+
+## Making a part from its datasheet
+
+When no library holds a distributor part, **Make from datasheet** in the place window opens the
+datasheet beside the values a symbol and a footprint need. The desktop app fetches the file from the
+part's datasheet link. In the browser, or when the link fails, attach the PDF or drop it on the window.
+
+- Three pages hold the values: **Pins**, **Package** and **Pads**. Each value has the datasheet page it
+  came from, and **Show** turns to that page and boxes it.
+- A value with no page cannot be saved. A value that is not in the text of its page needs the **I see it**
+  tick, because drawings and scans can hold numbers the text does not.
+- The checks compare the pieces: every pin is listed once and matches the lead count, the row of leads fits
+  the body, the pads reach the leads, no pads overlap, and a pad under the part has a pin row.
+- With no recommended pattern in the datasheet, leave **Pads** empty. They are worked out from the lead sizes
+  and tolerances by the usual land pattern method.
+- **Save part** works only when nothing is open and all three pages are ticked as compared. A later change drops
+  the tick of that page.
+- Saved parts stay on this computer, or in this browser, and are picked first the next time the same part is placed.
+
+Packages covered: SOT with 3 to 8 leads, leads on two or four sides, no-lead packages, two-row through hole
+and modules with edge pads. Ball grids, power tabs and connectors are not covered.
+
+The checks and the drawing are in `crates/library/src/part_draft/`, the window in
+`crates/ui-egui/src/part_draft.rs`.
