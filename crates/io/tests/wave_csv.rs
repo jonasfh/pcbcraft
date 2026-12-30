@@ -67,7 +67,7 @@ fn csv_roundtrip_empty_unit() -> Result<(), String> {
     let text = write_wave_csv(&waves)?;
     let back = read_wave_csv(&text)?;
     let wave = back.waves().first().ok_or("one waveform was written")?;
-    if wave.name() != "x" || wave.unit() != "" {
+    if wave.name() != "x" || !wave.unit().is_empty() {
         return Err(format!("{} ({})", wave.name(), wave.unit()));
     }
     Ok(())
