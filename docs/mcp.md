@@ -3,8 +3,8 @@
 ## Getting started
 
 Build the CLI, start MCP on stdio, and call `design.summary` and `inspect_design` before any edit.
-For the same project the desktop shows, run the app with `--control` and connect
-with `pcbcraft-cli mcp --connect`. Tool and command counts on fork `main` are in
+To work in the design the desktop shows, turn on **Let AI agents connect** in
+Preferences, Assistant (see [The open window](#the-open-window)). Tool and command counts on fork `main` are in
 [getting-started.md](getting-started.md).
 
 ```sh
@@ -20,7 +20,43 @@ tool failures as `isError` responses. Messages are capped at 1 MiB. Until a
 successful `initialize`, the stdio server answers every request except `initialize` and
 `ping` with error -32002; notifications get no reply.
 
-Example client configuration after `cargo build -p pcbcraft-cli`:
+### Set up the assistants on this computer
+
+```sh
+pcbcraft-cli mcp setup             # every assistant found
+pcbcraft-cli mcp setup --dry-run   # say what would change, write nothing
+pcbcraft-cli mcp setup --client opencode
+pcbcraft-cli mcp setup --remove
+```
+
+This adds one entry named `pcbcraft`, with the path of this `pcbcraft-cli`, to each assistant whose
+settings folder exists:
+
+| `--client` | File |
+| --- | --- |
+| `opencode` | `~/.config/opencode/opencode.json`, or `opencode.jsonc` when only that exists |
+| `claude-desktop` | `claude_desktop_config.json` in the app's settings folder |
+| `claude-code` | `~/.claude.json` |
+| `cursor` | `~/.cursor/mcp.json` |
+| `codex` | `~/.codex/config.toml`, or in `CODEX_HOME` |
+| `gemini` | `~/.gemini/settings.json` |
+| `copilot` | `~/.copilot/mcp-config.json` |
+| `windsurf` | `~/.codeium/windsurf/mcp_config.json` |
+| `zed` | `~/.config/zed/settings.json` |
+| `vscode` | `mcp.json` in the user settings folder |
+| `muse` | `~/.config/muse/settings.json` |
+| `atomcode` | `~/.atomcode/mcp.json`, or in `ATOMCODE_HOME` |
+
+- Comments, other servers and other settings stay as they are. The version before the change is
+  kept beside the file as `NAME.bak`.
+- An entry that points at another copy of `pcbcraft-cli` is updated. An entry with other arguments
+  or another program is yours and is left alone, also by `--remove`.
+- A file that does not parse is reported and left alone, and an entry to paste is printed.
+- From the AppImage the entry names `~/.local/bin/pcbcraft-cli`, a small launcher the AppImage
+  writes when it starts. From the Flatpak it runs `flatpak run --command=pcbcraft-cli`. The Flatpak
+  cannot see the assistants' own folders, so there setup prints the entry to paste.
+
+Restart an assistant that is running for it to see the entry. To write the entry by hand:
 
 ```json
 {
@@ -33,7 +69,30 @@ Example client configuration after `cargo build -p pcbcraft-cli`:
 }
 ```
 
-For a visible session, launch:
+### The open window
+
+Preferences, Assistant, **Let AI agents connect** is off for a new install. While it is on,
+`pcbcraft-cli mcp` with no flags edits the design in the open window, and the person sees each
+change and can undo it.
+
+- The window listens on a free loopback port. Other computers cannot reach it.
+- It writes `control/PORT.json` in the PCBCraft settings folder, with the address and a random
+  token made for this launch. Only the user can read the file and its folder. The file goes when
+  the setting is turned off or the app closes.
+- A request without the token is refused with error `-32001` and runs nothing.
+- `open`, `save`, `new_design` and `sample_design` are answered by the window itself, so its title
+  and file follow. The other tools also work while the window is minimised.
+- With several windows, the one that turned the setting on last is used.
+- With no window, the tools work on a private design. Once that design has edits the session stays
+  on it. Once a session has used a window and the window goes away, calls fail and say why, until a
+  window is back.
+- `--headless`, `--project FILE` and `--sample` always use a private design.
+
+The code is `crates/mcp/src/live.rs` and `crates/ui-egui/src/agent_access.rs`.
+
+### A fixed port without a token
+
+For local automation, launch:
 
 ```sh
 pcbcraft --sample --control 127.0.0.1:7991
@@ -286,7 +345,7 @@ waveform is produced until then.
 
 ## Limits
 
-MCP messages are capped at 1 MiB. The live bridge is loopback-only trusted
+MCP requests are capped at 1 MiB, and a reply read from the desktop at 64 MiB. The live bridge is loopback-only trusted
 automation with no remote authentication. Initial checks exposed through `checks`
 are not full ERC/DRC. Preview `export` supports PNG and SVG for schematic/PCB
 views; it does not write fabrication BMP rasters (those PNGs come from output
