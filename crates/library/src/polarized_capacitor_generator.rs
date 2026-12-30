@@ -136,9 +136,6 @@ pub fn generate_electrolytic(
     footprint.name.clone_from(&generic_name);
     strip_default_pin1_silk_dot(&mut footprint);
     apply_positive_mark(&mut footprint, pinout.positive_pad)?;
-    if pinout.positive_pad != "1" {
-        mark_assembly_pin1_pad(&mut footprint, "1")?;
-    }
     let value_label = value_label_farads(value);
     let symbol = polar_cap_symbol(
         &generic_name,
@@ -183,9 +180,6 @@ pub fn generate_tantalum(
     footprint.name.clone_from(&generic_name);
     strip_default_pin1_silk_dot(&mut footprint);
     apply_positive_mark(&mut footprint, pinout.positive_pad)?;
-    if pinout.positive_pad != "1" {
-        mark_assembly_pin1_pad(&mut footprint, "1")?;
-    }
     let value_label = value_label_farads(value);
     let symbol = polar_cap_symbol(
         &generic_name,
@@ -292,7 +286,7 @@ fn value_label_farads(value: f64) -> String {
     }
 }
 
-/// Drop the generic pin 1 silk circle; polarity uses the plus mark and positive pad chamfer.
+/// Drop the generic pin 1 silk circle; polarity uses the plus mark on the positive pad.
 fn strip_default_pin1_silk_dot(footprint: &mut FootprintDefinition) {
     footprint.graphics.retain(|g| {
         !matches!(
@@ -304,29 +298,6 @@ fn strip_default_pin1_silk_dot(footprint: &mut FootprintDefinition) {
             } if layer == SILK && fill.is_empty()
         )
     });
-}
-
-/// Chamfer pad 1 on the bottom edge so the library pin 1 check passes without a silk dot.
-fn mark_assembly_pin1_pad(
-    footprint: &mut FootprintDefinition,
-    pad_number: &str,
-) -> Result<(), String> {
-    let Some(pad) = footprint.pads.iter_mut().find(|p| p.number == pad_number) else {
-        return Err("footprint is missing pad 1".into());
-    };
-    let cx = pad.position.x;
-    pad.shape = "chamfered".into();
-    pad.roundrect_ratio = None;
-    pad.chamfer = Some(PadChamfer {
-        ratio: 0.3,
-        corners: ChamferCorners {
-            top_left: false,
-            top_right: false,
-            bottom_left: cx < 0.0,
-            bottom_right: cx >= 0.0,
-        },
-    });
-    Ok(())
 }
 
 fn apply_positive_mark(
@@ -513,16 +484,11 @@ mod tests {
         if pinout.positive_pad == "1" { "2" } else { "1" }
     }
 
-    fn pad_has_top_corner_chamfer(footprint: &FootprintDefinition, pad_number: &str) -> bool {
-        footprint.pads.iter().any(|p| {
-            if p.number != pad_number {
-                return false;
-            }
-            let Some(ch) = &p.chamfer else {
-                return false;
-            };
-            ch.corners.top_left || ch.corners.top_right
-        })
+    fn pad_has_chamfer(footprint: &FootprintDefinition, pad_number: &str) -> bool {
+        footprint
+            .pads
+            .iter()
+            .any(|p| p.number == pad_number && p.chamfer.is_some())
     }
 
     #[test]
@@ -539,7 +505,7 @@ mod tests {
                 part.generic_name
             );
             assert!(
-                !pad_has_top_corner_chamfer(&part.footprint, negative),
+                !pad_has_chamfer(&part.footprint, negative),
                 "{} chamfers the negative pad like a polarity mark",
                 part.generic_name
             );

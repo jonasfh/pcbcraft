@@ -244,6 +244,9 @@ fn pin1_mark_present(def: &FootprintDefinition) -> bool {
             return true;
         }
     }
+    if pin1_marked_via_positive_pad_polarity(def) {
+        return true;
+    }
     let pad1 = def.pads.iter().find(|p| p.number.trim() == "1");
     for graphic in &def.graphics {
         let Graphic::Circle {
@@ -278,6 +281,74 @@ fn pin1_mark_present(def: &FootprintDefinition) -> bool {
                 if nearer_pad1 {
                     return true;
                 }
+            }
+        }
+    }
+    false
+}
+
+/// True when a two-pad polarised land pattern marks only the positive pad.
+///
+/// Pad 1 stays unchamfered; the other pad has a top-corner chamfer and a silk plus beside it.
+fn pin1_marked_via_positive_pad_polarity(def: &FootprintDefinition) -> bool {
+    let Some(pad1) = def.pads.iter().find(|p| p.number.trim() == "1") else {
+        return false;
+    };
+    if pad1.chamfer.is_some() {
+        return false;
+    }
+    let polar_pads: Vec<_> = def
+        .pads
+        .iter()
+        .filter(|p| p.number.trim() != "1" && p.chamfer.is_some())
+        .collect();
+    if polar_pads.len() != 1 {
+        return false;
+    }
+    let polar = polar_pads[0];
+    let Some(ch) = &polar.chamfer else {
+        return false;
+    };
+    if ch.corners.bottom_left || ch.corners.bottom_right {
+        return false;
+    }
+    if !ch.corners.top_left && !ch.corners.top_right {
+        return false;
+    }
+    silk_plus_cross_near_pad(def, polar)
+}
+
+fn silk_plus_cross_near_pad(def: &FootprintDefinition, pad: &crate::FootprintPad) -> bool {
+    const AXIS_EPS: f64 = 0.02;
+    let mut vertical_centers = Vec::new();
+    let mut horizontal_centers = Vec::new();
+    for graphic in &def.graphics {
+        let Graphic::Line { start, end, layer, .. } = graphic else {
+            continue;
+        };
+        if layer != SILK_LAYER {
+            continue;
+        }
+        if (start.x - end.x).abs() <= AXIS_EPS {
+            let cx = (start.x + end.x) / 2.0;
+            let cy = (start.y + end.y) / 2.0;
+            vertical_centers.push(Point::new(cx, cy));
+        } else if (start.y - end.y).abs() <= AXIS_EPS {
+            let cx = (start.x + end.x) / 2.0;
+            let cy = (start.y + end.y) / 2.0;
+            horizontal_centers.push(Point::new(cx, cy));
+        }
+    }
+    let reach = pad.size.x.max(pad.size.y) + 2.0;
+    for v in &vertical_centers {
+        for h in &horizontal_centers {
+            if (v.x - h.x).abs() > AXIS_EPS || (v.y - h.y).abs() > AXIS_EPS {
+                continue;
+            }
+            let dx = v.x - pad.position.x;
+            let dy = v.y - pad.position.y;
+            if dx * dx + dy * dy <= reach * reach {
+                return true;
             }
         }
     }
@@ -1148,6 +1219,46 @@ mod tests {
                 .iter()
                 .any(|f| f.code == "lib_model_origin_mismatch")
         );
+    }
+
+    #[test]
+    fn a_lone_pad_two_chamfer_without_a_silk_plus_still_needs_pin_one_marked() {
+        let mut pad1 = minimal_smd_pad();
+        pad1.position = Point::new(-1.27, 0.0);
+        let mut pad2 = pad1.clone();
+        pad2.number = "2".into();
+        pad2.position = Point::new(1.27, 0.0);
+        pad2.shape = "chamfered".into();
+        pad2.chamfer = Some(crate::PadChamfer {
+            ratio: 0.3,
+            corners: crate::ChamferCorners {
+                top_left: false,
+                top_right: true,
+                bottom_left: false,
+                bottom_right: false,
+            },
+        });
+        let def = bare(vec![pad1, pad2], vec![]);
+        assert!(
+            check_footprint(&def)
+                .iter()
+                .any(|f| f.code == "lib_pin1_missing"),
+            "chamfer on pad 2 alone is not a pin 1 mark"
+        );
+    }
+
+    #[test]
+    fn a_silk_plus_on_the_positive_pad_counts_as_pin_one_marked() -> Result<(), String> {
+        use crate::polarized_capacitor_generator::generate_electrolytic;
+
+        let part = generate_electrolytic(10e-6, "16 V", "P2.5", "positive_pad_2")?;
+        assert!(
+            !check_footprint(&part.footprint)
+                .iter()
+                .any(|f| f.code == "lib_pin1_missing"),
+            "positive pad 2 pinout should satisfy pin 1 without marking the negative pad"
+        );
+        Ok(())
     }
 
     #[test]
