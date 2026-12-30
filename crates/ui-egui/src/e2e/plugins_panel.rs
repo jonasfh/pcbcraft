@@ -190,7 +190,23 @@ fn a_newcomer_exports_the_second_template_of_a_plugin() -> Result<(), String> {
     for _ in 0..4 {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
-    authoring::tests::tap(&ctx, &mut app, "pin-map-csv")?;
+    assert!(
+        paints_text(&ctx, &mut app, "Export Tab-separated pin map for tooling")?,
+        "each multi-template export button says export and names the template"
+    );
+    assert!(
+        paints_text(
+            &ctx,
+            &mut app,
+            "Export Comma-separated pin map for spreadsheets"
+        )?,
+        "each multi-template export button says export and names the template"
+    );
+    authoring::tests::tap(
+        &ctx,
+        &mut app,
+        "Export Comma-separated pin map for spreadsheets",
+    )?;
     for _ in 0..4 {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }

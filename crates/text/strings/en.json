@@ -3057,6 +3057,7 @@
   "plugins.panel.approve": "Approve plugin",
   "plugins.panel.approve.tip": "Record that you checked the name, version, licence, templates and hash, then allow export.",
   "plugins.panel.export": "Export template",
+  "plugins.panel.export_named": "Export {name}",
   "plugins.panel.export.tip": "Write this export template from the plugin into the make folder.",
   "plugins.panel.export_blocked.tip": "Approve the plugin after you check its details; export stays off until then.",
   "plugins.panel.export_done": "Wrote {file} from the plugin export.",
