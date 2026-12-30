@@ -205,6 +205,57 @@ fn grouped_dnp_second_part_note_is_not_dropped_when_first_has_none() -> Result<(
 }
 
 #[test]
+fn duplicate_reference_text_still_gets_the_right_left_off_note() -> Result<(), String> {
+    let mut project = pcbcraft_doc::Project::default();
+    project.components.push(sample_resistor(1, "R1"));
+    project.components.push(sample_resistor(2, "R2"));
+    project.components.push(sample_resistor(3, "R2"));
+    let mut omitted = BTreeMap::new();
+    omitted.insert(
+        2,
+        OmittedPartRecord {
+            reason: Some("note for instance A".into()),
+            first_value: None,
+            risk: None,
+        },
+    );
+    omitted.insert(
+        3,
+        OmittedPartRecord {
+            reason: Some("note for instance B".into()),
+            first_value: None,
+            risk: None,
+        },
+    );
+    project.variants.push(Variant {
+        name: "Bench".into(),
+        note: None,
+        dnp: vec![2, 3],
+        omitted_parts: omitted,
+        footprints: vec![],
+    });
+    project.validate()?;
+    let artifact = bom_rows(&project, &[], Some("Bench"))?;
+    assert_eq!(
+        artifact.dnp_lines.len(),
+        2,
+        "duplicate reference text with different notes must not merge"
+    );
+    let mut reasons: Vec<_> = artifact
+        .dnp_lines
+        .iter()
+        .map(|line| line.omit_reason.as_str())
+        .collect();
+    reasons.sort();
+    assert_eq!(
+        reasons,
+        vec!["note for instance A", "note for instance B"],
+        "each row picks up the note for its component id, not the first matching reference"
+    );
+    Ok(())
+}
+
+#[test]
 fn existing_parts_list_tests_still_pass() -> Result<(), String> {
     let project = board_with_dnp_part()?;
     let artifact = bom_rows(&project, &[], Some("Bench"))?;
