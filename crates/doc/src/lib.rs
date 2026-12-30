@@ -6001,9 +6001,10 @@ impl Project {
             }
         }
     }
-    /// Drop group members and lock entries whose object was deleted, and
-    /// dissolve groups left with fewer than two members. Runs after every
-    /// engine command so deletes never leave dangling ids.
+    /// Drop group members and lock entries whose object was deleted, dissolve
+    /// groups left with fewer than two members, and prune variant refs for
+    /// deleted components. Runs after every engine command so deletes never
+    /// leave dangling ids.
     pub fn prune_object_refs(&mut self) {
         self.prune_probes();
         self.prune_assumptions();

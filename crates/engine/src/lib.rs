@@ -35075,7 +35075,7 @@ mod tests {
         Ok(())
     }
     #[test]
-    fn variant_omitted_part_note_is_dropped_when_the_noted_part_is_deleted() -> Result<(), Error> {
+    fn deleting_a_component_clears_its_variant_dnp_and_omitted_part() -> Result<(), Error> {
         let mut s = Session::default();
         let r1 = s
             .execute(
@@ -35085,17 +35085,29 @@ mod tests {
             )?["result"]["id"]
             .as_u64()
             .ok_or_else(missing)?;
-        s.execute("variant.create", json!({"name":"Bench"}), None)?;
-        s.execute("variant.set_dnp", json!({"name":"Bench","ids":[r1]}), None)?;
+        s.execute("variant.create", json!({"name":"NoLed"}), None)?;
+        s.execute("variant.set_dnp", json!({"name":"NoLed","ids":[r1]}), None)?;
         s.execute(
             "variant.set_omitted_part",
-            json!({"name":"Bench","component":r1,"reason":"factory option"}),
+            json!({"name":"NoLed","component":r1,"reason":"panel LED option"}),
             None,
         )?;
-        s.execute("object.delete", json!({"id":r1}), None)?;
+        assert!(
+            s.project.variants[0].dnp.contains(&r1),
+            "the build leaves the part off before delete"
+        );
+        assert!(
+            s.project.variants[0].omitted_parts.contains_key(&r1),
+            "the build keeps the leave-off reason before delete"
+        );
+        s.execute("object.delete", json!({"id": r1}), None)?;
+        assert!(
+            s.project.variants[0].dnp.is_empty(),
+            "deleting the component clears its id from the leave-off list"
+        );
         assert!(
             s.project.variants[0].omitted_parts.is_empty(),
-            "deleting the part drops its omitted-part note"
+            "deleting the component clears its leave-off note"
         );
         Ok(())
     }
