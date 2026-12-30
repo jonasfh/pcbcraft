@@ -13,7 +13,7 @@ pub mod pseudo;
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 /// The English base catalog, embedded so the desktop and browser builds both
 /// carry it.
@@ -205,6 +205,18 @@ pub struct Language {
 /// - Do not gate a real translation behind a feature; only the test
 ///   fixtures are optional.
 pub fn shipped_languages() -> Vec<Language> {
+    shipped().to_vec()
+}
+
+/// The list behind [`shipped_languages`], read from the embedded files once.
+/// The Language page and the browser build ask for it on every frame, and each
+/// file holds thousands of lines.
+fn shipped() -> &'static [Language] {
+    static SHIPPED: OnceLock<Vec<Language>> = OnceLock::new();
+    SHIPPED.get_or_init(read_shipped_languages)
+}
+
+fn read_shipped_languages() -> Vec<Language> {
     let mut list = vec![
         Language {
             tag: "en".into(),

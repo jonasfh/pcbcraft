@@ -193,6 +193,18 @@ pub(crate) fn record_touches_to(
     app: &App,
     events: &[egui::Event],
 ) {
+    // Most frames only move the pointer or carry no event, and listing every control is slow.
+    let acts = events.iter().any(|event| {
+        matches!(
+            event,
+            egui::Event::PointerButton { pressed: true, .. }
+                | egui::Event::Text(_)
+                | egui::Event::Key { pressed: true, .. }
+        )
+    });
+    if !acts {
+        return;
+    }
     let found = controls(ctx, app);
     let mut ids = BTreeSet::new();
     for event in events {
