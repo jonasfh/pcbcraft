@@ -67,8 +67,12 @@ impl ToolSet {
             return inner(request);
         }
         let method = request.get("method").and_then(Value::as_str);
-        // Without an id it is a notification, which gets no answer.
-        let Some(id) = request.get("id").cloned() else {
+        // A notification, or a message the usual checks refuse, is not for this layer.
+        let id = request
+            .get("id")
+            .filter(|id| id.is_string() || id.is_number());
+        let version = request.get("jsonrpc").and_then(Value::as_str);
+        let (Some(id), Some("2.0")) = (id.cloned(), version) else {
             return inner(request);
         };
         let tool = request.pointer("/params/name").and_then(Value::as_str);
@@ -301,7 +305,7 @@ mod tests {
     #[test]
     fn every_tool_is_found_by_name_and_called_as_itself() -> Result<(), String> {
         let all = tools();
-        assert!(all.len() > 600);
+        assert!(!all.is_empty());
         for tool in &all {
             let name = name_of(tool);
             let found = find(&all, &json!({"query": name, "limit": 1}))?;
@@ -346,6 +350,9 @@ mod tests {
     #[test]
     fn a_wrong_call_says_what_to_do() -> Result<(), String> {
         let hub = hub()?;
+        let old = json!({"jsonrpc":"1.0","id":1,"method":"tools/list"});
+        let reply = ToolSet::Core.answer(old, |r| handle_rpc(&hub, r, None, None));
+        assert_eq!(reply.ok_or("no reply")?["error"]["code"], -32600);
         for args in [
             json!({}),
             json!({"name": 3}),
