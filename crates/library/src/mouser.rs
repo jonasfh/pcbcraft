@@ -197,14 +197,14 @@ where
     Ok(Option::<T>::deserialize(deserializer)?.unwrap_or_default())
 }
 
-/// Reads a JSON array and drops elements that are `null`.
+/// Reads a JSON array, or `null` as empty, and drops elements that are `null`.
 fn vec_skip_nulls<'de, D, T>(deserializer: D) -> Result<Vec<T>, D::Error>
 where
     D: serde::Deserializer<'de>,
     T: Deserialize<'de>,
 {
-    let items: Vec<Option<T>> = Vec::deserialize(deserializer)?;
-    Ok(items.into_iter().flatten().collect())
+    let items: Option<Vec<Option<T>>> = Option::deserialize(deserializer)?;
+    Ok(items.unwrap_or_default().into_iter().flatten().collect())
 }
 
 #[derive(Deserialize)]
