@@ -210,7 +210,7 @@ impl Open {
                     }
                 });
                 if let Some(size) = sizes.get(row) {
-                    let value = part.kind.text(size.value);
+                    let value = part.kind.shown(size.value);
                     let text = match size.power {
                         Some(heat) => t!(
                             "part_draft.circuit.size_heat",
