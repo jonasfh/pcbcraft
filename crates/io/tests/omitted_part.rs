@@ -4,7 +4,7 @@
 //! - crates/io/src/lib.rs for grouped bill rows and CSV
 //! - crates/library/src/omitted_part.rs
 
-use pcbcraft_doc::{Component, ComponentField, Pin, Variant};
+use pcbcraft_doc::{Component, ComponentField, Pin, Sheet, SheetInstance, Variant};
 use pcbcraft_geom::Point;
 use pcbcraft_io::{BomDnp, bom_artifact_csv, bom_rows};
 use pcbcraft_library::OmittedPartRecord;
@@ -206,10 +206,35 @@ fn grouped_dnp_second_part_note_is_not_dropped_when_first_has_none() -> Result<(
 
 #[test]
 fn duplicate_reference_text_still_gets_the_right_left_off_note() -> Result<(), String> {
+    const TEMPLATE_SHEET: u64 = 3;
+    const INSTANCE_ID: u64 = 50;
+    const PROTO_ID: u64 = 10;
     let mut project = pcbcraft_doc::Project::default();
+    project.sheets.push(Sheet {
+        id: TEMPLATE_SHEET,
+        name: "channel".into(),
+        parent: Some(0),
+        entry: None,
+        interchange_uuid: None,
+    });
+    let mut proto = sample_resistor(PROTO_ID, "R2");
+    proto.sheet = TEMPLATE_SHEET;
+    proto.include_in_bom = false;
+    project.components.push(proto);
+    project.sheet_instances.push(SheetInstance {
+        id: INSTANCE_ID,
+        sheet: TEMPLATE_SHEET,
+        name: "A".into(),
+        reference_offset: 0,
+        parent: 0,
+        entry: Point::new(50.0, 50.0),
+    });
     project.components.push(sample_resistor(1, "R1"));
     project.components.push(sample_resistor(2, "R2"));
-    project.components.push(sample_resistor(3, "R2"));
+    let mut instanced = sample_resistor(3, "R2");
+    instanced.instance = Some(INSTANCE_ID);
+    instanced.prototype = Some(PROTO_ID);
+    project.components.push(instanced);
     let mut omitted = BTreeMap::new();
     omitted.insert(
         2,
