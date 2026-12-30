@@ -1674,9 +1674,14 @@ pub mod scan {
         while let Some(at) = code[from..].find(&needle) {
             let abs = from + at;
             let line_start = code[..abs].rfind('\n').map(|i| i + 1).unwrap_or(0);
-            let before_paren = code[line_start..abs].trim_end();
-            let is_def = before_paren.ends_with(&format!("fn {name}"))
-                || before_paren.ends_with(&format!("pub fn {name}"));
+            let line_end = code[abs..]
+                .find('\n')
+                .map(|i| abs + i)
+                .unwrap_or(code.len());
+            let line = &code[line_start..line_end];
+            let rel = abs - line_start;
+            let before_name = line[..rel].trim_end();
+            let is_def = before_name.ends_with("fn") || before_name.ends_with("pub fn");
             if !is_def {
                 count += 1;
             }
