@@ -172,13 +172,13 @@ fn a_newcomer_in_the_browser_downloads_a_project_library_export() -> Result<(), 
         app.message
     );
     app.refresh();
-    app.open_library_collections();
+    app.open_library_sources();
     let ctx = egui::Context::default();
     for _ in 0..3 {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
     assert!(
-        waits_for_text(&ctx, &mut app, "R_export_test")?,
+        paints_text_tall(&ctx, &mut app, "R_export_test")?,
         "the project library lists the generated footprint"
     );
     authoring::tests::tap(&ctx, &mut app, "Export")?;
