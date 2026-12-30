@@ -127,10 +127,10 @@
   evidence: [command:via.stitch]
 - area: layout
   name: Teardrops
-  summary: Grow teardrop copper where tracks meet pads and vias.
+  summary: Grow teardrop copper where tracks meet pads and vias, or remove it again, under Analyze, Rule sets.
   status: browser
-  issues: [911]
-  evidence: [command:teardrop.add]
+  issues: [1089]
+  evidence: [command:teardrop.add, test:a_newcomer_hardens_the_junctions_for_the_etcher]
 - area: layout
   name: Step and repeat
   summary: Clone a placed footprint into a grid of numbered copies, undone in one step.
