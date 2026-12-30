@@ -5,7 +5,7 @@
 //! - One comment per node maps its number to the net name.
 //! - A waveform is written as `PWL`, `PULSE` or `SIN`; a step at `at` is
 //!   `PWL(at before at+1e-12 after)`.
-//! - A `PULSE` with zero rise or fall is written with [`STEP_EDGE_S`]; zero period
+//! - A `PULSE` with zero rise, fall or width is written with [`STEP_EDGE_S`]; zero period
 //!   needs a transient stop and is written as the next `f64` above that stop so the pulse does not repeat.
 //! - The transient card is `.tran step stop`, before `.END`. Lines end with LF.
 //! - The golden file is crates/io/tests/fixtures/sim/rc_step.cir.
@@ -45,7 +45,7 @@ fn pulse_for_spice(p: &Pulse, tran_stop: Option<f64>) -> Result<Pulse, String> {
         delay: p.delay,
         rise: pulse_edge_seconds(p.rise),
         fall: pulse_edge_seconds(p.fall),
-        width: p.width,
+        width: pulse_edge_seconds(p.width),
         period: pulse_period_seconds(p.period, tran_stop)?,
     })
 }

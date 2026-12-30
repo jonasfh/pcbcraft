@@ -80,14 +80,14 @@ fn a_single_pulse_is_written_with_explicit_edges() -> Result<(), String> {
         minus: 0,
         volts: 0.0,
     })?;
-    net.set_wave("V1", SourceWave::parse("pulse 0 3.3 0 0 0 500n 0")?)?;
+    net.set_wave("V1", SourceWave::parse("pulse 0 3.3 0 0 0 0 0")?)?;
     let names = ["0", "in"].map(str::to_string).to_vec();
     let text = write_spice_netlist("pulse", &net, &names, Some(CARD))?;
     let line = text
         .lines()
         .find(|line| line.starts_with("V1 "))
         .ok_or_else(|| text.clone())?;
-    if !line.contains("PULSE(0e+00 3.3e+00 0e+00 1e-12 1e-12 5e-07 ") {
+    if !line.contains("PULSE(0e+00 3.3e+00 0e+00 1e-12 1e-12 1e-12 ") {
         return Err(line.to_string());
     }
     let period: f64 = line
@@ -122,7 +122,7 @@ fn a_pulse_with_zero_period_is_refused_without_tran_card() -> Result<(), String>
 
 #[test]
 fn a_written_single_pulse_matches_the_builtin_wave() -> Result<(), String> {
-    let wave = SourceWave::parse("pulse 0 3.3 0 0 0 500n 0")?;
+    let wave = SourceWave::parse("pulse 0 3.3 0 0 0 0 0")?;
     let mut net = Netlist::new(2)?;
     net.add(Element::VoltageSource {
         name: "V1".to_string(),
@@ -146,6 +146,16 @@ fn a_written_single_pulse_matches_the_builtin_wave() -> Result<(), String> {
         .map_err(|_| line.to_string())?;
     if args.len() != 7 {
         return Err(line.to_string());
+    }
+    for (label, value) in [
+        ("rise", args[3]),
+        ("fall", args[4]),
+        ("width", args[5]),
+        ("period", args[6]),
+    ] {
+        if value <= 0.0 {
+            return Err(format!("written {label} is {value}, expected a positive time"));
+        }
     }
     let written = SourceWave::Pulse(Pulse {
         v1: args[0],
