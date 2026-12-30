@@ -21,19 +21,19 @@ reference_plane = "recommended"
 
 [[signal]]
 name = "SDA"
-pattern = "*SDA*"
+net = "SDA"
 electrical_class = "open-drain"
 
 [[signal]]
 name = "SCL"
-pattern = "*SCL*"
+net = "SCL"
 electrical_class = "open-drain"
 
 [[net_class]]
 name = "I2C"
 clearance = 0.15
 width = 0.15
-patterns = ["I2C_*", "SDA", "SCL", "*_SDA", "*_SCL"]
+nets = ["SDA", "SCL"]
 
 [[companion]]
 role = "pull_up"

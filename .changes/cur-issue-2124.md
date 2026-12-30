@@ -1,8 +1,8 @@
 ---
-type: fix
+type: test
 area: engine
 issues: [2124]
-user_visible: true
-docs: n/a: interface profile TOML only, behaviour covered by existing profile docs
-summary: The I2C protocol template matches prefixed SDA and SCL net names on the board.
+user_visible: false
+docs: n/a: behaviour already on main, only engine coverage added
+summary: Engine tests cover I2C template apply for prefixed SDA and SCL nets.
 ---
