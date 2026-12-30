@@ -760,7 +760,7 @@ mod tests {
     #[test]
     fn cur_issue_1287_changeset_ends_with_one_newline() -> Result<(), String> {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-        let path = root.join(".changes/cur-issue-1287.md");
+        let path = find_changeset_file(&root, "cur-issue-1287")?;
         let bytes = std::fs::read(&path).map_err(|e| format!("read {}: {e}", path.display()))?;
         if !bytes.ends_with(b"\n") {
             return Err(format!(
