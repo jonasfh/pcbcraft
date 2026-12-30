@@ -197,7 +197,7 @@ mod tests {
     fn a_call_answered_after_twenty_seconds_succeeds() -> Result<(), String> {
         let (tx, rx) = channel::<ToolRequest>();
         let token = "patient";
-        let port = start_gated_bridge(tx, token.into())?;
+        let bridge = start_gated_bridge(tx, token.into())?;
         std::thread::spawn(move || {
             if let Ok(request) = rx.recv_timeout(Duration::from_secs(5)) {
                 std::thread::sleep(Duration::from_secs(20));
@@ -210,7 +210,7 @@ mod tests {
             "method": "tools/call",
             "params": {"name": "execute", "arguments": {}}
         });
-        let reply = crate::forward(&format!("127.0.0.1:{port}"), &call, Some(token))?;
+        let reply = crate::forward(&format!("127.0.0.1:{}", bridge.port()), &call, Some(token))?;
         assert_eq!(reply["result"]["isError"], false);
         Ok(())
     }

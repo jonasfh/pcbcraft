@@ -104,6 +104,8 @@ pub(crate) struct State {
     window_from: Option<window::Place>,
     /// Where the pane was drawn last, for files dropped on it.
     pub(crate) pane: Option<egui::Rect>,
+    /// How tall the message box and its buttons were drawn last.
+    pub(crate) composer_height: f32,
     /// The running agent reads PDFs.
     takes_documents: bool,
     /// What the last message told the model, to send only changes next time.
@@ -202,6 +204,7 @@ impl Default for State {
             files: Vec::new(),
             window_from: None,
             pane: None,
+            composer_height: 0.0,
             takes_documents: false,
             sent: None,
             last_note: String::new(),

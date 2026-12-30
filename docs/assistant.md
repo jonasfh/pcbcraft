@@ -57,7 +57,7 @@ The pane also shows the models and modes a running agent reports (`models`, `mod
 session `configOptions`) and keeps the model chosen for each agent.
 When the agent asks before it runs something of its own, the pane shows its question with
 its options. Questions about PCBCraft's own tools are allowed at once, because the
-review card already asks about the change.
+review card already asks about the change. Commands that only read never ask.
 Add file, a drop on the pane or a pasted picture sends pictures, text files and PDFs with a message, up to
 eight at a time; `crates/assistant/src/attach.rs` holds the limits.
 Own window moves the conversation out of the side panel; it opens again at its last place.

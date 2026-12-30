@@ -37,13 +37,15 @@ pub(crate) fn show(app: &mut App, ui: &mut egui::Ui) {
             if app.assistant.phase() == Phase::Off {
                 off_state(app, ui);
             }
+            // As drawn last time: its buttons take more rows in a narrow panel.
+            let foot = app.assistant.composer_height.max(110.0);
             let waiting = app.assistant.waiting();
             // Questions waiting for an answer sit below the conversation so they are never
             // scrolled out of sight.
             let waiting_height = if waiting == 0 {
                 0.0
             } else {
-                (ui.available_height() - 200.0).clamp(140.0, 600.0)
+                (ui.available_height() - 90.0 - foot).clamp(140.0, 600.0)
             };
             let queued = app
                 .assistant
@@ -53,13 +55,7 @@ pub(crate) fn show(app: &mut App, ui: &mut egui::Ui) {
                 .filter(|i| matches!(i, Item::Queued { .. }))
                 .count();
             let queue_height = (queued as f32 * QUEUED_ROW).min(3.0 * QUEUED_ROW);
-            let files_height = if app.assistant.files.is_empty() {
-                0.0
-            } else {
-                FILES_ROW
-            };
-            let queue_height = queue_height + files_height;
-            let height = (ui.available_height() - 110.0 - waiting_height - queue_height).max(40.0);
+            let height = (ui.available_height() - foot - waiting_height - queue_height).max(40.0);
             let mut pressed = None;
             let history = app.session.lock().map_or(0, |s| s.history_len());
             let live = app.assistant.live_undo(history);
@@ -179,7 +175,7 @@ pub(crate) fn show(app: &mut App, ui: &mut egui::Ui) {
                     });
             }
             if queued > 0
-                && let Some(p) = queue(app, ui, queue_height - files_height)
+                && let Some(p) = queue(app, ui, queue_height)
             {
                 pressed = Some(p);
             }
@@ -206,7 +202,13 @@ pub(crate) fn show(app: &mut App, ui: &mut egui::Ui) {
                 Some(Pressed::Pick(title)) => app.assistant_pick(title),
                 None => {}
             }
+            let top = ui.cursor().top();
             composer(app, ui);
+            let drawn = ui.cursor().top() - top;
+            if (drawn - app.assistant.composer_height).abs() > 0.5 {
+                app.assistant.composer_height = drawn;
+                ui.ctx().request_repaint();
+            }
         });
 }
 
@@ -555,7 +557,7 @@ fn composer(app: &mut App, ui: &mut egui::Ui) {
             (typing || left) && i.key_pressed(egui::Key::Escape),
         )
     });
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         ui.checkbox(&mut app.assistant.attach, text::attach())
             .on_hover_text(text::attach_tip());
         #[cfg(not(target_arch = "wasm32"))]

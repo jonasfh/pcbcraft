@@ -675,3 +675,49 @@ fn a_sign_in_command_without_a_program_starts_with_the_agents_own() -> Result<()
     assert!(paints_text(&ctx, &mut app, "example-agent login")?);
     Ok(())
 }
+
+#[test]
+fn a_newcomer_lets_one_agent_edit_and_the_next_still_asks() -> Result<(), String> {
+    use pcbcraft_assistant::Mode;
+    let (agent, _) = PlayedAgent::new(vec![], vec![]);
+    let ctx = egui::Context::default();
+    let mut app = with_agent(&ctx, agent);
+    app.assistant.active = Some("example".into());
+    app.assistant_choose_mode(Mode::Edits);
+    assert_eq!(app.assistant_shown_mode(), Some(Mode::Edits));
+    let (second, _) = PlayedAgent::new(vec![], vec![]);
+    app.assistant_use(Box::new(second));
+    app.assistant.active = Some("second".into());
+    settle(&ctx, &mut app);
+    assert_eq!(app.assistant_shown_mode(), Some(Mode::Ask));
+    let (again, _) = PlayedAgent::new(vec![], vec![]);
+    app.assistant_use(Box::new(again));
+    app.assistant.active = Some("example".into());
+    settle(&ctx, &mut app);
+    assert_eq!(app.assistant_shown_mode(), Some(Mode::Edits));
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_reaches_send_in_a_long_chat_beside_the_drawing() -> Result<(), String> {
+    let (agent, _) = PlayedAgent::new(vec![], vec![]);
+    let ctx = egui::Context::default();
+    let mut app = with_agent(&ctx, agent);
+    app.assistant.active = Some("example".into());
+    settle(&ctx, &mut app);
+    let pane = app.assistant.pane.ok_or("the pane is not drawn")?;
+    for n in 0..60 {
+        let text = format!("line {n}");
+        let error = false;
+        let note = pcbcraft_assistant::Item::Note { text, error };
+        app.assistant.transcript.push(note);
+    }
+    for _ in 0..3 {
+        settle(&ctx, &mut app);
+    }
+    let now = app.assistant.pane.ok_or("the pane is not drawn")?;
+    assert_eq!(pane.width(), now.width(), "the panel keeps its width");
+    let send = painted_text_at(&ctx, &mut app, "Send")?.ok_or("Send is not on screen")?;
+    assert!(send.y + 16.0 < now.bottom(), "{send:?} in {now:?}");
+    Ok(())
+}
