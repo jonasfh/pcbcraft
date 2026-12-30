@@ -632,6 +632,12 @@ pub fn check_tooltip_standard_doc(root: &Path) -> Result<(), String> {
         }
     }
     let named_keys = doc_example_catalog_keys(&doc);
+    let has_examples_section = doc.lines().any(|line| line.starts_with("## Examples"));
+    if has_examples_section && named_keys.is_empty() {
+        return Err(format!(
+            "{TOOLTIP_DOC} Examples section must name at least one catalog key"
+        ));
+    }
     for key in &named_keys {
         if !catalog_keys.contains(key) {
             return Err(format!(
@@ -884,6 +890,56 @@ fn fixture_ui() {
             "**Save** (`crates/ui-egui/src/lib.rs`)",
         );
         std::fs::write(&doc_path, stripped).map_err(|e| e.to_string())?;
+        let err = check_tooltip_standard_doc(&root)
+            .err()
+            .ok_or_else(|| "expected check_tooltip_standard_doc to fail".to_string())?;
+        assert!(
+            err.contains("must name at least one catalog key"),
+            "unexpected error: {err}"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+        Ok(())
+    }
+
+    const FIXTURE_DOC_NO_KEY_HEADINGS: &str = "\
+# Tooltip standard
+
+## Examples
+
+### Save
+
+\"Write the design to its file on disk. Ctrl+S does the same.\"
+
+### Library
+
+\"Search the parts you can place.\"
+
+### Search
+
+\"Type any part name; the list below narrows as you type.\"
+
+### 3D
+
+\"3D board. Drag to turn it, right-drag or Shift-drag to move it, scroll to zoom, click a part to select it.\"
+
+### Undo
+
+Enabled: \"Step back one action; every edit here is one undoable step. Ctrl+Z does the same.\"
+Disabled: \"Nothing to undo yet: make an edit first.\"
+
+## Checklist
+
+1. One
+";
+
+    #[test]
+    fn tooltip_standard_doc_fixture_rejects_examples_with_no_catalog_key_headings()
+    -> Result<(), String> {
+        let root = fresh_tooltip_doc_fixture_dir("examples_no_key_headings");
+        let _ = std::fs::remove_dir_all(&root);
+        write_tooltip_standard_doc_fixture(&root)?;
+        std::fs::write(root.join(TOOLTIP_DOC), FIXTURE_DOC_NO_KEY_HEADINGS)
+            .map_err(|e| e.to_string())?;
         let err = check_tooltip_standard_doc(&root)
             .err()
             .ok_or_else(|| "expected check_tooltip_standard_doc to fail".to_string())?;
