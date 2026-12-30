@@ -73,9 +73,9 @@ pub enum FetchError {
 /// - `crates/library/src/web_transport.rs`
 /// - `crates/ui-egui/src/e2e/distributor_match.rs`
 /// - `crates/ui-egui/src/e2e/support.rs`
-/// - `crates/ui-egui/src/e2e/shared_library.rs`
-/// - `crates/ui-egui/src/e2e/multi_pad.rs`
 /// - `crates/ui-egui/src/e2e/footprint_keepout.rs`
+/// - `crates/ui-egui/src/e2e/multi_pad.rs`
+/// - `crates/ui-egui/src/e2e/shared_library.rs`
 /// - `crates/library/src/shared_parts/tests.rs`
 /// - `crates/library/tests/open_library.rs`
 /// - `crates/ui-egui/src/sources.rs`

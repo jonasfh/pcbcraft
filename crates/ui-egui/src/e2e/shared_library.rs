@@ -186,6 +186,48 @@ fn a_part_in_the_same_package_only_offers_its_footprint() -> Result<(), String> 
 }
 
 #[test]
+fn a_newcomer_keeps_an_imported_archive_when_a_shared_part_arrives_later() -> Result<(), String> {
+    let (ctx, mut app) = asked("SOMETHING-ELSE")?;
+    let zip = pcbcraft_io::zip_entries(&[
+        ("one.kicad_sym".into(), SYMBOL.as_bytes().to_vec()),
+        ("one.kicad_mod".into(), FOOTPRINT.as_bytes().to_vec()),
+    ])?;
+    assert!(
+        app.import_part_archive("one.zip", &zip, None),
+        "{}",
+        app.message
+    );
+    // Now a library that does have the part answers.
+    app.use_open_source(repository("INA180A1IDBVR"), None);
+    let lookup = app.shared_ask(&ctx, "Texas Instruments", "INA180A1IDBVR", String::new());
+    app.distributor_place
+        .draft
+        .as_mut()
+        .ok_or("no dialog")?
+        .shared = lookup;
+    let answered = waits_until(&ctx, &mut app, |app| {
+        app.distributor_place
+            .draft
+            .as_ref()
+            .is_some_and(|d| d.shared.answer.is_some())
+    });
+    assert!(answered, "the shared library answers");
+    let draft = app.distributor_place.draft.as_ref().ok_or("no dialog")?;
+    assert!(draft.drafted.is_some(), "the shared part is offered");
+    assert!(
+        matches!(draft.symbol, SymbolPick::Project(_)),
+        "the imported symbol stays picked, not {:?}",
+        draft.symbol
+    );
+    assert!(
+        matches!(draft.footprint, FootPick::Project(_)),
+        "the imported footprint stays picked, not {:?}",
+        draft.footprint
+    );
+    Ok(())
+}
+
+#[test]
 fn a_newcomer_adds_and_removes_a_shared_library() -> Result<(), String> {
     let (ctx, mut app) = found()?;
     app.shared_library.window = true;
