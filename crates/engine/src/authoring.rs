@@ -4995,7 +4995,7 @@ fn rotate_symbol(symbol: &mut SymbolDefinition, degrees: f64) -> Result<(usize, 
 /// Mirror all pins and graphics of a symbol across the y axis.
 ///
 /// # Rules
-/// - Returns the pin and graphic counts; propagates `flip_angle` failures from pin and graphic turns.
+/// - Returns the pin and graphic counts; propagates `flip_angle` failures from pins and graphic text.
 ///
 /// # Dependencies
 /// - crates/geom/src/lib.rs
@@ -5003,7 +5003,7 @@ fn rotate_symbol(symbol: &mut SymbolDefinition, degrees: f64) -> Result<(usize, 
 fn mirror_symbol(symbol: &mut SymbolDefinition) -> Result<(usize, usize), Error> {
     for pin in symbol.pins.iter_mut() {
         pin.position = flip_x(pin.position);
-        pin.angle = -pin.angle;
+        pin.angle = flip_angle(pin.angle)?;
     }
     let mut count = 0;
     for art in symbol.graphics.iter_mut() {
