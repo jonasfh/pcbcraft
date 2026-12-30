@@ -134,7 +134,11 @@ pub fn generate_electrolytic(
     };
     let mut footprint = generate_footprint("radial", LandPatternDensity::Nominal, &params)?;
     footprint.name.clone_from(&generic_name);
+    strip_default_pin1_silk_dot(&mut footprint);
     apply_positive_mark(&mut footprint, pinout.positive_pad)?;
+    if pinout.positive_pad != "1" {
+        mark_assembly_pin1_pad(&mut footprint, "1")?;
+    }
     let value_label = value_label_farads(value);
     let symbol = polar_cap_symbol(
         &generic_name,
@@ -177,7 +181,11 @@ pub fn generate_tantalum(
     let mut footprint =
         generate_footprint_from_key(&key, LandPatternDensity::Nominal, &generic_name)?;
     footprint.name.clone_from(&generic_name);
+    strip_default_pin1_silk_dot(&mut footprint);
     apply_positive_mark(&mut footprint, pinout.positive_pad)?;
+    if pinout.positive_pad != "1" {
+        mark_assembly_pin1_pad(&mut footprint, "1")?;
+    }
     let value_label = value_label_farads(value);
     let symbol = polar_cap_symbol(
         &generic_name,
@@ -282,6 +290,43 @@ fn value_label_farads(value: f64) -> String {
     } else {
         format!("{:.0} pF", value / 1e-12)
     }
+}
+
+/// Drop the generic pin 1 silk circle; polarity uses the plus mark and positive pad chamfer.
+fn strip_default_pin1_silk_dot(footprint: &mut FootprintDefinition) {
+    footprint.graphics.retain(|g| {
+        !matches!(
+            g,
+            Graphic::Circle {
+                layer,
+                fill,
+                ..
+            } if layer == SILK && fill.is_empty()
+        )
+    });
+}
+
+/// Chamfer pad 1 on the bottom edge so the library pin 1 check passes without a silk dot.
+fn mark_assembly_pin1_pad(
+    footprint: &mut FootprintDefinition,
+    pad_number: &str,
+) -> Result<(), String> {
+    let Some(pad) = footprint.pads.iter_mut().find(|p| p.number == pad_number) else {
+        return Err("footprint is missing pad 1".into());
+    };
+    let cx = pad.position.x;
+    pad.shape = "chamfered".into();
+    pad.roundrect_ratio = None;
+    pad.chamfer = Some(PadChamfer {
+        ratio: 0.3,
+        corners: ChamferCorners {
+            top_left: false,
+            top_right: false,
+            bottom_left: cx < 0.0,
+            bottom_right: cx >= 0.0,
+        },
+    });
+    Ok(())
 }
 
 fn apply_positive_mark(
@@ -448,7 +493,60 @@ pub fn pins_match_pads(part: &GeneratedPolarCap) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Graphic;
     use crate::footprint_check::{FindingSeverity, check_footprint};
+
+    fn has_pin1_silk_dot(footprint: &FootprintDefinition) -> bool {
+        footprint.graphics.iter().any(|g| {
+            matches!(
+                g,
+                Graphic::Circle {
+                    layer,
+                    fill,
+                    ..
+                } if layer == SILK && fill.is_empty()
+            )
+        })
+    }
+
+    fn negative_pad_for_pinout(pinout: &PolarCapPinout) -> &'static str {
+        if pinout.positive_pad == "1" { "2" } else { "1" }
+    }
+
+    fn pad_has_top_corner_chamfer(footprint: &FootprintDefinition, pad_number: &str) -> bool {
+        footprint.pads.iter().any(|p| {
+            if p.number != pad_number {
+                return false;
+            }
+            let Some(ch) = &p.chamfer else {
+                return false;
+            };
+            ch.corners.top_left || ch.corners.top_right
+        })
+    }
+
+    #[test]
+    fn positive_pad_2_parts_drop_the_pin1_dot_and_keep_polarity_on_the_positive_pad()
+    -> Result<(), String> {
+        let pinout = pinout_by_id("positive_pad_2").ok_or("positive_pad_2 missing")?;
+        let negative = negative_pad_for_pinout(pinout);
+        let electrolytic = generate_electrolytic(10e-6, "16 V", "P2.5", pinout.id)?;
+        let tantalum = generate_tantalum(2.2e-6, "10 V", "B", pinout.id)?;
+        for part in [&electrolytic, &tantalum] {
+            assert!(
+                !has_pin1_silk_dot(&part.footprint),
+                "{} still draws a pin 1 silk dot",
+                part.generic_name
+            );
+            assert!(
+                !pad_has_top_corner_chamfer(&part.footprint, negative),
+                "{} chamfers the negative pad like a polarity mark",
+                part.generic_name
+            );
+            assert!(positive_pad_marked(&part.footprint, pinout.positive_pad));
+        }
+        Ok(())
+    }
 
     fn positive_pad_marked(footprint: &FootprintDefinition, positive_pad: &str) -> bool {
         footprint
