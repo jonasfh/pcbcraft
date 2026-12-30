@@ -6779,7 +6779,6 @@ library.circuit.add = Colocar {part}
 library.circuit.formula = Entre {from} y {to}. Valor: {formula}
 library.circuit.done = {reference} colocada. Piezas de apoyo colocadas con ella: {count}.
 library.circuit.failed = {reference} colocada. Las piezas de alrededor no se colocaron: {why}
-=========
 props.sheet.drawing.colour.hint = #rrggbb
 shell.recovery.body = PCBCraft se cerró antes de guardar este trabajo. Recupéralo o tira el snapshot.
 shell.recovery.discard.tip = Borra este snapshot y su registro; el archivo del diseño en disco no se toca.

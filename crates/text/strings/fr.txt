@@ -6706,7 +6706,6 @@ library.circuit.add = Placer {part}
 library.circuit.formula = Entre {from} et {to}. Valeur : {formula}
 library.circuit.done = {reference} placé. Composants associés placés avec lui : {count}.
 library.circuit.failed = {reference} placé. Les composants autour n'ont pas été placés : {why}
-=========
 props.sheet.drawing.colour.hint = #rrggbb
 shell.recovery.body = PCBCraft s'est fermé avant que ce travail soit enregistré. Récupérez-le ou jetez l'instantané.
 shell.recovery.discard.tip = Supprime cet instantané et son entrée ; le fichier de conception sur le disque n'est pas touché.

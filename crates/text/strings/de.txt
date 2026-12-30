@@ -6706,7 +6706,6 @@ library.circuit.add = {part} platzieren
 library.circuit.formula = Zwischen {from} und {to}. Wert: {formula}
 library.circuit.done = {reference} platziert. Begleitteile mit platziert: {count}.
 library.circuit.failed = {reference} platziert. Die Teile darum wurden nicht platziert: {why}
-=========
 props.sheet.drawing.colour.hint = #rrggbb
 shell.recovery.body = PCBCraft wurde geschlossen, bevor diese Arbeit gespeichert war. Hol sie zurück oder wirf den Schnappschuss weg.
 shell.recovery.discard.tip = Löscht diesen Schnappschuss und seinen Eintrag; die Design-Datei auf der Festplatte bleibt unberührt.
