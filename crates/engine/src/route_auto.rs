@@ -1862,6 +1862,41 @@ mod tests {
         Ok(s)
     }
 
+    /// Long net already routed with several segments; another net already has copper.
+    fn minimal_long_net_beside_foreign_copper() -> Result<(Session, Id, Vec<Id>), Error> {
+        let mut s = detour_auto_route_fixture()?;
+        let n_long = net_named(&s, "N_LONG")?;
+        let n_block = net_named(&s, "N_BLOCK")?;
+        s.execute(
+            "route.auto",
+            json!({"scope":"net","nets":[n_block],"improve":false,"mode":"octilinear","seed":1}),
+            None,
+        )?;
+        let nets_long: BTreeSet<Id> = [n_long].into_iter().collect();
+        assert!(
+            other_nets_have_routed_copper(&s.project, &nets_long),
+            "the block net must leave copper on the board"
+        );
+        let a = pin_number(&s, "R1", "1")?;
+        let b = pin_number(&s, "R1", "2")?;
+        let below = a.y.min(b.y) - 8.0;
+        let seg_ids = lay_tracks(
+            &mut s,
+            n_long,
+            0.25,
+            &[a, Point::new(a.x, below), Point::new(b.x, below), b],
+        )?;
+        assert!(
+            seg_ids.len() >= 2,
+            "the minimal path under the blocking pad uses multiple segments"
+        );
+        assert!(
+            airwires(&s.project).iter().all(|w| w.net != n_long),
+            "the long net must be fully routed"
+        );
+        Ok((s, n_long, seg_ids))
+    }
+
     #[test]
     fn improvement_removes_the_detour_left_by_the_fixed_order() -> Result<(), Error> {
         let mut without = detour_auto_route_fixture()?;
@@ -2092,23 +2127,58 @@ mod tests {
     }
 
     #[test]
-    fn improve_net_cost_acceptable_matches_the_route_improve_cost_rule() {
+    fn route_improve_keeps_unchanged_net_cost_only_for_partial_selection_beside_foreign_copper()
+    -> Result<(), Error> {
+        let desc = super::commands()
+            .into_iter()
+            .find(|c| c.id == "route.improve")
+            .map(|c| c.description.to_string())
+            .ok_or_else(|| Error::Invalid("route.improve spec".into()))?;
         assert!(
-            !improve_net_cost_acceptable(10.0, 10.0, false),
-            "full selection must refuse unchanged net cost"
+            desc.contains("omit other tracks on that net while other nets already have copper"),
+            "the command description must document the partial-selection exception"
+        );
+
+        let (mut s, n_long, seg_ids) = minimal_long_net_beside_foreign_copper()?;
+        let nets: BTreeSet<Id> = [n_long].into_iter().collect();
+        let before_cost = net_copper_cost(&s.project, &nets);
+        let pick = seg_ids[0];
+        s.execute(
+            "route.improve",
+            json!({"tracks":[pick],"seed":1,"mode":"octilinear"}),
+            None,
+        )?;
+        let after_partial = net_copper_cost(&s.project, &nets);
+        assert!(
+            (after_partial - before_cost).abs() < 1e-5,
+            "partial selection beside foreign copper may keep net cost: {before_cost} vs {after_partial}"
         );
         assert!(
-            improve_net_cost_acceptable(10.0, 10.0, true),
-            "partial selection beside foreign copper may keep unchanged net cost"
+            airwires(&s.project).iter().all(|w| w.net != n_long),
+            "the long net must stay fully routed after partial improve"
+        );
+
+        let (mut s2, n_long2, seg_ids2) = minimal_long_net_beside_foreign_copper()?;
+        let nets2: BTreeSet<Id> = [n_long2].into_iter().collect();
+        let before_full = net_copper_cost(&s2.project, &nets2);
+        let r = s2.execute(
+            "route.improve",
+            json!({"tracks":seg_ids2,"seed":1,"mode":"octilinear"}),
+            None,
+        );
+        let msg = match r {
+            Err(e) => e.to_string(),
+            Ok(_) => String::new(),
+        };
+        assert!(
+            msg.contains("total route cost did not fall"),
+            "full selection on a minimal net must refuse unchanged cost, got: {msg}"
         );
         assert!(
-            !improve_net_cost_acceptable(10.0, 10.001, true),
-            "partial selection must still refuse net cost growth"
+            (net_copper_cost(&s2.project, &nets2) - before_full).abs() < 1e-5,
+            "refusal must restore the prior net cost"
         );
-        assert!(
-            improve_net_cost_acceptable(10.0, 9.0, false),
-            "full selection keeps a strict shortening"
-        );
+        Ok(())
     }
 
     #[test]
@@ -2223,13 +2293,7 @@ mod tests {
             other_nets_have_routed_copper(&s.project, &nets),
             "the blocking net leaves foreign copper on the board"
         );
-        let before_cost = net_copper_cost(&s.project, &nets);
         s.execute("route.improve", json!({"tracks":[pick],"seed":1}), None)?;
-        let after_cost = net_copper_cost(&s.project, &nets);
-        assert!(
-            improve_net_cost_acceptable(before_cost, after_cost, true),
-            "partial improve beside foreign copper must not grow net cost"
-        );
         assert!(
             airwires(&s.project).iter().all(|w| w.net != n_long),
             "the long net must stay fully routed after improve"
@@ -2297,8 +2361,17 @@ mod tests {
         Ok(())
     }
 
-    /// Board position of pin 1 of a placed part.
-    fn pin_one(s: &Session, reference: &str) -> Result<Point, Error> {
+    fn net_named(s: &Session, name: &str) -> Result<Id, Error> {
+        s.project
+            .nets
+            .iter()
+            .find(|n| n.name == name)
+            .map(|n| n.id)
+            .ok_or_else(|| Error::Invalid(format!("no net {name}")))
+    }
+
+    /// Board position of one pad on a placed part.
+    fn pin_number(s: &Session, reference: &str, pin: &str) -> Result<Point, Error> {
         let part = s
             .project
             .component_by_reference(reference)
@@ -2309,8 +2382,13 @@ mod tests {
             .footprints
             .iter()
             .find(|f| f.component == part)
-            .and_then(|f| f.pad_position("1"))
-            .ok_or_else(|| Error::Invalid(format!("no pin 1 on {reference}")))
+            .and_then(|f| f.pad_position(pin))
+            .ok_or_else(|| Error::Invalid(format!("no pin {pin} on {reference}")))
+    }
+
+    /// Board position of pin 1 of a placed part.
+    fn pin_one(s: &Session, reference: &str) -> Result<Point, Error> {
+        pin_number(s, reference, "1")
     }
 
     /// Lays straight tracks through `points` and returns their ids in order.
