@@ -1944,7 +1944,7 @@ impl App {
             icon,
             self.muted(),
         );
-        self.paint_card_text(
+        let _ = self.paint_card_text(
             ui,
             rect,
             thumb.right() + 12.0,
@@ -1953,6 +1953,7 @@ impl App {
             &source,
             false,
             false,
+            None,
             None,
             &meta,
             None,
@@ -2613,6 +2614,12 @@ impl App {
     /// a star and an Add to project button on hover.
     fn dock_card(&mut self, ui: &mut egui::Ui, card: &Card) {
         let facts = self.card_facts(ui, card);
+        let record_badge_tip = match card {
+            Card::Record(id) => self
+                .project_part_record(*id)
+                .map(|part| Self::part_record_badge_tip(part)),
+            _ => None,
+        };
         let update_badge = match card {
             Card::Project(d) if self.symbol_has_online_update(&d.name) => {
                 Some(t!("library.dock.online_update.badge"))
@@ -2820,7 +2827,7 @@ impl App {
             child.add(egui::Spinner::new().size(12.0).color(self.muted()));
         }
         let used = t!("library.dock.used", count = self.card_used_count(card));
-        self.paint_card_text(
+        let record_badge_pill = self.paint_card_text(
             ui,
             rect,
             thumb.right() + 12.0,
@@ -2830,6 +2837,7 @@ impl App {
             facts.outside,
             facts.imported,
             update_badge.as_deref().map(|text| (text, badge_ink)),
+            record_badge_tip.as_deref(),
             &facts.meta,
             Some(used.as_str()),
             facts.licence.clone().into_iter(),
@@ -2939,6 +2947,11 @@ impl App {
                     .on_hover_text(t!("library.dock.online_update.badge.tip")),
                 _ => row.on_hover_text(t!("library.dock.pick.tip")),
             };
+        }
+        if let (Some(pill), Some(tip)) = (record_badge_pill, record_badge_tip.as_ref()) {
+            let pill_response =
+                ui.interact(pill, id.with("record-verify-pill"), egui::Sense::hover());
+            pill_response.on_hover_text(tip);
         }
         if let Some(picked) = crate::ui_kit::menu::context(&response, "library-card", || {
             use crate::ui_kit::menu::{Item, Menu};
@@ -3152,10 +3165,11 @@ impl App {
         outside: bool,
         imported: bool,
         badge: Option<(&str, Color32)>,
+        badge_tip: Option<&str>,
         meta: &str,
         used_count: Option<&str>,
         extra_lines: impl Iterator<Item = String>,
-    ) {
+    ) -> Option<Rect> {
         let accent = self.accent();
         let painter = ui.painter_at(rect);
         let text_width = (rect.right() - 12.0 - text_left).max(40.0);
@@ -3209,6 +3223,7 @@ impl App {
         } else {
             badge.map(|(text, ink)| (text.to_owned(), ink, ink.gamma_multiply(0.8)))
         };
+        let mut record_badge_pill = None;
         if let Some((label, ink, stroke)) = pill_text {
             let badge = painter.layout_no_wrap(label, crate::fonts::Role::Caption.font(), ink);
             let beside = text_left + source_width + 6.0;
@@ -3232,6 +3247,9 @@ impl App {
                     egui::StrokeKind::Inside,
                 );
                 painter.galley(pill.min + egui::vec2(4.0, 1.0), badge, Color32::WHITE);
+                if badge_tip.is_some() {
+                    record_badge_pill = Some(pill);
+                }
             }
         }
         y += line_height + 1.0;
@@ -3283,6 +3301,7 @@ impl App {
                 y += h + 1.0;
             }
         }
+        record_badge_pill
     }
 
     fn dock_toggle_favourite(&mut self, key: String) {
