@@ -9637,25 +9637,17 @@ mod tests {
     ///
     /// # Rules
     /// - A test session has no folder. Tests must not write the real config, cache or data folders.
-    /// - A child process runs the stories in `COVERED` with empty sentinel folders.
+    /// - A child process runs the stories of the `covered` name filters with empty sentinel folders.
+    /// - The library stories have a child of their own, so neither child has to run them all.
     /// - A source scan fails when a new file names those folders.
     ///
     /// # Do not
-    /// - Add a story that writes on disk without listing its module in `COVERED`.
-    #[test]
-    fn the_ui_suite_leaves_the_real_configuration_folder_untouched() -> Result<(), String> {
+    /// - Add a story that writes on disk without listing its module in one of the two tests below.
+    fn stories_leave_the_real_folders_untouched(
+        part: &str,
+        covered: &[&str],
+    ) -> Result<(), String> {
         const INNER: &str = "PCBCRAFT_CONFIG_PROOF_INNER";
-        /// Name filters of the stories the child runs.
-        const COVERED: [&str; 8] = [
-            "e2e::board3d",
-            "e2e::files_home",
-            "e2e::settings",
-            "e2e::library::",
-            "e2e::library_dock",
-            "e2e::datasheet",
-            "e2e::online",
-            "e2e::tours_progress",
-        ];
         if std::env::var_os(INNER).is_some() {
             return Ok(());
         }
@@ -9672,7 +9664,8 @@ mod tests {
                 }
             }
         }
-        let root = std::env::temp_dir().join(format!("pcbcraft-sentinel-{}", std::process::id()));
+        let root =
+            std::env::temp_dir().join(format!("pcbcraft-sentinel-{}-{part}", std::process::id()));
         let sentinel = |name: &str| -> Result<std::path::PathBuf, String> {
             let folder = root.join(name);
             std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
@@ -9687,11 +9680,8 @@ mod tests {
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
         let run = std::process::Command::new(exe)
             .args(["--test-threads=8"])
-            .args(COVERED)
-            .args([
-                "--skip",
-                "the_ui_suite_leaves_the_real_configuration_folder_untouched",
-            ])
+            .args(covered)
+            .args(["--skip", "the_real_configuration_folder_untouched"])
             .env(INNER, "1")
             .env("HOME", &home)
             .env("XDG_CONFIG_HOME", &config)
@@ -9728,6 +9718,29 @@ mod tests {
             tail.into_iter().rev().collect::<Vec<_>>().join("\n")
         );
         Ok(())
+    }
+
+    #[test]
+    fn the_ui_suite_leaves_the_real_configuration_folder_untouched() -> Result<(), String> {
+        stories_leave_the_real_folders_untouched(
+            "suite",
+            &[
+                "e2e::board3d",
+                "e2e::files_home",
+                "e2e::settings",
+                "e2e::datasheet",
+                "e2e::online",
+                "e2e::tours_progress",
+            ],
+        )
+    }
+
+    #[test]
+    fn the_library_stories_leave_the_real_configuration_folder_untouched() -> Result<(), String> {
+        stories_leave_the_real_folders_untouched(
+            "library",
+            &["e2e::library::", "e2e::library_dock"],
+        )
     }
 
     /// The folders of the real user are named in two places only: the open-library
