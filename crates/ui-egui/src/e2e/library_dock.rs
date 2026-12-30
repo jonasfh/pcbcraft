@@ -665,7 +665,7 @@ fn a_newcomer_places_a_usb_type_c_connector_from_the_builtin_catalog() -> Result
         "the connector opens its package choices"
     );
     let before = app.project.components.len();
-    tap_builtin_place(&ctx, &mut app, "USB4105")?;
+    tap_builtin_place(&ctx, &mut app, "USB4105-GF-A")?;
     settle(&ctx, &mut app);
     assert_eq!(
         app.project.components.len(),
