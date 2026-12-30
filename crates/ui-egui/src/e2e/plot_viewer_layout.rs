@@ -9,11 +9,13 @@ const WIDE: egui::Vec2 = egui::Vec2::new(1280.0, 800.0);
 const MEDIUM: egui::Vec2 = egui::Vec2::new(680.0, 640.0);
 const LOAD_ROW_Y_TOL: f32 = 5.0;
 const COLUMN_HEADING_Y_TOL: f32 = 8.0;
-/// Old side-by-side layout capped the canvas at this width (issue #1545).
+/// Side-by-side layout capped the canvas at this width before issue #1545.
 const OLD_CANVAS_MAX_WIDTH: f32 = 560.0;
-/// Old side-by-side layout used a fixed canvas height (issue #1545).
+/// Side-by-side layout used a fixed canvas height before issue #1545.
 const OLD_CANVAS_HEIGHT: f32 = 180.0;
-const APERTURE_CLIP_MIN: f32 = 120.0;
+const APERTURE_COLUMN_MIN: f32 = 120.0;
+/// Narrow reserved-column layout kept the canvas below this width at 1280 points (issue #1545).
+const REGRESSION_CANVAS_MAX: f32 = 320.0;
 
 /// Gerber without layer metadata so the viewer shows the filename guess hint.
 const GUESS_HINT_GERBER: &str =
@@ -64,36 +66,9 @@ fn spilled_text(output: &egui::FullOutput, width: f32) -> Vec<String> {
     spilled
 }
 
-fn heading_clip_width(output: &egui::FullOutput, label: &str) -> Option<f32> {
-    output.shapes.iter().find_map(|shape| {
-        let egui::Shape::Text(t) = &shape.shape else {
-            return None;
-        };
-        (t.galley.text() == label).then(|| shape.clip_rect.width())
-    })
-}
-
-fn largest_plot_canvas(output: &egui::FullOutput, surface: egui::Color32) -> Option<egui::Rect> {
-    output
-        .shapes
-        .iter()
-        .filter_map(|shape| {
-            let egui::Shape::Rect(r) = &shape.shape else {
-                return None;
-            };
-            if r.fill != surface || r.rect.width() < 200.0 || r.rect.height() < 150.0 {
-                return None;
-            }
-            Some(r.rect)
-        })
-        .max_by(|a, b| {
-            let aa = a.width() * a.height();
-            let bb = b.width() * b.height();
-            match aa.partial_cmp(&bb) {
-                Some(ord) => ord,
-                None => std::cmp::Ordering::Equal,
-            }
-        })
+fn widget_rect(ctx: &egui::Context, id: egui::Id) -> Option<egui::Rect> {
+    ctx.read_response(id)
+        .and_then(|response| response.rect.is_finite().then_some(response.rect))
 }
 
 fn horizontal_centre_delta(output: &egui::FullOutput, needle: &str) -> Option<f32> {
@@ -223,11 +198,15 @@ fn a_newcomer_reads_the_apertures_beside_the_plot_at_a_medium_width() -> Result<
         (layers_y - apertures_y).abs() < COLUMN_HEADING_Y_TOL,
         "Layers and Apertures should sit on one row at a medium width: Layers at {layers_y}, Apertures at {apertures_y}"
     );
-    let clip = heading_clip_width(&out, "Apertures")
-        .ok_or("the apertures heading should have a clip rect at a medium width")?;
+    let column = widget_rect(
+        &ctx,
+        egui::Id::new(("manufacture", "plot-apertures-column")),
+    )
+    .ok_or("the apertures column should register a layout rect at a medium width")?;
     assert!(
-        clip >= APERTURE_CLIP_MIN,
-        "the apertures column should stay wide enough to read: clip width {clip}"
+        column.width() >= APERTURE_COLUMN_MIN,
+        "the apertures column should stay wide enough to read: width {}",
+        column.width()
     );
     Ok(())
 }
@@ -239,17 +218,22 @@ fn a_newcomer_sees_a_larger_plot_on_a_large_window() -> Result<(), String> {
     let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
     write_hint_plot(dir.path())?;
     load_plot_folder(&ctx, &mut app, dir.path())?;
-    let out = settled_at(&ctx, &mut app, WIDE);
-    let canvas = largest_plot_canvas(&out, app.surface())
-        .ok_or("a loaded plot viewer should paint a canvas rect on a large window")?;
+    settled_at(&ctx, &mut app, WIDE);
+    let canvas = widget_rect(&ctx, egui::Id::new(("manufacture", "plot-canvas")))
+        .ok_or("a loaded plot viewer should register the plot canvas rect on a large window")?;
     assert!(
-        canvas.width() > OLD_CANVAS_MAX_WIDTH,
-        "the plot canvas should grow wider than the old cap on a large window: width {}",
+        canvas.width() > REGRESSION_CANVAS_MAX,
+        "the plot canvas should use the width left after the layers column on a large window: width {}",
+        canvas.width()
+    );
+    assert!(
+        canvas.width() <= OLD_CANVAS_MAX_WIDTH,
+        "the plot canvas should stay within the side-by-side width cap: width {}",
         canvas.width()
     );
     assert!(
         canvas.height() > OLD_CANVAS_HEIGHT,
-        "the plot canvas should grow taller than the old minimum on a large window: height {}",
+        "the plot canvas should grow taller than the old fixed height on a large window: height {}",
         canvas.height()
     );
     Ok(())

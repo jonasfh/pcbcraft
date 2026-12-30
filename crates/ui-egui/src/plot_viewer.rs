@@ -30,10 +30,17 @@ const APERTURE_LIST_MIN: f32 = 130.0;
 const CANVAS_MIN_HEIGHT: f32 = 180.0;
 /// Below this panel width the layer list, canvas and aperture list stack vertically.
 const LOADED_STACK_BELOW: f32 = 520.0;
-/// Minimum plot canvas width in the side-by-side loaded layout.
-const CANVAS_MIN_WIDTH: f32 = 80.0;
-/// Space reserved for separators beside the canvas in the side-by-side layout.
-const SIDE_BY_SIDE_GAP: f32 = 24.0;
+/// Maximum canvas width in the side-by-side loaded layout.
+const CANVAS_MAX_WIDTH: f32 = 560.0;
+/// Returns the stable egui id for the plot canvas widget.
+fn plot_canvas_id() -> egui::Id {
+    egui::Id::new(("manufacture", "plot-canvas"))
+}
+
+/// Returns the stable egui id for the apertures column layout widget.
+fn plot_apertures_column_id() -> egui::Id {
+    egui::Id::new(("manufacture", "plot-apertures-column"))
+}
 
 /// Width for the path field from the space left on the load row.
 fn path_field_desired_width(available: f32) -> f32 {
@@ -342,11 +349,9 @@ pub fn ui(
         });
     } else {
         ui.horizontal_wrapped(|ui| {
-            let row_w = ui.available_width();
-            let reserved = SIDE_LIST_MAX + APERTURE_LIST_MAX + SIDE_BY_SIDE_GAP;
-            let canvas_w = (row_w - reserved).max(CANVAS_MIN_WIDTH);
             layers_column(ui, state, &package, catalog, theme.muted);
             ui.separator();
+            let canvas_w = ui.available_width().clamp(SIDE_LIST_MAX, CANVAS_MAX_WIDTH);
             canvas_block(ui, state, &package, &theme, canvas_w, canvas_h);
             ui.separator();
             apertures_column(ui, state, &package, catalog, theme.muted);
@@ -406,7 +411,7 @@ fn apertures_column(
     catalog: &Catalog,
     muted: Color32,
 ) {
-    ui.vertical(|ui| {
+    let column = ui.scope(|ui| {
         ui.set_min_width(APERTURE_LIST_MIN);
         ui.set_max_width(APERTURE_LIST_MAX);
         ui.label(crate::fonts::caption(t!("manufacture.plot_viewer.apertures")).color(muted))
@@ -440,6 +445,11 @@ fn apertures_column(
             ));
         }
     });
+    ui.interact(
+        column.response.rect,
+        plot_apertures_column_id(),
+        egui::Sense::hover(),
+    );
 }
 
 /// Allocate a fixed-size rect and paint the plot canvas inside it.
@@ -458,8 +468,10 @@ fn canvas_block(
         ui.set_min_height(height);
         let w = width.max(80.0);
         let h = height.max(CANVAS_MIN_HEIGHT);
-        let (rect, _) = ui.allocate_exact_size(egui::vec2(w, h), egui::Sense::click_and_drag());
-        paint_canvas(ui, state, package, rect, theme);
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(w, h), egui::Sense::hover());
+        let response = ui.interact(rect, plot_canvas_id(), egui::Sense::click_and_drag());
+        response.named(&t!("a11y.plot_viewer_canvas"));
+        paint_canvas(ui, state, package, rect, theme, response);
     });
 }
 
@@ -478,8 +490,8 @@ fn paint_canvas(
     package: &PlotPackage,
     rect: Rect,
     theme: &Theme,
+    response: egui::Response,
 ) {
-    let response = ui.allocate_rect(rect, egui::Sense::click_and_drag());
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, 0.0, theme.surface);
 
@@ -578,8 +590,6 @@ fn paint_canvas(
             painter.line_segment([a, b], Stroke::new(1.5, theme.accent));
         }
     }
-
-    ui.allocate_rect(rect, egui::Sense::hover());
 }
 
 #[cfg(test)]
