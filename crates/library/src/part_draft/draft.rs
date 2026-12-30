@@ -8,9 +8,7 @@
 //! # Dependencies
 //! - crates/library/src/pin_kind.rs
 use crate::PinKind;
-use crate::circuit::Circuit;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
 
 /// Most pins one draft may list.
 pub const MAX_DRAFT_PINS: usize = 512;
@@ -338,12 +336,6 @@ pub struct PartDraft {
     pub package: DraftPackage,
     /// The recommended land pattern.
     pub land: DraftLand,
-    /// The support parts and layout rules of the application circuit, when it has been read.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub circuit: Option<Circuit>,
-    /// Ids of support parts a person found on their page when the text did not hold the words.
-    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
-    pub circuit_seen: BTreeSet<String>,
 }
 
 /// A page of the review, ticked by a person when it matches the datasheet.
@@ -356,13 +348,11 @@ pub enum Section {
     Package,
     /// Land pattern.
     Land,
-    /// Support parts and layout rules.
-    Circuit,
 }
 
 impl Section {
     /// Every section, in review order.
-    pub const ALL: [Section; 4] = [Self::Pins, Self::Package, Self::Land, Self::Circuit];
+    pub const ALL: [Section; 3] = [Self::Pins, Self::Package, Self::Land];
 }
 
 /// One dimension of the package drawing or the land pattern.
