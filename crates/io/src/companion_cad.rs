@@ -507,21 +507,18 @@ fn sidecar_files_for_companion_project(project_file: &Path) -> Vec<PathBuf> {
     let Ok(bytes) = std::fs::read(project_file) else {
         return Vec::new();
     };
-    let Ok(stub) = parse_stub(&bytes) else {
-        return Vec::new();
-    };
-    let Some(dir) = project_file.parent() else {
-        return Vec::new();
-    };
     let mut out = Vec::new();
-    if let Some(name) = stub.step_sidecar.as_deref().and_then(relative_sidecar_name) {
+    if let Ok(stub) = parse_stub(&bytes)
+        && let Some(dir) = project_file.parent()
+        && let Some(name) = stub.step_sidecar.as_deref().and_then(relative_sidecar_name)
+    {
         let sidecar = dir.join(name);
         if sidecar.is_file() {
             out.push(sidecar);
         }
     }
     for candidate in companion_default_step_sidecar_paths(project_file) {
-        if candidate.is_file() {
+        if candidate.is_file() && !out.contains(&candidate) {
             out.push(candidate);
         }
     }
