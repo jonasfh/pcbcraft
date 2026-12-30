@@ -363,6 +363,14 @@ pub(super) fn add_agent_save_tip() -> String {
     t!("assistant.agents.add.save.tip")
 }
 
+pub(super) fn other_agents() -> String {
+    t!("assistant.connect.others")
+}
+
+pub(super) fn other_agents_tip() -> String {
+    t!("assistant.connect.others.tip")
+}
+
 pub(super) fn refresh_agents() -> String {
     t!("assistant.agents.refresh")
 }
