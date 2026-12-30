@@ -932,11 +932,11 @@ impl Open {
                             .add(
                                 crate::targets::text_field(&mut text)
                                     .id(id)
-                                    .desired_width(110.0),
+                                    .desired_width(110.0)
+                                    .suffix(format!(" {}", t!("unit.mm"))),
                             )
                             .named(&label)
                             .on_hover_text(t!("part_draft.size.tip"));
-                        ui.label(t!("unit.mm"));
                         if response.changed() {
                             fact.value = Span::parse(&text);
                             changed = true;
