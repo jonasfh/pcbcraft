@@ -1212,6 +1212,16 @@ mod tests {
     }
 
     #[test]
+    fn french_place_by_rule_none_uses_negation_ne() {
+        let french = Catalog::english().with_language("fr", FRENCH_FR);
+        let none = french.get("board.inspector.place_by_rule.none");
+        assert!(
+            none.contains("aucun candidat ne reste sur la carte"),
+            "fr.txt place_by_rule.none should use ne: {none}"
+        );
+    }
+
+    #[test]
     fn loading_french_swaps_menu_labels_and_keeps_placeholders() {
         let english = Catalog::english();
         let french = Catalog::english().with_language("fr", FRENCH_FR);
