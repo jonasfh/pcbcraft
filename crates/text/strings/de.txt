@@ -6193,6 +6193,7 @@ shape.side.move.tip = Die gewählte Seite um den Versatz verschieben.
 shape.side.crosses = Dabei würde sich die Form selbst schneiden.
 shape.side.out_of_bounds = Diese Seite kann nicht über den Board-Ursprung hinaus verschoben werden.
 shape.side.invalid = Eine Eckkoordinate liegt außerhalb des gültigen Bereichs.
+=========
 board.datum.add = Bezugspunkt hinzufügen
 board.datum.add.tip = Fügt den Bezugspunkt hinzu. Rückgängig nimmt ihn wieder weg.
 board.datum.add_at.tip = Wohin der neue Bezugspunkt kommt: auf eine Bohrung oder frei.
