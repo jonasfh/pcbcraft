@@ -502,9 +502,12 @@ fn composer(app: &mut App, ui: &mut egui::Ui) {
     } else {
         text::input_hint()
     };
+    // A fixed id keeps the keyboard here when rows above come and go.
+    let message_id = ui.make_persistent_id("assistant-message");
     let edit = ui.add_enabled(
         !off,
         egui::TextEdit::multiline(&mut app.assistant.input)
+            .id(message_id)
             .desired_rows(2)
             .return_key(egui::KeyboardShortcut::new(
                 egui::Modifiers::SHIFT,
