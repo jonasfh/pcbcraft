@@ -2617,7 +2617,7 @@ impl App {
         let record_badge_tip = match card {
             Card::Record(id) => self
                 .project_part_record(*id)
-                .map(|part| Self::part_record_badge_tip(part)),
+                .map(Self::part_record_badge_tip),
             _ => None,
         };
         let update_badge = match card {
