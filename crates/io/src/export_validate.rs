@@ -90,7 +90,7 @@ pub fn stored_zip_entry(bytes: &[u8], target: &str) -> Result<Vec<u8>, String> {
     Err(format!("archive holds no entry named {target}"))
 }
 
-const ODB_COPPER_MATRIX_SUFFIXES: [&str; 3] = ["GTL", "GBL", "GP"];
+const ODB_COPPER_MATRIX_SUFFIXES: [&str; 5] = ["GTL", "GBL", "GP", "SG", "MX"];
 
 fn odb_matrix_copper_layer_row_count(matrix_text: &str) -> usize {
     matrix_text
