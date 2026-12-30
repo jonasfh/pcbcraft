@@ -291,6 +291,15 @@ impl App {
         }
     }
 
+    /// Use this coding agent for the assistant from now on, and start it.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn assistant_connect_agent(&mut self, id: String) {
+        self.assistant.agent_pick = None;
+        self.assistant.agent_prefs.backend = AssistantBackend::Agent { id };
+        self.assistant_save_agent_prefs();
+        self.assistant_reconnect();
+    }
+
     pub(crate) fn assistant_uses_agent(&self) -> bool {
         matches!(
             self.assistant.agent_prefs.backend,

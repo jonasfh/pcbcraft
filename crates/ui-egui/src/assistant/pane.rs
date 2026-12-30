@@ -167,21 +167,25 @@ pub(crate) fn show(app: &mut App, ui: &mut egui::Ui) {
         });
 }
 
-/// The empty state: why nothing is connected, and where to fix it.
+/// The empty state: connect an installed coding agent with one press, copy an install command
+/// when there is none, or go to Preferences for a model connection.
 fn off_state(app: &mut App, ui: &mut egui::Ui) {
-    let uses_agent = app.assistant_uses_agent();
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        agent_offers(app, ui);
+        ui.add_space(12.0);
+    }
     let blocked = pcbcraft_assistant::can_send(
         app.preferences.assistant_enabled,
         app.assistant_has_target(),
         app.assistant.host.http.is_some() || app.assistant.host.transport.is_some(),
-        uses_agent,
+        false,
     );
     ui.label(crate::fonts::strong(text::no_model_title()));
     ui.add_space(6.0);
     let body = match blocked {
         Err(pcbcraft_assistant::Blocked::NoHttp) => text::no_http_body(),
         Err(pcbcraft_assistant::Blocked::Disabled) => text::switched_off_body(),
-        _ if uses_agent => text::no_agent_body(),
         _ => text::no_model_body(),
     };
     ui.add(egui::Label::new(body).wrap());
@@ -194,6 +198,95 @@ fn off_state(app: &mut App, ui: &mut egui::Ui) {
         app.open_preferences(crate::preferences::TAB_ASSISTANT);
     }
     ui.add_space(12.0);
+}
+
+/// The coding agents of this computer, each with its Connect button; with none, how to install one.
+///
+/// # Rules
+/// - Nothing starts before the user presses Connect.
+#[cfg(not(target_arch = "wasm32"))]
+fn agent_offers(app: &mut App, ui: &mut egui::Ui) {
+    use super::agents;
+    use crate::ui_kit::button::{self, Size};
+    let muted = app.muted();
+    let searching = app.assistant.detecting.is_some();
+    let rows = agents::entries(
+        app.assistant.agent_detection.as_ref(),
+        &app.assistant.agent_prefs,
+    );
+    ui.label(crate::fonts::strong(text::connect_title()));
+    ui.add_space(6.0);
+    let mut connect = None;
+    if !rows.is_empty() {
+        ui.add(egui::Label::new(text::connect_body()).wrap());
+        ui.add_space(6.0);
+        for (at, row) in rows.iter().enumerate() {
+            ui.horizontal_wrapped(|ui| {
+                let word = text::connect(&row.name);
+                let tip = text::connect_tip(&row.name);
+                let pressed = if at == 0 {
+                    button::primary_button(ui, None, &word, &tip, Size::Normal, true)
+                } else {
+                    button::secondary_button(ui, None, &word, &tip, Size::Normal, true)
+                };
+                if pressed.clicked() {
+                    connect = Some(row.id.clone());
+                }
+                let login = super::agents_settings::login_label(row.login);
+                ui.label(crate::fonts::caption(login).color(muted));
+            });
+        }
+    } else if searching {
+        ui.label(crate::fonts::caption(text::detecting()).color(muted));
+    } else {
+        ui.add(egui::Label::new(text::connect_none()).wrap());
+        ui.add_space(6.0);
+        let missing = app
+            .assistant
+            .agent_detection
+            .as_ref()
+            .map(agents::missing_installs)
+            .unwrap_or_default();
+        egui::ScrollArea::vertical()
+            .id_salt("assistant-installs")
+            .max_height((ui.available_height() / 3.0).max(120.0))
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                for (_, name, install) in missing {
+                    ui.label(crate::fonts::strong(name));
+                    ui.horizontal_wrapped(|ui| {
+                        if button::secondary_button(
+                            ui,
+                            None,
+                            &text::copy(),
+                            &text::copy_install_tip(),
+                            Size::Small,
+                            true,
+                        )
+                        .clicked()
+                        {
+                            ui.ctx().copy_text(install.to_string());
+                        }
+                        ui.add(egui::Label::new(crate::fonts::mono(install)).wrap());
+                    });
+                }
+            });
+        if button::secondary_button(
+            ui,
+            None,
+            &text::refresh_agents(),
+            &text::refresh_agents_tip(),
+            Size::Normal,
+            true,
+        )
+        .clicked()
+        {
+            app.assistant_refresh_agents();
+        }
+    }
+    if let Some(id) = connect {
+        app.assistant_connect_agent(id);
+    }
 }
 
 /// The state dot: painted, because no bundled font carries a dot glyph. Grey is off or stopped,

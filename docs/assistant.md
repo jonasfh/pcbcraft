@@ -43,7 +43,8 @@ off, and gives the agent one stdio MCP server:
 
 Implementation lives in `crates/assistant/src/acp/` (protocol, process management,
 discovery, and `AcpBackend`). The gated loopback bridge is in `crates/mcp`
-(`start_gated_bridge`). Settings lists found agents plus custom commands; the pane
+(`start_gated_bridge`). The empty Assistant pane offers a Connect button for each agent
+found on this computer, or the install commands when there is none. Settings lists found agents plus custom commands; the pane
 switcher picks among them and shows the agent's own sign-in methods when needed.
 Custom commands and the active choice are kept in `assistant/agents.json` under
 the user configuration folder.

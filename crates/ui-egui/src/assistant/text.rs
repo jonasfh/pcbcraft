@@ -98,6 +98,30 @@ pub(super) fn no_agent_body() -> String {
     t!("assistant.no_agent_body")
 }
 
+pub(super) fn connect_title() -> String {
+    t!("assistant.connect.title")
+}
+
+pub(super) fn connect_body() -> String {
+    t!("assistant.connect.body")
+}
+
+pub(super) fn connect_none() -> String {
+    t!("assistant.connect.none")
+}
+
+pub(super) fn connect(name: &str) -> String {
+    t!("assistant.connect.button", name = name)
+}
+
+pub(super) fn connect_tip(name: &str) -> String {
+    t!("assistant.connect.button.tip", name = name)
+}
+
+pub(super) fn copy() -> String {
+    t!("assistant.connect.copy")
+}
+
 pub(super) fn agents_title() -> String {
     t!("assistant.agents.title")
 }

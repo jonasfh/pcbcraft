@@ -929,7 +929,7 @@ fn story_program(file_name: &str) -> Result<std::path::PathBuf, String> {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn acp_bin_fixture() -> Result<(std::path::PathBuf, std::path::PathBuf), String> {
+fn acp_bin_fixture(story: &str) -> Result<(std::path::PathBuf, std::path::PathBuf), String> {
     let agent_name = if cfg!(windows) {
         "acp_test_agent.exe"
     } else {
@@ -942,7 +942,7 @@ fn acp_bin_fixture() -> Result<(std::path::PathBuf, std::path::PathBuf), String>
     };
     let agent = story_program(agent_name)?;
     let cli = story_program(cli_name)?;
-    let dir = std::env::temp_dir().join(format!("pcbcraft-acp-e2e-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("pcbcraft-acp-e2e-{story}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let app_exe = dir.join(if cfg!(windows) {
@@ -958,7 +958,7 @@ fn acp_bin_fixture() -> Result<(std::path::PathBuf, std::path::PathBuf), String>
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn a_newcomer_connects_her_own_coding_agent_and_asks_for_a_part() -> Result<(), String> {
-    let (agent, app_exe) = acp_bin_fixture()?;
+    let (agent, app_exe) = acp_bin_fixture("custom")?;
     let fixture_dir = app_exe
         .parent()
         .ok_or("fixture folder missing")?
@@ -1036,6 +1036,51 @@ fn a_newcomer_connects_her_own_coding_agent_and_asks_for_a_part() -> Result<(), 
     Ok(())
 }
 
+/// Press the control with this name and return what went to the clipboard.
+#[cfg(not(target_arch = "wasm32"))]
+fn copied_by(ctx: &egui::Context, app: &mut App, control: &str) -> Result<Vec<String>, String> {
+    let pos = interactive_rects(ctx, app)
+        .into_iter()
+        .find(|(name, _)| name == control)
+        .map(|(_, rect)| rect.center())
+        .ok_or(format!("no {control} on screen"))?;
+    // The pointer rests on the button before it presses, as a hand does.
+    frame(
+        ctx,
+        app,
+        vec![egui::Event::PointerMoved(pos)],
+        egui::Modifiers::NONE,
+    );
+    let mut copied = Vec::new();
+    for pressed in [true, false] {
+        let output = frame(
+            ctx,
+            app,
+            vec![
+                egui::Event::PointerMoved(pos),
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+            egui::Modifiers::NONE,
+        );
+        copied.extend(
+            output
+                .platform_output
+                .commands
+                .iter()
+                .filter_map(|c| match c {
+                    egui::OutputCommand::CopyText(text) => Some(text.clone()),
+                    _ => None,
+                }),
+        );
+    }
+    Ok(copied)
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn a_newcomer_copies_an_install_command_and_searches_for_agents_again() -> Result<(), String> {
@@ -1067,40 +1112,7 @@ fn a_newcomer_copies_an_install_command_and_searches_for_agents_again() -> Resul
     });
     settle(&ctx, &mut app);
     let _tall = TallScope::enter();
-    let pos = interactive_rects(&ctx, &mut app)
-        .into_iter()
-        .find(|(name, _)| name == "Button Copy install")
-        .map(|(_, rect)| rect.center())
-        .ok_or("the missing agent offers no Copy install button")?;
-    // The pointer rests on the button before it presses, as a hand does.
-    frame(
-        &ctx,
-        &mut app,
-        vec![egui::Event::PointerMoved(pos)],
-        egui::Modifiers::NONE,
-    );
-    let mut copied = false;
-    for pressed in [true, false] {
-        let output = frame(
-            &ctx,
-            &mut app,
-            vec![
-                egui::Event::PointerMoved(pos),
-                egui::Event::PointerButton {
-                    pos,
-                    button: egui::PointerButton::Primary,
-                    pressed,
-                    modifiers: egui::Modifiers::NONE,
-                },
-            ],
-            egui::Modifiers::NONE,
-        );
-        copied |= output
-            .platform_output
-            .commands
-            .iter()
-            .any(|c| matches!(c, egui::OutputCommand::CopyText(t) if t == INSTALL));
-    }
+    let copied = copied_by(&ctx, &mut app, "Button Copy install")?.contains(&INSTALL.to_string());
     assert!(copied, "Copy install puts the command on the clipboard");
     tap_id(&ctx, &mut app, "button:Refresh")?;
     for _ in 0..2000 {
@@ -1116,4 +1128,90 @@ fn a_newcomer_copies_an_install_command_and_searches_for_agents_again() -> Resul
         std::thread::sleep(std::time::Duration::from_millis(25));
     }
     Err("Refresh did not search this computer again".to_string())
+}
+
+/// The app with the Assistant pane open and exactly these agents found on the computer.
+#[cfg(not(target_arch = "wasm32"))]
+fn with_agents(
+    ctx: &egui::Context,
+    detection: pcbcraft_assistant::AcpDetection,
+) -> Result<App, String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    app.preferences.aside_lower_tab = 1;
+    for _ in 0..2000 {
+        settle(ctx, &mut app);
+        if app.assistant.agent_detection.is_some() {
+            // What this computer has installed differs: the story brings its own.
+            app.assistant.agent_detection = Some(detection);
+            settle(ctx, &mut app);
+            return Ok(app);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+    Err("the search for agents did not finish".into())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn a_newcomer_connects_a_found_agent_with_one_press() -> Result<(), String> {
+    let (agent, app_exe) = acp_bin_fixture("one-press")?;
+    let ctx = egui::Context::default();
+    let mut app = with_agents(
+        &ctx,
+        pcbcraft_assistant::AcpDetection {
+            found: vec![pcbcraft_assistant::AcpFound {
+                id: "example",
+                name: "Example agent",
+                argv: vec![agent.display().to_string()],
+                version: None,
+                login: pcbcraft_assistant::Login::Unknown,
+            }],
+            ..Default::default()
+        },
+    )?;
+    app.assistant_set_app_exe_for_tests(app_exe.clone());
+    assert_eq!(app.assistant.phase(), crate::assistant::Phase::Off);
+    authoring::tests::tap(&ctx, &mut app, "Connect Example agent")?;
+    for _ in 0..400 {
+        settle(&ctx, &mut app);
+        if app.assistant.phase() == crate::assistant::Phase::Ready {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+    assert_eq!(app.assistant.phase(), crate::assistant::Phase::Ready);
+    assert_eq!(
+        app.assistant.agent_prefs.backend,
+        pcbcraft_assistant::AssistantBackend::Agent {
+            id: "example".into()
+        },
+        "the next start connects the same agent"
+    );
+    if let Some(folder) = app_exe.parent() {
+        let _ = std::fs::remove_dir_all(folder);
+    }
+    Ok(())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn a_newcomer_without_an_agent_copies_an_install_command_in_the_pane() -> Result<(), String> {
+    const INSTALL: &str = "npm install -g example-agent";
+    let ctx = egui::Context::default();
+    let mut app = with_agents(
+        &ctx,
+        pcbcraft_assistant::AcpDetection {
+            missing: vec![pcbcraft_assistant::AcpMissing {
+                id: "example",
+                name: "Example agent",
+                install: INSTALL,
+            }],
+            ..Default::default()
+        },
+    )?;
+    assert!(paints_text(&ctx, &mut app, INSTALL)?);
+    assert!(copied_by(&ctx, &mut app, "Button Copy")?.contains(&INSTALL.to_string()));
+    Ok(())
 }
