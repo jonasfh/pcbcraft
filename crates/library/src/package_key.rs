@@ -235,7 +235,7 @@ fn mil_width_from_name(name: &str) -> Option<f64> {
 fn cluster_axis(values: impl Iterator<Item = f64>, tol: f64) -> Vec<f64> {
     let mut sorted: Vec<f64> = values.filter(|v| v.is_finite()).collect();
     sorted.sort_by(|a, b| a.total_cmp(b));
-    let mut centers = Vec::new();
+    let mut centers: Vec<f64> = Vec::new();
     for v in sorted {
         if let Some(last) = centers.last_mut() {
             if (v - *last).abs() <= tol {
