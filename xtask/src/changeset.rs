@@ -714,23 +714,39 @@ mod tests {
     }
 
     #[test]
-    fn site_feature_changeset_passes_when_docs_are_na() {
-        const CS: &str = "---\ntype: docs\narea: site\nissues: [1374]\nuser_visible: true\n\
-docs: n/a: site feature list and yaml gate only; no path under docs/\n\
-summary: The features page assistant blurb matches what the browser story proves.\n---\n";
+    fn site_feature_changeset_passes_when_docs_are_na() -> Result<(), String> {
+        const SLUG: &str = "cur-issue-1374";
+        const CHANGESET: &str = ".changes/cur-issue-1374.md";
+        const NA_DOCS: &str =
+            "docs: n/a: site feature list and yaml gate only; no path under docs/";
+        const OLD_DOCS: &str = "docs: [site/src/data/features.yaml, site/src/lib/features-core.js, .changes/docs-site-browser-statuses.md]";
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let path = find_changeset_file(&root, SLUG)?;
+        let text =
+            std::fs::read_to_string(&path).map_err(|e| format!("read {}: {e}", path.display()))?;
+        if !text.contains(NA_DOCS) {
+            return Err(format!(
+                "changeset at {} must keep {NA_DOCS:?}",
+                path.display()
+            ));
+        }
         let pr = files(&[
-            ".changes/cur-issue-1374.md",
+            CHANGESET,
             "site/src/data/features.yaml",
             "site/src/lib/features-core.js",
         ]);
-        let read = |p: &str| (p == ".changes/cur-issue-1374.md").then(|| CS.to_string());
-        assert!(check(&pr, &[], &read).is_ok());
-        let bad_docs = CS.replace(
-            "docs: n/a: site feature list and yaml gate only; no path under docs/",
-            "docs: [site/src/data/features.yaml]",
-        );
-        let read_bad = move |p: &str| (p == ".changes/cur-issue-1374.md").then(|| bad_docs.clone());
-        assert!(check(&pr, &[], &read_bad).is_err());
+        let good = text.clone();
+        let read_good = move |p: &str| (p == CHANGESET).then(|| good.clone());
+        check(&pr, &[], &read_good)
+            .map_err(|e| format!("on-disk {CHANGESET} should pass check: {e}"))?;
+        let bad = text.replace(NA_DOCS, OLD_DOCS);
+        let read_bad = move |p: &str| (p == CHANGESET).then(|| bad.clone());
+        if check(&pr, &[], &read_bad).is_ok() {
+            return Err(format!(
+                "restored {OLD_DOCS:?} on {CHANGESET} should fail check"
+            ));
+        }
+        Ok(())
     }
 
     #[test]
