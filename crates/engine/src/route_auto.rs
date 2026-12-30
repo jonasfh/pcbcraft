@@ -452,11 +452,16 @@ fn foreign_copper_intact(
             foreign.insert(w.net);
         }
     }
-    if !open_counts(p, &foreign)
-        .iter()
-        .all(|(net, open)| *open <= foreign_open_allowed.get(net).copied().unwrap_or(0))
-    {
-        return false;
+    let current = open_counts(p, &foreign);
+    for (net, &allowed) in foreign_open_allowed {
+        if current.get(net).copied().unwrap_or(0) != allowed {
+            return false;
+        }
+    }
+    for (net, &open) in &current {
+        if open > foreign_open_allowed.get(net).copied().unwrap_or(0) {
+            return false;
+        }
     }
     for (net, &before) in track_floor {
         let after = p.board.tracks.iter().filter(|t| t.net == *net).count();
@@ -1915,12 +1920,27 @@ mod tests {
             .tracks
             .iter()
             .filter(|t| t.net == net)
-            .map(|t| t.start.distance(t.end))
+            .map(|t| t.length())
             .sum()
     }
 
-    /// Board-scope routing leaves a long first net, then copper on `n_block` is stripped so
-    /// that net is open again while `n_long` still carries the detour.
+    /// Board position of a numbered pin on a placed part.
+    fn component_pad(s: &Session, reference: &str, pin: &str) -> Result<Point, Error> {
+        let part = s
+            .project
+            .component_by_reference(reference)
+            .ok_or_else(|| Error::Invalid(format!("no part {reference}")))?
+            .id;
+        s.project
+            .board
+            .footprints
+            .iter()
+            .find(|f| f.component == part)
+            .and_then(|f| f.pad_position(pin))
+            .ok_or_else(|| Error::Invalid(format!("no pin {pin} on {reference}")))
+    }
+
+    /// Partly routed board: a hand-laid north detour on `N_LONG` while `N_BLOCK` stays open.
     fn detour_on_long_net_with_foreign_net_open(s: &mut Session) -> Result<(Id, Id), Error> {
         let n_long = s
             .project
@@ -1936,20 +1956,35 @@ mod tests {
             .find(|n| n.name == "N_BLOCK")
             .map(|n| n.id)
             .ok_or_else(|| Error::Invalid("N_BLOCK".into()))?;
-        s.execute(
-            "route.auto",
-            json!({"scope":"board","improve":false,"mode":"octilinear","seed":1}),
-            None,
-        )?;
-        s.project.board.tracks.retain(|t| t.net != n_block);
-        s.project.board.vias.retain(|v| v.net != n_block);
         assert!(
             airwires(&s.project).iter().any(|w| w.net == n_block),
-            "another net must stay open after the blocking copper is removed"
+            "fixture must start with another net still open"
+        );
+        let a = component_pad(s, "R1", "1")?;
+        let b = component_pad(s, "R1", "2")?;
+        s.project.board.tracks.clear();
+        s.project.board.vias.clear();
+        let width = 0.25;
+        let points = [a, Point::new(a.x, 8.0), Point::new(b.x, 8.0), b];
+        for w in points.windows(2) {
+            s.execute(
+                "track.add",
+                json!({
+                    "net":n_long,
+                    "start":{"x":w[0].x,"y":w[0].y},
+                    "end":{"x":w[1].x,"y":w[1].y},
+                    "width":width
+                }),
+                None,
+            )?;
+        }
+        assert!(
+            airwires(&s.project).iter().any(|w| w.net == n_block),
+            "another net must stay open with the long net routed"
         );
         assert!(
             airwires(&s.project).iter().all(|w| w.net != n_long),
-            "the long net must stay routed through the detour"
+            "the long net must be routed end to end"
         );
         Ok((n_long, n_block))
     }
