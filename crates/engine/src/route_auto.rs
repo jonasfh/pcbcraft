@@ -395,6 +395,19 @@ fn other_nets_have_routed_copper(p: &Project, nets: &BTreeSet<Id>) -> bool {
     p.board.tracks.iter().any(|t| !nets.contains(&t.net))
 }
 
+/// True when net copper cost after `route.improve` is low enough to keep the result.
+///
+/// # Rules
+/// - When `allow_same_cost` is false, cost must strictly fall.
+/// - When true, cost may match the snapshot but must not grow (partial selection beside foreign copper).
+fn improve_net_cost_acceptable(before: f64, after: f64, allow_same_cost: bool) -> bool {
+    if allow_same_cost {
+        after <= before + 1e-6
+    } else {
+        after + 1e-6 < before
+    }
+}
+
 /// Track count per foreign net from existing copper at the start of routing.
 fn foreign_net_track_floor_protected(
     p: &Project,
@@ -822,7 +835,7 @@ pub(super) fn commands() -> Vec<CommandSpec> {
         },
         CommandSpec {
             id: "route.improve",
-            description: "Replace each run of track the listed tracks belong to with a shorter path between the same two ends, on the same layer and at the same width, then run the same bounded improvement pass as route.auto; a run ends at a pad, via, branch or width change, and vias and other tracks on the net are kept; refused when nothing gets shorter or a joined track or via would be cut off; one undo step; identical input and seed produce identical copper",
+            description: "Replace each run of track the listed tracks belong to with a shorter path between the same two ends, on the same layer and at the same width, then run the same bounded improvement pass as route.auto; a run ends at a pad, via, branch or width change, and vias and other tracks on the net are kept; refused when total track length on the affected net does not fall, except when the listed tracks omit other tracks on that net while other nets already have copper, in which case unchanged length is kept when it does not grow; also refused when a joined track or via would be cut off; one undo step; identical input and seed produce identical copper",
             input_schema: schema(
                 json!({
                     "tracks":{"type":"array","items":{"type":"integer","minimum":1},"minItems":1,"maxItems":1024,"description":"track ids to rip up and revisit"},
@@ -1088,6 +1101,8 @@ fn run_auto(p: &mut Project, next: &mut Id, params: &Value) -> Result<Value, Err
 /// # Rules
 /// - Only the tracks of those runs are removed; every via and every other track stays.
 /// - Each run is laid again between its own ends, on its own layer, at its own width.
+/// - Total track length on the affected net must fall, except for partial selection beside
+///   foreign copper, where unchanged length is kept when it does not grow.
 /// - Any refusal restores the board as it was.
 ///
 /// # Dependencies
@@ -1223,12 +1238,7 @@ fn run_improve(p: &mut Project, next: &mut Id, params: &Value) -> Result<Value, 
     }
 
     let after_cost = net_copper_cost(p, &nets);
-    let cost_not_acceptable = if allow_same_cost {
-        after_cost > before_cost + 1e-6
-    } else {
-        after_cost + 1e-6 >= before_cost
-    };
-    if cost_not_acceptable {
+    if !improve_net_cost_acceptable(before_cost, after_cost, allow_same_cost) {
         p.board = saved_board;
         *next = saved_next;
         return Err(Error::Invalid(
@@ -2082,6 +2092,26 @@ mod tests {
     }
 
     #[test]
+    fn improve_net_cost_acceptable_matches_the_route_improve_cost_rule() {
+        assert!(
+            !improve_net_cost_acceptable(10.0, 10.0, false),
+            "full selection must refuse unchanged net cost"
+        );
+        assert!(
+            improve_net_cost_acceptable(10.0, 10.0, true),
+            "partial selection beside foreign copper may keep unchanged net cost"
+        );
+        assert!(
+            !improve_net_cost_acceptable(10.0, 10.001, true),
+            "partial selection must still refuse net cost growth"
+        );
+        assert!(
+            improve_net_cost_acceptable(10.0, 9.0, false),
+            "full selection keeps a strict shortening"
+        );
+    }
+
+    #[test]
     fn route_improve_restores_the_board_when_cost_does_not_fall() -> Result<(), Error> {
         let (mut s, net) = two_resistors_on_one_net()?;
         s.execute(
@@ -2183,7 +2213,23 @@ mod tests {
             on_net.len()
         );
         let pick = on_net[0];
+        let nets: BTreeSet<Id> = [n_long].into_iter().collect();
+        let selected: BTreeSet<Id> = [pick].into_iter().collect();
+        assert!(
+            selection_misses_owned_tracks_on_affected_net(&s.project, &selected, &nets),
+            "one segment on a multi segment net is partial selection"
+        );
+        assert!(
+            other_nets_have_routed_copper(&s.project, &nets),
+            "the blocking net leaves foreign copper on the board"
+        );
+        let before_cost = net_copper_cost(&s.project, &nets);
         s.execute("route.improve", json!({"tracks":[pick],"seed":1}), None)?;
+        let after_cost = net_copper_cost(&s.project, &nets);
+        assert!(
+            improve_net_cost_acceptable(before_cost, after_cost, true),
+            "partial improve beside foreign copper must not grow net cost"
+        );
         assert!(
             airwires(&s.project).iter().all(|w| w.net != n_long),
             "the long net must stay fully routed after improve"
