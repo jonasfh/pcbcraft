@@ -442,6 +442,7 @@ fn a_newcomer_uses_the_keys_of_the_message_box() -> Result<(), String> {
     let ctrl = egui::Modifiers::CTRL.plus(egui::Modifiers::COMMAND);
     key(&ctx, &mut app, egui::Key::Enter, ctrl);
     assert_eq!(heard(&lines)?, ["one", "stop", "two"], "Ctrl+Enter cuts in");
+    assert!(app.assistant.typing, "the box keeps the keyboard");
     key(&ctx, &mut app, egui::Key::Escape, egui::Modifiers::NONE);
     assert_eq!(heard(&lines)?.last().map(String::as_str), Some("stop"));
     assert_eq!(app.assistant.phase(), crate::assistant::Phase::Stopped);
