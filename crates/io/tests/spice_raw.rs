@@ -171,6 +171,21 @@ fn a_truncated_file_is_refused() -> Result<(), String> {
 }
 
 #[test]
+fn a_variable_index_out_of_order_or_repeated_is_refused() -> Result<(), String> {
+    let bytes = load("op_point_values.raw")?;
+    let text = std::str::from_utf8(&bytes).map_err(|_| "fixture is not utf8")?;
+    let out_of_order = text.replace("\t0\tv(1)\tvoltage", "\t1\tv(1)\tvoltage");
+    if read_spice_raw(out_of_order.as_bytes()).is_ok() {
+        return Err("an out of order variable index was accepted".to_string());
+    }
+    let repeated = text.replace("\t1\tv(2)\tvoltage", "\t0\tv(2)\tvoltage");
+    if read_spice_raw(repeated.as_bytes()).is_ok() {
+        return Err("a repeated variable index was accepted".to_string());
+    }
+    Ok(())
+}
+
+#[test]
 fn a_count_that_disagrees_is_refused() -> Result<(), String> {
     let bytes = load("op_point_values.raw")?;
     let text = std::str::from_utf8(&bytes).map_err(|_| "fixture is not utf8")?;

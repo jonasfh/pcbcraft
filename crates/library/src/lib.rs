@@ -72,6 +72,7 @@ pub mod pin_pad_map;
 pub mod rate_limit;
 mod reader;
 pub mod schlib;
+pub mod server_sources;
 mod sexpr;
 pub mod shared_parts;
 pub mod source_errors;

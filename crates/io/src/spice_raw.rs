@@ -167,7 +167,9 @@ fn parse_plot(header_text: String, binary: &[u8]) -> Result<SpiceRawPlot, String
                 if line.starts_with("Binary:") {
                     return Err(format!("the variable line is not valid: {line}"));
                 }
-                variables.push(parse_variable_line(line)?);
+                let expected = u32::try_from(variables.len())
+                    .map_err(|_| "the raw file lists too many variables".to_string())?;
+                variables.push(parse_variable_line(line, expected)?);
             }
             HeaderMode::ValuesTail => {
                 let block = values_block.get_or_insert_with(String::new);
@@ -257,7 +259,7 @@ fn check_counts(n_vars: usize, n_points: usize) -> Result<(), String> {
     Ok(())
 }
 
-fn parse_variable_line(line: &str) -> Result<SpiceRawVariable, String> {
+fn parse_variable_line(line: &str, expected_index: u32) -> Result<SpiceRawVariable, String> {
     let trimmed = line.trim();
     let mut parts = trimmed.split_whitespace();
     let index = parts
@@ -265,6 +267,11 @@ fn parse_variable_line(line: &str) -> Result<SpiceRawVariable, String> {
         .ok_or("a variable line is empty".to_string())?
         .parse::<u32>()
         .map_err(|_| "a variable index is not an integer".to_string())?;
+    if index != expected_index {
+        return Err(format!(
+            "variable index {expected_index} expected but read {index}"
+        ));
+    }
     let name = parts
         .next()
         .ok_or("a variable line has no name".to_string())?
