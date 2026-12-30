@@ -25375,7 +25375,17 @@ fn run_command_part_22(
                 ));
             }
             if a.mode != route::Mode::Orthogonal {
-                return route::run(p, next, start, end, net, width, start_layer, a.mode);
+                return route::run(
+                    p,
+                    next,
+                    start,
+                    end,
+                    net,
+                    width,
+                    start_layer,
+                    a.mode,
+                    &BTreeSet::new(),
+                );
             }
             let bend = Point::new(end.x, start.y);
             let mut ids = vec![];
