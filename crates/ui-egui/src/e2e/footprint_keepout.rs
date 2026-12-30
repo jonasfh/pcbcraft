@@ -123,7 +123,7 @@ fn a_newcomer_finds_a_radio_module_by_name_and_sees_its_keepout() -> Result<(), 
     app.refresh();
     let inside = Point::new(there.x, there.y + 11.0);
     app.run(
-        "via.add",
+        "via.place",
         serde_json::json!({"net":net,"position":inside,"diameter":0.6,"drill":0.3}),
     );
     app.refresh();

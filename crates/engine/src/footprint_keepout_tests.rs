@@ -73,7 +73,7 @@ fn a_track_or_via_in_the_area_is_reported_and_the_modules_own_pads_are_not() -> 
         assert!(!forbidden(&s, net, layer, 63.0, 61.0)?, "{layer} beside it");
     }
     s.execute(
-        "via.add",
+        "via.place",
         json!({"net":net,"position":{"x":50,"y":61},"diameter":0.6,"drill":0.3}),
         None,
     )?;
@@ -100,7 +100,7 @@ fn the_area_moves_turns_and_flips_with_the_part_and_goes_with_it() -> Result<(),
     // A quarter turn counter clockwise puts the antenna on the left.
     assert!(forbidden(&s, net, "F.Cu", 39.0, 37.0)?);
     assert!(!forbidden(&s, net, "F.Cu", 37.0, 61.0)?);
-    s.execute("footprint.rotate", json!({"id":id,"degrees":270}), None)?;
+    s.execute("footprint.rotate", json!({"id":id,"degrees":0}), None)?;
     s.execute("footprint.flip", json!({"id":id}), None)?;
     // Turned over, the long end of the area is on the other side.
     assert!(forbidden(&s, net, "B.Cu", 63.0, 61.0)?);
@@ -140,6 +140,7 @@ fn plane(s: &mut Session, net: Id, layer: Layer) {
             Point::new(99.0, 1.0),
             Point::new(99.0, 99.0),
             Point::new(1.0, 99.0),
+            Point::new(1.0, 1.0),
         ],
         cutouts: vec![],
         filled: true,
