@@ -123,7 +123,7 @@ fn a_newcomer_connects_opencode_with_one_click_and_disconnects_it() -> Result<()
 }
 
 #[test]
-fn starting_the_app_adds_the_entry_once_and_turning_it_off_takes_it_out() -> Result<(), String> {
+fn a_newcomer_finds_the_entry_added_at_the_start_and_takes_it_out() -> Result<(), String> {
     let mut desk = Desk::new("ai-start", true, ready())?;
     let text = desk.text()?;
     assert!(
