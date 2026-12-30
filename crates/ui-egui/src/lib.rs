@@ -3145,6 +3145,9 @@ impl App {
     ///
     /// # Rules
     /// - Uses the same stale revision guard as `run`.
+    /// - On success, clears a prior canvas refusal like `run`.
+    /// - Selects the last `component.add` result, calls `attach_pending_source`,
+    ///   then `refresh` and `adopt_active_layer`, matching `run` for new parts.
     ///
     /// # Dependencies
     /// - crates/engine/src/lib.rs (`Session::batch`)
@@ -10110,6 +10113,46 @@ mod tests {
         assert!(
             app.project.components.len() > before,
             "the batch still adds the part"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_successful_batch_command_selects_the_added_part_on_the_active_layer() -> Result<(), String>
+    {
+        let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+        let mut app = App::create(shared, Preferences::default(), None, None);
+        app.refresh();
+        app.tool_call("sample_design", json!({}));
+        app.tab = Tab::Pcb;
+        app.route_layer = pcbcraft_doc::Layer::Back;
+        let before = app.project.components.len();
+        let ok = app.run_together(&[pcbcraft_engine::Command {
+            command: "component.add".into(),
+            params: json!({"kind":"resistor","position":{"x":12.0,"y":12.0}}),
+        }]);
+        assert!(ok, "the batch should commit: {}", app.message);
+        assert!(
+            app.project.components.len() > before,
+            "automatic sync should add a part through the batch"
+        );
+        let id = app.project.components[before].id;
+        assert_eq!(
+            app.selected,
+            Some(id),
+            "the batch should select the last added part"
+        );
+        let fp = app
+            .project
+            .board
+            .footprints
+            .iter()
+            .find(|f| f.component == id)
+            .ok_or("automatic sync should place a footprint for the part")?;
+        assert_eq!(
+            fp.board_side(),
+            pcbcraft_doc::Layer::Back,
+            "the new footprint should follow the active bottom layer"
         );
         Ok(())
     }
