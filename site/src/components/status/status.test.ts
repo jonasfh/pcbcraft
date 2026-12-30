@@ -194,8 +194,9 @@ import StatusBadge from '../components/status/StatusBadge.astro';
             cwd: siteRoot,
             stdio: 'pipe',
           }),
-        (err: NodeJS.ErrnoException) => {
-          const out = `${err.stderr?.toString() ?? ''}${err.stdout?.toString() ?? ''}${err.message ?? ''}`;
+        (err: unknown) => {
+          const failure = err as Error & { stderr?: Buffer; stdout?: Buffer };
+          const out = `${failure.stderr ?? ''}${failure.stdout ?? ''}${failure.message}`;
           return /unknown feature id/.test(out);
         },
       );
