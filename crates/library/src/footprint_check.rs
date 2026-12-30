@@ -323,7 +323,10 @@ fn silk_plus_cross_near_pad(def: &FootprintDefinition, pad: &crate::FootprintPad
     let mut vertical_centers = Vec::new();
     let mut horizontal_centers = Vec::new();
     for graphic in &def.graphics {
-        let Graphic::Line { start, end, layer, .. } = graphic else {
+        let Graphic::Line {
+            start, end, layer, ..
+        } = graphic
+        else {
             continue;
         };
         if layer != SILK_LAYER {
