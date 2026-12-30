@@ -825,10 +825,16 @@ mod tests {
             units: vec![],
             library_symbol: None,
             library_footprint: None,
-            fields: vec![ComponentField {
-                key: "sim.model".into(),
-                value: "R".into(),
-            }],
+            fields: vec![
+                ComponentField {
+                    key: "sim.model".into(),
+                    value: "R".into(),
+                },
+                ComponentField {
+                    key: "sim.ground".into(),
+                    value: "G\x0aND".into(),
+                },
+            ],
             sheet: 0,
             compliance: Default::default(),
             include_in_bom: true,
