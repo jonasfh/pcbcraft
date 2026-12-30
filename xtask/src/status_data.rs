@@ -631,9 +631,13 @@ fn listed_issue_numbers(entry: &FeatureEntry) -> Vec<u64> {
 }
 
 /// Default platform tiers for a marketing status mark when the entry sets none.
+///
+/// `browser` and `available` use tier 2 for the browser build (released but not fully tested).
+/// `desktop` and unknown marks keep the browser at tier 3 until the entry overrides it.
 fn default_platforms(status: &str) -> Value {
     let (desktop, browser) = match status {
         "browser" => ("tier-1", "tier-2"),
+        "available" => ("tier-1", "tier-2"),
         "desktop" => ("tier-1", "tier-3"),
         _ => ("tier-1", "tier-3"),
     };
