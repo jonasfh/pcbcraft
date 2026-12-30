@@ -13,8 +13,10 @@
 //!   board turned over on that axis.
 //! - Settings are written only from a profile row that names its `source`.
 //!   Every other operation is written with power 0, to be set from a test grid.
-//! - Vias are joined with rivets: with a rivet set on the machine, each via is
-//!   drilled at the rivet hole size and checked against the rivet.
+//!   Stencil kerf for opening geometry is read from the `stencil-cut` row even
+//!   when that row has no `source`.
+//! - Vias are joined with rivets when the design says so: each via is drilled at
+//!   the rivet hole size and checked against the picked rivet.
 //! - Filled layers are read even-odd: a ring inside a ring is left alone.
 //!
 //! # Dependencies
@@ -28,8 +30,8 @@
 //! - Talk to a machine. This module only writes text.
 use crate::{DxfWriter, gerber, stencil};
 use pcbcraft_doc::{
-    CUTOUT_CHORD_ERROR, DEFAULT_RIVET_CLEARANCE_MM, DEFAULT_RIVET_FLARE_MM, LaserOperation, Layer,
-    MachineProfile, Project, ViaRivet,
+    CUTOUT_CHORD_ERROR, DEFAULT_RIVET_CLEARANCE_MM, LaserOperation, Layer, MachineProfile, Project,
+    ViaRivet,
 };
 use pcbcraft_geom::Point;
 use pcbcraft_geom::poly::{self, Region, Ring};
@@ -282,19 +284,12 @@ struct Rivet<'a> {
     flare_mm: f64,
 }
 
-fn picked_rivet(machine: &MachineProfile) -> Option<Rivet<'_>> {
-    let laser = &machine.laser;
-    let name = laser.via_rivet.as_ref()?;
-    let size = laser.rivet.iter().find(|r| &r.name == name)?;
+fn picked_rivet(p: &Project) -> Option<Rivet<'_>> {
+    let (size, hole_mm, flare_mm) = p.board.layer_connection.picked_rivet()?;
     Some(Rivet {
         size,
-        hole_mm: rounded(
-            size.barrel_mm
-                + laser
-                    .rivet_clearance_mm
-                    .unwrap_or(DEFAULT_RIVET_CLEARANCE_MM),
-        ),
-        flare_mm: laser.rivet_flare_mm.unwrap_or(DEFAULT_RIVET_FLARE_MM),
+        hole_mm: rounded(hole_mm),
+        flare_mm,
     })
 }
 
@@ -441,7 +436,7 @@ fn via_list(p: &Project, rivet: Option<&Rivet<'_>>) -> String {
             r.describe()
         ),
         None => format!(
-            "\nVias, {}: no rivet is picked on the machine, so each is drilled at its design size (board millimetres)\n",
+            "\nVias, {}: the design does not use rivets, so each is drilled at its design size (board millimetres)\n",
             p.board.vias.len()
         ),
     };
@@ -783,7 +778,7 @@ fn notes(
     out.push_str(&format!(
         "\n{FIBER_CUT_NOTE}\nlaser-test-grid.lcproj has test grids for copper removal, drilling and cutting.\n"
     ));
-    out.push_str(&via_list(p, picked_rivet(machine).as_ref()));
+    out.push_str(&via_list(p, picked_rivet(p).as_ref()));
     if !checks.is_empty() {
         out.push_str("\nRivet fit\n");
         for line in checks {
@@ -1034,7 +1029,7 @@ pub fn fiber_laser_package(
             )],
         });
     }
-    let rivet = picked_rivet(machine);
+    let rivet = picked_rivet(p);
     let holes = drills(p, rivet.as_ref());
     setups.push(Setup {
         step: "drills",
@@ -1066,6 +1061,10 @@ pub fn fiber_laser_package(
         .and_then(|op| op.kerf_offset_mm)
         .filter(|k| k.is_finite())
         .unwrap_or(0.0);
+    stencil::validate_stencil_options(&stencil::StencilOptions {
+        kerf_mm: stencil_kerf_mm,
+        ..stencil::StencilOptions::default()
+    })?;
     for (step, title, side, frame) in [
         ("stencil-top", "Paste stencil, top", Layer::Front, top),
         (
@@ -1093,8 +1092,9 @@ pub fn fiber_laser_package(
     setups.retain(|s| !s.operations.is_empty());
     let setups = ordered(setups, &options.order);
 
-    let rivet_clearance_mm = machine
-        .laser
+    let rivet_clearance_mm = p
+        .board
+        .layer_connection
         .rivet_clearance_mm
         .unwrap_or(DEFAULT_RIVET_CLEARANCE_MM);
     let checks = rivet
@@ -1151,7 +1151,7 @@ pub fn fiber_laser_package(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pcbcraft_doc::{Component, Footprint, Id, Net, Pad, Pin, Track, Via};
+    use pcbcraft_doc::{Component, Footprint, Id, Layer, Net, Pad, Pin, Track, Via};
 
     fn sample_component(id: Id, reference: &str) -> Component {
         Component {
@@ -1261,13 +1261,20 @@ mod tests {
         crate::builtin_machine_profile("commarker-b6-mopa")
     }
 
-    /// The preset, which picks the small rivet, with its head measured.
-    fn riveting() -> Result<MachineProfile, String> {
-        let mut m = machine()?;
-        for r in &mut m.laser.rivet {
-            r.head_mm = Some(r.barrel_mm + 0.6);
-        }
-        Ok(m)
+    fn rivets_on_board(p: &mut Project, head_mm: Option<f64>) {
+        use pcbcraft_doc::{LayerConnection, LayerConnectionMethod};
+        p.board.layer_connection = LayerConnection {
+            method: LayerConnectionMethod::Rivet,
+            via_rivet: Some("M0.9x2.5".into()),
+            rivet: vec![ViaRivet {
+                name: "M0.9x2.5".into(),
+                barrel_mm: 0.9,
+                length_mm: 2.5,
+                head_mm,
+                pad_mm: Some(1.8),
+            }],
+            ..LayerConnection::default()
+        };
     }
 
     /// Two pads and a track on top; a back track and two vias, one in a pad.
@@ -1790,7 +1797,7 @@ mod tests {
         let cut_without = opening_diameter(fp, pad, margin, options.stencil_reduction_pct, 0.0)?;
         let cut_delta = cut_without - cut_with;
         let export_delta = plain_width - export_width;
-        if (cut_delta - export_delta).abs() > 0.05 {
+        if (cut_delta - export_delta).abs() > 0.001 {
             return Err(format!(
                 "laser opening shrink {export_delta} should match stencil cut {cut_delta}"
             ));
@@ -1851,9 +1858,117 @@ mod tests {
         let margin =
             gerber::footprint_margin(&p, fp, false).unwrap_or(gerber::DEFAULT_PASTE_MARGIN);
         let cut_width = opening_diameter(fp, pad, margin, options.stencil_reduction_pct, kerf)?;
-        if (export_width - cut_width).abs() > 0.05 {
+        if (export_width - cut_width).abs() > 0.001 {
             return Err(format!(
                 "laser opening width {export_width} should match stencil cut {cut_width}"
+            ));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_newcomer_gets_half_the_kerf_taken_off_each_opening() -> Result<(), String> {
+        let p = two_sided_with_paste()?;
+        let machine = machine()?;
+        let kerf = machine
+            .laser
+            .operation
+            .iter()
+            .find(|op| op.name == "stencil-cut")
+            .and_then(|op| op.kerf_offset_mm)
+            .filter(|k| *k > 0.0)
+            .ok_or("fixture preset must carry a stencil kerf")?;
+        let options = FiberLaserOptions::default();
+        let mut no_kerf = machine.clone();
+        for op in &mut no_kerf.laser.operation {
+            if op.name == "stencil-cut" {
+                op.kerf_offset_mm = Some(0.0);
+            }
+        }
+        let with_kerf = fiber_laser_package(&p, &machine, &options)?;
+        let without_kerf = fiber_laser_package(&p, &no_kerf, &options)?;
+        let kerf_page = pages(&with_kerf)?
+            .into_iter()
+            .find(|page| {
+                page["name"]
+                    .as_str()
+                    .is_some_and(|name| name.contains("Paste stencil, top"))
+            })
+            .ok_or("no top stencil page with kerf")?;
+        let plain_page = pages(&without_kerf)?
+            .into_iter()
+            .find(|page| {
+                page["name"]
+                    .as_str()
+                    .is_some_and(|name| name.contains("Paste stencil, top"))
+            })
+            .ok_or("no top stencil page without kerf")?;
+        let export_width = first_stencil_shape_width(&kerf_page)?;
+        let plain_width = first_stencil_shape_width(&plain_page)?;
+        let export_delta = plain_width - export_width;
+        if (export_delta - kerf).abs() > 0.001 {
+            return Err(format!(
+                "half kerf {kerf} mm should shrink the opening by {kerf} mm, not {export_delta}"
+            ));
+        }
+        Ok(())
+    }
+
+    fn machine_with_stencil_kerf(kerf_mm: f64) -> Result<MachineProfile, String> {
+        let mut machine = machine()?;
+        let op = machine
+            .laser
+            .operation
+            .iter_mut()
+            .find(|op| op.name == "stencil-cut")
+            .ok_or("fixture preset has no stencil-cut row")?;
+        op.kerf_offset_mm = Some(kerf_mm);
+        Ok(machine)
+    }
+
+    #[test]
+    fn a_newcomer_is_refused_a_negative_stencil_kerf() -> Result<(), String> {
+        const MSG: &str = "stencil kerf must be 0 to 0.5 mm";
+        let p = two_sided_with_paste()?;
+        let machine = machine_with_stencil_kerf(-0.01)?;
+        let laser = fiber_laser_package(&p, &machine, &FiberLaserOptions::default());
+        if !laser.as_ref().is_err_and(|e| e == MSG) {
+            return Err(format!(
+                "fiber laser export must refuse negative kerf with {MSG:?}, got {laser:?}"
+            ));
+        }
+        let opts = stencil::StencilOptions {
+            kerf_mm: -0.01,
+            ..stencil::StencilOptions::default()
+        };
+        let cut = stencil::stencil_cut_svg(&p, Layer::Front, &opts);
+        if !cut.as_ref().is_err_and(|e| e == MSG) {
+            return Err(format!(
+                "stencil cut must refuse negative kerf with {MSG:?}, got {cut:?}"
+            ));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_newcomer_is_refused_a_stencil_kerf_over_half_a_millimetre() -> Result<(), String> {
+        const MSG: &str = "stencil kerf must be 0 to 0.5 mm";
+        let p = two_sided_with_paste()?;
+        let machine = machine_with_stencil_kerf(0.51)?;
+        let laser = fiber_laser_package(&p, &machine, &FiberLaserOptions::default());
+        if !laser.as_ref().is_err_and(|e| e == MSG) {
+            return Err(format!(
+                "fiber laser export must refuse oversized kerf with {MSG:?}, got {laser:?}"
+            ));
+        }
+        let opts = stencil::StencilOptions {
+            kerf_mm: 0.51,
+            ..stencil::StencilOptions::default()
+        };
+        let cut = stencil::stencil_cut_svg(&p, Layer::Front, &opts);
+        if !cut.as_ref().is_err_and(|e| e == MSG) {
+            return Err(format!(
+                "stencil cut must refuse oversized kerf with {MSG:?}, got {cut:?}"
             ));
         }
         Ok(())
@@ -1915,11 +2030,9 @@ mod tests {
 
     #[test]
     fn vias_are_drilled_and_checked_for_the_rivet() -> Result<(), String> {
-        let mut unpicked = machine()?;
-        unpicked.laser.via_rivet = None;
-        let plain = fiber_laser_package(&two_sided(), &unpicked, &FiberLaserOptions::default())?;
+        let plain = fiber_laser_package(&two_sided(), &machine()?, &FiberLaserOptions::default())?;
         assert!(plain.checks.is_empty());
-        assert!(file(&plain, "laser-notes.txt")?.contains("no rivet is picked"));
+        assert!(file(&plain, "laser-notes.txt")?.contains("does not use rivets"));
         // Give the pad under the second via surface mount geometry: a pad with
         // none is read as through hole, where a rivet does no harm.
         let mut mounted = two_sided();
@@ -1945,7 +2058,8 @@ mod tests {
             });
         }
         crate::test_support::embed_pad_geometry(&mut mounted);
-        let package = fiber_laser_package(&mounted, &riveting()?, &FiberLaserOptions::default())?;
+        rivets_on_board(&mut mounted, Some(1.5));
+        let package = fiber_laser_package(&mounted, &machine()?, &FiberLaserOptions::default())?;
         let notes = file(&package, "laser-notes.txt")?;
         assert!(notes.contains("rivet M0.9x2.5, hole 0.95 mm"));
         assert!(notes.contains("1. (8, 3), pad 1.2 mm"));
@@ -1958,17 +2072,32 @@ mod tests {
         );
         let mut thick = two_sided();
         thick.board.thickness = 2.4;
-        let package = fiber_laser_package(&thick, &riveting()?, &FiberLaserOptions::default())?;
+        rivets_on_board(&mut thick, Some(1.5));
+        let package = fiber_laser_package(&thick, &machine()?, &FiberLaserOptions::default())?;
         assert!(package.checks.iter().any(|c| c.contains("flaring needs")));
         Ok(())
     }
 
     #[test]
-    fn a_design_with_this_laser_takes_the_rivet_via_size() -> Result<(), String> {
+    fn rivet_sizes_come_from_board_rules_not_the_laser_profile() -> Result<(), String> {
         let mut p = two_sided();
         assert_eq!(p.rivet_via_size(), None);
+        rivets_on_board(&mut p, None);
+        assert_eq!(p.rivet_via_size(), Some((1.8, 0.95)));
         p.machine_profiles.push(machine()?);
         assert_eq!(p.rivet_via_size(), Some((1.8, 0.95)));
+        Ok(())
+    }
+
+    #[test]
+    fn laser_notes_mention_rivets_only_when_the_design_uses_them() -> Result<(), String> {
+        let plated = fiber_laser_package(&two_sided(), &machine()?, &FiberLaserOptions::default())?;
+        let plated_notes = file(&plated, "laser-notes.txt")?;
+        assert!(!plated_notes.contains("rivet M0.9x2.5"));
+        let mut riveted = two_sided();
+        rivets_on_board(&mut riveted, Some(1.5));
+        let riveted = fiber_laser_package(&riveted, &machine()?, &FiberLaserOptions::default())?;
+        assert!(file(&riveted, "laser-notes.txt")?.contains("rivet M0.9x2.5"));
         Ok(())
     }
 
@@ -2012,11 +2141,9 @@ mod tests {
 
     #[test]
     fn the_package_matches_its_golden_file() -> Result<(), String> {
-        let package = fiber_laser_package(
-            &two_sided_with_paste()?,
-            &riveting()?,
-            &FiberLaserOptions::default(),
-        )?;
+        let mut p = two_sided_with_paste()?;
+        rivets_on_board(&mut p, Some(1.5));
+        let package = fiber_laser_package(&p, &machine()?, &FiberLaserOptions::default())?;
         let mut parts: Vec<_> = package
             .files
             .iter()

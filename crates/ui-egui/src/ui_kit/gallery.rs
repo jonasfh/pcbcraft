@@ -504,7 +504,15 @@ pub fn tabs(ui: &mut egui::Ui, state: &mut GalleryState) {
         TabItem::new("Manufacture", "Make fabrication files"),
     ];
     ui.allocate_ui(Vec2::new(520.0, 40.0), |ui| {
-        tab_bar::tab_bar(ui, "nav", &mut state.tab[0], &nav, TabSize::Nav, None);
+        let mut pick = None;
+        tab_bar::tab_bar(
+            ui,
+            "nav",
+            &mut state.tab[0],
+            &nav,
+            TabSize::Nav,
+            tab_bar::TabBarExtras::minimal(&mut pick),
+        );
     });
     let aside = [
         TabItem {
@@ -517,7 +525,15 @@ pub fn tabs(ui: &mut egui::Ui, state: &mut GalleryState) {
         },
     ];
     ui.allocate_ui(Vec2::new(320.0, 40.0), |ui| {
-        tab_bar::tab_bar(ui, "aside", &mut state.tab[1], &aside, TabSize::Aside, None);
+        let mut pick = None;
+        tab_bar::tab_bar(
+            ui,
+            "aside",
+            &mut state.tab[1],
+            &aside,
+            TabSize::Aside,
+            tab_bar::TabBarExtras::minimal(&mut pick),
+        );
     });
     let sheet = [
         TabItem {
@@ -531,7 +547,15 @@ pub fn tabs(ui: &mut egui::Ui, state: &mut GalleryState) {
         },
     ];
     ui.allocate_ui(Vec2::new(420.0, 36.0), |ui| {
-        tab_bar::tab_bar(ui, "sheet", &mut state.tab[2], &sheet, TabSize::Sheet, None);
+        let mut pick = None;
+        tab_bar::tab_bar(
+            ui,
+            "sheet",
+            &mut state.tab[2],
+            &sheet,
+            TabSize::Sheet,
+            tab_bar::TabBarExtras::minimal(&mut pick),
+        );
     });
     if state.frames == 2 {
         let id = tab_bar::tab_id(ui, "aside", 0);
@@ -1090,7 +1114,7 @@ pub fn show(ui: &mut egui::Ui, state: &mut GalleryState) {
 mod tests {
     use super::*;
     use crate::a11y::audit;
-    use crate::theme;
+    use crate::theme::{self, FOCUS_STROKE};
 
     /// Run every gallery page once, with the accessibility tree on, and return
     /// the interactive nodes as (role, name).
@@ -1140,6 +1164,106 @@ mod tests {
                 assert!(!name.is_empty(), "{role:?} has no accessible name");
             }
         }
+    }
+
+    /// The buttons gallery page paints every state column in light and dark themes.
+    ///
+    /// Why: issue #305 acceptance needs visual proof of every widget state without a
+    /// hand-run screenshot; headless text and fill checks stand in for the PNG capture.
+    #[test]
+    fn the_buttons_gallery_paints_every_state_in_both_themes() -> Result<(), String> {
+        let need = [
+            "REST",
+            "HOVER",
+            "ACTIVE",
+            "DISABLED",
+            "FOCUS",
+            "Primary",
+            "Secondary",
+            "Ghost",
+            "Chips and badges",
+        ];
+        for dark in [true, false] {
+            let ctx = egui::Context::default();
+            let mut state = GalleryState::new(dark);
+            theme::apply(&ctx, &state.tokens);
+            crate::fonts::install(&ctx);
+            state.page = Page::Buttons;
+            let mut out = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        Vec2::new(1280.0, 900.0),
+                    )),
+                    ..Default::default()
+                },
+                |ui| buttons(ui, &state),
+            );
+            out.textures_delta.clear();
+            let joined = out
+                .shapes
+                .iter()
+                .filter_map(|s| match &s.shape {
+                    egui::Shape::Text(t) => Some(t.galley.text().to_owned()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
+            for word in need {
+                if !joined.contains(word) {
+                    return Err(format!("buttons gallery dark={dark} missing label {word}"));
+                }
+            }
+            let t = state.tokens;
+            let fills: Vec<_> = out
+                .shapes
+                .iter()
+                .filter_map(|s| match &s.shape {
+                    egui::Shape::Rect(r) if r.fill.is_opaque() => Some(r.fill),
+                    _ => None,
+                })
+                .collect();
+            for (label, fill) in [
+                ("rest", t.copper),
+                ("hover", button::brighten(t.copper)),
+                ("active", button::darken(t.copper)),
+            ] {
+                if !fills.contains(&fill) {
+                    return Err(format!(
+                        "buttons gallery dark={dark} should paint primary {label} fill"
+                    ));
+                }
+            }
+            let all_fills: Vec<_> = out
+                .shapes
+                .iter()
+                .filter_map(|s| match &s.shape {
+                    egui::Shape::Rect(r) if r.fill != egui::Color32::TRANSPARENT => Some(r.fill),
+                    _ => None,
+                })
+                .collect();
+            let faded_disabled = Tokens::faded(t.copper, 0.45);
+            if !all_fills.contains(&faded_disabled) {
+                return Err(format!(
+                    "buttons gallery dark={dark} should paint faded disabled primary"
+                ));
+            }
+            let ink = t.text;
+            let has_focus_ring = out.shapes.iter().any(|s| {
+                let egui::Shape::Rect(r) = &s.shape else {
+                    return false;
+                };
+                r.stroke.width == FOCUS_STROKE
+                    && r.stroke.color == ink
+                    && r.fill == egui::Color32::TRANSPARENT
+            });
+            if !has_focus_ring {
+                return Err(format!(
+                    "buttons gallery dark={dark} should paint a focus ring on the focus column"
+                ));
+            }
+        }
+        Ok(())
     }
 
     /// The rows page paints list, tree and finding rows plus form rows, number fields and select.

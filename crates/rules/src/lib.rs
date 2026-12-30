@@ -35,12 +35,16 @@ mod impedance_fix;
 mod impedance_reading;
 mod impedance_target;
 mod mask_dam;
+mod mounting_hardware;
 mod net_pair_leg;
 mod pad_kinds;
 mod pair_properties;
 mod parallel_crosstalk;
 mod peripheral;
+mod polarity_mark;
+mod regulator;
 mod return_path;
+mod same_net_gap;
 mod si_codes;
 mod silk;
 mod silk_line;
@@ -52,7 +56,7 @@ mod via_current;
 mod vscore_edge;
 mod width_advice;
 
-pub use net_pair_leg::pair_leg_matches_net;
+pub use net_pair_leg::{pair_leg_matches_net, profile_leg_matches_net};
 pub use si_codes::{SIGNAL_INTEGRITY_CODES, is_signal_integrity};
 
 pub use companion::{
@@ -156,6 +160,7 @@ pub const CHECK_CODES: &[(&str, &str)] = &[
     ("stacked_microvia", "info"),
     ("min_track", "error"),
     ("min_space", "error"),
+    ("same_net_gap", "warning"),
     ("min_drill", "error"),
     ("annular_ring", "error"),
     ("copper_to_edge", "error"),
@@ -171,6 +176,9 @@ pub const CHECK_CODES: &[(&str, &str)] = &[
     ("hole_to_copper_via", "error"),
     ("hole_to_copper_pth", "error"),
     ("hole_to_copper_npth", "error"),
+    ("mounting_hole_screw_head", "warning"),
+    ("mounting_hole_washer", "warning"),
+    ("mounting_hole_standoff", "warning"),
     ("min_npth", "error"),
     ("copper_sliver", "error"),
     ("copper_to_vscore", "error"),
@@ -190,11 +198,20 @@ pub const CHECK_CODES: &[(&str, &str)] = &[
     ("parallel_crosstalk", "warning"),
     ("net_electrically_long", "warning"),
     ("testpoint_coverage", "warning"),
+    ("testpoint_ground", "warning"),
+    ("testpoint_expected_reading", "warning"),
+    ("testpoint_reading", "warning"),
     ("peripheral_instance_conflict", "error"),
     ("missing_companion", "warning"),
     ("acute_angle", "warning"),
     ("track_radius", "error"),
     ("probe_out_of_range", "warning"),
+    ("polarity_mark_missing", "warning"),
+    ("polarity_mark_under_pad", "warning"),
+    ("polarity_mark_under_body", "warning"),
+    ("regulator_overheat", "warning"),
+    ("regulator_overload", "warning"),
+    ("regulator_not_checked", "info"),
 ];
 
 #[derive(Clone, Debug, Serialize)]
@@ -270,7 +287,7 @@ pub(crate) fn copper(project: &Project) -> Vec<Copper> {
             .and_then(|c| c.library_footprint.as_ref())
             .and_then(|l| l.definition.rules.as_ref())
             .and_then(|r| r.clearance);
-        for pad in &f.pads {
+        for (index, pad) in f.pads.iter().enumerate() {
             if pad
                 .geometry
                 .as_ref()
@@ -304,84 +321,83 @@ pub(crate) fn copper(project: &Project) -> Vec<Copper> {
                 push_on_copper_layers(project, item, &mut result);
                 continue;
             }
-            if let Some(position) = f.pad_position(&pad.number) {
-                let plated = pad
+            let position = f.pad_world_position(pad);
+            let plated = pad
+                .geometry
+                .as_ref()
+                .is_some_and(|g| g.pad_type == "thru_hole");
+            let hole = pad.geometry.as_ref().and_then(|g| {
+                g.drill.as_ref().map(|d| {
+                    let radius = d.size.x.min(d.size.y) / 2.0;
+                    let axis = Point::new(
+                        (d.size.x / 2.0 - radius).max(0.0),
+                        (d.size.y / 2.0 - radius).max(0.0),
+                    );
+                    let transform =
+                        |local: Point| f.place(pad.offset.offset(local.rotate(-g.rotation)));
+                    Hole {
+                        start: transform(d.offset.offset(axis)),
+                        end: transform(d.offset.offset(Point::new(-axis.x, -axis.y))),
+                        radius,
+                    }
+                })
+            });
+            let item = Copper {
+                id: f.id,
+                net: pad.net.unwrap_or(0),
+                start: position,
+                end: position,
+                radius: pad.bounding_radius(),
+                contact_radius: pad.contact_radius(),
+                conservative: pad.geometry.as_ref().is_some_and(|p| p.shape != "circle"),
+                outline: pad
                     .geometry
                     .as_ref()
-                    .is_some_and(|g| g.pad_type == "thru_hole");
-                let hole = pad.geometry.as_ref().and_then(|g| {
-                    g.drill.as_ref().map(|d| {
-                        let radius = d.size.x.min(d.size.y) / 2.0;
-                        let axis = Point::new(
-                            (d.size.x / 2.0 - radius).max(0.0),
-                            (d.size.y / 2.0 - radius).max(0.0),
-                        );
-                        let transform =
-                            |local: Point| f.place(pad.offset.offset(local.rotate(-g.rotation)));
-                        Hole {
-                            start: transform(d.offset.offset(axis)),
-                            end: transform(d.offset.offset(Point::new(-axis.x, -axis.y))),
-                            radius,
-                        }
-                    })
-                });
-                let item = Copper {
-                    id: f.id,
-                    net: pad.net.unwrap_or(0),
-                    start: position,
-                    end: position,
-                    radius: pad.bounding_radius(),
-                    contact_radius: pad.contact_radius(),
-                    conservative: pad.geometry.as_ref().is_some_and(|p| p.shape != "circle"),
-                    outline: pad
-                        .geometry
-                        .as_ref()
-                        .filter(|p| p.shape != "circle")
-                        .map(|_| {
-                            pad.outline_points()
-                                .into_iter()
-                                .map(|p| f.place(p))
-                                .collect()
-                        }),
-                    outline_error: pad.outline_error(),
-                    layer: project.face_layer(f.pad_layer(pad)),
-                    pad: true,
-                    clearance: local,
-                    bridge: if plated {
-                        Some((f.id, pad.number.clone()))
-                    } else {
-                        None
-                    },
-                    hole,
-                    cutouts: vec![],
-                };
-                if plated {
-                    for layer in project.copper_layers() {
-                        if pcbcraft_doc::fill::pad_exports_on_layer(project, f, pad, layer) {
-                            let mut copy = item.clone();
-                            copy.layer = layer;
-                            result.push(copy);
-                        } else if let Some(h) = item.hole.as_ref() {
-                            // The land is omitted on this layer but the plated barrel
-                            // still spans it; keep drill-sized copper for clearance and
-                            // hole-to-copper checks without a full land.
-                            if h.radius > 0.0 {
-                                let mut barrel = item.clone();
-                                barrel.layer = layer;
-                                barrel.start = h.start;
-                                barrel.end = h.end;
-                                barrel.radius = h.radius;
-                                barrel.contact_radius = h.radius;
-                                barrel.conservative = false;
-                                barrel.outline = None;
-                                barrel.outline_error = 0.0;
-                                result.push(barrel);
-                            }
+                    .filter(|p| p.shape != "circle")
+                    .map(|_| {
+                        pad.outline_points()
+                            .into_iter()
+                            .map(|p| f.place(p))
+                            .collect()
+                    }),
+                outline_error: pad.outline_error(),
+                layer: project.face_layer(f.pad_layer(pad)),
+                pad: true,
+                clearance: local,
+                bridge: if plated {
+                    Some((f.id, format!("pad {index}")))
+                } else {
+                    None
+                },
+                hole,
+                cutouts: vec![],
+            };
+            if plated {
+                for layer in project.copper_layers() {
+                    if pcbcraft_doc::fill::pad_exports_on_layer(project, f, pad, layer) {
+                        let mut copy = item.clone();
+                        copy.layer = layer;
+                        result.push(copy);
+                    } else if let Some(h) = item.hole.as_ref() {
+                        // The land is omitted on this layer but the plated barrel
+                        // still spans it; keep drill-sized copper for clearance and
+                        // hole-to-copper checks without a full land.
+                        if h.radius > 0.0 {
+                            let mut barrel = item.clone();
+                            barrel.layer = layer;
+                            barrel.start = h.start;
+                            barrel.end = h.end;
+                            barrel.radius = h.radius;
+                            barrel.contact_radius = h.radius;
+                            barrel.conservative = false;
+                            barrel.outline = None;
+                            barrel.outline_error = 0.0;
+                            result.push(barrel);
                         }
                     }
-                } else {
-                    result.push(item);
                 }
+            } else {
+                result.push(item);
             }
         }
     }
@@ -907,6 +923,13 @@ fn region_point_distance(outline: &[Point], holes: &[Vec<Point>], point: Point) 
     }
     best
 }
+/// Distance from a point to the nearest copper edge on one item.
+pub(crate) fn point_to_copper(item: &Copper, point: Point) -> f64 {
+    match &item.outline {
+        Some(points) => region_point_distance(points, &item.cutouts, point) - item.outline_error,
+        None => point_segment(point, item.start, item.end) - item.contact_radius,
+    }
+}
 /// Distance from a copper region with knock-out holes to a shaped cut-out.
 ///
 /// # Rules
@@ -985,10 +1008,10 @@ fn pad_label(project: &Project, item: &Copper) -> String {
         .iter()
         .filter(|f| f.id == item.id)
         .find_map(|f| {
-            let pad = f.pads.iter().find(|pad| {
-                f.pad_position(&pad.number)
-                    .is_some_and(|at| at.distance(item.start) < 1e-6)
-            })?;
+            let pad = f
+                .pads
+                .iter()
+                .find(|pad| f.pad_world_position(pad).distance(item.start) < 1e-6)?;
             let reference = project.component(f.component)?.reference.clone();
             Some(format!("{reference}.{}", pad.number))
         });
@@ -1629,6 +1652,7 @@ pub fn erc(project: &Project) -> Vec<Finding> {
         }
     }
     result.extend(decoupling::missing_decoupling(project));
+    result.extend(regulator::regulator_findings(project));
     result.extend(esd_device_far_findings(project));
     // Rules stored on the project. The built-in interface checks are not part of the live checks.
     if !project.companion_rules.is_empty() {
@@ -2009,16 +2033,15 @@ fn panel_findings(project: &Project) -> Vec<Finding> {
         for footprint in &board.footprints {
             let mut too_close = false;
             for pad in &footprint.pads {
-                if let Some(position) = footprint.pad_position(&pad.number) {
-                    let centre = shift(position);
-                    let clearance = pad.bounding_radius();
-                    for (a, b) in &score_lines {
-                        if point_segment(centre, *a, *b) - clearance + 1e-6
-                            < PANEL_SCORE_COMPONENT_MIN_MM
-                        {
-                            too_close = true;
-                            break;
-                        }
+                let position = footprint.pad_world_position(pad);
+                let centre = shift(position);
+                let clearance = pad.bounding_radius();
+                for (a, b) in &score_lines {
+                    if point_segment(centre, *a, *b) - clearance + 1e-6
+                        < PANEL_SCORE_COMPONENT_MIN_MM
+                    {
+                        too_close = true;
+                        break;
                     }
                 }
                 if too_close {
@@ -2477,6 +2500,8 @@ pub fn drc(project: &Project) -> Vec<Finding> {
     if testpoint::probe_check_requested(project) {
         result.extend(testpoint::coverage_findings(project));
     }
+    result.extend(testpoint::ground_findings(project));
+    result.extend(testpoint::expected_reading_format_findings(project));
     if !project.rule_disabled("net_too_long") {
         for class in &project.net_classes {
             let Some(max) = class.max_length else {
@@ -2705,12 +2730,15 @@ pub fn drc(project: &Project) -> Vec<Finding> {
     result.extend(courtyard::courtyard_findings(project));
     result.extend(silk::silk_findings(project));
     result.extend(silk_line::silk_line_findings(project));
+    result.extend(polarity_mark::polarity_mark_findings(project));
     result.extend(pad_kinds::pad_kind_findings(project));
     result.extend(mask_dam::mask_dam_findings(project));
+    result.extend(same_net_gap::same_net_gap_findings(project));
     result.extend(drill::drill_findings(project));
     result.extend(drill::drill_spacing_findings(project));
     result.extend(hole_copper::hole_to_copper_findings(project));
     result.extend(hole_copper::npth_size_findings(project));
+    result.extend(mounting_hardware::mounting_hardware_findings(project));
     // Drawn machine layers sit beside the copper.
     // not run through a via or a pad, a mask figure must not cover an exposed
     // pad, and no figure may leave the board. Drawn silk and reference art are
@@ -2931,15 +2959,22 @@ pub fn drc(project: &Project) -> Vec<Finding> {
     match pcbcraft_doc::keepout_hits(project) {
         Ok(hits) => {
             for hit in hits {
+                let area = project
+                    .footprint(hit.area)
+                    .filter(|_| hit.carried)
+                    .and_then(|f| project.component(f.component))
+                    .map_or_else(
+                        || format!("keepout area {}", hit.area),
+                        |c| format!("the keepout area of {}", c.reference),
+                    );
                 result.push(Finding {
                     code: "keepout",
                     severity: project.rule_severity("keepout", "error"),
                     message: format!(
-                        "{} {} {} enters keepout area {}",
+                        "{} {} {} enters {area}",
                         project.net_name(hit.net),
                         hit.kind.label(),
-                        hit.object,
-                        hit.area
+                        hit.object
                     ),
                     objects: vec![hit.object, hit.area],
                     hint: None,
@@ -5971,6 +6006,9 @@ mod tests {
             position: Point::new(14.0, 10.0),
             diameter: 2.0,
             end: Some(Point::new(20.0, 10.0)),
+            screw_head_diameter: None,
+            washer_diameter: None,
+            standoff_diameter: None,
         });
         p.board.tracks.push(Track {
             id: 41,
@@ -6288,12 +6326,9 @@ mod tests {
                 end: Point::new(22.0, 20.0),
             },
         );
-        p.board.holes.push(pcbcraft_doc::Hole {
-            id: 25,
-            position: Point::new(20.0, 20.0),
-            diameter: 3.0,
-            end: None,
-        });
+        p.board
+            .holes
+            .push(pcbcraft_doc::Hole::round(25, Point::new(20.0, 20.0), 3.0));
         assert!(
             !codes(&p).contains(&"cut_hits_via"),
             "cutting through a mounting hole is normal"
@@ -7126,6 +7161,7 @@ mod tests {
                         clearance: Some(0.42),
                         mask_margin: None,
                         paste_margin: None,
+                        keepouts: Vec::new(),
                     }),
                     box_body: Default::default(),
                     source: None,
