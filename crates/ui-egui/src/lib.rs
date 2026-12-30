@@ -109,6 +109,7 @@ mod pages;
 mod palette;
 mod part_draft;
 mod part_record_ui;
+mod part_service_ui;
 mod parts_table;
 mod parts_table_layout;
 mod parts_table_variant;
@@ -1048,6 +1049,9 @@ struct Preferences {
     /// Changes one message may make before the model is told to stop.
     #[serde(default = "default_turn_limit")]
     assistant_turn_limit: u32,
+    /// Optional knowledge retrieval endpoint (key in the keychain under id `retrieval`).
+    #[serde(default)]
+    assistant_retrieval: Option<pcbcraft_assistant::RetrievalConfig>,
     #[serde(default = "default_keymap_profile")]
     active_keymap_profile: String,
     #[serde(default = "default_keymap_profiles")]
@@ -1163,6 +1167,7 @@ impl Default for Preferences {
             assistant_modes: Default::default(),
             assistant_always_allow: Default::default(),
             assistant_turn_limit: default_turn_limit(),
+            assistant_retrieval: None,
             active_keymap_profile: default_keymap_profile(),
             keymap_profiles: default_keymap_profiles(),
             modifiers: Default::default(),
