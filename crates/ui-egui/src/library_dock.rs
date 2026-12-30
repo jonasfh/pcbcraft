@@ -33,6 +33,8 @@ use std::sync::mpsc::{Receiver, channel};
 
 /// Seconds the search box must rest before installed libraries are asked.
 const DEBOUNCE_SECONDS: f64 = 0.2;
+/// Clicks on one online card closer together than this are one gesture, such as a double click.
+const REPEAT_CLICK_SECONDS: f64 = 0.3;
 /// Requests allowed in flight; older ones are dropped, never applied.
 const MAX_INFLIGHT: usize = 4;
 /// Most keyword chips shown.
@@ -189,6 +191,8 @@ pub(crate) struct Dock {
     dragged: Option<Card>,
     /// Pointer position in world millimetres when the drag started, for angle snap.
     dragged_from: Option<Point>,
+    /// The online card clicked last and when, so a double click places one part.
+    online_clicked: Option<(egui::Id, f64)>,
     pending: Option<Pending>,
     /// Parameters for `library.import_online`, waiting on a name clash choice.
     import_conflict: Option<ImportConflictPending>,
@@ -302,6 +306,7 @@ impl Default for Dock {
             thumb_theme: [Color32::TRANSPARENT; 3],
             dragged: None,
             dragged_from: None,
+            online_clicked: None,
             pending: None,
             import_conflict: None,
             online_import_params: BTreeMap::new(),
@@ -3079,12 +3084,11 @@ impl App {
                 self.paint_library_dock_drag_pill(ui, &facts.name, accent);
             }
         }
+        let picks_online = self.tab != Tab::Library && matches!(card, Card::Online(..));
         if action.is_none() && response.double_clicked() && self.tab == Tab::Library {
             self.library_open_part(ui.ctx(), card);
-        } else if action.is_none() && response.double_clicked() && matches!(card, Card::Online(..))
-        {
-            // The first click of the pair already places an online card, so placing here too
-            // would add a second part whenever that read finishes between the clicks.
+        } else if action.is_none() && response.clicked() && picks_online {
+            self.dock_pick_online_once(ui, id, card);
         } else if action.is_none() && response.double_clicked() {
             let tab_target = if self.tab == Tab::Pcb {
                 "board"
@@ -3096,7 +3100,9 @@ impl App {
             self.dock_pick(ui, card);
         }
         if let Some(action) = action {
-            if matches!(action, CardAction::Arm) {
+            if matches!(action, CardAction::Arm) && picks_online {
+                self.dock_pick_online_once(ui, id, card);
+            } else if matches!(action, CardAction::Arm) {
                 self.dock_pick(ui, card);
             } else {
                 self.dock_act(ui.ctx(), card, action);
@@ -3259,6 +3265,24 @@ impl App {
             all.remove(at);
         } else {
             all.push(key);
+        }
+    }
+
+    /// Place an online card on the first of several quick clicks on it.
+    ///
+    /// # Rules
+    /// - One click already places the part, so a double or triple click must not add another.
+    /// - Clicks are timed per card. The toolkit's click count also counts a click made just
+    ///   before on another control, so it cannot tell which click on this card is the first.
+    fn dock_pick_online_once(&mut self, ui: &egui::Ui, id: egui::Id, card: &Card) {
+        let now = ui.input(|i| i.time);
+        let repeat = self
+            .dock
+            .online_clicked
+            .is_some_and(|(last, at)| last == id && now - at < REPEAT_CLICK_SECONDS);
+        self.dock.online_clicked = Some((id, now));
+        if !repeat {
+            self.dock_pick(ui, card);
         }
     }
 

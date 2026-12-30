@@ -2679,6 +2679,28 @@ fn a_newcomer_finds_a_resistor_online_and_places_it_on_the_layout() -> Result<()
 }
 
 #[test]
+fn a_newcomer_clicks_an_online_card_three_times_quickly_and_gets_one_part() -> Result<(), String> {
+    let (shared, mut app, ctx) = open_online_library("layout-triple-click", false)?;
+    app.change_tab(Tab::Pcb);
+    app.region().left_tab = "library".to_owned();
+    app.dock.hide_project = true;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    search_open_library(&ctx, &mut app, "R_Small")?;
+    let pos = control_center(&ctx, &mut app, R_SMALL_CARD)?;
+    double_click_at(&ctx, &mut app, pos)?;
+    tap_at(&ctx, &mut app, pos)?;
+    wait_online_worker(&ctx, &mut app);
+    let session = shared.lock().map_err(|_| "session")?;
+    assert_eq!(
+        session.project.board.footprints.len(),
+        1,
+        "three quick clicks on one card place one footprint: {}",
+        app.message
+    );
+    Ok(())
+}
+
+#[test]
 fn a_newcomer_imports_a_part_and_sees_where_its_licence_is_recorded() -> Result<(), String> {
     let (shared, mut app, ctx) = open_online_library("import-licence", false)?;
     search_open_library(&ctx, &mut app, "resistor")?;
