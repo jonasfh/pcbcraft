@@ -37,10 +37,19 @@ pub(crate) struct State {
     at_start: bool,
     /// The setting as last acted on.
     applied: Option<bool>,
-    /// The names of the assistants that got a new entry, once the worker is done.
-    job: Option<Receiver<Vec<(&'static str, &'static str)>>>,
+    /// What the worker did, once it is done.
+    job: Option<Receiver<Report>>,
     /// The window, while it is open.
     view: Option<View>,
+}
+
+/// What the worker did to the assistants' settings.
+#[derive(Default)]
+struct Report {
+    /// The id and name of each assistant that got a new entry.
+    added: Vec<(&'static str, &'static str)>,
+    /// One sentence for each assistant that could not be changed.
+    failed: Vec<String>,
 }
 
 /// The assistants as last looked at, and what the last button did.
@@ -83,8 +92,9 @@ impl App {
         }
         let wanted = self.preferences.connect_ai_apps;
         if self.ai_apps.job.is_none() && self.ai_apps.applied != Some(wanted) {
-            // Off at the start means nothing to do; the entries went when it was turned off.
-            let start = wanted || self.ai_apps.applied.is_some();
+            // Off at the start means nothing to do, unless an entry could not be taken out before.
+            let start =
+                wanted || self.ai_apps.applied.is_some() || self.preferences.ai_apps_remove_again;
             self.ai_apps.applied = Some(wanted);
             if start {
                 let left_out = self.preferences.ai_apps_left_out.clone();
@@ -92,16 +102,21 @@ impl App {
             }
         }
         let Some(job) = &self.ai_apps.job else { return };
-        let added = match job.try_recv() {
-            Ok(added) => added,
+        let Report { added, failed } = match job.try_recv() {
+            Ok(report) => report,
             Err(TryRecvError::Empty) => return,
-            Err(TryRecvError::Disconnected) => vec![],
+            Err(TryRecvError::Disconnected) => Report::default(),
         };
         self.ai_apps.job = None;
         if self.ai_apps.view.is_some() {
             self.look_for_ai_apps(None);
         }
-        if !self.preferences.connect_ai_apps {
+        self.preferences.ai_apps_remove_again = false;
+        if self.ai_apps.applied == Some(false) {
+            if !failed.is_empty() {
+                self.preferences.ai_apps_remove_again = true;
+                self.message = failed.join(" ");
+            }
             // The next time it is on, the assistants are news again.
             self.preferences.ai_apps_announced.clear();
             return;
@@ -255,19 +270,21 @@ fn paragraph(ui: &mut egui::Ui, words: String) {
     ui.add_space(theme::SPACE[2]);
 }
 
-/// One assistant: its name, where it stands, and its button. Gives the action when pressed.
+/// One assistant: its name, where it stands, and its buttons. Gives the action when pressed.
 ///
 /// # Rules
 /// - Connected means both halves are there: our entry, and access to this window.
-/// - The button is off until `idle`.
+/// - An entry of ours can always be taken out, without letting agents in first.
+/// - The buttons are off until `idle`.
 fn row(ui: &mut egui::Ui, client: &Client, access: bool, idle: bool) -> Option<Action> {
-    let (state, action) = match (&client.state, access) {
-        (Entry::Connected, true) => (t!("agents.connect.state.on"), Some(Action::Disconnect)),
-        (Entry::Connected, false) => (t!("agents.connect.state.no_access"), Some(Action::Connect)),
-        (Entry::NotConnected, _) => (t!("agents.connect.state.off"), Some(Action::Connect)),
-        (Entry::Outdated, _) => (t!("agents.connect.state.old"), Some(Action::Connect)),
-        (Entry::Custom, _) => (t!("agents.connect.state.own"), None),
-        (Entry::Unreadable(_), _) => (t!("agents.connect.state.unreadable"), None),
+    let (add, remove) = (Some(Action::Connect), Some(Action::Disconnect));
+    let (state, actions) = match (&client.state, access) {
+        (Entry::Connected, true) => (t!("agents.connect.state.on"), [None, remove]),
+        (Entry::Connected, false) => (t!("agents.connect.state.no_access"), [add, remove]),
+        (Entry::NotConnected, _) => (t!("agents.connect.state.off"), [add, None]),
+        (Entry::Outdated, _) => (t!("agents.connect.state.old"), [add, remove]),
+        (Entry::Custom, _) => (t!("agents.connect.state.own"), [None, None]),
+        (Entry::Unreadable(_), _) => (t!("agents.connect.state.unreadable"), [None, None]),
     };
     let file = client.file.display().to_string();
     let error = match &client.state {
@@ -281,32 +298,35 @@ fn row(ui: &mut egui::Ui, client: &Client, access: bool, idle: bool) -> Option<A
         Some(&state),
         error,
         |ui| {
-            let (label, tip) = match action? {
-                Action::Connect => (
-                    t!("agents.connect.connect", name = client.label),
-                    t!("agents.connect.connect.tip", file = file),
-                ),
-                Action::Disconnect => (
-                    t!("agents.connect.disconnect", name = client.label),
-                    t!("agents.connect.disconnect.tip", file = file),
-                ),
-            };
-            button::secondary_button(ui, None, &label, &tip, Size::Small, idle)
-                .clicked()
-                .then_some(action)?
+            let mut pressed = None;
+            for action in actions.into_iter().flatten() {
+                let (label, tip) = match action {
+                    Action::Connect => (
+                        t!("agents.connect.connect", name = client.label),
+                        t!("agents.connect.connect.tip", file = file),
+                    ),
+                    Action::Disconnect => (
+                        t!("agents.connect.disconnect", name = client.label),
+                        t!("agents.connect.disconnect.tip", file = file),
+                    ),
+                };
+                if button::secondary_button(ui, None, &label, &tip, Size::Small, idle).clicked() {
+                    pressed = Some(action);
+                }
+            }
+            pressed
         },
     )
 }
 
 /// Add our entry to every assistant but `left_out`, or take it out of all, on a worker thread.
-/// Sends the id and name of each one that got a new entry. An assistant that fails is skipped;
-/// the window shows why.
+/// An assistant that fails is skipped and named in the report.
 fn register(
     setup: AgentSetup,
     add: bool,
     left_out: Vec<String>,
     ctx: egui::Context,
-) -> Option<Receiver<Vec<(&'static str, &'static str)>>> {
+) -> Option<Receiver<Report>> {
     let (tx, rx) = channel();
     std::thread::Builder::new()
         .name("ai-apps".into())
@@ -316,16 +336,22 @@ fn register(
             } else {
                 Action::Disconnect
             };
-            let mut added = vec![];
+            let mut report = Report::default();
             for client in setup.clients() {
                 if add && left_out.iter().any(|id| id == client.id) {
                     continue;
                 }
-                if matches!(setup.apply(&client, action, false), Ok(Change::Added)) {
-                    added.push((client.id, client.label));
+                match setup.apply(&client, action, false) {
+                    Ok(Change::Added) => report.added.push((client.id, client.label)),
+                    Ok(_) => {}
+                    Err(e) => report.failed.push(t!(
+                        "agents.connect.failed",
+                        name = client.label,
+                        why = e.to_string()
+                    )),
                 }
             }
-            let _ = tx.send(added);
+            let _ = tx.send(report);
             ctx.request_repaint();
         })
         .ok()?;

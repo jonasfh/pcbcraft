@@ -1110,6 +1110,9 @@ struct Preferences {
     /// Assistants already named in a message, so each is named once.
     #[serde(default)]
     ai_apps_announced: Vec<String>,
+    /// An entry could not be taken out when the setting was turned off; the next start tries again.
+    #[serde(default)]
+    ai_apps_remove_again: bool,
 }
 fn default_units() -> String {
     "mm".into()
@@ -1198,6 +1201,7 @@ impl Default for Preferences {
             connect_ai_apps: true,
             ai_apps_left_out: vec![],
             ai_apps_announced: vec![],
+            ai_apps_remove_again: false,
         }
     }
 }
