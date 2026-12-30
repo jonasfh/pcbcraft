@@ -54,9 +54,7 @@ pub(crate) fn cnc_isolation_preview_cache_fresh(
     machine_id: &str,
     params: &Value,
 ) -> bool {
-    stored_revision == revision
-        && stored_machine_id == machine_id
-        && stored_params == params
+    stored_revision == revision && stored_machine_id == machine_id && stored_params == params
 }
 
 /// The first pick and place machine saved in the design.
@@ -791,17 +789,17 @@ impl App {
         let tool = machine.mill.tool.first()?;
         let params = Self::cnc_isolation_params(machine, tool);
         let cache_id = cnc_isolation_cache_id(&machine.id);
-        if let Some(hit) = ctx.data(|d| d.get_temp::<CncIsolationPreviewCache>(cache_id)) {
-            if cnc_isolation_preview_cache_fresh(
+        if let Some(hit) = ctx.data(|d| d.get_temp::<CncIsolationPreviewCache>(cache_id))
+            && cnc_isolation_preview_cache_fresh(
                 hit.revision,
                 &hit.machine_id,
                 &hit.params,
                 self.revision,
                 &machine.id,
                 &params,
-            ) {
-                return Some(hit.result);
-            }
+            )
+        {
+            return Some(hit.result);
         }
         let out = self
             .session
@@ -998,16 +996,11 @@ mod cnc_isolation_cache_tests {
     use serde_json::json;
 
     #[test]
-    fn isolation_preview_cache_stays_fresh_for_the_same_revision_and_tool_params() -> Result<(), String>
-    {
+    fn isolation_preview_cache_stays_fresh_for_the_same_revision_and_tool_params()
+    -> Result<(), String> {
         let params = json!({"side": "top", "tool": {"diameter_mm": 0.2}});
         assert!(cnc_isolation_preview_cache_fresh(
-            3,
-            "mill-a",
-            &params,
-            3,
-            "mill-a",
-            &params,
+            3, "mill-a", &params, 3, "mill-a", &params,
         ));
         Ok(())
     }
@@ -1016,36 +1009,21 @@ mod cnc_isolation_cache_tests {
     fn isolation_preview_cache_is_stale_after_a_revision_change() -> Result<(), String> {
         let params = json!({"side": "top", "tool": {"diameter_mm": 0.2}});
         assert!(!cnc_isolation_preview_cache_fresh(
-            2,
-            "mill-a",
-            &params,
-            3,
-            "mill-a",
-            &params,
+            2, "mill-a", &params, 3, "mill-a", &params,
         ));
         Ok(())
     }
 
     #[test]
-    fn isolation_preview_cache_is_stale_when_the_machine_or_tool_params_change(
-    ) -> Result<(), String> {
+    fn isolation_preview_cache_is_stale_when_the_machine_or_tool_params_change()
+    -> Result<(), String> {
         let params = json!({"side": "top", "tool": {"diameter_mm": 0.2}});
         let wider = json!({"side": "top", "tool": {"diameter_mm": 0.25}});
         assert!(!cnc_isolation_preview_cache_fresh(
-            1,
-            "mill-a",
-            &params,
-            1,
-            "mill-b",
-            &params,
+            1, "mill-a", &params, 1, "mill-b", &params,
         ));
         assert!(!cnc_isolation_preview_cache_fresh(
-            1,
-            "mill-a",
-            &params,
-            1,
-            "mill-a",
-            &wider,
+            1, "mill-a", &params, 1, "mill-a", &wider,
         ));
         Ok(())
     }
