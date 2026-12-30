@@ -1265,7 +1265,6 @@ fn apply_model_transform(
 }
 
 /// Turn a footprint name into a single path segment for `<name>.step`.
-#[cfg(not(target_arch = "wasm32"))]
 fn sanitized_step_basename(footprint_name: &str) -> Result<String, Error> {
     if footprint_name.is_empty() || footprint_name.len() > 128 {
         return Err(Error::Invalid(
