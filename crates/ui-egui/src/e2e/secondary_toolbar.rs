@@ -1,5 +1,6 @@
 //! Stories for the secondary tool bar under the tab nav on each work area.
 use super::super::*;
+use super::export::confirm_fabrication_export_if_blocked;
 use super::layers::pcb_app;
 use super::support::*;
 use crate::selection::Selection;
@@ -163,15 +164,14 @@ fn three_d_tab_shows_correct_tools() -> Result<(), String> {
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     let names = toolbar_control_names(&ctx, &mut app)?;
     for want in [
-        t!("workspace.turn.tip"),
-        t!("board.board3d.top_view.tip"),
-        t!("workspace.front.tip"),
-        t!("workspace.side.tip"),
-        t!("board.board3d.reset_view.tip"),
+        t!("board.board3d.show_parts"),
+        t!("board.board3d.show_silk"),
+        t!("board.board3d.show_mask"),
+        t!("board.board3d.show_copper"),
     ] {
         assert!(
             names.contains(&want),
-            "the 3D tool bar has a button named {want}: {names:?}"
+            "the 3D tool bar lists layer visibility {want}: {names:?}"
         );
     }
     Ok(())
@@ -220,6 +220,12 @@ fn a_newcomer_runs_and_exports_an_output_and_it_stays_picked() -> Result<(), Str
         tap_strip(&ctx, &mut app, &format!("button:{label}"))?;
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
         assert!(
+            app.fabrication_export_confirm.open && !folder.exists(),
+            "{label} asks about the open nets before it writes anything: {}",
+            app.message
+        );
+        confirm_fabrication_export_if_blocked(&ctx, &mut app)?;
+        assert!(
             std::fs::read_dir(&folder).is_ok_and(|mut files| files.next().is_some()),
             "{label} writes the file into the make folder: {}",
             app.message
@@ -244,6 +250,7 @@ fn a_newcomer_generates_all_files_and_keeps_the_picked_output() -> Result<(), St
     let (ctx, mut app, folder, want) = manufacture_app("all")?;
     app.select_subject(want.clone());
     tap_strip(&ctx, &mut app, "button:Generate all")?;
+    confirm_fabrication_export_if_blocked(&ctx, &mut app)?;
     // One frame writes the file; the next would pick up a changed selection.
     for _ in 0..2 {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
