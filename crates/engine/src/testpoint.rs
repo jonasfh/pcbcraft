@@ -154,7 +154,10 @@ mod tests {
     }
 
     fn reading_findings(s: &Session) -> Vec<Value> {
-        findings(&s.project)
+        s.checks()["drc"]
+            .as_array()
+            .map(|all| all.iter().filter(|f| f["code"] == CODE).cloned().collect())
+            .unwrap_or_default()
     }
 
     fn net_id(s: &Session, name: &str) -> Result<Id, Error> {
