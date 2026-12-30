@@ -115,7 +115,7 @@ fn find_subslice(hay: &[u8], needle: &[u8]) -> Option<usize> {
 }
 
 fn binary_tail_is_next_plot_header(tail: &[u8]) -> bool {
-    let tail = tail.trim_start();
+    let tail = tail.trim_ascii_start();
     tail.starts_with(b"Title:") || tail.starts_with(b"Plotname:") || tail.starts_with(b"Date:")
 }
 
