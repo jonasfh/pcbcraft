@@ -966,6 +966,19 @@ fn console_lines(item: &pcbcraft_assistant::Item, detail: bool) -> Vec<String> {
     }
 }
 
+/// Whether opening a folder in the file manager should count as success.
+///
+/// The Windows shell file manager often exits with a failure code after the folder
+/// opens, so only a successful launch is trusted there. Other hosts wait for exit.
+#[cfg(not(target_arch = "wasm32"))]
+fn folder_open_counts_as_success(launched: bool, exited_cleanly: bool, windows: bool) -> bool {
+    if windows {
+        launched
+    } else {
+        launched && exited_cleanly
+    }
+}
+
 fn open_folder_in_file_manager(directory: &str) -> Result<(), String> {
     let path = std::path::Path::new(directory);
     if !path.is_dir() {
@@ -988,10 +1001,17 @@ fn open_folder_in_file_manager(directory: &str) -> Result<(), String> {
         .status()
         .map(|s| s.success())
         .unwrap_or(false);
+    #[cfg(all(not(target_arch = "wasm32"), target_os = "windows"))]
+    let ok = {
+        let launched = std::process::Command::new("explorer")
+            .arg(path)
+            .spawn()
+            .is_ok();
+        folder_open_counts_as_success(launched, false, true)
+    };
     #[cfg(all(
         not(target_arch = "wasm32"),
-        not(target_os = "linux"),
-        not(target_os = "macos")
+        not(any(target_os = "linux", target_os = "macos", target_os = "windows"))
     ))]
     let ok = std::process::Command::new("explorer")
         .arg(path)
@@ -1003,5 +1023,36 @@ fn open_folder_in_file_manager(directory: &str) -> Result<(), String> {
         Ok(())
     } else {
         Err(t!("sheet.open_folder.unavailable"))
+    }
+}
+
+#[cfg(test)]
+mod open_folder_tests {
+    use super::folder_open_counts_as_success;
+
+    #[test]
+    fn a_failed_explorer_exit_still_reports_the_folder_opened_on_windows() -> Result<(), String> {
+        assert!(
+            folder_open_counts_as_success(true, false, true),
+            "Windows should treat a successful launch as opened even when explorer exits with an error"
+        );
+        assert!(
+            !folder_open_counts_as_success(false, false, true),
+            "Windows should still report failure when explorer does not start"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn other_hosts_still_require_a_clean_exit_from_the_file_manager() -> Result<(), String> {
+        assert!(
+            folder_open_counts_as_success(true, true, false),
+            "A clean exit should count as opened"
+        );
+        assert!(
+            !folder_open_counts_as_success(true, false, false),
+            "A failed exit should not count as opened"
+        );
+        Ok(())
     }
 }
