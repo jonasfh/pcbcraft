@@ -138,7 +138,18 @@ fn item_path(item: &str) -> String {
     token.split('#').next().unwrap_or("").to_string()
 }
 
-const REPO_PATH_PREFIXES: &[&str] = &["crates/", "apps/", "xtask/", "docs/"];
+const REPO_PATH_PREFIXES: &[&str] = &[
+    ".github/",
+    "apps/",
+    "assets/",
+    "crates/",
+    "docs/",
+    "examples/",
+    "packaging/",
+    "site/",
+    "vendor/",
+    "xtask/",
+];
 
 /// Trailing punctuation stripped before classifying a dependency token.
 fn normalized_path_token(token: &str) -> String {
@@ -1283,6 +1294,51 @@ mod tests {
             &exists_in(&["crates/io/src/lib.rs"]),
         );
         assert!(bad.is_empty());
+    }
+
+    #[test]
+    fn two_non_crates_paths_on_one_dependency_line_are_reported() {
+        let text = fx(
+            "|//!\n|//! # Dependencies\n|//! - .github/workflows/ci.yml, .github/workflows/nightly.yml\n",
+        );
+        let bad = check_paths(
+            "f.rs",
+            &parse_blocks(&text),
+            &exists_in(&[".github/workflows/ci.yml", ".github/workflows/nightly.yml"]),
+        );
+        assert_eq!(bad.len(), 1);
+        assert!(
+            bad.iter()
+                .all(|m| m.contains("f.rs:3") && m.contains("one path per line"))
+        );
+    }
+
+    #[test]
+    fn a_crate_path_and_site_path_on_one_dependency_line_are_reported() {
+        let text =
+            fx("|//! # Dependencies\n|//! - crates/a/src/one.rs, site/src/data/features.yaml\n");
+        let bad = check_paths(
+            "f.rs",
+            &parse_blocks(&text),
+            &exists_in(&["crates/a/src/one.rs", "site/src/data/features.yaml"]),
+        );
+        assert_eq!(bad.len(), 1);
+        assert!(bad[0].contains("one path per line"));
+    }
+
+    #[test]
+    fn a_site_directory_inside_parentheses_on_a_dependency_line_is_reported() {
+        let text = fx("|//! # Dependencies\n|//! - crates/foo/src/main.rs (also site/src/data)\n");
+        let bad = check_paths(
+            "f.rs",
+            &parse_blocks(&text),
+            &exists_in(&["crates/foo/src/main.rs", "site/src/data"]),
+        );
+        assert_eq!(bad.len(), 1);
+        assert!(
+            bad.iter()
+                .all(|m| m.contains("f.rs:2") && m.contains("one path per line"))
+        );
     }
 
     #[test]
