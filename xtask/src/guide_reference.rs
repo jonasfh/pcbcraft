@@ -182,14 +182,14 @@ const HELP_MENU_ORDER: &[&str] = &[
     "menu.help.tours",
 ];
 
-/// Section titles and catalog key order for the menus reference page.
-pub const MENU_SECTION_ORDERS: [(&str, &[&str]); 6] = [
-    ("Top bar", MENU_BAR_ORDER),
-    ("File", FILE_MENU_ORDER),
-    ("Edit", EDIT_MENU_ORDER),
-    ("View", VIEW_MENU_ORDER),
-    ("Library", LIBRARY_MENU_ORDER),
-    ("Help", HELP_MENU_ORDER),
+/// Section heading, submenu catalog prefix when not the top bar, and key order.
+const MENU_REFERENCE_SECTIONS: [(&str, Option<&str>, &[&str]); 6] = [
+    ("Top bar", None, MENU_BAR_ORDER),
+    ("File", Some("menu.file"), FILE_MENU_ORDER),
+    ("Edit", Some("menu.edit"), EDIT_MENU_ORDER),
+    ("View", Some("menu.view"), VIEW_MENU_ORDER),
+    ("Library", Some("menu.library"), LIBRARY_MENU_ORDER),
+    ("Help", Some("menu.help"), HELP_MENU_ORDER),
 ];
 
 /// Puts `rows` in `order`, then any leftover rows in catalog key order.
@@ -237,21 +237,20 @@ fn grouped(groups: Vec<(&str, Vec<(String, String)>)>) -> String {
 /// - Keys with the same prefix that are not on those menus come last in their section.
 fn menus(entries: &[(String, String)]) -> String {
     let rows = labelled(entries, "menu.");
-    let mut bar: Vec<_> = rows
-        .iter()
-        .filter(|(k, _)| MENU_BAR_ORDER.contains(&k.as_str()))
-        .cloned()
-        .collect();
-    order_rows(&mut bar, MENU_BAR_ORDER);
-    let mut groups = vec![("Top bar", bar)];
-    for (title, menu, order) in [
-        ("File", "menu.file", FILE_MENU_ORDER),
-        ("Edit", "menu.edit", EDIT_MENU_ORDER),
-        ("View", "menu.view", VIEW_MENU_ORDER),
-        ("Library", "menu.library", LIBRARY_MENU_ORDER),
-        ("Help", "menu.help", HELP_MENU_ORDER),
-    ] {
-        groups.push((title, menu_section_rows(&rows, menu, order)));
+    let mut groups = Vec::with_capacity(MENU_REFERENCE_SECTIONS.len());
+    for (title, prefix, order) in MENU_REFERENCE_SECTIONS {
+        let section_rows = if let Some(prefix) = prefix {
+            menu_section_rows(&rows, prefix, order)
+        } else {
+            let mut bar: Vec<_> = rows
+                .iter()
+                .filter(|(k, _)| order.contains(&k.as_str()))
+                .cloned()
+                .collect();
+            order_rows(&mut bar, order);
+            bar
+        };
+        groups.push((title, section_rows));
     }
     format!(
         "{}What each menu entry does. Rows follow the menus in the app. Other keys in a section come last.\n\n{}",
@@ -532,10 +531,7 @@ mod tests {
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../crates/text/strings/en.json");
         let text = match std::fs::read_to_string(&path) {
             Ok(t) => t,
-            Err(e) => {
-                assert!(false, "{}: {e}", path.display());
-                return;
-            }
+            Err(e) => panic!("{}: {e}", path.display()),
         };
         let (pairs, errors) = pcbcraft_text::parse_json(&text);
         assert!(errors.is_empty(), "{errors:?}");
@@ -544,7 +540,7 @@ mod tests {
             .get(&format!("{REFERENCE_DIR}/menus.md"))
             .map(|p| p.as_str())
             .unwrap_or("");
-        for (title, order) in MENU_SECTION_ORDERS {
+        for (title, _, order) in MENU_REFERENCE_SECTIONS {
             let keys = menu_keys_in_section(page, title);
             assert!(!keys.is_empty(), "{title} has no rows on the menus page");
             let mut last = None;
