@@ -1,5 +1,6 @@
 use pcbcraft_library::{
-    builtin_part_pin_pad_valid, generate_builtin_part, load_builtin, parse_part_file,
+    builtin_part_pin_pad_valid, catalog_listings, generate_builtin_part, load_builtin,
+    parse_part_file,
 };
 
 fn near(a: f64, b: f64) -> bool {
@@ -45,6 +46,21 @@ fn a_quad_with_two_exposed_pad_sizes_is_refused() -> Result<(), String> {
         .err()
         .ok_or("expected two exposed pad sizes to be refused")?;
     assert!(err.contains("thermal pad size"), "unexpected error: {err}");
+    Ok(())
+}
+
+/// The Library dock reads the catalog on every frame, so a second read must not parse again.
+#[test]
+fn the_catalog_lists_rp2040_and_is_parsed_only_once() -> Result<(), String> {
+    let first = catalog_listings()?;
+    assert!(
+        first.iter().any(|row| row.id == "rp2040"),
+        "the catalog lists the RP2040"
+    );
+    assert!(
+        std::ptr::eq(first, catalog_listings()?),
+        "a second read returns the rows of the first"
+    );
     Ok(())
 }
 
