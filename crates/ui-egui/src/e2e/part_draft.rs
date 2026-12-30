@@ -392,7 +392,9 @@ fn a_newcomer_has_a_model_fill_in_the_part_and_still_compares_it() -> Result<(),
         "checkbox:I compared the circuit with the datasheet",
     )?;
     tap_id(&ctx, &mut app, "button:Save part")?;
-    assert_eq!(app.part_draft.saved.len(), 1, "{}", app.message);
+    let open = app.part_draft.open.as_ref();
+    let issues = open.map(|o| o.issues()).unwrap_or_default();
+    assert_eq!(app.part_draft.saved.len(), 1, "{issues:?}");
     // Placing it offers the shunt and the bypass capacitor, and not the suggested filter.
     let parts = app.project.components.len();
     let draft = app.distributor_place.draft.as_ref().ok_or("no dialog")?;

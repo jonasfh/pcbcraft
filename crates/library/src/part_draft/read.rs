@@ -107,6 +107,7 @@ fn words(topic: Topic) -> &'static [(&'static str, u32)] {
             ("keepout", 8),
             ("pull-up", 3),
             ("electrical characteristics", 4),
+            ("gain", 2),
         ],
     }
 }

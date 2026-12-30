@@ -6220,7 +6220,7 @@
   "library.circuit.recommended": "{part}: {size} (recommended, datasheet page {page})",
   "library.circuit.add": "Place {part}",
   "library.circuit.formula": "Between {from} and {to}. Size: {formula}",
-  "library.circuit.done": "Placed {reference} with {count} parts around it.",
+  "library.circuit.done": "Placed {reference}. Support parts placed with it: {count}.",
   "library.circuit.failed": "Placed {reference}. The parts around it were not placed: {why}",
   "library.place.drafted": "Made from the datasheet",
   "library.place.from_sheet": "Make from datasheet",

@@ -482,7 +482,8 @@ fn a_written_circuit_answer_is_checked_against_its_pages() -> Outcome {
         assert_eq!(draft.circuit_left_out, 0);
         assert!(blocks(&draft, &facts(&draft)).is_empty(), "{}", draft.mpn);
         assert!(blocks(&draft, &without).contains(&"not_on_page"));
-        let made = accept(&draft, &facts(&draft), &all_ticked(&draft)).map_err(|e| e.to_string())?;
+        let made =
+            accept(&draft, &facts(&draft), &all_ticked(&draft)).map_err(|e| e.to_string())?;
         assert_eq!(made.part.circuit, Some(held));
         // Changing the circuit takes back its own tick only.
         let review = all_ticked(&draft);
@@ -512,7 +513,10 @@ fn circuit_rows_without_a_sent_page_are_left_out_and_said() -> Outcome {
     let circuit = draft.circuit.as_ref().ok_or("no circuit")?;
     assert_eq!((circuit.parts.len(), circuit.layout.len()), (1, 0));
     assert_eq!(draft.circuit_left_out, 3);
-    let codes: Vec<_> = check(&draft, &facts(&draft)).iter().map(|i| i.code).collect();
+    let codes: Vec<_> = check(&draft, &facts(&draft))
+        .iter()
+        .map(|i| i.code)
+        .collect();
     assert!(codes.contains(&"circuit_rows"), "{codes:?}");
     // A wrong pin name stops the save.
     if let Some(circuit) = &mut draft.circuit {

@@ -1094,6 +1094,12 @@ impl Open {
         }
     }
 
+    /// What the checks say about the draft, for a story that fails.
+    #[cfg(test)]
+    pub(crate) fn issues(&self) -> Vec<Issue> {
+        derive::check(&self.draft, &self.text)
+    }
+
     /// The finished part, or the plain reason there is none yet.
     pub(crate) fn finish(&self) -> Result<DraftedPart, String> {
         if self.sheet.is_none() {

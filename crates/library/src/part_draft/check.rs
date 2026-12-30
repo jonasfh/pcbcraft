@@ -140,7 +140,10 @@ fn check_circuit(draft: &PartDraft, text: &SheetText, out: &mut Issues) {
     };
     if let Err(why) = circuit.validate() {
         block(
- out,"circuit", format!("The circuit does not work out: {why}."));
+            out,
+            "circuit",
+            format!("The circuit does not work out: {why}."),
+        );
     }
     let pages = draft.sheet.pages;
     let pin = |name: &str| {
@@ -153,7 +156,7 @@ fn check_circuit(draft: &PartDraft, text: &SheetText, out: &mut Issues) {
         for end in [&part.from, &part.to] {
             if !end.starts_with('#') && !pin(end) {
                 block(
- out,
+                    out,
                     "circuit_pin",
                     format!("{} goes to {end}, which is not a pin.", part.label),
                 );
@@ -161,7 +164,7 @@ fn check_circuit(draft: &PartDraft, text: &SheetText, out: &mut Issues) {
         }
         if part.page > pages {
             block(
- out,
+                out,
                 "page_missing",
                 format!(
                     "{} names page {}, the datasheet has {pages}.",
@@ -186,7 +189,7 @@ fn check_circuit(draft: &PartDraft, text: &SheetText, out: &mut Issues) {
         let Some(page) = input.page else { continue };
         if text.has_numbers(page, &Span::exact(input.value)) != Some(true) {
             block(
- out,
+                out,
                 "not_on_page",
                 format!(
                     "{} {} is not in the text of page {page}.",
@@ -205,14 +208,14 @@ fn check_circuit(draft: &PartDraft, text: &SheetText, out: &mut Issues) {
         };
         if let Some(name) = names.into_iter().find(|n| !pin(n)) {
             block(
- out,
+                out,
                 "circuit_pin",
                 format!("A layout rule names {name}, which is not a pin."),
             );
         }
         if page > pages {
             block(
- out,
+                out,
                 "page_missing",
                 format!("A layout rule names page {page}, the datasheet has {pages}."),
             );
