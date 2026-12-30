@@ -126,7 +126,7 @@ fn a_newcomer_places_an_amplifier_with_a_shunt_sized_for_their_current() -> Resu
     assert_eq!(offer.picked.len(), 2, "only the required parts are ticked");
     offer.typed.insert("i_max".into(), 10.0);
     offer.typed.insert("p_max".into(), 0.5);
-    assert!(waits_for_text(&ctx, &mut app, "current shunt: 0.005")?);
+    assert!(waits_for_text(&ctx, &mut app, "current shunt: 0.005 ohm")?);
     let parts = app.project.components.len();
     tap_id(
         &ctx,

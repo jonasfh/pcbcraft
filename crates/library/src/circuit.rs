@@ -378,6 +378,15 @@ impl SupportKind {
         format!("{text}{suffix}")
     }
 
+    /// The value as a person reads it, with its unit.
+    pub fn shown(self, value: f64) -> String {
+        let text = self.text(value);
+        match self {
+            Self::Resistor => format!("{text} ohm"),
+            Self::Capacitor | Self::Inductor => text,
+        }
+    }
+
     /// Read a schematic value in ohms, farads or henries.
     ///
     /// # Rules
