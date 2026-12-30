@@ -503,7 +503,7 @@ fn parse_package_name(name: &str) -> Result<PackageShape, String> {
 
     if let Some(prefix) = starts_with_any(&work, &["MSOP", "SSOP", "TSSOP", "SOIC", "SOP", "SO"]) {
         let after_prefix = prefix.len();
-        let soic_pins_ok = |pins: u32| pins % 2 == 0 && (2..=56).contains(&pins);
+        let soic_pins_ok = |pins: u32| pins.is_multiple_of(2) && (2..=56).contains(&pins);
         let (pin_count, pitch, width, span, length, height) = if let Some((pins, _pin_digits)) =
             first_pin_digits(&work, after_prefix, soic_pins_ok)
         {
@@ -555,7 +555,7 @@ fn parse_package_name(name: &str) -> Result<PackageShape, String> {
 
     if let Some(prefix) = starts_with_any(&work, &["LQFP", "TQFP", "QFP"]) {
         let after_prefix = prefix.len();
-        let qfp_pins_ok = |pins: u32| pins % 4 == 0 && (4..=60).contains(&(pins / 4));
+        let qfp_pins_ok = |pins: u32| pins.is_multiple_of(4) && (4..=60).contains(&(pins / 4));
         if let Some((pins, _)) = first_pin_digits(&work, after_prefix, qfp_pins_ok) {
             let per_side = pins / 4;
             let body_side = (per_side as f64 - 1.0) * 0.5 + 1.5;
