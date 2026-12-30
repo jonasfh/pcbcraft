@@ -224,6 +224,27 @@ fn resolve_pair_leg_on_board(leg: &str, pool: &[&str]) -> Result<Option<String>,
     }
 }
 
+/// Prefix before a leg suffix when `net_name` matches `leg` (for example `I2C_` for `I2C_SDA`).
+fn bus_prefix_for_scoped_leg(net_name: &str, leg: &str) -> Option<String> {
+    let leg_u = leg.to_ascii_uppercase();
+    let net_u = net_name.to_ascii_uppercase();
+    if net_u == leg_u {
+        return Some(String::new());
+    }
+    net_u
+        .strip_suffix(&format!("_{leg_u}"))
+        .map(|p| format!("{p}_"))
+}
+
+/// Whether `net_name` is the same leg as `leg` under a shared bus prefix from the anchor.
+fn net_matches_leg_under_prefix(leg: &str, net_name: &str, prefix: &str) -> bool {
+    if prefix.is_empty() {
+        return net_name.eq_ignore_ascii_case(leg);
+    }
+    let leg_u = leg.to_ascii_uppercase();
+    net_name.to_ascii_uppercase() == format!("{}{leg_u}", prefix.to_ascii_uppercase())
+}
+
 fn termination_pair_targets(scope: &[String]) -> Vec<String> {
     let scope_set: BTreeSet<&str> = scope.iter().map(String::as_str).collect();
     let mut pairs = Vec::new();
@@ -242,6 +263,7 @@ fn companion_target_nets(
     role: &str,
     doc: &pcbcraft_doc::InterfaceProfileDocument,
     scope: &[String],
+    board_nets: &[String],
 ) -> Vec<String> {
     if role == "termination" {
         return termination_pair_targets(scope);
@@ -250,6 +272,7 @@ fn companion_target_nets(
         && !spec.nets.is_empty()
     {
         let mut matched = BTreeSet::new();
+        let mut prefixes = BTreeSet::new();
         for leg in &spec.nets {
             if scope.is_empty() {
                 matched.insert(leg.clone());
@@ -257,6 +280,20 @@ fn companion_target_nets(
                 for name in scope {
                     if profile_leg_matches_net(leg, name) {
                         matched.insert(name.clone());
+                        if let Some(prefix) = bus_prefix_for_scoped_leg(name, leg) {
+                            prefixes.insert(prefix);
+                        }
+                    }
+                }
+            }
+        }
+        if !prefixes.is_empty() {
+            for prefix in &prefixes {
+                for leg in &spec.nets {
+                    for name in board_nets {
+                        if net_matches_leg_under_prefix(leg, name, prefix) {
+                            matched.insert(name.clone());
+                        }
                     }
                 }
             }
@@ -673,11 +710,12 @@ impl App {
         let mut added = 0u32;
         let mut x = 30.0;
         let nets = self.protocol_template.nets.clone();
+        let board_nets: Vec<String> = self.project.nets.iter().map(|n| n.name.clone()).collect();
         let mut batch_commands: Vec<Command> = Vec::new();
         let mut batch_keys: Vec<String> = Vec::new();
         for row in &companions {
             let role = row.get("role").and_then(Value::as_str).unwrap_or_default();
-            let targets = companion_target_nets(role, &doc, &nets);
+            let targets = companion_target_nets(role, &doc, &nets, &board_nets);
             let spec = doc.companion.iter().find(|c| c.role == role);
             let value = companion_part_value(role, spec);
             let Some(kind) = role_kind(role) else {
@@ -937,10 +975,12 @@ impl App {
                     .and_then(Value::as_str)
                     .unwrap_or_default();
                 let nets = self.protocol_template.nets.clone();
+                let board_nets: Vec<String> =
+                    self.project.nets.iter().map(|n| n.name.clone()).collect();
                 let targets = profile_doc
                     .as_ref()
                     .ok()
-                    .map(|doc| companion_target_nets(&role, doc, &nets))
+                    .map(|doc| companion_target_nets(&role, doc, &nets, &board_nets))
                     .unwrap_or_default();
                 let usb_pick =
                     (self.active_profile_id() == "usb2").then_some(self.protocol_template.template);
@@ -1153,7 +1193,8 @@ mod tests {
         let text = include_str!("../../engine/profiles/i2c.toml");
         let doc = interface_profile_from_toml(text)?;
         let scope = vec!["I2C_SDA".to_owned(), "I2C_SCL".to_owned()];
-        let targets = companion_target_nets("pull_up", &doc, &scope);
+        let board = scope.clone();
+        let targets = companion_target_nets("pull_up", &doc, &scope, &board);
         assert_eq!(
             targets.len(),
             2,
@@ -1165,11 +1206,27 @@ mod tests {
     }
 
     #[test]
+    fn pull_up_targets_find_the_scl_partner_when_only_sda_is_scoped() -> Result<(), String> {
+        let text = include_str!("../../engine/profiles/i2c.toml");
+        let doc = interface_profile_from_toml(text)?;
+        let scope = vec!["I2C_SDA".to_owned()];
+        let board = vec!["I2C_SDA".to_owned(), "I2C_SCL".to_owned()];
+        let targets = companion_target_nets("pull_up", &doc, &scope, &board);
+        assert_eq!(
+            targets.len(),
+            2,
+            "scoped anchor still picks up the prefixed bus partner: {targets:?}"
+        );
+        Ok(())
+    }
+
+    #[test]
     fn termination_targets_use_one_pair_key_for_canh_and_canl() -> Result<(), String> {
         let text = include_str!("../../engine/profiles/can.toml");
         let doc = interface_profile_from_toml(text)?;
         let scope = vec!["CANH".to_owned(), "CANL".to_owned()];
-        let targets = companion_target_nets("termination", &doc, &scope);
+        let board = scope.clone();
+        let targets = companion_target_nets("termination", &doc, &scope, &board);
         assert_eq!(targets.len(), 1);
         assert_eq!(targets[0], "CANH:CANL");
         Ok(())
