@@ -258,8 +258,16 @@ impl ChatBackend for PlayedAgent {
     }
     fn answer_permission(&mut self, _: u64, _: Option<&str>) {}
     fn authenticate(&mut self, _: &str) {}
-    fn set_model(&mut self, _: &str) {}
-    fn set_mode(&mut self, _: &str) {}
+    fn set_model(&mut self, model: &str) {
+        if let Ok(mut heard) = self.heard.lock() {
+            heard.push(format!("model {model}"));
+        }
+    }
+    fn set_mode(&mut self, mode: &str) {
+        if let Ok(mut heard) = self.heard.lock() {
+            heard.push(format!("mode {mode}"));
+        }
+    }
     fn shutdown(&mut self, _: bool) {}
 }
 
@@ -583,5 +591,80 @@ fn a_newcomer_pastes_a_copied_picture_into_her_message() -> Result<(), String> {
         heard(&lines)?.iter().any(|line| line.contains("[picture]")),
         "the picture goes with the message"
     );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_picks_a_model_and_a_mode_and_a_new_chat_keeps_the_model() -> Result<(), String> {
+    let model = |id: &str, name: &str| pcbcraft_assistant::ModelInfo {
+        id: id.into(),
+        name: name.into(),
+        description: String::new(),
+    };
+    let session = || {
+        vec![
+            Event::Models {
+                current: "one".into(),
+                available: vec![model("one", "Example One"), model("two", "Example Two")],
+            },
+            Event::Modes {
+                current: "build".into(),
+                available: vec![
+                    ("build".into(), "Build it".into()),
+                    ("plan".into(), "Plan only".into()),
+                ],
+            },
+            agent_ready(),
+        ]
+    };
+    let (mut agent, lines) = PlayedAgent::new(vec![], vec![session()]);
+    agent.events = session();
+    let ctx = egui::Context::default();
+    let mut app = with_agent(&ctx, agent);
+    app.assistant.active = Some("example".into());
+    authoring::tests::tap(&ctx, &mut app, "Example One")?;
+    authoring::tests::tap(&ctx, &mut app, "Example Two")?;
+    authoring::tests::tap(&ctx, &mut app, "Build it")?;
+    authoring::tests::tap(&ctx, &mut app, "Plan only")?;
+    assert_eq!(heard(&lines)?, ["model two", "mode plan"]);
+    authoring::tests::tap(&ctx, &mut app, "New chat")?;
+    settle(&ctx, &mut app);
+    assert_eq!(heard(&lines)?, ["model two", "mode plan", "model two"]);
+    assert_eq!(app.assistant.model, "two");
+    Ok(())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn a_sign_in_command_without_a_program_starts_with_the_agents_own() -> Result<(), String> {
+    let needs_sign_in = vec![Event::AuthRequired {
+        methods: vec![pcbcraft_assistant::AuthMethod {
+            id: "login".into(),
+            name: "Example login".into(),
+            description: String::new(),
+            kind: pcbcraft_assistant::AuthKind::Terminal {
+                args: vec!["login".into()],
+                command: None,
+            },
+        }],
+    }];
+    let (agent, _) = PlayedAgent::new(vec![needs_sign_in], vec![]);
+    let ctx = egui::Context::default();
+    let mut app = with_agent(&ctx, agent);
+    app.assistant.agent_detection = Some(pcbcraft_assistant::AcpDetection {
+        found: vec![pcbcraft_assistant::AcpFound {
+            id: "example",
+            name: "Example agent",
+            argv: vec!["example-agent".into(), "acp".into()],
+            version: None,
+            login: pcbcraft_assistant::Login::Unknown,
+        }],
+        ..Default::default()
+    });
+    app.assistant.agent_prefs.backend = pcbcraft_assistant::AssistantBackend::Agent {
+        id: "example".into(),
+    };
+    say(&ctx, &mut app, "add a fuse")?;
+    assert!(paints_text(&ctx, &mut app, "example-agent login")?);
     Ok(())
 }

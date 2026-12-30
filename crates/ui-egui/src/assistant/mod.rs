@@ -134,7 +134,7 @@ pub(crate) struct State {
     waiting: Vec<Waiting>,
     next_id: u64,
     /// Id of the connection the running backend was started from.
-    active: Option<String>,
+    pub(crate) active: Option<String>,
     /// Set once a start was tried for the current settings, so a failure is not retried each frame.
     tried: bool,
     pub(crate) dialog: Option<settings::Dialog>,
