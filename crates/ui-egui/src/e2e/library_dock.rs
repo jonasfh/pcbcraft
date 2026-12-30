@@ -408,6 +408,15 @@ fn a_newcomer_places_from_the_library_at_the_view_centre_while_holding_shift() -
         "the Resistor card is visible"
     );
     let row = card_row_rect(&ctx, &app, "Resistor,")?;
+
+    let before = app.project.components.len();
+    let secondary = egui::PointerButton::Secondary;
+    frame(
+        &ctx,
+        &mut app,
+        vec![egui::Event::PointerMoved(row.center())],
+        SHIFT,
+    );
     assert!(
         matches!(&app.tool, Tool::Wire(Some(_))),
         "the wire tool stays armed before Place on schematic: {:?}",
@@ -423,15 +432,6 @@ fn a_newcomer_places_from_the_library_at_the_view_centre_while_holding_shift() -
         "Shift with the wire anchor must move the point off the view centre alone: {:?} vs {:?}",
         constrained,
         expected
-    );
-
-    let before = app.project.components.len();
-    let secondary = egui::PointerButton::Secondary;
-    frame(
-        &ctx,
-        &mut app,
-        vec![egui::Event::PointerMoved(row.center())],
-        SHIFT,
     );
     frame(
         &ctx,
