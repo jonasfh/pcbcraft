@@ -268,7 +268,7 @@ pub struct Plan {
     pub stories: Stories,
     /// Whether the wasm jobs run.
     pub wasm: bool,
-    /// Whether the unit job runs the shot harness, including the user guide test.
+    /// A change touched [`GUIDE_TEST_PREFIXES`].
     #[serde(default)]
     pub guide: bool,
 }
@@ -289,6 +289,12 @@ impl Plan {
     pub fn strip_standalone_packages(&mut self) {
         self.packages
             .retain(|name| !STANDALONE_TEST_PACKAGES.contains(&name.as_str()));
+    }
+
+    /// Whether the unit job runs the `pcbcraft-ui-egui` shot harness, including
+    /// `shots::docs` on guide paths.
+    pub fn runs_shots_harness(&self) -> bool {
+        self.full || self.guide || self.packages.contains(UI)
     }
 
     /// E2E jobs to split the stories over. `main` has one runner for them.
@@ -398,8 +404,9 @@ pub fn is_guide_tested(path: &str) -> bool {
         .any(|prefix| path.starts_with(prefix))
 }
 
-/// Paths that are documentation only for selection: no package test reads them except
-/// guide content, which sets [`Plan::guide`] and runs `shots::docs`.
+/// Paths that are documentation only for selection: they do not by themselves select
+/// tests, apart from guide and shot paths, which set [`Plan::guide`]. Some tests
+/// still read other documents at runtime.
 fn is_documentation(path: &str) -> bool {
     if is_guide_tested(path) {
         return false;
@@ -718,6 +725,16 @@ mod tests {
         );
         assert!(p.wasm);
         assert!(!p.packages.contains("pcbcraft-engine"));
+        assert!(p.runs_shots_harness());
+    }
+
+    #[test]
+    fn a_ui_or_engine_change_runs_the_shot_harness_without_guide_paths() {
+        for path in ["crates/ui-egui/src/minimap.rs", "crates/engine/src/lib.rs"] {
+            let p = plan(&[path], true);
+            assert!(!p.guide, "{path}");
+            assert!(p.runs_shots_harness(), "{path}");
+        }
     }
 
     #[test]
@@ -785,6 +802,7 @@ mod tests {
             names(&["pcbcraft-io", "pcbcraft-text", "xtask"])
         );
         assert_eq!((p.stories, p.wasm, p.guide), (Stories::None, false, false));
+        assert!(!p.runs_shots_harness());
     }
 
     #[test]
@@ -796,6 +814,7 @@ mod tests {
         ] {
             let p = plan(&[path], true);
             assert!(p.guide, "{path}");
+            assert!(p.runs_shots_harness(), "{path}");
             assert_eq!(
                 (p.full, p.stories, p.packages.contains(UI)),
                 (false, Stories::None, false)
