@@ -1,7 +1,7 @@
 //! Shared copper layer names and routing for fabrication exports.
 //! # Rules
 //! - Physical order: index 0 is top, the last index is bottom.
-//! - Gerber X2 file functions carry plane or signal tags on inner layers when the stack records them.
+//! - Gerber X2 file functions and ODB matrix type tokens carry plane or signal tags on inner layers when the stack records them.
 //! # Dependencies
 //! - crates/doc/src/lib.rs (`Project`, `Layer`, `LayerRecord`)
 //! # Do not
@@ -91,14 +91,24 @@ pub fn npth_plating_line(p: &Project) -> String {
     format!("NonPlated,1,{bottom},NPTH")
 }
 
-/// ODB++ matrix layer suffix: GTL top, GBL bottom, GP inner.
+/// ODB++ matrix layer type token: GTL top, GBL bottom, GP inner plane, SG inner signal.
 pub fn odb_layer_suffix(p: &Project, layer: Layer) -> &'static str {
     if layer.index() == 0 {
-        "GTL"
-    } else if layer.index() + 1 == p.copper_layer_count() {
-        "GBL"
-    } else {
-        "GP"
+        return "GTL";
+    }
+    if layer.index() + 1 == p.copper_layer_count() {
+        return "GBL";
+    }
+    let name = p.layer_name(layer);
+    let role = p
+        .copper_layer_records()
+        .find(|r| r.name == name)
+        .and_then(|r| r.copper_role.as_deref())
+        .unwrap_or("signal");
+    match role {
+        "plane" => "GP",
+        "mixed" => "MX",
+        _ => "SG",
     }
 }
 
@@ -142,6 +152,41 @@ mod tests {
                 raw_source: String::new(),
             }),
         }
+    }
+
+    #[test]
+    fn odb_matrix_suffix_marks_inner_plane_and_signal_from_copper_role() -> Result<(), String> {
+        let mut project = Project::default();
+        project.board.layer_records = vec![
+            pcbcraft_doc::LayerRecord {
+                name: "F.Cu".into(),
+                kind: "copper".into(),
+                ..Default::default()
+            },
+            pcbcraft_doc::LayerRecord {
+                name: "In1.Cu".into(),
+                kind: "copper".into(),
+                copper_role: Some("plane".into()),
+                ..Default::default()
+            },
+            pcbcraft_doc::LayerRecord {
+                name: "In2.Cu".into(),
+                kind: "copper".into(),
+                copper_role: None,
+                ..Default::default()
+            },
+            pcbcraft_doc::LayerRecord {
+                name: "B.Cu".into(),
+                kind: "copper".into(),
+                ..Default::default()
+            },
+        ];
+        project.validate()?;
+        assert_eq!(odb_layer_suffix(&project, Layer::from_index(0)?), "GTL");
+        assert_eq!(odb_layer_suffix(&project, Layer::from_index(1)?), "GP");
+        assert_eq!(odb_layer_suffix(&project, Layer::from_index(2)?), "SG");
+        assert_eq!(odb_layer_suffix(&project, Layer::from_index(3)?), "GBL");
+        Ok(())
     }
 
     #[test]
