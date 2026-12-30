@@ -244,9 +244,9 @@ fn mask_stack_gerber_filename(
     rec: &pcbcraft_doc::LayerRecord,
     kind: &str,
     side: &str,
-    outward: u8,
+    canonical_soldermask: bool,
 ) -> String {
-    if kind == "soldermask" && outward == 1 {
+    if kind == "soldermask" && canonical_soldermask {
         if side == "bottom" {
             "pcb-B.Mask.gbr".into()
         } else {
@@ -331,6 +331,18 @@ pub(crate) fn mask_stack_gerber_files_at(
     let mut files = BTreeMap::new();
     for (side_rows, count_from_board) in [(top_rows, false), (bot_rows, true)] {
         let n = side_rows.len();
+        let canonical_soldermask_rank = side_rows
+            .iter()
+            .enumerate()
+            .filter(|(_, (_, rec))| mask_kind(rec) == "soldermask")
+            .min_by_key(|(rank, _)| {
+                if count_from_board {
+                    (*rank + 1) as u8
+                } else {
+                    (n - *rank) as u8
+                }
+            })
+            .map(|(rank, _)| rank);
         for (rank, (_, rec)) in side_rows.iter().enumerate() {
             let side = mask_side(p, rec);
             let kind = mask_kind(rec);
@@ -347,7 +359,9 @@ pub(crate) fn mask_stack_gerber_files_at(
             } else {
                 Layer::Front
             };
-            let name = mask_stack_gerber_filename(rec, kind, side, outward);
+            let canonical_soldermask =
+                kind == "soldermask" && canonical_soldermask_rank == Some(rank);
+            let name = mask_stack_gerber_filename(rec, kind, side, canonical_soldermask);
             let text = crate::gerber::gerber_mask_for_stack_row_at(
                 p,
                 layer,

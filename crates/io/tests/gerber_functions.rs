@@ -447,15 +447,15 @@ fn each_mask_variant_gets_its_file_function_and_outward_index() -> Result<(), St
             ..Default::default()
         },
         LayerRecord {
-            name: "F.Peel".into(),
-            kind: "peelable_mask".into(),
+            name: "F.Mask".into(),
+            kind: "soldermask".into(),
             thickness: 0.01,
             side: Some("top".into()),
             ..Default::default()
         },
         LayerRecord {
-            name: "F.Mask".into(),
-            kind: "soldermask".into(),
+            name: "F.Peel".into(),
+            kind: "peelable_mask".into(),
             thickness: 0.01,
             side: Some("top".into()),
             ..Default::default()
@@ -475,13 +475,13 @@ fn each_mask_variant_gets_its_file_function_and_outward_index() -> Result<(), St
         "one top soldermask file under the canonical F.Mask name"
     );
     assert!(
-        top_soldermask.contains("%TF.FileFunction,Soldermask,Top,1*%"),
-        "first top mask from the board outward"
+        top_soldermask.contains("%TF.FileFunction,Soldermask,Top,2*%"),
+        "soldermask keeps canonical name when a nearer peelable mask has outward 1"
     );
     let peel = files.get("pcb-F-Peel.gbr").ok_or("peelable mask row")?;
     assert!(
-        peel.contains("%TF.FileFunction,Peelablemask,Top,2*%"),
-        "second top mask variant"
+        peel.contains("%TF.FileFunction,Peelablemask,Top,1*%"),
+        "peelable mask next to the board"
     );
     let bot = files.get("pcb-B.Mask.gbr").ok_or("bottom mask row")?;
     assert!(
