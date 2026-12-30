@@ -639,7 +639,7 @@ pub fn check_tooltip_standard_doc(root: &Path) -> Result<(), String> {
             ));
         }
     }
-    for key in doc_mistyped_catalog_keys(&doc) {
+    if let Some(key) = doc_mistyped_catalog_keys(&doc).into_iter().next() {
         return Err(format!(
             "{TOOLTIP_DOC} names invalid catalog key (use lowercase letters, digits, underscores and dots only): {key}"
         ));
