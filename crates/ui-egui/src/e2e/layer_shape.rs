@@ -435,7 +435,7 @@ fn a_newcomer_keeps_a_picked_layer_corner_when_removal_is_refused_after_an_exter
             .board
             .layer_shapes
             .get("F.Cu")
-            .map(|s| s.points.len())
+            .map(|s| s.outline.len())
     };
     assert_eq!(corners(&app), Some(6), "the layer shape has six corners");
     assert!(app.try_pick_outline(Point::new(40.0, 0.0), 20.0));
@@ -494,7 +494,7 @@ fn a_newcomer_clears_the_layer_corner_pick_after_accepted_removal() -> Result<()
             .board
             .layer_shapes
             .get("F.Cu")
-            .map(|s| s.points.len()),
+            .map(|s| s.outline.len()),
         Some(5),
         "a corner was removed: {}",
         app.message

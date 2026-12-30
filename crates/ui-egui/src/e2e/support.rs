@@ -1946,6 +1946,7 @@ pub(crate) fn edit_session_without_refresh(
         .lock()
         .map_err(|_| "session is busy".to_owned())?
         .execute(command, params, None)
+        .map(|_| ())
         .map_err(|e| e.to_string())
 }
 
