@@ -215,6 +215,7 @@ click Compare with another design…
 hover Run compare
 hover Show text report
 hover Stop comparing
+click Show text report
 
 scene board-settings
 open sample
