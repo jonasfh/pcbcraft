@@ -667,6 +667,16 @@ fn scan_string(b: &[u8], mut i: usize) -> Result<usize, String> {
     Err("an unterminated string".into())
 }
 
+/// The start of what follows the item that ends at `i`: past its comma, or at `close`.
+fn after_item(b: &[u8], i: usize, close: u8) -> Result<usize, String> {
+    let i = skip_ws(b, i)?;
+    match b.get(i) {
+        Some(b',') => skip_ws(b, i + 1),
+        Some(c) if *c == close => Ok(i),
+        _ => Err(format!("a comma was expected at byte {i}")),
+    }
+}
+
 /// The end of the value starting at `i`.
 fn scan_value(b: &[u8], i: usize, depth: usize) -> Result<usize, String> {
     if depth > 64 {
@@ -680,8 +690,7 @@ fn scan_value(b: &[u8], i: usize, depth: usize) -> Result<usize, String> {
             loop {
                 match b.get(j) {
                     Some(b']') => return Ok(j + 1),
-                    Some(b',') => j = skip_ws(b, j + 1)?,
-                    Some(_) => j = skip_ws(b, scan_value(b, j, depth + 1)?)?,
+                    Some(_) => j = after_item(b, scan_value(b, j, depth + 1)?, b']')?,
                     None => return Err("an unterminated array".into()),
                 }
             }
@@ -693,6 +702,9 @@ fn scan_value(b: &[u8], i: usize, depth: usize) -> Result<usize, String> {
             }) {
                 j += 1;
             }
+            let word = b.get(i..j).unwrap_or_default();
+            serde_json::from_slice::<Value>(word)
+                .map_err(|_| format!("a value was expected at byte {i}"))?;
             Ok(j)
         }
         _ => Err(format!("a value was expected at byte {i}")),
@@ -711,7 +723,6 @@ fn scan_object(b: &[u8], open: usize, depth: usize) -> Result<Obj, String> {
                     members,
                 });
             }
-            Some(b',') => i = skip_ws(b, i + 1)?,
             Some(b'"') => {
                 let end = scan_string(b, i)?;
                 let key: String = serde_json::from_slice(b.get(i..end).unwrap_or_default())
@@ -727,7 +738,7 @@ fn scan_object(b: &[u8], open: usize, depth: usize) -> Result<Obj, String> {
                     key_at: i,
                     val: (vs, ve),
                 });
-                i = skip_ws(b, ve)?;
+                i = after_item(b, ve, b'}')?;
             }
             _ => return Err(format!("a key or `}}` was expected at byte {i}")),
         }
