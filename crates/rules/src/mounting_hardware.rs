@@ -356,12 +356,13 @@ mod tests {
             polygon: vec![],
             raw_source: String::new(),
         };
-        if let Some(mut c) = component_template("peg", component_id, format!("H{component_id}"), at)
+        if let Some(mut c) =
+            component_template("test_point", component_id, format!("TP{component_id}"), at)
         {
             c.library_footprint = Some(LibraryFootprint {
                 library: "test".into(),
                 definition: FootprintDefinition {
-                    name: "peg".into(),
+                    name: "mech_drill".into(),
                     description: String::new(),
                     keywords: String::new(),
                     pads: vec![peg.clone()],
