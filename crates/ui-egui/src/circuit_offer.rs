@@ -8,7 +8,7 @@
 //!
 //! # Dependencies
 //! - crates/library/src/circuit.rs
-//! - crates/engine/src/circuit.rs (`library.add_circuit`)
+//! - crates/engine/src/circuit.rs (places the parts)
 //! - crates/ui-egui/src/distributor_place.rs
 use crate::a11y::Named;
 use crate::t;
