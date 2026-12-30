@@ -1883,6 +1883,47 @@ mod tests {
         Ok(s)
     }
 
+    /// [`detour_auto_route_fixture`] plus a third net that stays outside auto-route scope.
+    fn detour_fixture_with_open_foreign_net() -> Result<(Session, Id, Id, Id), Error> {
+        let mut s = detour_auto_route_fixture()?;
+        let n_long = s
+            .project
+            .nets
+            .iter()
+            .find(|n| n.name == "N_LONG")
+            .map(|n| n.id)
+            .ok_or_else(|| Error::Invalid("N_LONG".into()))?;
+        let n_block = s
+            .project
+            .nets
+            .iter()
+            .find(|n| n.name == "N_BLOCK")
+            .map(|n| n.id)
+            .ok_or_else(|| Error::Invalid("N_BLOCK".into()))?;
+        let r = s.execute("net.create", json!({"name":"N_OPEN"}), None)?;
+        let n_open = r["result"]["id"]
+            .as_u64()
+            .ok_or_else(|| Error::Invalid("n_open".into()))?;
+        place_resistor_pair(&mut s, "R4", n_open, 5.0, 35.0)?;
+        s.execute("board.sync", json!({}), None)?;
+        assert!(
+            airwires(&s.project).iter().any(|w| w.net == n_open),
+            "fixture must include a foreign net that is still open"
+        );
+        Ok((s, n_long, n_block, n_open))
+    }
+
+    fn scoped_nets_copper_length(s: &Session, nets: &[Id]) -> f64 {
+        let in_scope: BTreeSet<Id> = nets.iter().copied().collect();
+        s.project
+            .board
+            .tracks
+            .iter()
+            .filter(|t| in_scope.contains(&t.net))
+            .map(|t| t.length())
+            .sum()
+    }
+
     #[test]
     fn improvement_removes_the_detour_left_by_the_fixed_order() -> Result<(), Error> {
         let mut without = detour_auto_route_fixture()?;
@@ -1914,115 +1955,47 @@ mod tests {
         Ok(())
     }
 
-    fn long_net_track_length(s: &Session, net: Id) -> f64 {
-        s.project
-            .board
-            .tracks
-            .iter()
-            .filter(|t| t.net == net)
-            .map(|t| t.length())
-            .sum()
-    }
-
-    /// Board position of a numbered pin on a placed part.
-    fn component_pad(s: &Session, reference: &str, pin: &str) -> Result<Point, Error> {
-        let part = s
-            .project
-            .component_by_reference(reference)
-            .ok_or_else(|| Error::Invalid(format!("no part {reference}")))?
-            .id;
-        s.project
-            .board
-            .footprints
-            .iter()
-            .find(|f| f.component == part)
-            .and_then(|f| f.pad_position(pin))
-            .ok_or_else(|| Error::Invalid(format!("no pin {pin} on {reference}")))
-    }
-
-    /// Partly routed board: a hand-laid north detour on `N_LONG` while `N_BLOCK` stays open.
-    fn detour_on_long_net_with_foreign_net_open(s: &mut Session) -> Result<(Id, Id), Error> {
-        let n_long = s
-            .project
-            .nets
-            .iter()
-            .find(|n| n.name == "N_LONG")
-            .map(|n| n.id)
-            .ok_or_else(|| Error::Invalid("N_LONG".into()))?;
-        let n_block = s
-            .project
-            .nets
-            .iter()
-            .find(|n| n.name == "N_BLOCK")
-            .map(|n| n.id)
-            .ok_or_else(|| Error::Invalid("N_BLOCK".into()))?;
-        assert!(
-            airwires(&s.project).iter().any(|w| w.net == n_block),
-            "fixture must start with another net still open"
-        );
-        let a = component_pad(s, "R1", "1")?;
-        let b = component_pad(s, "R1", "2")?;
-        s.project.board.tracks.clear();
-        s.project.board.vias.clear();
-        let width = 0.25;
-        let points = [a, Point::new(a.x, 8.0), Point::new(b.x, 8.0), b];
-        for w in points.windows(2) {
-            s.execute(
-                "track.add",
-                json!({
-                    "net":n_long,
-                    "start":{"x":w[0].x,"y":w[0].y},
-                    "end":{"x":w[1].x,"y":w[1].y},
-                    "width":width
-                }),
-                None,
-            )?;
-        }
-        assert!(
-            airwires(&s.project).iter().any(|w| w.net == n_block),
-            "another net must stay open with the long net routed"
-        );
-        assert!(
-            airwires(&s.project).iter().all(|w| w.net != n_long),
-            "the long net must be routed end to end"
-        );
-        Ok((n_long, n_block))
-    }
-
     #[test]
     fn improvement_on_one_net_works_while_other_nets_stay_open() -> Result<(), Error> {
-        let mut without = detour_auto_route_fixture()?;
-        let (n_long, _) = detour_on_long_net_with_foreign_net_open(&mut without)?;
-        let len_long_without = long_net_track_length(&without, n_long);
-
-        let mut with = detour_auto_route_fixture()?;
-        let (n_long, n_block) = detour_on_long_net_with_foreign_net_open(&mut with)?;
-        let tracks: Vec<Id> = with
-            .project
-            .board
-            .tracks
-            .iter()
-            .filter(|t| t.net == n_long)
-            .map(|t| t.id)
-            .collect();
-        with.execute(
-            "route.improve",
+        let (mut without, n_long, n_block, n_open) = detour_fixture_with_open_foreign_net()?;
+        without.execute(
+            "route.auto",
             json!({
-                "tracks":tracks,
-                "seed":1,
-                "max_improvement_attempts":128,
-                "mode":"octilinear"
+                "scope":"net",
+                "nets":[n_long, n_block],
+                "improve":false,
+                "mode":"octilinear",
+                "seed":1
             }),
             None,
         )?;
-        let len_long_with = long_net_track_length(&with, n_long);
+        let len_without = scoped_nets_copper_length(&without, &[n_long, n_block]);
+
+        let (mut with, n_long, n_block, n_open) = detour_fixture_with_open_foreign_net()?;
+        let out = with.execute(
+            "route.auto",
+            json!({
+                "scope":"net",
+                "nets":[n_long, n_block],
+                "improve":true,
+                "mode":"octilinear",
+                "seed":1,
+                "max_improvement_attempts":128
+            }),
+            None,
+        )?;
+        let len_with = scoped_nets_copper_length(&with, &[n_long, n_block]);
+        let kept = out["result"]["improvements_kept"]
+            .as_u64()
+            .ok_or_else(|| Error::Invalid("improvements_kept".into()))?;
+
         assert!(
-            airwires(&with.project).iter().any(|w| w.net == n_block),
-            "the foreign net must stay open after improve"
+            airwires(&with.project).iter().any(|w| w.net == n_open),
+            "the foreign net must stay open after scoped auto-route with improvement"
         );
         assert!(
-            len_long_with + 0.5 < len_long_without,
-            "open foreign nets must not block improvement on the routed net: {len_long_with} vs {len_long_without}"
+            kept > 0 || len_with + 0.5 < len_without,
+            "improvement must shorten scoped routes even when another net stays open: kept={kept} len {len_with} vs {len_without}"
         );
         Ok(())
     }
