@@ -125,6 +125,41 @@ fn an_ac_sweep_reads_complex_values() -> Result<(), String> {
 }
 
 #[test]
+fn a_crlf_binary_header_reads_back() -> Result<(), String> {
+    let bytes = load("op_point_binary.raw")?;
+    let marker = b"\nBinary:\n";
+    let at = bytes
+        .windows(marker.len())
+        .position(|w| w == marker)
+        .ok_or("the binary fixture has no Binary marker")?;
+    let header_end = at + marker.len();
+    let header = &bytes[..header_end];
+    let payload = &bytes[header_end..];
+    let header_crlf: Vec<u8> = header
+        .iter()
+        .flat_map(|b| {
+            if *b == b'\n' {
+                [b'\r', b'\n'].as_slice()
+            } else {
+                std::slice::from_ref(b)
+            }
+        })
+        .collect();
+    let mut crlf = header_crlf;
+    crlf.extend_from_slice(payload);
+    assert_plot_matches(&crlf, "Operating Point", false)?;
+    let plot = read_spice_raw(&crlf)?;
+    if plot.point_count() != 1 {
+        return Err("the CRLF binary file should hold one point".to_string());
+    }
+    let v1 = real(plot.column("v(1)").ok_or("v(1)")?[0])?;
+    if (v1 - 5.0).abs() > 1e-12 {
+        return Err(format!("v(1) in the CRLF binary file is {v1}"));
+    }
+    Ok(())
+}
+
+#[test]
 fn a_truncated_file_is_refused() -> Result<(), String> {
     let mut bytes = load("tran_values.raw")?;
     bytes.truncate(bytes.len() / 2);
