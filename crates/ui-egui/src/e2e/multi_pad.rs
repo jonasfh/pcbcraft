@@ -42,11 +42,12 @@ fn a_newcomer_places_a_module_with_a_split_ground_pad_and_wires_it() -> Result<(
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
     let mut app = App::create(shared, Preferences::default(), None, None);
     app.refresh();
-    app.region().left_tab = "library".to_owned();
     let ctx = egui::Context::default();
     let none = egui::Modifiers::NONE;
     frame(&ctx, &mut app, vec![], none);
     app.change_tab(Tab::Pcb);
+    // The library list is open beside the board; it also collects the download.
+    app.region().left_tab = "library".to_owned();
     let dir = std::env::temp_dir().join(format!("pcbcraft-multi-pad-{}", std::process::id()));
     app.use_open_source(Box::new(WithModule(RecordedLibrary::load()?)), Some(dir));
     // The folder's name in the search keeps it to the folder that holds it.
