@@ -6388,3 +6388,18 @@ part_draft.tick.tip = La marca se quita si cambia un valor en esta página.
 part_draft.title = Crear {mpn} desde su hoja de datos
 part_draft.web = Hoja de datos en la web
 part_draft.web.tip = Abrir el archivo del fabricante en el navegador.
+
+# Reading a datasheet with a model (issue #1774)
+part_draft.read = Leer con el asistente
+part_draft.read.tip = El modelo rellena los pines, las medidas y los pads. Aun así comparas cada página con la hoja de datos.
+part_draft.read.consent = Enviar páginas de la hoja de datos a {model}
+part_draft.read.consent.tip = El texto de las páginas va al modelo elegido en Ajustes, con imágenes si las acepta. Tu diseño no se envía.
+part_draft.read.by = Rellenado por {model}. Compara cada valor con su página.
+part_draft.read.pins = Leyendo la tabla de pines.
+part_draft.read.package = Leyendo el plano del encapsulado.
+part_draft.read.stop = Detener
+part_draft.read.stop.tip = Ignorar la respuesta y dejar los valores como están.
+part_draft.read.stopped = la petición terminó sin respuesta
+part_draft.read.failed = No se usó la respuesta del modelo: {reason}.
+part_draft.read.no_pages = Ninguna página parece una tabla de pines o un plano del encapsulado. Rellena los valores a mano.
+part_draft.read.no_model = Para que un modelo lo rellene, activa el asistente y añade una conexión en Ajustes. También sirve un modelo en este equipo.
