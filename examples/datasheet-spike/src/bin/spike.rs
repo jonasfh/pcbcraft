@@ -307,7 +307,9 @@ fn png_encode(w: u32, h: u32, rgba: &[u8]) -> Option<Vec<u8>> {
 }
 
 fn summarize(args: &[String]) -> Result<(), String> {
-    let path = args.first().ok_or("usage: spike summarize <results.jsonl> [wasm.json]")?;
+    let path = args
+        .first()
+        .ok_or("usage: spike summarize <results.jsonl> [wasm.json]")?;
     let input = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
     let (pages, docs) = report::parse_lines(&input)?;
     let hayro = report::summarise_hayro(&pages, &docs);
@@ -324,10 +326,7 @@ fn summarize(args: &[String]) -> Result<(), String> {
             oxide_wasm_kb: None,
         });
     let default_hayro = report::recommend_hayro_desktop(&hayro);
-    println!(
-        "{}",
-        report::markdown_table(&hayro, &wasm, default_hayro)
-    );
+    println!("{}", report::markdown_table(&hayro, &wasm, default_hayro));
     Ok(())
 }
 

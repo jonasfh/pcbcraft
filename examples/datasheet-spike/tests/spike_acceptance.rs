@@ -31,10 +31,7 @@ fn spike_bin() -> Result<String, String> {
                 String::from_utf8_lossy(&out.stderr)
             ));
         }
-        Ok(format!(
-            "{}/target/debug/spike",
-            env!("CARGO_MANIFEST_DIR")
-        ))
+        Ok(format!("{}/target/debug/spike", env!("CARGO_MANIFEST_DIR")))
     })
     .clone()
 }
@@ -202,11 +199,8 @@ fn a_newcomer_sees_the_results_table_on_parent_issue() -> Result<(), String> {
 
 #[test]
 fn a_newcomer_sees_the_trait_sketch_attached() -> Result<(), String> {
-    let sketch = std::fs::read_to_string(format!(
-        "{}/trait_sketch.rs",
-        env!("CARGO_MANIFEST_DIR")
-    ))
-    .map_err(|e| format!("trait sketch: {e}"))?;
+    let sketch = std::fs::read_to_string(format!("{}/trait_sketch.rs", env!("CARGO_MANIFEST_DIR")))
+        .map_err(|e| format!("trait sketch: {e}"))?;
     if !sketch.contains("trait PageRenderer") {
         return Err("trait sketch missing PageRenderer".into());
     }
@@ -223,7 +217,11 @@ fn corpus_manifest_lists_about_fifty_parts() -> Result<(), String> {
         env!("CARGO_MANIFEST_DIR")
     ))
     .map_err(|e| format!("manifest: {e}"))?;
-    let rows = manifest.lines().skip(1).filter(|l| !l.trim().is_empty()).count();
+    let rows = manifest
+        .lines()
+        .skip(1)
+        .filter(|l| !l.trim().is_empty())
+        .count();
     if rows < 50 {
         return Err(format!("expected at least 50 corpus rows, got {rows}"));
     }

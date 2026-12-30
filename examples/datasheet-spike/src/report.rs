@@ -86,9 +86,7 @@ pub fn parse_lines(input: &str) -> Result<(Vec<PageRow>, Vec<DocRow>), String> {
             .unwrap_or("")
             .to_string();
         if kind == "page" {
-            pages.push(
-                serde_json::from_value(v).map_err(|e| format!("page row: {e}"))?,
-            );
+            pages.push(serde_json::from_value(v).map_err(|e| format!("page row: {e}"))?);
         } else if kind == "doc" {
             docs.push(serde_json::from_value(v).map_err(|e| format!("doc row: {e}"))?);
         }
