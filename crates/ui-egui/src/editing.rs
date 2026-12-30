@@ -65,6 +65,9 @@ pub(super) struct EditState {
     /// Members of a multi-select drag that preview accepts, until the drag ends
     /// or a move with new deltas is refused.
     pub drag_selection_accept: Option<DragSelectionAccept>,
+    /// How often `selection_moves_for_drag` fell back to a full `selection_moves`.
+    #[cfg(test)]
+    pub(super) drag_selection_moves_full: u32,
 }
 
 /// Distance, dx, dy and angle between two points, as one plain sentence.
@@ -143,6 +146,46 @@ fn accepted_together(
 
 fn id_from_command(cmd: &pcbcraft_engine::Command) -> Option<Id> {
     cmd.params.get("id").and_then(serde_json::Value::as_u64)
+}
+
+/// Add moves for `excluded` onto a batch that already previews at `(dx, dy)`.
+fn append_excluded_moves(
+    session: &pcbcraft_engine::Session,
+    app: &App,
+    mut commands: Vec<pcbcraft_engine::Command>,
+    excluded: &[Id],
+    dx: f64,
+    dy: f64,
+    mut refused: Option<String>,
+) -> (Vec<pcbcraft_engine::Command>, Option<String>) {
+    if excluded.is_empty() {
+        return (commands, refused);
+    }
+    let extra: Vec<_> = excluded
+        .iter()
+        .map(|id| {
+            let (command, params) = app.move_by_delta(*id, dx, dy);
+            pcbcraft_engine::Command {
+                command: command.into(),
+                params,
+            }
+        })
+        .collect();
+    let mut together = commands.clone();
+    together.extend(extra.iter().cloned());
+    if session.preview(&together).is_ok() {
+        return (together, refused);
+    }
+    for candidate in extra {
+        let mut trial = commands.clone();
+        trial.push(candidate.clone());
+        match session.preview(&trial) {
+            Ok(_) => commands.push(candidate),
+            Err(err) if refused.is_none() => refused = Some(err.to_string()),
+            Err(_) => {}
+        }
+    }
+    (commands, refused)
 }
 
 impl App {
@@ -549,7 +592,8 @@ impl App {
     }
 
     /// Like `selection_moves`, but reuses the accepted member list for the
-    /// active drag when batch preview still passes at the new delta.
+    /// active drag when batch preview still passes at the new delta, then
+    /// retests only members left out before.
     fn selection_moves_for_drag(
         &mut self,
         drag_id: Id,
@@ -562,28 +606,53 @@ impl App {
             && *rev == self.revision
             && *cached_drag == drag_id
             && cached_sel == &selection
-            && selection.iter().all(|id| {
-                self.follows_selection(*id)
-                    || (self.project.is_lockable(*id) && self.project.is_locked(*id))
-                    || accepted.contains(id)
-            })
         {
-            let commands: Vec<_> = accepted
-                .iter()
-                .map(|id| {
-                    let (command, params) = self.move_by_delta(*id, dx, dy);
-                    pcbcraft_engine::Command {
-                        command: command.into(),
-                        params,
-                    }
-                })
-                .collect();
-            if let Ok(session) = self.session.lock()
-                && session.preview(&commands).is_ok()
-            {
-                return (commands, refused.clone());
+            if let Ok(session) = self.session.lock() {
+                let commands: Vec<_> = accepted
+                    .iter()
+                    .map(|id| {
+                        let (command, params) = self.move_by_delta(*id, dx, dy);
+                        pcbcraft_engine::Command {
+                            command: command.into(),
+                            params,
+                        }
+                    })
+                    .collect();
+                if session.preview(&commands).is_ok() {
+                    let excluded: Vec<Id> = selection
+                        .iter()
+                        .copied()
+                        .filter(|id| {
+                            !self.follows_selection(*id)
+                                && !(self.project.is_lockable(*id) && self.project.is_locked(*id))
+                                && !accepted.contains(id)
+                        })
+                        .collect();
+                    let (commands, refused) = append_excluded_moves(
+                        &session,
+                        self,
+                        commands,
+                        &excluded,
+                        dx,
+                        dy,
+                        refused.clone(),
+                    );
+                    let accepted: Vec<Id> = commands.iter().filter_map(id_from_command).collect();
+                    self.edit.drag_selection_accept = Some((
+                        self.revision,
+                        drag_id,
+                        selection.clone(),
+                        accepted,
+                        refused.clone(),
+                    ));
+                    return (commands, refused);
+                }
             }
             self.edit.drag_selection_accept = None;
+        }
+        #[cfg(test)]
+        {
+            self.edit.drag_selection_moves_full += 1;
         }
         let (commands, refused) = self.selection_moves(dx, dy);
         let accepted: Vec<Id> = commands.iter().filter_map(id_from_command).collect();
@@ -1254,54 +1323,26 @@ mod drag_selection_accept_tests {
         Ok((app, a, stuck, b))
     }
 
-    fn schematic_with_three_movable_resistors() -> Result<(App, Id, Id, Id), String> {
-        let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
-        let mut app = App::create(shared, Preferences::default(), None, None);
-        app.refresh();
-        app.tool_call("sample_design", json!({}));
-        app.tab = Tab::Schematic;
-        let place = |app: &mut App, dx: f64, dy: f64| -> Result<Id, String> {
-            let c = app.schematic.center;
-            let params = app.on_current_page(json!({
-                "kind": "resistor",
-                "position": crate::canvas::snap(Point::new(c.x + dx, c.y + dy)),
-            }));
-            let rev = app.revision;
-            app.run("component.add", params);
-            if app.revision == rev {
-                return Err(app.message.clone());
-            }
-            Ok(app.project.components.last().ok_or("part")?.id)
-        };
-        let a = place(&mut app, 0.0, 0.0)?;
-        let b = place(&mut app, 50.0, 0.0)?;
-        let c = place(&mut app, 0.0, 50.0)?;
-        Ok((app, a, b, c))
-    }
-
     #[test]
     fn a_drag_reuses_the_accepted_selection_members_across_moves() -> Result<(), String> {
-        let (mut app, a, b, c) = schematic_with_three_movable_resistors()?;
-        app.set_selection(vec![a, b, c]);
+        let (mut app, a, stuck, b) = schematic_with_resistors()?;
+        app.set_selection(vec![a, stuck, b]);
         let origin = app.project.component(a).ok_or("part a")?.position;
         app.drag = Some((a, origin));
         app.selection_moves_for_drag(a, 3.0, 0.0);
-        let cache = app
-            .edit
-            .drag_selection_accept
-            .as_mut()
-            .ok_or("the first drag move should cache accepted members")?;
         assert_eq!(
-            cache.3.len(),
-            3,
-            "every selected part should preview together"
+            app.edit.drag_selection_moves_full, 1,
+            "the first drag move should run one full selection preview"
         );
-        cache.3.retain(|id| *id != b);
         let (commands, _) = app.selection_moves_for_drag(a, 6.0, 0.0);
+        assert_eq!(
+            app.edit.drag_selection_moves_full, 1,
+            "the second drag move should reuse the cache instead of a full selection preview"
+        );
         let moved: Vec<Id> = commands.iter().filter_map(id_from_command).collect();
         assert!(
-            moved.contains(&a) && moved.contains(&c) && !moved.contains(&b),
-            "the second move should reuse the tampered cache and skip the dropped member"
+            moved.contains(&a) && moved.contains(&b) && !moved.contains(&stuck),
+            "both movable parts should still preview while the coordinate-limited part stays out"
         );
         Ok(())
     }
