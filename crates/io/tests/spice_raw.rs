@@ -125,6 +125,19 @@ fn an_ac_sweep_reads_complex_values() -> Result<(), String> {
 }
 
 #[test]
+fn a_short_file_with_a_huge_point_count_is_refused() -> Result<(), String> {
+    use pcbcraft_io::MAX_POINTS;
+    let n_points = MAX_POINTS;
+    let text = format!(
+        "Title: generated\nPlotname: Transient Analysis\nFlags: real forward\nNo. Variables: 1\nNo. Points: {n_points}\nVariables:\n\t0\ttime\ttime\nValues:\n0\t0.0\n"
+    );
+    if read_spice_raw(text.as_bytes()).is_ok() {
+        return Err("a huge point count with one Values line was accepted".to_string());
+    }
+    Ok(())
+}
+
+#[test]
 fn a_truncated_file_is_refused() -> Result<(), String> {
     let mut bytes = load("tran_values.raw")?;
     bytes.truncate(bytes.len() / 2);
