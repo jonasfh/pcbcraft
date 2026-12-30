@@ -464,16 +464,15 @@ fn each_mask_variant_gets_its_file_function_and_outward_index() -> Result<(), St
             name: "B.Mask".into(),
             kind: "soldermask".into(),
             thickness: 0.01,
-            side: Some("bottom".into()),
             ..Default::default()
         },
     ];
     p.validate()?;
     let files = pcbcraft_io::gerber_files(&p)?;
-    let top_soldermask = files.get("pcb-F-Mask.gbr").ok_or("top soldermask row")?;
+    let top_soldermask = files.get("pcb-F.Mask.gbr").ok_or("top soldermask row")?;
     assert!(
-        !files.contains_key("pcb-F.Mask.gbr"),
-        "one top soldermask file when the stack names F.Mask"
+        !files.contains_key("pcb-F-Mask.gbr"),
+        "one top soldermask file under the canonical F.Mask name"
     );
     assert!(
         top_soldermask.contains("%TF.FileFunction,Soldermask,Top,1*%"),
@@ -484,10 +483,10 @@ fn each_mask_variant_gets_its_file_function_and_outward_index() -> Result<(), St
         peel.contains("%TF.FileFunction,Peelablemask,Top,2*%"),
         "second top mask variant"
     );
-    let bot = files.get("pcb-B-Mask.gbr").ok_or("bottom mask row")?;
+    let bot = files.get("pcb-B.Mask.gbr").ok_or("bottom mask row")?;
     assert!(
-        !files.contains_key("pcb-B.Mask.gbr"),
-        "one bottom soldermask file when the stack names B.Mask"
+        !files.contains_key("pcb-B-Mask.gbr"),
+        "one bottom soldermask file when B.Mask sits below copper without an explicit side"
     );
     assert!(
         bot.contains("%TF.FileFunction,Soldermask,Bot,1*%"),
