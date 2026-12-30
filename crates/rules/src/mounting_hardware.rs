@@ -9,13 +9,15 @@
 //! - Copper closer than the circle radius to its edge counts as under the hardware.
 //! - A placed part counts when its courtyard meets the hardware circle.
 //! - Unplated drill keep-outs are skipped (see `hole_copper::is_drill_shape`).
+//! - A footprint with only unplated peg drills and no drawn courtyard is not a part here.
 //!
 //! Dependencies: `crates/rules/src/lib.rs` (`copper`, `point_to_copper`),
 //! `crates/rules/src/courtyard.rs` (`footprint_meets_hardware_circle`),
 //! `crates/rules/src/hole_copper.rs` (`is_drill_shape`, `unplated_holes`),
 //! `crates/doc/src/lib.rs`, `crates/geom/src/lib.rs`.
 use super::{Finding, FindingMarkers, copper, courtyard, hole_copper, point_to_copper};
-use pcbcraft_doc::{Id, Project};
+use pcbcraft_doc::{Footprint, Id, Project};
+use pcbcraft_library::{Graphic, is_courtyard_layer};
 
 const SLACK_MM: f64 = 1e-6;
 
@@ -32,6 +34,43 @@ fn position_tolerance(project: &Project) -> f64 {
         .as_ref()
         .and_then(|r| r.mounting_hardware_position_tolerance)
         .unwrap_or(0.0)
+}
+
+fn graphic_layer(g: &Graphic) -> &str {
+    match g {
+        Graphic::Line { layer, .. }
+        | Graphic::Rectangle { layer, .. }
+        | Graphic::Circle { layer, .. }
+        | Graphic::Arc { layer, .. }
+        | Graphic::Polyline { layer, .. }
+        | Graphic::Text { layer, .. } => layer,
+    }
+}
+
+/// True when the footprint is only mechanical drills with no authored courtyard.
+fn footprint_skip_part_hardware_check(project: &Project, fp: &Footprint) -> bool {
+    let only_unplated_drills = !fp.pads.is_empty()
+        && fp.pads.iter().all(|p| {
+            p.geometry.as_ref().is_some_and(|g| {
+                g.pad_type == "unplated"
+                    && g.drill
+                        .as_ref()
+                        .is_some_and(|d| d.size.x.min(d.size.y) > 0.0)
+            })
+        });
+    if !only_unplated_drills {
+        return false;
+    }
+    project
+        .component(fp.component)
+        .and_then(|c| c.library_footprint.as_ref())
+        .map(|l| {
+            l.definition
+                .graphics
+                .iter()
+                .any(|g| is_courtyard_layer(graphic_layer(g)))
+        })
+        .is_none_or(|has| !has)
 }
 
 fn footprint_label(project: &Project, id: Id) -> String {
@@ -103,6 +142,9 @@ pub fn mounting_hardware_findings(project: &Project) -> Vec<Finding> {
             }
             for fp in &project.board.footprints {
                 if fp.id == hole.id {
+                    continue;
+                }
+                if footprint_skip_part_hardware_check(project, fp) {
                     continue;
                 }
                 if courtyard::footprint_meets_hardware_circle(project, fp, center, radius, SLACK_MM)
