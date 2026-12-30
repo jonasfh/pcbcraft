@@ -21,7 +21,7 @@ body_length_mm = 25.5
 body_width_mm = 18.0
 body_offset_y_mm = -3.0
 pinout = "Table 3-1 Pin Definitions, page 11"
-drawing = "Figure 11-1 Recommended PCB Land Pattern, page 45"
+drawing = "Figure 11-1 ESP32-S3-WROOM-1 Recommended PCB Land Pattern, page 45"
 
 [package.land]
 style = "module_u"

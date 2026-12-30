@@ -3,12 +3,23 @@ mod esp32_pin_consts;
 
 use esp32_pin_consts::{
     ESP32_C3_QFN32, ESP32_QFN48_5MM, ESP32_QFN48_6MM, ESP32_S3_QFN56, ESP32_S3_WROOM_1_MODULE,
+    WROOM_ANTENNA_ZONE_MM, WROOM_BODY_OFFSET_Y_MM, WROOM_EXPOSED_LENGTH_MM, WROOM_EXPOSED_WIDTH_MM,
+    WROOM_KEEPOUT_X_MAX_MM, WROOM_KEEPOUT_X_MIN_MM, WROOM_KEEPOUT_Y_MAX_MM, WROOM_KEEPOUT_Y_MIN_MM,
+    WROOM_LAND_DRAWING,
 };
 use pcbcraft_geom::Point;
 use pcbcraft_library::{
     GeneratedBuiltinPart, Graphic, auto_fill, check_footprint, generate_builtin_part, load_builtin,
     parse_part_file, validate_pin_pad_map,
 };
+
+fn wroom_module_package() -> Result<pcbcraft_library::PackageVariant, String> {
+    let file = load_builtin("esp32-s3-wroom-1")?;
+    file.package
+        .into_iter()
+        .find(|pkg| pkg.id == "module")
+        .ok_or_else(|| "esp32-s3-wroom-1 is missing its module package".into())
+}
 
 fn make(id: &str, package: &str) -> Result<GeneratedBuiltinPart, String> {
     generate_builtin_part(&load_builtin(id)?, package)
@@ -116,8 +127,8 @@ fn esp32_s3_wroom_1_footprint_marks_the_antenna_keepout() -> Result<(), String> 
     let part = make("esp32-s3-wroom-1", "module")?;
     antenna_keepout_matches(
         &part.footprint,
-        Point::new(-9.0, -15.75),
-        Point::new(9.0, -9.8),
+        Point::new(WROOM_KEEPOUT_X_MIN_MM, WROOM_KEEPOUT_Y_MIN_MM),
+        Point::new(WROOM_KEEPOUT_X_MAX_MM, WROOM_KEEPOUT_Y_MAX_MM),
     )
 }
 
@@ -198,6 +209,47 @@ fn a_body_offset_on_a_centred_package_is_refused() -> Result<(), String> {
         return Err("a quad package must not take a body offset".into());
     };
     assert!(said.contains("body_offset_y_mm"), "message was: {said}");
+    Ok(())
+}
+
+#[test]
+fn wroom_1_part_file_geometry_matches_the_land_pattern_figure() -> Result<(), String> {
+    let pkg = wroom_module_package()?;
+    assert_eq!(pkg.drawing, WROOM_LAND_DRAWING);
+    assert_eq!(pkg.body_offset_y_mm, WROOM_BODY_OFFSET_Y_MM);
+    let ko = pkg
+        .antenna_keepout
+        .as_ref()
+        .ok_or("module package must cite antenna keep-out")?;
+    assert_eq!(ko.drawing, WROOM_LAND_DRAWING);
+    assert_eq!(ko.x_min_mm, WROOM_KEEPOUT_X_MIN_MM);
+    assert_eq!(ko.x_max_mm, WROOM_KEEPOUT_X_MAX_MM);
+    assert_eq!(ko.y_min_mm, WROOM_KEEPOUT_Y_MIN_MM);
+    assert_eq!(ko.y_max_mm, WROOM_KEEPOUT_Y_MAX_MM);
+    assert!(
+        (WROOM_KEEPOUT_Y_MAX_MM - WROOM_KEEPOUT_Y_MIN_MM - WROOM_ANTENNA_ZONE_MM).abs() < 1e-6,
+        "antenna zone depth should match the figure"
+    );
+    Ok(())
+}
+
+#[test]
+fn wroom_1_exposed_pad_sits_at_the_land_pattern_origin() -> Result<(), String> {
+    let part = make("esp32-s3-wroom-1", "module")?;
+    pad_center_matches(&part.footprint, "41", Point::new(0.0, 0.0))?;
+    let pad = part
+        .footprint
+        .pads
+        .iter()
+        .find(|pad| pad.number == "41")
+        .ok_or("missing exposed pad")?;
+    let close = |a: f64, b: f64| (a - b).abs() <= PAD_EPS;
+    if !close(pad.size.x, WROOM_EXPOSED_WIDTH_MM) || !close(pad.size.y, WROOM_EXPOSED_LENGTH_MM) {
+        return Err(format!(
+            "exposed pad size was ({}, {}), want ({}, {}) on {WROOM_LAND_DRAWING}",
+            pad.size.x, pad.size.y, WROOM_EXPOSED_WIDTH_MM, WROOM_EXPOSED_LENGTH_MM
+        ));
+    }
     Ok(())
 }
 
