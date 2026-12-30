@@ -19,8 +19,10 @@ const OLD_CANVAS_HEIGHT: f32 = 180.0;
 const APERTURE_COLUMN_MIN: f32 = 120.0;
 /// Below this plot panel width the loaded viewer stacks vertically (`plot_viewer.rs`).
 const LOADED_STACK_BELOW: f32 = 520.0;
-/// Window size that keeps the plot panel just above [`LOADED_STACK_BELOW`] in side-by-side layout.
-const JUST_ABOVE_STACK: egui::Vec2 = egui::Vec2::new(560.0, 1000.0);
+/// Side-by-side layout stories target a plot panel only a few points wider than the stack breakpoint.
+const LOADED_STACK_UPPER: f32 = LOADED_STACK_BELOW + 10.0;
+/// Window size that keeps the plot panel between [`LOADED_STACK_BELOW`] and [`LOADED_STACK_UPPER`].
+const JUST_ABOVE_STACK: egui::Vec2 = egui::Vec2::new(526.0, 1000.0);
 /// Minimum aperture column width in the side-by-side layout (`plot_viewer.rs`).
 const APERTURE_LIST_MIN: f32 = 130.0;
 /// Narrow reserved-column layout kept the canvas below this width at 1280 points (issue #1545).
@@ -29,6 +31,8 @@ const REGRESSION_CANVAS_MAX: f32 = 320.0;
 /// Gerber without layer metadata so the viewer shows the filename guess hint.
 const GUESS_HINT_GERBER: &str =
     "%FSLAX24Y24*%\n%MOMM*%\n%ADD10C,0.2*%\nG01*\nD10*\nX100000Y100000D03*\nM02*\n";
+/// Layer filename long enough that the layer list column hits its 180-point cap (`plot_viewer.rs`).
+const BREAKPOINT_LAYER_FILE: &str = "top_copper_very_long_layer_filename_for_side_list_cap.gbr";
 
 fn fresh_plot_tab() -> (egui::Context, App) {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
@@ -110,6 +114,11 @@ fn horizontal_centre_delta(output: &egui::FullOutput, needle: &str) -> Option<f3
 fn write_hint_plot(dir: &std::path::Path) -> Result<(), String> {
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     std::fs::write(dir.join("layer.gbr"), GUESS_HINT_GERBER).map_err(|e| e.to_string())
+}
+
+fn write_breakpoint_plot(dir: &std::path::Path) -> Result<(), String> {
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    std::fs::write(dir.join(BREAKPOINT_LAYER_FILE), GUESS_HINT_GERBER).map_err(|e| e.to_string())
 }
 
 fn load_plot_folder(
@@ -268,7 +277,14 @@ fn a_newcomer_keeps_the_apertures_column_wide_just_above_the_stack_breakpoint() 
 {
     let (ctx, mut app) = fresh_plot_tab();
     let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
-    write_hint_plot(dir.path())?;
+    replay_frame(
+        &ctx,
+        &mut app,
+        JUST_ABOVE_STACK.x,
+        JUST_ABOVE_STACK.y,
+        |_| {},
+    );
+    write_breakpoint_plot(dir.path())?;
     load_plot_folder(&ctx, &mut app, dir.path())?;
     let out = settled_at(&ctx, &mut app, JUST_ABOVE_STACK);
     let layers_y = text_top(&out, "Layers")
@@ -288,10 +304,13 @@ fn a_newcomer_keeps_the_apertures_column_wide_just_above_the_stack_breakpoint() 
         panel.width()
     );
     assert!(
-        panel.width() < MEDIUM.x,
-        "this story targets a width just above the stack breakpoint, not a medium window: width {}",
+        panel.width() <= LOADED_STACK_UPPER,
+        "this story should stay within ten points above the stack breakpoint, not a medium window: width {}",
         panel.width()
     );
+    let clip = heading_clip(&out, "Apertures").ok_or(
+        "the apertures heading should sit inside the plot panel clip just above the stack breakpoint",
+    )?;
     let canvas = widget_rect(&ctx, egui::Id::new(("manufacture", "plot-canvas")))
         .ok_or("the plot canvas should register a layout rect just above the stack breakpoint")?;
     let column = widget_rect(
@@ -304,6 +323,13 @@ fn a_newcomer_keeps_the_apertures_column_wide_just_above_the_stack_breakpoint() 
         "the apertures column should stay beside the canvas: canvas right {}, column left {}",
         canvas.max.x,
         column.min.x
+    );
+    assert!(
+        column.max.x <= panel.max.x.min(clip.max.x) + 1.0,
+        "the apertures column should stay inside the plot panel: column right {}, panel content right {}, visible right {}",
+        column.max.x,
+        panel.max.x,
+        clip.max.x
     );
     assert!(
         column.width() >= APERTURE_LIST_MIN,

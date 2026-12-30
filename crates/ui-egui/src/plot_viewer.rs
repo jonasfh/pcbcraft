@@ -683,8 +683,13 @@ mod tests {
 
     #[test]
     fn side_by_side_canvas_width_leaves_room_for_the_aperture_column_reserve() {
-        let reserve = APERTURE_LIST_MIN + 24.0;
-        for row_left in [334.0_f32, 360.0, 480.0] {
+        let cases = [
+            (318.0_f32, 152.0),
+            (334.0, APERTURE_LIST_MIN + 24.0),
+            (360.0, APERTURE_LIST_MIN + 24.0),
+            (480.0, APERTURE_LIST_MIN + 24.0),
+        ];
+        for (row_left, reserve) in cases {
             let canvas = side_by_side_canvas_width(row_left, reserve);
             assert!(
                 canvas + reserve <= row_left + 0.01,
