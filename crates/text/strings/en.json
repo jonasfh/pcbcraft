@@ -1833,6 +1833,7 @@
   "assistant.permission.pick.tip": "Choose which changes run without asking you first.",
   "assistant.queued.full": "At most {max} messages can wait. Remove one first.",
   "assistant.code.copy.tip": "Copy this block of text.",
+  "assistant.link.tip": "{label}: {url}",
   "assistant.file.add": "Add file",
   "assistant.file.add.tip": "Send a picture, a text file or a PDF with this message. You can also drop files here.",
   "assistant.file.sent": "With: {names}",

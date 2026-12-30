@@ -288,7 +288,8 @@ fn queue(app: &App, ui: &mut egui::Ui, height: f32) -> Option<Pressed> {
                             line.push_str(&format!(" [{}]", file.name));
                         }
                         ui.add(egui::Label::new(crate::fonts::caption(line)).truncate())
-                            .on_hover_text(format!("{text}\n{}", text::queued_tip()));
+                            .on_hover_text(text.as_str())
+                            .on_hover_text(text::queued_tip());
                     });
                 });
             }
