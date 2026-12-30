@@ -1036,7 +1036,7 @@ fn start_open_folder_in_file_manager(
     cmd.stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    let child = cmd
+    let mut child = cmd
         .spawn()
         .map_err(|_| t!("sheet.open_folder.unavailable"))?;
     let (tx, rx) = mpsc::channel();
@@ -1076,8 +1076,7 @@ fn file_manager_ignores_exit_code() -> bool {
 }
 
 #[cfg(test)]
-static SLOW_FILE_MANAGER: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
+static SLOW_FILE_MANAGER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 #[cfg(not(target_arch = "wasm32"))]
 fn file_manager_command(path: &std::path::Path) -> std::process::Command {
@@ -1100,8 +1099,7 @@ fn file_manager_command(path: &std::path::Path) -> std::process::Command {
         }
         #[cfg(unix)]
         {
-            let mut cmd = std::process::Command::new("true");
-            cmd
+            std::process::Command::new("true")
         }
         #[cfg(not(unix))]
         {
