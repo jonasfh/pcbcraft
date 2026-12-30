@@ -26,7 +26,9 @@ pub(crate) fn run(args: &[String]) -> Result<(), String> {
             return Err(format!("mcp setup does not know {word}"));
         }
         if word == "--client" {
-            words.next();
+            if words.next().map(String::as_str) != only {
+                return Err("--client can be given once".into());
+            }
         }
     }
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
