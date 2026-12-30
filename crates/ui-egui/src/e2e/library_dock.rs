@@ -384,6 +384,122 @@ fn a_newcomer_narrows_the_library_with_the_chips_and_clears_them() -> Result<(),
     Ok(())
 }
 
+fn double_click_holding(
+    ctx: &egui::Context,
+    app: &mut App,
+    pos: egui::Pos2,
+    modifiers: egui::Modifiers,
+) {
+    for _ in 0..2 {
+        frame(ctx, app, vec![egui::Event::PointerMoved(pos)], modifiers);
+        for pressed in [true, false] {
+            frame(
+                ctx,
+                app,
+                vec![
+                    egui::Event::PointerMoved(pos),
+                    egui::Event::PointerButton {
+                        pos,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers,
+                    },
+                ],
+                modifiers,
+            );
+        }
+    }
+    frame(ctx, app, vec![], modifiers);
+}
+
+#[test]
+fn a_newcomer_places_from_the_library_at_the_view_centre_while_holding_shift() -> Result<(), String>
+{
+    use super::modifiers::{click, screen_of};
+    const SHIFT: egui::Modifiers = egui::Modifiers {
+        shift: true,
+        ..egui::Modifiers::NONE
+    };
+    let (ctx, mut app) = library_aside_on_schematic();
+    let pin = app
+        .project
+        .components
+        .first()
+        .and_then(|c| c.pin_position("1"))
+        .ok_or("the sample has a part with pin 1")?;
+    tap_strip(&ctx, &mut app, "icon:tool-wire")?;
+    click(&ctx, &mut app, screen_of(&app, pin), egui::Modifiers::NONE);
+    let expected = canvas::snap(app.schematic.center);
+    assert!(
+        scrolled_to_left(&ctx, &mut app, "Resistor")?,
+        "the Resistor card is visible"
+    );
+    let row = card_row_rect(&ctx, &app, "Resistor,")?;
+
+    let before = app.project.components.len();
+    double_click_holding(&ctx, &mut app, row.center(), SHIFT);
+    assert_eq!(
+        app.project.components.len(),
+        before + 1,
+        "double click places one part: {}",
+        app.message
+    );
+    let placed = app.project.components.last().ok_or("a part was placed")?;
+    assert!(
+        (placed.position.x - expected.x).abs() < 1e-6
+            && (placed.position.y - expected.y).abs() < 1e-6,
+        "double click leaves the part at the view centre with Shift held: {:?} vs {:?}",
+        placed.position,
+        expected
+    );
+
+    app.tool_call("undo", json!({}));
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let before = app.project.components.len();
+    let secondary = egui::PointerButton::Secondary;
+    frame(
+        &ctx,
+        &mut app,
+        vec![egui::Event::PointerMoved(row.center())],
+        SHIFT,
+    );
+    frame(
+        &ctx,
+        &mut app,
+        vec![
+            egui::Event::PointerButton {
+                pos: row.center(),
+                button: secondary,
+                pressed: true,
+                modifiers: SHIFT,
+            },
+            egui::Event::PointerButton {
+                pos: row.center(),
+                button: secondary,
+                pressed: false,
+                modifiers: SHIFT,
+            },
+        ],
+        SHIFT,
+    );
+    tap_named_holding(&ctx, &mut app, "Place on schematic", SHIFT)?;
+    assert_eq!(
+        app.project.components.len(),
+        before + 1,
+        "Place on schematic adds one part: {}",
+        app.message
+    );
+    let placed = app.project.components.last().ok_or("a part was placed")?;
+    assert!(
+        (placed.position.x - expected.x).abs() < 1e-6
+            && (placed.position.y - expected.y).abs() < 1e-6,
+        "Place leaves the part at the view centre with Shift held: {:?} vs {:?}",
+        placed.position,
+        expected
+    );
+    Ok(())
+}
+
 #[test]
 fn a_newcomer_places_a_built_in_part_from_its_card() -> Result<(), String> {
     let (ctx, mut app) = library_aside_on_schematic();
