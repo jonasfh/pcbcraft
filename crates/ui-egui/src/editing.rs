@@ -156,21 +156,9 @@ fn reach_of(points: &[Point]) -> f64 {
 }
 
 /// The most of `set` that previews as one batch, and why the rest was left
-/// out. Members that can only move as a group stay together.
-fn accepted_together(
-    session: &pcbcraft_engine::Session,
-    set: Vec<pcbcraft_engine::Command>,
-) -> (Vec<pcbcraft_engine::Command>, Option<String>) {
-    let (accepted, why, _) = accepted_together_with(set, |trial| {
-        session
-            .preview(trial)
-            .map(|_| ())
-            .map_err(|e| e.to_string())
-    });
-    (accepted, why)
-}
-
-/// Same as [`accepted_together`], with a hook for counting preview calls in tests.
+/// out. Members that can only move as a group stay together. `preview` counts
+/// toward the quadratic budget tested in
+/// `accepted_together_preview_calls_stay_within_a_quadratic_budget`.
 fn accepted_together_with(
     mut set: Vec<pcbcraft_engine::Command>,
     mut preview: impl FnMut(&[pcbcraft_engine::Command]) -> Result<(), String>,
