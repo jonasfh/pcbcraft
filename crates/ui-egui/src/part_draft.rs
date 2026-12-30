@@ -923,11 +923,11 @@ impl Open {
                             .add(
                                 crate::targets::text_field(&mut text)
                                     .id(id)
-                                    .desired_width(110.0),
+                                    .desired_width(110.0)
+                                    .suffix(format!(" {}", t!("unit.mm"))),
                             )
                             .named(&label)
                             .on_hover_text(t!("part_draft.size.tip"));
-                        ui.label(t!("unit.mm"));
                         if response.changed() {
                             fact.value = Span::parse(&text);
                             changed = true;
@@ -1011,7 +1011,7 @@ impl Open {
                 let (rect, response) =
                     ui.allocate_exact_size(egui::Vec2::splat(size.y), Sense::hover());
                 let whole = Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
-                ui.painter()
+                ui.painter_at(rect)
                     .image(texture.id(), rect, whole, Color32::WHITE);
                 a11y::name_control(&response, &t!("part_draft.footprint_picture"), None);
                 let how = if derive::uses_maker_land(&self.draft) {

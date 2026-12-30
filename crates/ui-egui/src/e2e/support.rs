@@ -964,7 +964,7 @@ fn control_center(ctx: &egui::Context, app: &mut App, id: &str) -> Result<egui::
 
 /// Same, but only a control whose middle sits right of `min_x` and above
 /// `max_y` counts.
-fn control_center_within(
+pub(crate) fn control_center_within(
     ctx: &egui::Context,
     app: &mut App,
     id: &str,
