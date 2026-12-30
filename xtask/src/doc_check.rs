@@ -138,12 +138,6 @@ fn item_path(item: &str) -> String {
     token.split('#').next().unwrap_or("").to_string()
 }
 
-/// True when `token` names a file named in a dependency or implementations list.
-fn pathish_list_token(token: &str) -> bool {
-    let t = token.trim();
-    !t.is_empty() && Path::new(t).extension().is_some()
-}
-
 /// True when `token` is a repo-root file or directory path on a dependency line.
 fn dependency_path_token(token: &str) -> bool {
     let t = token.trim();
@@ -218,9 +212,9 @@ fn parenthetical_path_tokens(item: &str) -> Vec<String> {
                 if depth == 0 {
                     for fragment in inner.split(',') {
                         for word in fragment.split_whitespace() {
-                            let word = word.trim_end_matches(',');
-                            if pathish_list_token(word) {
-                                out.push(word.to_string());
+                            let token = list_item_word_token(word);
+                            if dependency_path_token(&token) {
+                                out.push(token);
                                 break;
                             }
                         }
@@ -259,6 +253,18 @@ fn slash_file_path_tokens(item: &str) -> Vec<String> {
     out
 }
 
+/// Repo-root file or directory paths as whitespace tokens anywhere in the item.
+fn dependency_path_word_tokens(item: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for word in item.split_whitespace() {
+        let token = list_item_word_token(word);
+        if dependency_path_token(&token) {
+            out.push(token);
+        }
+    }
+    out
+}
+
 /// True when the item names more than one path on one line.
 fn item_lists_multiple_paths(item: &str) -> bool {
     let mut path_count = 0usize;
@@ -269,7 +275,9 @@ fn item_lists_multiple_paths(item: &str) -> bool {
         }
     }
     path_count += parenthetical_path_tokens(item).len();
-    path_count = path_count.max(slash_file_path_tokens(item).len());
+    path_count = path_count
+        .max(slash_file_path_tokens(item).len())
+        .max(dependency_path_word_tokens(item).len());
     path_count > 1
 }
 
@@ -1181,6 +1189,36 @@ mod tests {
         );
         assert_eq!(bad.len(), 1);
         assert!(bad[0].contains("one path per line"));
+    }
+
+    #[test]
+    fn a_directory_and_file_joined_in_prose_on_a_dependency_line_are_reported() {
+        let text = fx("|//! # Dependencies\n|//! - crates/doc with crates/doc/model.rs\n");
+        let bad = check_paths(
+            "f.rs",
+            &parse_blocks(&text),
+            &exists_in(&["crates/doc", "crates/doc/model.rs"]),
+        );
+        assert_eq!(bad.len(), 1);
+        assert!(
+            bad.iter()
+                .all(|m| m.contains("f.rs:2") && m.contains("one path per line"))
+        );
+    }
+
+    #[test]
+    fn a_directory_inside_parentheses_on_a_dependency_line_is_reported() {
+        let text = fx("|//! # Dependencies\n|//! - crates/foo/src/main.rs (also crates/bar)\n");
+        let bad = check_paths(
+            "f.rs",
+            &parse_blocks(&text),
+            &exists_in(&["crates/foo/src/main.rs", "crates/bar"]),
+        );
+        assert_eq!(bad.len(), 1);
+        assert!(
+            bad.iter()
+                .all(|m| m.contains("f.rs:2") && m.contains("one path per line"))
+        );
     }
 
     #[test]
