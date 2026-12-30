@@ -17,6 +17,7 @@ const THROUGH: Id = 12;
 const TOP_PART: Id = 20;
 const THRU_PART: Id = 21;
 const BOTTOM_PART: Id = 22;
+const ISOLATED_TH: Id = 23;
 
 fn layer(index: u8) -> Result<Layer, String> {
     Layer::from_index(index)
@@ -169,6 +170,50 @@ fn on(project: &Project, index: u8) -> Result<Vec<Id>, String> {
             .filter(|id| !(31..=34).contains(id))
             .collect(),
     ))
+}
+
+/// Six copper layers with unused inner pad removal on (the default for six
+/// layers) and one unconnected through-hole pad.
+fn board_with_inner_pad_removal() -> Result<Project, String> {
+    let mut p = Project::default();
+    for (id, name) in [(1, "BLIND"), (2, "BURIED"), (7, "ISO"), (9, "POUR")] {
+        p.nets.push(Net {
+            id,
+            name: name.into(),
+            ..Default::default()
+        });
+    }
+    p.board.layer_records = ["F.Cu", "In1.Cu", "In2.Cu", "In3.Cu", "In4.Cu", "B.Cu"]
+        .iter()
+        .map(|name| copper(name))
+        .collect();
+    p.board
+        .footprints
+        .push(part(ISOLATED_TH, 7, 40.0, true, None));
+    p.board.zones.push(square(35, 9, 2)?);
+    Ok(p)
+}
+
+#[test]
+fn a_removed_inner_pad_still_lists_its_barrel_for_the_pour() -> Result<(), String> {
+    let p = board_with_inner_pad_removal()?;
+    assert!(
+        on(&p, 2)?.contains(&ISOLATED_TH),
+        "L3 pour still sees the plated barrel when the land is removed"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_removed_inner_pad_still_gets_clearance_from_a_foreign_pour() -> Result<(), String> {
+    let p = board_with_inner_pad_removal()?;
+    let zone = p.board.zones[0].clone();
+    let fill = zone_fill(&p, &zone)?;
+    assert!(
+        !fill.contains(Point::new(40.0, 30.0)),
+        "foreign pour clears the drill even when the inner land is omitted"
+    );
+    Ok(())
 }
 
 #[test]

@@ -608,14 +608,26 @@ fn items(project: &Project, layer: Layer) -> Result<Vec<Item>, String> {
     let mut items = Vec::new();
     for footprint in &project.board.footprints {
         for (id, pad, rotation, at, piece) in pad_items(footprint) {
-            if !pad_exports_on_layer(project, footprint, &pad, layer) {
+            if pad_exports_on_layer(project, footprint, &pad, layer) {
+                items.push(Item {
+                    id,
+                    net: pad.net.unwrap_or(0),
+                    kind: Kind::Pad,
+                    piece,
+                    at,
+                    rotation,
+                });
                 continue;
             }
+            let Some(barrel) = pad_barrel_piece(footprint, &pad) else {
+                continue;
+            };
+            // The land is off this layer but the plated barrel still spans it.
             items.push(Item {
                 id,
                 net: pad.net.unwrap_or(0),
                 kind: Kind::Pad,
-                piece,
+                piece: barrel,
                 at,
                 rotation,
             });
@@ -852,6 +864,18 @@ fn pad_reaches(project: &Project, footprint: &Footprint, pad: &Pad, layer: Layer
         Layer::from_index(project.copper_layer_count().saturating_sub(1)).unwrap_or(Layer::Back)
     };
     face == layer
+}
+
+/// Drill-sized copper for a plated pad when the land is omitted on a layer.
+fn pad_barrel_piece(footprint: &Footprint, pad: &Pad) -> Option<Piece> {
+    let hole = pad.drill_capsule().filter(|h| h.plated && h.radius > 0.0)?;
+    let start = footprint.place(hole.start);
+    let end = footprint.place(hole.end);
+    Some(if start.distance(end) < 1e-9 {
+        poly::circle(start, hole.radius)
+    } else {
+        poly::capsule(start, end, hole.radius)
+    })
 }
 
 /// A footprint's pads as world-space copper, with the combined part and pad
