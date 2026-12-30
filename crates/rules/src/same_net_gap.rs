@@ -204,7 +204,7 @@ fn crossing_is_copper(
     if distance <= TOLERANCE {
         return true;
     }
-    let along = ((distance - to_surface) / distance).clamp(0.0, 1.0);
+    let along = (to_surface / distance).clamp(0.0, 1.0);
     let end = lerp(p, nearest, along);
     (0..=CROSSING_STEPS).all(|i| {
         let q = lerp(p, end, i as f64 / CROSSING_STEPS as f64);
