@@ -542,7 +542,9 @@ mod menu_path_tests {
         std::fs::create_dir_all(&run.tmp).map_err(|e| e.to_string())?;
         for menu in super::TOP_BAR_MENUS {
             let path = vec![(*menu).to_owned(), bogus.to_owned()];
-            let err = walk_menu_path(&path, &mut run).expect_err("bogus submenu should fail");
+            let Err(err) = walk_menu_path(&path, &mut run) else {
+                return Err(format!("{menu}: bogus submenu should fail"));
+            };
             assert!(
                 err.contains(bogus) || err.contains("is not on screen"),
                 "{menu}: {err}"
