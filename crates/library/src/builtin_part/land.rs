@@ -9,13 +9,12 @@
 //!
 //! # Dependencies
 //! - crates/library/src/builtin_part/parse.rs
-//! - crates/library/src/footprint_check.rs
 //! - crates/library/src/footprint_generate.rs
 //! - crates/library/src/footprint_generate/leaded.rs
 use crate::builtin_part::parse::{CitedHole, CitedPad, LandStyle, PackageVariant};
-use crate::footprint_check::expand_courtyard_to_fit;
 use crate::footprint_generate::{
-    LandPatternDensity, base_footprint, bounds_from_pads, smd_roundrect, th_pad, th_pad_sized,
+    LandPatternDensity, base_footprint, bounds_from_pads, expand_courtyard_to_fit, smd_roundrect,
+    th_pad, th_pad_sized,
 };
 use crate::{FootprintDefinition, FootprintPad, Graphic};
 use pcbcraft_geom::Point;
