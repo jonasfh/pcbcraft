@@ -208,6 +208,32 @@ fn a_large_ascii_values_section_reads_back() -> Result<(), String> {
 }
 
 #[test]
+fn a_binary_marker_inside_variables_names_the_bad_line() -> Result<(), String> {
+    let text = "\
+Title: generated\n\
+Plotname: Transient Analysis\n\
+Flags: real forward\n\
+No. Variables: 2\n\
+No. Points: 1\n\
+Variables:\n\
+\t0\ttime\ttime\n\
+Binary: misplaced\n\
+Values:\n\
+0\t0.0\n\
+\t1.0\n";
+    let err = match read_spice_raw(text.as_bytes()) {
+        Err(e) => e,
+        Ok(_) => return Err("expected parse to fail for a Binary marker in Variables".into()),
+    };
+    if !err.contains("Binary: misplaced") {
+        return Err(format!(
+            "expected the bad variable line in the error, got: {err}"
+        ));
+    }
+    Ok(())
+}
+
+#[test]
 fn an_oversized_header_is_refused() -> Result<(), String> {
     let mut lines = String::from("Title: big header\n");
     for k in 0..5000 {
