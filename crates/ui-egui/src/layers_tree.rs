@@ -5232,8 +5232,8 @@ mod tests {
         assert_eq!(view.typeahead, "n", "typing n twice must not search for nn");
         assert_eq!(
             typeahead_row(&rows, first, &view.typeahead),
-            Some(1),
-            "the second n must move to the next n row"
+            Some(0),
+            "the second n must wrap back to the first n row"
         );
         Ok(())
     }
