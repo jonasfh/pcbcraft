@@ -191,6 +191,8 @@ impl App {
         };
         let mut pressed = None;
         let access = self.preferences.let_agents_connect;
+        // The worker may be writing the same files, so the buttons wait the moment it takes.
+        let idle = self.ai_apps.job.is_none();
         let outcome = dialog::show(ctx, &spec, &mut 0, |ui, _| {
             let t = theme::tokens(ui.ctx());
             let setup = match &self.ai_apps.setup {
@@ -205,7 +207,7 @@ impl App {
             };
             paragraph(ui, t!("agents.connect.note"));
             for client in &view.clients {
-                if let Some(action) = row(ui, client, access) {
+                if let Some(action) = row(ui, client, access, idle) {
                     pressed = Some((client.clone(), action));
                 }
             }
@@ -257,7 +259,8 @@ fn paragraph(ui: &mut egui::Ui, words: String) {
 ///
 /// # Rules
 /// - Connected means both halves are there: our entry, and access to this window.
-fn row(ui: &mut egui::Ui, client: &Client, access: bool) -> Option<Action> {
+/// - The button is off until `idle`.
+fn row(ui: &mut egui::Ui, client: &Client, access: bool, idle: bool) -> Option<Action> {
     let (state, action) = match (&client.state, access) {
         (Entry::Connected, true) => (t!("agents.connect.state.on"), Some(Action::Disconnect)),
         (Entry::Connected, false) => (t!("agents.connect.state.no_access"), Some(Action::Connect)),
@@ -288,7 +291,7 @@ fn row(ui: &mut egui::Ui, client: &Client, access: bool) -> Option<Action> {
                     t!("agents.connect.disconnect.tip", file = file),
                 ),
             };
-            button::secondary_button(ui, None, &label, &tip, Size::Small, true)
+            button::secondary_button(ui, None, &label, &tip, Size::Small, idle)
                 .clicked()
                 .then_some(action)?
         },

@@ -157,10 +157,13 @@ impl App {
             TAB_ASSISTANT => {
                 assistant::settings::connections_card(self, ui);
                 ui.add_space(theme::SPACE[3]);
+                // The form opens right under the button that opened it.
                 assistant::settings::add_form(self, ui);
                 if self.assistant.dialog.is_some() {
                     ui.add_space(theme::SPACE[3]);
                 }
+                assistant::settings::knowledge_card(self, ui);
+                ui.add_space(theme::SPACE[3]);
                 assistant::settings::behaviour_card(self, ui);
                 ui.add_space(theme::SPACE[3]);
                 self.agent_access_card(ui);
@@ -235,6 +238,8 @@ impl App {
                 p.assistant_modes.clear();
                 p.let_agents_connect = fresh.let_agents_connect;
                 p.connect_ai_apps = fresh.connect_ai_apps;
+                p.ai_apps_left_out.clear();
+                p.ai_apps_announced.clear();
             }
             _ => {}
         }

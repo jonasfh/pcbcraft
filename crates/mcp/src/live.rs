@@ -11,15 +11,17 @@
 //! - Tools in [`WINDOW_TOOLS`] change what the window shows, so the window answers them.
 //!
 //! # Dependencies
-//! - crates/mcp/src/gated_bridge.rs (`same_secret`, `strip_token`, `ToolRequest`)
+//! - crates/mcp/src/gated_bridge.rs (`same_secret`, `strip_token`)
 //! - crates/mcp/src/document_hub.rs (`DocumentHub`)
 //! - crates/mcp/src/lib.rs (`handle_rpc`, `forward`)
 //!
 //! # Do not
 //! - Log or print the token, or put it in an error.
-use crate::gated_bridge::{ToolRequest, UNAUTHORIZED, same_secret, strip_token};
-use crate::{DocumentHub, SharedSession, error_result, forward, handle_rpc, read_message};
-use crate::{ToolSet, rpc_error, serve_with};
+use crate::gated_bridge::{UNAUTHORIZED, same_secret, strip_token};
+use crate::{
+    DocumentHub, SharedSession, ToolSet, error_result, forward, forward_within, handle_rpc,
+};
+use crate::{read_message, rpc_error, serve_with};
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
@@ -32,8 +34,12 @@ use std::time::Duration;
 /// Tools the window itself answers, because they replace or name the design it shows.
 pub const WINDOW_TOOLS: [&str; 4] = ["open", "save", "new_design", "sample_design"];
 
-/// How long the window may take to answer one of [`WINDOW_TOOLS`].
+/// How long a call waits for the window to take it up. After that it is withdrawn.
 const WINDOW_TIMEOUT: Duration = Duration::from_secs(20);
+/// How long the window may work on a call it took up.
+const WORK_TIMEOUT: Duration = Duration::from_secs(120);
+/// How long a window may take to say it is there; it answers without waiting for a frame.
+const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 /// How long a new connection may take to send its request.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(3);
 /// Connections served at once; one more is closed without an answer.
@@ -53,6 +59,29 @@ pub enum LiveError {
     /// The listener or the connection file could not be made.
     #[error("{0}")]
     Io(#[from] std::io::Error),
+}
+
+/// A call the window answers itself.
+///
+/// # Rules
+/// - The window runs it only when [`WindowCall::begin`] says so. A call the agent was told failed
+///   is withdrawn, so it cannot run later on top of newer edits.
+#[derive(Debug)]
+pub struct WindowCall {
+    /// The tool's name.
+    pub name: String,
+    /// Its arguments, already checked against its schema.
+    pub args: Value,
+    /// Where the result goes.
+    pub reply: Sender<Value>,
+    settled: Arc<AtomicBool>,
+}
+
+impl WindowCall {
+    /// Take the call up. False when it was withdrawn; then it must not run.
+    pub fn begin(&self) -> bool {
+        !self.settled.swap(true, Ordering::SeqCst)
+    }
 }
 
 /// A running channel into the open window. Dropping it closes the channel and removes its file.
@@ -78,10 +107,11 @@ impl std::fmt::Debug for LiveServer {
 struct Channel {
     hub: DocumentHub,
     token: String,
-    window: Sender<ToolRequest>,
+    window: Sender<WindowCall>,
     wake: Box<dyn Fn() + Send + Sync>,
     stop: Arc<AtomicBool>,
     open: AtomicUsize,
+    patience: Duration,
 }
 
 impl LiveServer {
@@ -90,18 +120,17 @@ impl LiveServer {
     /// # Rules
     /// - `window` receives the calls named in [`WINDOW_TOOLS`]; `wake` runs after a call reaches
     ///   the window or edits the design, so the window can draw it.
-    /// - Files left by a window that crashed are removed first.
+    /// - Files left by a window that crashed are removed, off the calling thread.
     ///
     /// # Do not
     /// - Call it before the person turned on "Let AI agents connect".
     pub fn start(
         folder: &Path,
         session: SharedSession,
-        window: Sender<ToolRequest>,
+        window: Sender<WindowCall>,
         wake: impl Fn() + Send + Sync + 'static,
     ) -> Result<Self, LiveError> {
         let token = crate::http::new_token().map_err(LiveError::Token)?;
-        remove_dead_files(folder);
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
         let address = listener.local_addr()?;
         let hub = DocumentHub::around(session);
@@ -113,6 +142,7 @@ impl LiveServer {
             wake: Box::new(wake),
             stop: stop.clone(),
             open: AtomicUsize::new(0),
+            patience: WINDOW_TIMEOUT,
         });
         std::thread::Builder::new()
             .name("pcbcraft-agents".into())
@@ -126,6 +156,10 @@ impl LiveServer {
         };
         // The file goes last: a client finds the window by it, so the listener must be running.
         write_private(&server.file, &server.connection().to_string())?;
+        let folder = folder.to_owned();
+        std::thread::Builder::new()
+            .name("pcbcraft-agent-files".into())
+            .spawn(move || remove_dead_files(&folder))?;
         Ok(server)
     }
 
@@ -241,17 +275,27 @@ impl Channel {
             return error_result(e);
         }
         let (reply, answer) = std::sync::mpsc::channel();
-        let sent = self.window.send(ToolRequest {
+        let settled = Arc::new(AtomicBool::new(false));
+        let sent = self.window.send(WindowCall {
             name: name.into(),
             args,
             reply,
+            settled: settled.clone(),
         });
         if sent.is_err() {
             return error_result("the PCBCraft window is closing".into());
         }
         (self.wake)();
-        answer.recv_timeout(WINDOW_TIMEOUT).unwrap_or_else(|_| {
-            error_result("the PCBCraft window did not answer in time; the call may still run, so inspect the design before sending it again".into())
+        if let Ok(result) = answer.recv_timeout(self.patience) {
+            return result;
+        }
+        if !settled.swap(true, Ordering::SeqCst) {
+            return error_result(
+                "the PCBCraft window is busy and did not take the call up; nothing was run".into(),
+            );
+        }
+        answer.recv_timeout(WORK_TIMEOUT).unwrap_or_else(|_| {
+            error_result("the PCBCraft window took the call up but did not finish in time, so inspect the design before sending it again".into())
         })
     }
 }
@@ -266,7 +310,16 @@ impl Endpoint {
     /// Whether the window at this address runs and knows this token.
     fn answers(&self) -> bool {
         let ping = json!({"jsonrpc":"2.0","id":0,"method":"ping"});
-        forward(&self.address, &ping, Some(&self.token)).is_ok_and(|r| r.get("result").is_some())
+        forward_within(&self.address, &ping, Some(&self.token), PROBE_TIMEOUT)
+            .is_ok_and(|r| r.get("result").is_some())
+    }
+
+    /// Whether nothing at all listens at this address any more.
+    fn is_dead(&self) -> bool {
+        let address = self.address.parse::<SocketAddr>().ok();
+        address
+            .filter(|a| a.ip().is_loopback())
+            .is_none_or(|a| TcpStream::connect_timeout(&a, PROBE_TIMEOUT).is_err())
     }
 }
 
@@ -309,7 +362,7 @@ fn find_window(folder: &Path) -> Option<Endpoint> {
 /// Remove the files of windows that ended without removing their own.
 fn remove_dead_files(folder: &Path) {
     for path in connection_files(folder) {
-        if read_endpoint(&path).is_some_and(|e| !e.answers()) {
+        if read_endpoint(&path).is_some_and(|e| e.is_dead()) {
             let _ = std::fs::remove_file(path);
         }
     }
@@ -424,7 +477,8 @@ impl WindowLink {
                 let mut reply = handle_rpc(hub, request, None, None)?;
                 let note = match self.side(hub) {
                     Side::Window(..) => " Connected to the open PCBCraft window: the person sees every change and can undo it.",
-                    _ => " No PCBCraft window accepts agents now, so edits go to a private design nobody sees. If the person wants to watch, ask them to open PCBCraft and turn on Let AI agents connect in Preferences, Assistant, before you edit.",
+                    Side::Gone => " The PCBCraft window this session was editing is closed or no longer accepts agents, so calls are refused until it is back.",
+                    Side::Private => " No PCBCraft window accepts agents now, so edits go to a private design nobody sees. If the person wants to watch, ask them to open PCBCraft and turn on Let AI agents connect in Preferences, Assistant, before you edit.",
                 };
                 if let Some(Value::String(text)) = reply.pointer_mut("/result/instructions") {
                     text.push_str(note);
