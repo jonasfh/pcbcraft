@@ -53,6 +53,7 @@ pub fn check(root: &Path) -> Result<(), String> {
     nightly_screenshots(&nightly_yml)?;
     draft_tag_release(&release_yml)?;
     local_toolchain_lists_clippy(root)?;
+    local_toolchain_lists_rustfmt(root)?;
     standalone_test_packages_file(root)?;
 
     println!(
@@ -170,29 +171,45 @@ fn nightly_screenshots(nightly_yml: &str) -> Result<(), String> {
     }
 }
 
-fn toolchain_text_lists_clippy(toolchain: &str) -> bool {
+fn toolchain_text_lists_component(toolchain: &str, component: &str) -> bool {
     toolchain.lines().any(|line| {
         let compact: String = line.split_whitespace().collect();
-        compact.contains("clippy")
+        compact.contains(component)
     })
 }
 
 /// `rust-toolchain.toml` must list Clippy when CI installs it and docs say locals get the same lints.
 fn local_toolchain_lists_clippy(root: &Path) -> Result<(), String> {
+    local_toolchain_lists_component(root, "clippy", "Clippy", "clippy", "lints")
+}
+
+/// `rust-toolchain.toml` must list rustfmt when CI installs it and docs say locals run the same format checks.
+fn local_toolchain_lists_rustfmt(root: &Path) -> Result<(), String> {
+    local_toolchain_lists_component(root, "rustfmt", "rustfmt", "rustfmt", "format checks")
+}
+
+fn local_toolchain_lists_component(
+    root: &Path,
+    component: &str,
+    doc_needle_a: &str,
+    doc_needle_b: &str,
+    purpose: &str,
+) -> Result<(), String> {
     let ci_yml = read(root, GATE_WORKFLOW)?;
-    if !ci_yml.contains("components: clippy") {
+    let ci_marker = format!("components: {component}");
+    if !ci_yml.contains(&ci_marker) {
         return Ok(());
     }
     let ci_doc = read(root, CI_DOC)?;
-    if !ci_doc.contains("Clippy") && !ci_doc.contains("clippy") {
+    if !ci_doc.contains(doc_needle_a) && !ci_doc.contains(doc_needle_b) {
         return Ok(());
     }
     let toolchain = read(root, LOCAL_TOOLCHAIN)?;
-    if toolchain_text_lists_clippy(&toolchain) {
+    if toolchain_text_lists_component(&toolchain, component) {
         Ok(())
     } else {
         Err(format!(
-            "{LOCAL_TOOLCHAIN} must list components that include clippy so rustup matches CI (docs/ci.md and {GATE_WORKFLOW})"
+            "{LOCAL_TOOLCHAIN} must list components that include {component} so rustup matches CI {purpose} (docs/ci.md and {GATE_WORKFLOW})"
         ))
     }
 }
@@ -277,7 +294,21 @@ mod tests {
     fn toolchain_text_detects_clippy_component() {
         let with = "[toolchain]\nchannel = \"1.99.1\"\ncomponents = [\"clippy\"]\n";
         let without = "[toolchain]\nchannel = \"1.99.1\"\n";
-        assert!(toolchain_text_lists_clippy(with));
-        assert!(!toolchain_text_lists_clippy(without));
+        assert!(toolchain_text_lists_component(with, "clippy"));
+        assert!(!toolchain_text_lists_component(without, "clippy"));
+    }
+
+    #[test]
+    fn local_toolchain_must_list_rustfmt_when_docs_and_ci_do() -> Result<(), String> {
+        let root = fixture_root();
+        local_toolchain_lists_rustfmt(&root)
+    }
+
+    #[test]
+    fn toolchain_text_detects_rustfmt_component() {
+        let with = "[toolchain]\nchannel = \"1.99.1\"\ncomponents = [\"rustfmt\"]\n";
+        let without = "[toolchain]\nchannel = \"1.99.1\"\ncomponents = [\"clippy\"]\n";
+        assert!(toolchain_text_lists_component(with, "rustfmt"));
+        assert!(!toolchain_text_lists_component(without, "rustfmt"));
     }
 }
