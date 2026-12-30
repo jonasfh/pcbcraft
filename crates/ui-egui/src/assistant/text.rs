@@ -98,6 +98,26 @@ pub(super) fn no_agent_body() -> String {
     t!("assistant.no_agent_body")
 }
 
+pub(super) fn permission_caption() -> String {
+    t!("assistant.permission.caption")
+}
+
+pub(super) fn permission_once_tip() -> String {
+    t!("assistant.permission.once.tip")
+}
+
+pub(super) fn permission_always_tip() -> String {
+    t!("assistant.permission.always.tip")
+}
+
+pub(super) fn permission_deny_tip() -> String {
+    t!("assistant.permission.deny.tip")
+}
+
+pub(super) fn permission_auto(title: &str) -> String {
+    t!("assistant.permission.auto", title = title)
+}
+
 pub(super) fn connect_title() -> String {
     t!("assistant.connect.title")
 }

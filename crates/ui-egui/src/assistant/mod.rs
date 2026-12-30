@@ -19,9 +19,9 @@ mod text;
 use super::{App, Tab};
 use pcbcraft_assistant::{
     AcpBackend, AcpDetection, AgentPrefs, ApiBackend, AssistantBackend, AuthMethod, ChatBackend,
-    CloudProvider, Event, HttpFn, Item, ModelKeyStore, ModelProvider, PromptPart, ProviderBackend,
-    StartContext, StepState, ThreadTransport, ToolRequest, Transcript, Transport, Turn, Verdict,
-    load_agent_prefs, save_agent_prefs,
+    CloudProvider, Event, HttpFn, Item, Mode, ModelKeyStore, ModelProvider, PermissionOption,
+    PromptPart, ProviderBackend, StartContext, StepState, ThreadTransport, ToolRequest, Transcript,
+    Transport, Turn, Verdict, load_agent_prefs, save_agent_prefs,
 };
 #[cfg(not(target_arch = "wasm32"))]
 use pcbcraft_mcp::{self, start_gated_bridge};
@@ -191,7 +191,7 @@ impl State {
     pub(crate) fn phase(&self) -> Phase {
         if self.backend.is_none() {
             Phase::Off
-        } else if !self.waiting.is_empty() {
+        } else if self.waiting() > 0 {
             Phase::Waiting
         } else if self.ready && self.stopped {
             Phase::Stopped
@@ -220,13 +220,18 @@ impl State {
 
     /// Questions waiting for an answer (the count on the collapsed tab).
     pub(crate) fn waiting(&self) -> usize {
-        self.waiting.len()
+        self.waiting.len() + self.transcript.waiting()
     }
 }
 
 /// A tool result that tells the model why nothing ran.
 fn error_result(reason: &str) -> Value {
     json!({"isError": true, "content": [{"type": "text", "text": reason}]})
+}
+
+/// How "always allow" for one of the agent's own actions is remembered, apart from the app's tools.
+fn permission_key(title: &str) -> String {
+    format!("agent: {title}")
 }
 
 /// True when the assistant is switched on in Settings.
@@ -709,6 +714,83 @@ impl App {
         if let Some(b) = self.assistant.backend.as_mut() {
             b.cancel();
         }
+        self.assistant.transcript.cancel_questions();
+    }
+
+    /// What the running agent or connection may do without asking.
+    fn assistant_active_mode(&self) -> pcbcraft_assistant::Mode {
+        let id = self.assistant.active.as_deref().unwrap_or_default();
+        let own = self.preferences.assistant_modes.get(id).copied();
+        own.unwrap_or(self.preferences.assistant_mode)
+    }
+
+    /// The agent asks before running something. The app's own tools have their own review, so
+    /// they are not asked about twice; the rest follows the mode, an earlier "always", or the user.
+    fn assistant_permission(&mut self, key: u64, title: String, options: Vec<PermissionOption>) {
+        let list = pcbcraft_mcp::tool_list();
+        let names = list["tools"].as_array().into_iter().flatten();
+        let own = pcbcraft_assistant::asks_about_own_tool(
+            &title,
+            names.filter_map(|tool| tool["name"].as_str()),
+        );
+        let id = self.assistant.active.as_deref().unwrap_or_default();
+        let remembered = self
+            .preferences
+            .assistant_always_allow
+            .get(id)
+            .is_some_and(|keys| keys.contains(&permission_key(&title)));
+        let once = options.iter().find(|o| o.kind == "allow_once");
+        let allow = own || remembered || self.assistant_active_mode() == Mode::All;
+        let pick = once
+            .or_else(|| options.iter().find(|o| o.kind == "allow_always"))
+            .filter(|_| allow)
+            .map(|o| o.id.clone());
+        if let (Some(option), Some(b)) = (pick, self.assistant.backend.as_mut()) {
+            b.answer_permission(key, Some(&option));
+            if !own {
+                self.assistant.transcript.push(Item::Note {
+                    text: text::permission_auto(&title),
+                    error: false,
+                });
+            }
+            return;
+        }
+        self.assistant.transcript.on_event(Event::Permission {
+            key,
+            title,
+            options,
+        });
+    }
+
+    /// Send the user's answer to the agent's question `key`.
+    pub(crate) fn assistant_answer_permission(&mut self, key: u64, option: &str) {
+        let Some(at) =
+            self.assistant.transcript.items.iter().position(
+                |i| matches!(i, Item::Permission { key: k, answer: None, .. } if *k == key),
+            )
+        else {
+            return;
+        };
+        if let Item::Permission { title, options, .. } = &self.assistant.transcript.items[at]
+            && options
+                .iter()
+                .any(|o| o.id == option && o.kind == "allow_always")
+        {
+            let remember = permission_key(title);
+            let id = self.assistant.active.clone().unwrap_or_default();
+            let keys = self
+                .preferences
+                .assistant_always_allow
+                .entry(id)
+                .or_default();
+            if !keys.contains(&remember) {
+                keys.push(remember);
+            }
+        }
+        self.assistant.transcript.answer(at, Some(option));
+        if let Some(b) = self.assistant.backend.as_mut() {
+            b.answer_permission(key, Some(option));
+        }
     }
 
     /// Send the last message again after the endpoint failed.
@@ -831,12 +913,7 @@ impl App {
             .as_ref()
             .map_or(0, |t| t.changes as usize);
         let id = self.assistant.active.clone().unwrap_or_default();
-        let mode = self
-            .preferences
-            .assistant_modes
-            .get(&id)
-            .copied()
-            .unwrap_or(self.preferences.assistant_mode);
+        let mode = self.assistant_active_mode();
         let always = self
             .preferences
             .assistant_always_allow
@@ -975,7 +1052,13 @@ impl App {
                     self.assistant.failed = reason == "error";
                     self.assistant_finish_turn();
                 }
+                Event::Permission {
+                    key,
+                    title,
+                    options,
+                } => self.assistant_permission(key, title, options),
                 Event::Exited { .. } => {
+                    self.assistant.transcript.cancel_questions();
                     self.assistant_finish_turn();
                     self.assistant.backend = None;
                     self.assistant.ready = false;

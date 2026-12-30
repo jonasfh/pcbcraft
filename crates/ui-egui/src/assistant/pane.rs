@@ -53,7 +53,7 @@ pub(crate) fn show(app: &mut App, ui: &mut egui::Ui) {
                     let mut n = 0;
                     while n < items.len() {
                         let it = &items[n];
-                        if matches!(it, Item::Approval { answer: None, .. }) {
+                        if cards::waits(it) {
                             n += 1;
                             continue;
                         }
@@ -66,6 +66,7 @@ pub(crate) fn show(app: &mut App, ui: &mut egui::Ui) {
                                     Item::Step { .. }
                                         | Item::ToolCall { .. }
                                         | Item::Approval { answer: None, .. }
+                                        | Item::Permission { answer: None, .. }
                                 )
                             {
                                 if matches!(items[n], Item::Step { .. }) {
@@ -132,7 +133,7 @@ pub(crate) fn show(app: &mut App, ui: &mut egui::Ui) {
                     .max_height(waiting_height)
                     .show(ui, |ui| {
                         for it in &app.assistant.transcript.items {
-                            if matches!(it, Item::Approval { answer: None, .. })
+                            if cards::waits(it)
                                 && let Some(p) = cards::item(
                                     ui,
                                     it,
@@ -153,6 +154,9 @@ pub(crate) fn show(app: &mut App, ui: &mut egui::Ui) {
                 Some(Pressed::AlwaysAllow(id)) => app.assistant_answer(id, true, true),
                 Some(Pressed::Deny(id)) => app.assistant_answer(id, false, false),
                 Some(Pressed::ApplyEach(id)) => app.assistant_answer_each(id),
+                Some(Pressed::Permission(key, option)) => {
+                    app.assistant_answer_permission(key, &option);
+                }
                 Some(Pressed::Undo) => app.assistant_undo(),
                 Some(Pressed::ToggleRun(id)) => {
                     if !app.assistant.open_runs.remove(&id) {

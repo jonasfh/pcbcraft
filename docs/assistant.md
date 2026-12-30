@@ -46,6 +46,9 @@ discovery, and `AcpBackend`). The gated loopback bridge is in `crates/mcp`
 (`start_gated_bridge`). The empty Assistant pane offers a Connect button for each agent
 found on this computer, or the install commands when there is none. Settings lists found agents plus custom commands; the pane
 switcher picks among them and shows the agent's own sign-in methods when needed.
+When the agent asks before it runs something of its own, the pane shows its question with
+its options. Questions about PCBCraft's own tools are allowed at once, because the
+review card already asks about the change.
 Custom commands and the active choice are kept in `assistant/agents.json` under
 the user configuration folder.
 

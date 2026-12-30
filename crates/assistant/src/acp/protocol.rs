@@ -558,6 +558,27 @@ pub fn permission_reply(rpc: Value, option: Option<&str>) -> Value {
     reply(rpc, json!({"outcome": outcome}))
 }
 
+/// Whether a permission question is about one of PCBCraft's own tools (`names`), which the
+/// app's gate already checks. Agents name such a tool after its server: `mcp__pcbcraft-app__batch`,
+/// `pcbcraft-app_batch`, `pcbcraft-app/batch`.
+///
+/// # Do not
+/// - Look for the name anywhere in the title: a shell command may contain it.
+pub fn asks_about_own_tool<'a>(title: &str, mut names: impl Iterator<Item = &'a str>) -> bool {
+    let title = title.trim();
+    let title = title.strip_prefix("mcp__").unwrap_or(title);
+    let Some(rest) = title.strip_prefix(BRIDGE_NAME) else {
+        return false;
+    };
+    let Some(tool) = ["__", "_", "/", "."]
+        .iter()
+        .find_map(|join| rest.strip_prefix(join))
+    else {
+        return false;
+    };
+    names.any(|name| name == tool || name.replace('.', "_") == tool || crate::to_wire(name) == tool)
+}
+
 /// Split a command line into the program and its arguments: whitespace separates, double or
 /// single quotes group, a backslash before a quote keeps it. No shell runs it.
 pub fn split_command(line: &str) -> Vec<String> {
@@ -607,6 +628,29 @@ mod tests {
         let no = json!({"agentCapabilities": {"promptCapabilities": {"image": true}}});
         assert!(takes_documents(&yes) && takes_images(&yes));
         assert!(!takes_documents(&no) && !takes_documents(&json!({})));
+    }
+
+    #[test]
+    fn only_a_whole_own_tool_name_counts_as_an_own_tool() {
+        let own = |title: &str| asks_about_own_tool(title, ["batch", "pdf.write"].into_iter());
+        for title in [
+            "mcp__pcbcraft-app__batch",
+            "pcbcraft-app_batch",
+            "pcbcraft-app/batch",
+            "pcbcraft-app_pdf_write",
+            "mcp__pcbcraft-app__pdf__write",
+        ] {
+            assert!(own(title), "{title}");
+        }
+        for title in [
+            "batch",
+            "cat ~/pcbcraft-app/batch",
+            "pcbcraft-app_batch; rm -r x",
+            "pcbcraft-app_unknown",
+            "mcp__other__batch",
+        ] {
+            assert!(!own(title), "{title}");
+        }
     }
 
     #[test]
