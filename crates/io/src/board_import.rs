@@ -2212,7 +2212,7 @@ fn pad_hole_fits(pad: &FootprintPad) -> bool {
     .is_ok()
 }
 
-fn graphic_layer(g: &pcbcraft_library::Graphic) -> &str {
+pub(crate) fn graphic_layer(g: &pcbcraft_library::Graphic) -> &str {
     use pcbcraft_library::Graphic;
     match g {
         Graphic::Line { layer, .. }

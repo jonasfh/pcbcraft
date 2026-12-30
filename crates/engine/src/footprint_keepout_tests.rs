@@ -236,6 +236,11 @@ fn a_board_file_and_a_saved_design_bring_the_area_back_in_place() -> Result<(), 
         assert_eq!(pcbcraft_doc::keepout_shapes(&loaded)[0].outline, want);
 
         let text = pcbcraft_io::kicad_board(&s.project).map_err(Error::Invalid)?;
+        assert!(
+            text.contains("(41 \"Cmts.User\" user)"),
+            "the note layer the footprint draws on is declared"
+        );
+        assert!(!text.contains("Eco1.User"));
         let back = Session {
             project: pcbcraft_io::read_board_interchange(&text).map_err(Error::Invalid)?,
             ..Session::default()

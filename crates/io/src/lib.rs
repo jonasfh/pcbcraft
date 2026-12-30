@@ -3348,6 +3348,29 @@ fn f64s(v: f64) -> String {
     if r == 0.0 { "0".into() } else { format!("{r}") }
 }
 
+/// Layer rows for the note layers the placed footprints draw on. A board that uses none
+/// lists none.
+fn kicad_note_layers(p: &Project) -> String {
+    let used: BTreeSet<&str> = p
+        .board
+        .footprints
+        .iter()
+        .filter_map(|f| p.component(f.component)?.library_footprint.as_ref())
+        .flat_map(|l| l.definition.graphics.iter())
+        .map(board_import::graphic_layer)
+        .collect();
+    [
+        (40, "Dwgs.User"),
+        (41, "Cmts.User"),
+        (42, "Eco1.User"),
+        (43, "Eco2.User"),
+    ]
+    .iter()
+    .filter(|(_, name)| used.contains(name))
+    .map(|(row, name)| format!(" ({row} \"{name}\" user)"))
+    .collect()
+}
+
 /// Export the board as a KiCad PCB file, with nets, pads, tracks, vias,
 /// silkscreen, solder mask, paste, and courtyard geometry.
 pub fn kicad_board(p: &Project) -> Result<String, String> {
@@ -3356,7 +3379,7 @@ pub fn kicad_board(p: &Project) -> Result<String, String> {
     // Board files are y down; footprint-local geometry is already in that space.
     let down = |point: Point| Point::new(point.x, b.height - point.y);
     let mut s = format!(
-        "(kicad_pcb (version 20240108) (generator \"pcbcraft\")\n (general (thickness {})){}\n (layers{} (34 \"B.Paste\" user) (35 \"F.Paste\" user) (36 \"B.SilkS\" user \"b.silkscreen\") (37 \"F.SilkS\" user \"f.silkscreen\") (38 \"B.Mask\" user) (39 \"F.Mask\" user) (40 \"Dwgs.User\" user) (41 \"Cmts.User\" user) (42 \"Eco1.User\" user) (43 \"Eco2.User\" user) (44 \"Edge.Cuts\" user) (46 \"B.CrtYd\" user) (47 \"F.CrtYd\" user) (48 \"B.Fab\" user) (49 \"F.Fab\" user))\n (setup{} (pad_to_mask_clearance 0))\n (net 0 \"\")\n",
+        "(kicad_pcb (version 20240108) (generator \"pcbcraft\")\n (general (thickness {})){}\n (layers{} (34 \"B.Paste\" user) (35 \"F.Paste\" user) (36 \"B.SilkS\" user \"b.silkscreen\") (37 \"F.SilkS\" user \"f.silkscreen\") (38 \"B.Mask\" user) (39 \"F.Mask\" user){} (44 \"Edge.Cuts\" user) (46 \"B.CrtYd\" user) (47 \"F.CrtYd\" user) (48 \"B.Fab\" user) (49 \"F.Fab\" user))\n (setup{} (pad_to_mask_clearance 0))\n (net 0 \"\")\n",
         f64s(b.thickness),
         // A page size kept from the source file is written back by the
         // preserved nodes below; only a fresh board gets the default.
@@ -3366,6 +3389,7 @@ pub fn kicad_board(p: &Project) -> Result<String, String> {
             " (paper \"A4\")"
         },
         kicad_copper_layers(p),
+        kicad_note_layers(p),
         kicad_stackup(p)
     );
     write_preserved(&mut s, &b.preserved);
