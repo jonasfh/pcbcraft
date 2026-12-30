@@ -358,9 +358,27 @@ mod tests {
             20.0 + 10.0 * (PI / 4.0).sin(),
         );
         p.board.outline_arcs = vec![None, None, Some(mid), None, None];
+        let segs = segments(&p);
+        let Some(EdgeSegment::Arc { from, arc, .. }) =
+            segs.iter().find(|s| matches!(s, EdgeSegment::Arc { .. }))
+        else {
+            return Err("rounded corner must export as an arc".into());
+        };
+        let n = |v: f64| (v * 1_000_000.0).round() as i64;
+        let g = if arc.sweep < 0.0 { 2 } else { 3 };
+        let i = n(arc.center.x - from.x);
+        let j = n(arc.center.y - from.y);
         let (body, ops) = gerber_body(1.0, &p)?;
         assert!(ops >= 4, "outline must draw every edge");
         assert!(body.contains("G75*"), "rounded outline uses I/J arcs");
+        assert!(
+            body.contains(&format!("G0{g}*")),
+            "arc sweep must pick G02 or G03: {body}"
+        );
+        assert!(
+            body.contains(&format!("I{i}J{j}")),
+            "arc must write center offset from start: {body}"
+        );
         Ok(())
     }
 
@@ -404,7 +422,7 @@ mod tests {
     }
 
     #[test]
-    fn dxf_import_rejects_duplicate_outline_vertices() {
+    fn dxf_import_rejects_duplicate_outline_vertices() -> Result<(), String> {
         let entities = vec![DxfEntity {
             layer: "Edge".into(),
             shape: DxfShape::Polyline {
@@ -417,7 +435,47 @@ mod tests {
                 closed: true,
             },
         }];
-        assert!(dxf_import_outline(&entities).is_err());
+        match dxf_import_outline(&entities) {
+            Err(msg) => {
+                assert!(
+                    msg.contains("distinct"),
+                    "duplicate vertices must be rejected clearly: {msg}"
+                );
+            }
+            Ok(_) => return Err("duplicate outline vertices should fail".into()),
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn dxf_import_chains_reversed_and_shuffled_edges_with_an_arc() -> Result<(), String> {
+        let line = |a: Point, b: Point| DxfEntity {
+            layer: "Edge".into(),
+            shape: DxfShape::Line { start: a, end: b },
+        };
+        let p = Point::new;
+        let entities = vec![
+            line(p(12.0, 0.0), p(0.0, 0.0)),
+            line(p(0.0, 9.0), p(9.0, 9.0)),
+            DxfEntity {
+                layer: "Edge".into(),
+                shape: DxfShape::Arc {
+                    center: p(12.0, 9.0),
+                    radius: 3.0,
+                    start_deg: -90.0,
+                    end_deg: 180.0,
+                },
+            },
+            line(p(12.0, 6.0), p(12.0, 0.0)),
+        ];
+        let imported = dxf_import_outline(&entities)?.ok_or("mixed lines and arc should chain")?;
+        assert_eq!(imported.0, DxfOutlineSource::Chained);
+        assert_eq!(imported.1.len(), 4);
+        assert!(
+            imported.2.iter().any(|m| m.is_some()),
+            "arc segment should keep a midpoint"
+        );
+        Ok(())
     }
 
     #[test]
