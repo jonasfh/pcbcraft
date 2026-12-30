@@ -1872,33 +1872,6 @@ pub mod scan {
         None
     }
 
-    /// Every quoted string in `source`, without escapes expanded.
-    fn quoted_string_literals(source: &str) -> Vec<String> {
-        let mut out = Vec::new();
-        let bytes = source.as_bytes();
-        let mut i = 0;
-        while i < bytes.len() {
-            if bytes[i] == b'"' {
-                i += 1;
-                let mut lit = String::new();
-                while i < bytes.len() && bytes[i] != b'"' {
-                    if bytes[i] == b'\\' {
-                        i += 1;
-                        if i < bytes.len() {
-                            lit.push(bytes[i] as char);
-                        }
-                    } else {
-                        lit.push(bytes[i] as char);
-                    }
-                    i += 1;
-                }
-                out.push(lit);
-            }
-            i += 1;
-        }
-        out
-    }
-
     fn first_string_literal(after_call: &str) -> Option<String> {
         let after = after_call.trim_start();
         if !after.starts_with('"') {
@@ -1921,6 +1894,40 @@ pub mod scan {
         None
     }
 
+    fn opens_catalog_macro_key_literal(before_open_quote: &str) -> bool {
+        before_open_quote.trim_end().ends_with("t!(")
+    }
+
+    /// Quoted strings inside `format!(...)` args, except `t!("key")` catalog keys.
+    fn format_macro_user_visible_literals(inner: &str) -> Vec<String> {
+        let mut out = Vec::new();
+        let bytes = inner.as_bytes();
+        let mut i = 0;
+        while i < bytes.len() {
+            if bytes[i] == b'"' {
+                let before = &inner[..i];
+                i += 1;
+                let mut lit = String::new();
+                while i < bytes.len() && bytes[i] != b'"' {
+                    if bytes[i] == b'\\' {
+                        i += 1;
+                        if i < bytes.len() {
+                            lit.push(bytes[i] as char);
+                        }
+                    } else {
+                        lit.push(bytes[i] as char);
+                    }
+                    i += 1;
+                }
+                if !opens_catalog_macro_key_literal(before) {
+                    out.push(lit);
+                }
+            }
+            i += 1;
+        }
+        out
+    }
+
     fn user_visible_literals_after_call(after_call: &str) -> Vec<String> {
         let after = after_call.trim_start();
         if after.starts_with('"') {
@@ -1929,9 +1936,7 @@ pub mod scan {
         if let Some(rest) = after.strip_prefix("format!") {
             let rest = rest.trim_start();
             if let Some(inner) = balanced_parens_inside(rest) {
-                // Only the format template can carry user-visible words; later
-                // string literals are usually `t!(...)` keys.
-                return quoted_string_literals(inner).into_iter().take(1).collect();
+                return format_macro_user_visible_literals(inner);
             }
         }
         Vec::new()
@@ -2484,6 +2489,28 @@ ui.label("Save the board");
         assert!(
             hits.is_empty(),
             "catalog keys inside format! should not count as literals: {hits:?}"
+        );
+    }
+
+    #[test]
+    fn file_ui_literal_excerpts_finds_literals_in_format_arguments() {
+        let suffix = scan::file_ui_literal_excerpts(
+            r#"ui.add(egui::DragValue::new(&mut v).suffix(format!(" {}", "items")));"#,
+        );
+        assert!(
+            suffix.iter().any(|h| h.contains("items")),
+            "suffix format! word argument should be scanned: {suffix:?}"
+        );
+        let label = scan::file_ui_literal_excerpts(r#"ui.label(format!("{}", "Enabled"));"#);
+        assert!(
+            label.iter().any(|h| h.contains("Enabled")),
+            "label format! word argument should be scanned: {label:?}"
+        );
+        let button =
+            scan::file_ui_literal_excerpts(r#"ui.button(format!("{} {}", "Open", name));"#);
+        assert!(
+            button.iter().any(|h| h.contains("Open")),
+            "button format! word argument should be scanned: {button:?}"
         );
     }
 
