@@ -181,7 +181,8 @@ fn a_newcomer_in_the_browser_downloads_a_project_library_export() -> Result<(), 
         paints_text_tall(&ctx, &mut app, "R_export_test")?,
         "the project library lists the generated footprint"
     );
-    authoring::tests::tap(&ctx, &mut app, "Export")?;
+    // The row sits below the fold, so press it on a screen tall enough for the whole page.
+    tap_id(&ctx, &mut app, "button:Export")?;
     for _ in 0..2 {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
@@ -194,7 +195,8 @@ fn a_newcomer_in_the_browser_downloads_a_project_library_export() -> Result<(), 
         downloads
             .iter()
             .any(|(name, bytes)| name == "R_export_test.kicad_mod" && !bytes.is_empty()),
-        "library export should hand R_export_test.kicad_mod to the host for download"
+        "library export should hand R_export_test.kicad_mod to the host for download: {:?}",
+        app.library.editor.notice
     );
     Ok(())
 }
