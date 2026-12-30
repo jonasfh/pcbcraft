@@ -1114,6 +1114,29 @@ mod tests {
     }
 
     #[test]
+    fn german_distributor_strings_use_informal_address() {
+        let german = Catalog::english().with_language("de", GERMAN_DE);
+        let tip = german.get("libws.sources.row.distributor.tip");
+        assert!(
+            tip.contains("deinem"),
+            "de.txt libws.sources.row.distributor.tip should use informal deinem: {tip}"
+        );
+        assert!(
+            !tip.contains("Ihrem"),
+            "de.txt libws.sources.row.distributor.tip should not use formal Ihrem: {tip}"
+        );
+        let caption = german.get("libws.sources.distributors.caption");
+        assert!(
+            caption.starts_with("Dein"),
+            "de.txt libws.sources.distributors.caption should use informal Dein: {caption}"
+        );
+        assert!(
+            !caption.contains("Ihr eigener"),
+            "de.txt libws.sources.distributors.caption should not use formal Ihr: {caption}"
+        );
+    }
+
+    #[test]
     fn loading_german_swaps_menu_labels_and_keeps_placeholders() {
         let english = Catalog::english();
         let german = Catalog::english().with_language("de", GERMAN_DE);
@@ -1136,6 +1159,66 @@ mod tests {
                 "de.txt keeps the placeholders of {key}"
             );
         }
+    }
+
+    #[test]
+    fn decoupling_limit_strings_use_native_accents_in_de_es_and_fr() {
+        let german = Catalog::english().with_language("de", GERMAN_DE);
+        let tip_de = german.get("rules.fab.decoupling_limit.tip");
+        assert!(
+            tip_de.contains("Längster"),
+            "de.txt decoupling_limit.tip should use an umlaut: {tip_de}"
+        );
+        assert!(
+            !tip_de.contains("Laengster"),
+            "de.txt decoupling_limit.tip should not spell Laengster: {tip_de}"
+        );
+
+        let spanish = Catalog::english().with_language("es", SPANISH_ES);
+        assert_eq!(
+            spanish.get("rules.fab.decoupling_limit"),
+            "Límite de distancia de desacople"
+        );
+        let tip_es = spanish.get("rules.fab.decoupling_limit.tip");
+        assert!(
+            tip_es.contains("más largo") && tip_es.contains("alimentación"),
+            "es.txt decoupling_limit.tip should use accents: {tip_es}"
+        );
+        let clear_tip_es = spanish.get("rules.fab.decoupling_limit.clear.tip");
+        assert!(
+            clear_tip_es.contains("límite"),
+            "es.txt decoupling_limit.clear.tip should use an accent: {clear_tip_es}"
+        );
+
+        let french = Catalog::english().with_language("fr", FRENCH_FR);
+        assert_eq!(
+            french.get("rules.fab.decoupling_limit"),
+            "Limite de distance de découplage"
+        );
+        let tip_fr = french.get("rules.fab.decoupling_limit.tip");
+        assert!(
+            tip_fr.contains("intégré"),
+            "fr.txt decoupling_limit.tip should use an accent: {tip_fr}"
+        );
+        assert_eq!(
+            french.get("rules.fab.decoupling_limit.clear"),
+            "Valeur par défaut"
+        );
+        let clear_tip_fr = french.get("rules.fab.decoupling_limit.clear.tip");
+        assert!(
+            clear_tip_fr.contains("découplage"),
+            "fr.txt decoupling_limit.clear.tip should use an accent: {clear_tip_fr}"
+        );
+    }
+
+    #[test]
+    fn french_place_by_rule_none_uses_negation_ne() {
+        let french = Catalog::english().with_language("fr", FRENCH_FR);
+        let none = french.get("board.inspector.place_by_rule.none");
+        assert!(
+            none.contains("aucun candidat ne reste sur la carte"),
+            "fr.txt place_by_rule.none should use ne: {none}"
+        );
     }
 
     #[test]
@@ -1687,6 +1770,31 @@ pub mod scan {
         out
     }
 
+    /// Count `{name}(` in production `source`, not the helper's own `fn` line.
+    pub fn plural_message_helper_calls(source: &str, name: &str) -> usize {
+        let code = without_cfg_test_items(source);
+        let needle = format!("{name}(");
+        let mut count = 0usize;
+        let mut from = 0usize;
+        while let Some(at) = code[from..].find(&needle) {
+            let abs = from + at;
+            let line_start = code[..abs].rfind('\n').map(|i| i + 1).unwrap_or(0);
+            let line_end = code[abs..]
+                .find('\n')
+                .map(|i| abs + i)
+                .unwrap_or(code.len());
+            let line = &code[line_start..line_end];
+            let rel = abs - line_start;
+            let before_name = line[..rel].trim_end();
+            let is_def = before_name.ends_with("fn") || before_name.ends_with("pub fn");
+            if !is_def {
+                count += 1;
+            }
+            from = abs + needle.len();
+        }
+        count
+    }
+
     fn looks_like_words(text: &str) -> bool {
         let chars: Vec<char> = text.chars().collect();
         chars
@@ -2124,17 +2232,19 @@ mod area_tests {
         let ui_src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../ui-egui/src");
         let plot =
             std::fs::read_to_string(ui_src.join("plot_viewer.rs")).map_err(|e| e.to_string())?;
-        for hook in ["loaded_layers_message(", "drill_tool_message("] {
+        for helper in ["loaded_layers_message", "drill_tool_message"] {
+            let calls = scan::plural_message_helper_calls(&plot, helper);
             assert!(
-                plot.contains(hook),
-                "plot_viewer.rs must call {hook} for plural messages"
+                calls >= 1,
+                "plot_viewer.rs must call {helper} for plural messages (found {calls} call sites outside its definition)"
             );
         }
         let reference = std::fs::read_to_string(ui_src.join("reference_panel.rs"))
             .map_err(|e| e.to_string())?;
+        let traced = scan::plural_message_helper_calls(&reference, "traced_outline_message");
         assert!(
-            reference.contains("traced_outline_message("),
-            "reference_panel.rs must call traced_outline_message for plural messages"
+            traced >= 1,
+            "reference_panel.rs must call traced_outline_message for plural messages (found {traced} call sites outside its definition)"
         );
         Ok(())
     }
@@ -2229,6 +2339,29 @@ mod area_tests {
         assert!(
             hits.iter().any(|h| h.contains("Rows")),
             "expected a literal excerpt, got {hits:?}"
+        );
+    }
+
+    #[test]
+    fn plural_message_helper_calls_skips_the_definition_and_test_only_code() {
+        let sample = r#"
+pub fn loaded_layers_message(catalog: &Catalog) -> String { String::new() }
+fn show(catalog: &Catalog) {
+    let _ = loaded_layers_message(catalog, 1, "tmp");
+}
+#[cfg(test)]
+mod plural_tests {
+    fn t() { let _ = loaded_layers_message(&c, 2, "x"); }
+}
+"#;
+        assert_eq!(
+            scan::plural_message_helper_calls(sample, "loaded_layers_message"),
+            1
+        );
+        let only_def = "pub fn loaded_layers_message(c: &C) -> String { String::new() }\n";
+        assert_eq!(
+            scan::plural_message_helper_calls(only_def, "loaded_layers_message"),
+            0
         );
     }
 
@@ -2356,6 +2489,54 @@ fn inspector(ui: &mut egui::Ui) {
     #[test]
     fn every_key_used_by_library_header_generator_exists() -> Result<(), String> {
         keys_exist(&[("library_dock_header.rs", "dock_header_panel")])
+    }
+
+    #[test]
+    fn translated_close_tooltips_name_about_rules_window_and_design() -> Result<(), String> {
+        struct LocaleCheck {
+            tag: &'static str,
+            blob: &'static str,
+            about_window: &'static str,
+            design: &'static str,
+        }
+        let locales = [
+            LocaleCheck {
+                tag: "de",
+                blob: GERMAN_DE,
+                about_window: "Über",
+                design: "Design",
+            },
+            LocaleCheck {
+                tag: "es",
+                blob: SPANISH_ES,
+                about_window: "Acerca",
+                design: "diseño",
+            },
+            LocaleCheck {
+                tag: "fr",
+                blob: FRENCH_FR,
+                about_window: "propos",
+                design: "conception",
+            },
+        ];
+        for locale in locales {
+            let catalog = Catalog::english().with_language(locale.tag, locale.blob);
+            let about = catalog.get("about.close.tip");
+            if !about.contains(locale.about_window) || !about.contains(locale.design) {
+                return Err(format!(
+                    "about.close.tip in {} should name the About window and the design: {about}",
+                    locale.tag
+                ));
+            }
+            let done = catalog.get("rules.dialog.done.tip");
+            if !done.contains(locale.design) {
+                return Err(format!(
+                    "rules.dialog.done.tip in {} should say where return goes: {done}",
+                    locale.tag
+                ));
+            }
+        }
+        Ok(())
     }
 
     #[test]
