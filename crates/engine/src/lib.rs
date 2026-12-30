@@ -48100,9 +48100,17 @@ mod tests {
                     && (now.position.y - was.position.y).abs() < 1e-9,
                 "mirroring flips across the vertical axis"
             );
+            let mut want_angle = 180.0 - was.angle;
+            while want_angle > 180.0 {
+                want_angle -= 360.0;
+            }
+            while want_angle <= -180.0 {
+                want_angle += 360.0;
+            }
             assert!(
-                (now.angle + was.angle).abs() < 1e-9,
-                "pins point the other way after a flip"
+                (now.angle - want_angle).abs() < 1e-9,
+                "pins face correctly after a flip: {} vs {want_angle}",
+                now.angle
             );
         }
         let turned_fp = s.execute(
