@@ -41,6 +41,11 @@ const CALL: &str = "call_command";
 const DEFAULT_LIMIT: usize = 5;
 /// Most matches one call gives.
 const MAX_LIMIT: usize = 25;
+/// Words that say nothing about what is wanted.
+const FILLER: [&str; 20] = [
+    "a", "an", "and", "at", "can", "do", "for", "from", "how", "i", "in", "it", "my", "of", "on",
+    "the", "this", "to", "want", "with",
+];
 /// Longest query read; the rest is ignored.
 const MAX_QUERY_CHARS: usize = 200;
 
@@ -189,39 +194,39 @@ fn words(text: &str) -> Vec<String> {
         .collect()
 }
 
-/// How well `tool` matches; 0 is no match. A word in the name counts most, then the
-/// description, then the names of its parameters. The exact name wins outright.
-fn score(tool: &Value, query: &str, asked: &[String]) -> u32 {
-    let name = words(name_of(tool));
-    let about = words(
-        tool.get("description")
-            .and_then(Value::as_str)
-            .unwrap_or_default(),
-    );
-    let params: Vec<String> = tool
-        .pointer("/inputSchema/properties")
-        .and_then(Value::as_object)
-        .map(|p| p.keys().flat_map(|k| words(k)).collect())
-        .unwrap_or_default();
-    let mut total = 0;
-    for word in asked {
+/// The words of a query that say something; all of them when it has none such.
+fn asked_words(query: &str) -> Vec<String> {
+    let all = words(query);
+    let told: Vec<String> = all
+        .iter()
+        .filter(|w| !FILLER.contains(&w.as_str()))
+        .cloned()
+        .collect();
+    if told.is_empty() { all } else { told }
+}
+
+/// How well each word of `asked` fits `tool`; 0 is no match. A word in the name counts most, then
+/// the description, then the inputs with their choices.
+fn fit(tool: &Value, asked: &[String]) -> Vec<u32> {
+    let about = tool.get("description").and_then(Value::as_str);
+    let (name, about) = (words(name_of(tool)), words(about.unwrap_or_default()));
+    let inputs = tool.get("inputSchema").map(Value::to_string);
+    let inputs = words(&inputs.unwrap_or_default());
+    let points = |word: &String| {
         let starts = |w: &String| w.starts_with(word.as_str());
-        total += match () {
+        let mut points = match () {
             () if name.contains(word) => 8,
             () if name.iter().any(starts) => 6,
             () => 0,
         };
-        total += match () {
+        points += match () {
             () if about.contains(word) => 3,
             () if about.iter().any(starts) => 2,
             () => 0,
         };
-        total += u32::from(params.contains(word));
-    }
-    if name_of(tool).eq_ignore_ascii_case(query.trim()) {
-        total += 1000;
-    }
-    total
+        points + u32::from(inputs.contains(word))
+    };
+    asked.iter().map(points).collect()
 }
 
 /// The best matches for `args.query` among `tools`, and how many matched at all.
@@ -233,7 +238,7 @@ fn find(tools: &[Value], args: &Value) -> Result<Value, String> {
         .chars()
         .take(MAX_QUERY_CHARS)
         .collect();
-    let asked = words(&query);
+    let asked = asked_words(&query);
     if asked.is_empty() {
         return Err("the query needs at least one word, such as \"route\"".into());
     }
@@ -245,9 +250,25 @@ fn find(tools: &[Value], args: &Value) -> Result<Value, String> {
                 .ok_or_else(|| format!("limit must be a whole number from 1 to {MAX_LIMIT}"))?
         }
     };
+    let fits: Vec<Vec<u32>> = tools.iter().map(|t| fit(t, &asked)).collect();
+    // A word few commands have tells more than one that many have.
+    let worth: Vec<u32> = (0..asked.len())
+        .map(|w| {
+            let having = fits.iter().filter(|f| f.get(w).is_some_and(|p| *p > 0));
+            1 + (tools.len() / having.count().max(1)).max(1).ilog2()
+        })
+        .collect();
     let mut ranked: Vec<(u32, &Value)> = tools
         .iter()
-        .map(|t| (score(t, &query, &asked), t))
+        .zip(&fits)
+        .map(|(tool, fit)| {
+            let points: u32 = fit.iter().zip(&worth).map(|(p, w)| p * w).sum();
+            // Knowing every word beats knowing one of them well.
+            let points = if fit.contains(&0) { points } else { points * 2 };
+            // The exact name wins outright.
+            let exact = name_of(tool).eq_ignore_ascii_case(query.trim());
+            (points + if exact { 100_000 } else { 0 }, tool)
+        })
         .filter(|(points, _)| *points > 0)
         .collect();
     // Among equals the shorter, plainer name comes first, then the alphabet, so the same query
