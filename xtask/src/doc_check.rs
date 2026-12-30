@@ -152,10 +152,10 @@ fn command_name_token(token: &str) -> bool {
     if !t.contains('.') || t.contains('/') {
         return false;
     }
-    if let Some(ext) = Path::new(t).extension().and_then(|e| e.to_str()) {
-        if repo_file_extension(ext) {
-            return false;
-        }
+    if let Some(ext) = Path::new(t).extension().and_then(|e| e.to_str())
+        && repo_file_extension(ext)
+    {
+        return false;
     }
     t.chars()
         .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '.')
