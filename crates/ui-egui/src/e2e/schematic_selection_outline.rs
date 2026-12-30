@@ -20,11 +20,9 @@ fn showcase() -> Result<(egui::Context, App), String> {
     // Every page's parts sit on Main, so open them all up to click any of them.
     app.main_open.all = true;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    // The stories set the zoom and centre themselves. Zooming by hand ends the automatic fit, so
-    // end it here too: otherwise a canvas that changes size fits the whole sheet again, and at
-    // that zoom a click on a small part lands on the net label at its pin.
-    app.needs_fit = false;
-    ctx.data_mut(|d| d.remove_temp::<(i32, i32)>(egui::Id::new(("auto-fit", false))));
+    // Each story sets its own zoom. A panel that opens or closes must not fit the sheet again:
+    // at that zoom a click on a small part lands on the net label at its pin.
+    pin_schematic_view(&mut app, &ctx);
     Ok((ctx, app))
 }
 
@@ -165,6 +163,10 @@ fn a_newcomer_selects_schematic_parts_and_outlines_cover_them() -> Result<(), St
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
         let screen = app.schematic.screen(at, app.canvas_rect);
         tap_at(&ctx, &mut app, screen)?;
+        assert_eq!(
+            app.schematic.zoom, 8.0,
+            "the view keeps its zoom while the {kind} is clicked"
+        );
         assert_eq!(app.selected, Some(id), "a click on the {kind} selects it");
         canvas::LAST_OUTLINE.with(|cell| cell.set(None));
         let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
