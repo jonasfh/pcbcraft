@@ -499,6 +499,22 @@ fn a_newcomer_follows_a_tour_card_with_a_spotlight_and_leaves_it_with_skip() -> 
         paints_text(&ctx, &mut app, "Step 1 of 3")?,
         "step one counter"
     );
+    let target = "shell.tab.layout";
+    let anchor_rect = anchor::lookup(&ctx, target)
+        .ok_or_else(|| format!("expected anchor `{target}` on step one"))?;
+    let layout = tour::step_layout(ctx.content_rect(), target, Some(anchor_rect), "bottom");
+    let hole = tour::test_shown_hole(&ctx).ok_or("step one should draw a spotlight cutout")?;
+    let expected = layout
+        .hole
+        .ok_or("step one should compute a spotlight hole")?;
+    assert_eq!(
+        hole, expected,
+        "the drawn cutout should match the layout tab the step names"
+    );
+    assert!(
+        hole.contains(anchor_rect.center()),
+        "the cutout should cover the layout tab control"
+    );
     authoring::tests::tap(&ctx, &mut app, "Next")?;
     assert!(paints_text(&ctx, &mut app, "Show me")?, "step two title");
     assert!(

@@ -191,6 +191,7 @@ fn is_changeset_path(path: &str) -> bool {
 fn is_doc_path(path: &str) -> bool {
     path.starts_with("docs/")
         || path.starts_with("site/src/content/docs/")
+        || path == "site/src/data/features.yaml"
         || path == "README.md"
         || path == "CHANGELOG.md"
         || path.starts_with(".cursor/rules/")
@@ -711,6 +712,35 @@ mod tests {
     fn listed_docs_must_change() {
         let r = reader(GOOD);
         assert!(check(&files(&[".changes/a.md", "README.md"]), &[], &r).is_err());
+    }
+
+    #[test]
+    fn a_change_file_that_lists_the_features_page_follows_the_stated_rule() -> Result<(), String> {
+        const SLUG: &str = "cur-issue-1375";
+        assert!(
+            is_doc_path("site/src/data/features.yaml"),
+            "the public features list counts as documentation"
+        );
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let path = find_changeset_file(&root, SLUG)?;
+        let text =
+            std::fs::read_to_string(&path).map_err(|e| format!("read {}: {e}", path.display()))?;
+        let set = parse(SLUG, &text).map_err(|e| format!("parse changeset: {e}"))?;
+        assert!(
+            set.docs.iter().any(|p| p == "site/src/data/features.yaml"),
+            "the features page is listed under docs"
+        );
+        let paths = files(&[
+            &format!(".changes/{SLUG}.md"),
+            "site/src/data/features.yaml",
+        ]);
+        check(&paths, &[], &|p| {
+            if p == format!(".changes/{SLUG}.md") {
+                Some(text.clone())
+            } else {
+                Some(String::new())
+            }
+        })
     }
 
     #[test]
