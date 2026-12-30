@@ -509,6 +509,11 @@ fn a_newcomer_moves_more_than_a_batch_of_pads_and_undoes_once() -> Result<(), St
 #[test]
 fn a_large_group_move_preview_matches_commit() -> Result<(), String> {
     let (_ctx, mut app) = routed()?;
+    app.run(
+        "track.route",
+        json!({"from":{"footprint":11,"pad":"2"},"to":{"footprint":12,"pad":"1"},
+               "mode":"octilinear"}),
+    );
     for i in 0..130 {
         app.tool_call(
             "pad.add",
@@ -518,25 +523,28 @@ fn a_large_group_move_preview_matches_commit() -> Result<(), String> {
     }
     let ids: Vec<Id> = app.project.board.footprints.iter().map(|f| f.id).collect();
     assert!(ids.len() > 128, "{}: {}", ids.len(), app.message);
-    // Put one end of a routed track in the first batch and the other after it,
-    // so a single preview pass and chunked preview do not settle the same way.
+    // Split routed parts across batches so copper settles between ends, unlike one preview pass.
     const J1: Id = 10;
     const R1: Id = 11;
-    let fillers: Vec<Id> = ids
+    const D1: Id = 12;
+    let pads: Vec<Id> = ids
         .iter()
         .copied()
-        .filter(|id| *id != J1 && *id != R1)
+        .filter(|id| !matches!(*id, J1 | R1 | D1))
         .collect();
     assert!(
-        fillers.len() >= 127,
-        "need enough parts to put R1 after the first batch: {}",
-        fillers.len()
+        pads.len() >= 127,
+        "need enough pads to split the first batch: {}",
+        pads.len()
     );
     let mut ordered = Vec::with_capacity(ids.len());
-    ordered.extend(fillers.iter().take(127));
-    ordered.push(J1);
-    ordered.extend(fillers.iter().skip(127));
+    // R1 alone among routed parts in batch one; J1 and D1 in batch two, so VCC and
+    // LED copper settle between moving each end, unlike one preview pass.
+    ordered.extend(pads.iter().take(127));
     ordered.push(R1);
+    ordered.extend(pads.iter().skip(127));
+    ordered.push(J1);
+    ordered.push(D1);
     assert_eq!(ordered.len(), ids.len());
     let commands: Vec<pcbcraft_engine::Command> = ordered
         .iter()
