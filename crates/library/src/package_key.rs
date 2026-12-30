@@ -277,6 +277,37 @@ fn is_full_pad_grid(pads: &[&crate::FootprintPad], pitch_mm: f64) -> bool {
     filled.iter().all(|cell| *cell)
 }
 
+/// Centre-to-centre distance between the two pad rows on a gull wing footprint.
+///
+/// Returns None when pads are not arranged as two rows along one axis.
+fn two_row_pad_row_distance_mm(pads: &[&crate::FootprintPad], pitch_mm: f64) -> Option<f64> {
+    let tol = pitch_mm.clamp(0.1, 5.0) * 0.4;
+    let xs = cluster_axis(pads.iter().map(|p| p.position.x), tol);
+    let ys = cluster_axis(pads.iter().map(|p| p.position.y), tol);
+    let row_coords = if xs.len() == 2 && ys.len() >= 2 {
+        xs
+    } else if ys.len() == 2 && xs.len() >= 2 {
+        ys
+    } else {
+        return None;
+    };
+    let distance = (row_coords[1] - row_coords[0]).abs();
+    if distance.is_finite() && distance > 0.0 {
+        Some(distance)
+    } else {
+        None
+    }
+}
+
+fn gull_wing_body_width_mm(
+    span_x: f64,
+    span_y: f64,
+    pitch_mm: f64,
+    pads: &[&crate::FootprintPad],
+) -> f64 {
+    two_row_pad_row_distance_mm(pads, pitch_mm).unwrap_or_else(|| span_x.min(span_y).max(1.0))
+}
+
 fn estimate_pitch(pads: &[&crate::FootprintPad]) -> Result<f64, String> {
     let mut pitches = Vec::new();
     for a in pads {
@@ -335,18 +366,20 @@ fn classify(
                 span_x.max(span_y),
             ));
         }
+        let body_width_mm = gull_wing_body_width_mm(span_x, span_y, pitch_mm, pads);
         return Ok((
             PackageFamily::GullWing,
             span_x.max(span_y),
-            span_x.min(span_y).max(1.0),
+            body_width_mm,
             span_x.max(span_y),
         ));
     }
     if sides >= 3 {
+        let body_width_mm = gull_wing_body_width_mm(span_x, span_y, pitch_mm, pads);
         return Ok((
             PackageFamily::GullWing,
             span_x.max(span_y),
-            span_x.min(span_y).max(1.0),
+            body_width_mm,
             span_x.max(span_y),
         ));
     }

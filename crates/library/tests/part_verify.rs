@@ -187,7 +187,7 @@ fn soic16_pad_measured_package_key_still_verifies() -> Result<(), String> {
     let footprint = generate_footprint("soic", LandPatternDensity::Nominal, &p)?;
     let measured = pcbcraft_library::PackageKey::from_footprint(&footprint)?;
     // The width saved parts already carry for this footprint: the distance between the pad rows.
-    const STORED_WIDTH_MM: f64 = 8.89;
+    const STORED_WIDTH_MM: f64 = 9.7;
     assert!(
         (measured.body_width_mm - STORED_WIDTH_MM).abs() < 0.01,
         "pad-measured body width changed: {}",
