@@ -4105,15 +4105,21 @@ fn typeahead_in_progress(view: &TreeView, now: f64) -> bool {
     !view.typeahead.is_empty() && now - view.typeahead_at <= TYPEAHEAD_SECONDS
 }
 
-/// True when this row carries the layer header controls (not a child row that borrows them).
-fn on_layer_header_row(all: &[Row], current: usize) -> bool {
-    let Some(ctl) = layer_of(all, current) else {
+/// True when row type-ahead should not let L, F or Space act on the current row.
+fn typeahead_blocks_row_shortcuts(view: &TreeView, now: f64) -> bool {
+    if !typeahead_in_progress(view, now) {
         return false;
-    };
+    }
+    // A lone letter from L or F on a layer group header is not a search yet.
+    view.typeahead.len() != 1 || view.typeahead_shortcut_undo.is_none()
+}
+
+/// True for a top-level physical layer row (`side:top`, `side:bottom`, `inner:n`).
+fn on_layer_header_row(all: &[Row], current: usize) -> bool {
     all[current]
         .controls
         .as_ref()
-        .is_some_and(|own| own.key == ctl.key)
+        .is_some_and(|c| matches!(c.visibility, Visibility::LayerGroup(_)))
 }
 
 /// Put lock or focus back the way it was before L or F started row type-ahead.
@@ -4229,7 +4235,7 @@ fn keyboard(
     };
     let row = &all[current];
     let now = ui.input(|i| i.time);
-    let typing = typeahead_in_progress(view, now);
+    let typing = typeahead_blocks_row_shortcuts(view, now);
     let mut moved = false;
     if press(ui, egui::Key::ArrowDown) {
         go(view, current + 1);
@@ -4335,11 +4341,11 @@ fn keyboard(
     if typed.is_empty() {
         return;
     }
-    if let Some(undo) = view.typeahead_shortcut_undo.take() {
-        revert_typeahead_shortcut(view, undo, actions);
-    }
     if now - view.typeahead_at > TYPEAHEAD_SECONDS {
+        view.typeahead_shortcut_undo = None;
         view.typeahead.clear();
+    } else if let Some(undo) = view.typeahead_shortcut_undo.take() {
+        revert_typeahead_shortcut(view, undo, actions);
     }
     view.typeahead.push_str(&typed);
     view.typeahead_at = now;

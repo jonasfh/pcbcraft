@@ -341,11 +341,11 @@ fn a_newcomer_types_to_layer_one_from_another_layer_row() -> Result<(), String> 
         "L must not jump rows until search continues: {}",
         app.message
     );
-    type_tree(&ctx, &mut app, "a");
+    type_tree(&ctx, &mut app, "ayer 1");
     assert_eq!(
         app.tree.cursor.as_deref(),
         Some("side:top"),
-        "continuing the search with a must type-ahead to Layer 1 and undo the lock: {}",
+        "continuing the search must type-ahead to Layer 1 and undo the lock: {}",
         app.message
     );
     assert!(
@@ -377,7 +377,6 @@ fn a_newcomer_locks_the_bottom_layer_subrows_and_board_edge_with_l() -> Result<(
             "L locks {row}: {}",
             app.message
         );
-        key(&ctx, &mut app, egui::Key::ArrowDown);
         key(&ctx, &mut app, egui::Key::L);
         assert!(
             !app.tree.locked.contains(lock_key),
