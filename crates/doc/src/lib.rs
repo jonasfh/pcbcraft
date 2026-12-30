@@ -4408,6 +4408,7 @@ impl ObjectGroup {
 /// # Rules
 /// - Each `omitted_parts` record must pass `OmittedPartRecord::valid`.
 /// - Keys are checked against components when the project validates.
+/// - `Project::prune_variant_component_refs` drops stale or dangling entries.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Variant {
     /// Variant name, unique within the project.
@@ -5975,12 +5976,38 @@ impl Project {
                 .iter()
                 .any(|f| f.id == id && f.locked.unwrap_or(false))
     }
+    /// Drop variant DNP lists, omitted-part notes and footprint swaps that no
+    /// longer name a component, and notes on parts this build still populates.
+    pub fn prune_variant_component_refs(&mut self) {
+        let component_ids: BTreeSet<Id> = self.components.iter().map(|c| c.id).collect();
+        for variant in &mut self.variants {
+            variant.dnp.retain(|id| component_ids.contains(id));
+            variant
+                .footprints
+                .retain(|row| component_ids.contains(&row.component));
+            let drop_note: Vec<Id> = variant
+                .omitted_parts
+                .keys()
+                .filter(|id| {
+                    self.components
+                        .iter()
+                        .find(|c| c.id == **id)
+                        .is_none_or(|c| !variant.leaves_component_off(c))
+                })
+                .copied()
+                .collect();
+            for id in drop_note {
+                variant.omitted_parts.remove(&id);
+            }
+        }
+    }
     /// Drop group members and lock entries whose object was deleted, and
     /// dissolve groups left with fewer than two members. Runs after every
     /// engine command so deletes never leave dangling ids.
     pub fn prune_object_refs(&mut self) {
         self.prune_probes();
         self.prune_assumptions();
+        self.prune_variant_component_refs();
         if self.object_groups.is_empty()
             && self.locked_objects.is_empty()
             && self.constraints.is_empty()

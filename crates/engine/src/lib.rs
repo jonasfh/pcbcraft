@@ -35033,6 +35033,64 @@ mod tests {
         Ok(())
     }
     #[test]
+    fn variant_omitted_part_note_is_dropped_when_the_noted_part_is_deleted() -> Result<(), Error> {
+        let mut s = Session::default();
+        let r1 = s
+            .execute(
+                "component.add",
+                json!({"kind":"resistor","reference":"R1","value":"10k","position":{"x":10.0,"y":10.0}}),
+                None,
+            )?["result"]["id"]
+            .as_u64()
+            .ok_or_else(missing)?;
+        s.execute("variant.create", json!({"name":"Bench"}), None)?;
+        s.execute("variant.set_dnp", json!({"name":"Bench","ids":[r1]}), None)?;
+        s.execute(
+            "variant.set_omitted_part",
+            json!({"name":"Bench","component":r1,"reason":"factory option"}),
+            None,
+        )?;
+        s.execute("object.delete", json!({"id":r1}), None)?;
+        assert!(
+            s.project.variants[0].omitted_parts.is_empty(),
+            "deleting the part drops its omitted-part note"
+        );
+        Ok(())
+    }
+    #[test]
+    fn variant_omitted_part_note_is_dropped_when_dnp_property_is_cleared() -> Result<(), Error> {
+        let mut s = Session::default();
+        let r1 = s
+            .execute(
+                "component.add",
+                json!({"kind":"resistor","reference":"R1","value":"10k","position":{"x":10.0,"y":10.0}}),
+                None,
+            )?["result"]["id"]
+            .as_u64()
+            .ok_or_else(missing)?;
+        s.execute(
+            "component.field",
+            json!({"id":r1,"key":"DNP","value":"yes"}),
+            None,
+        )?;
+        s.execute("variant.create", json!({"name":"Bench"}), None)?;
+        s.execute(
+            "variant.set_omitted_part",
+            json!({"name":"Bench","component":r1,"reason":"factory option"}),
+            None,
+        )?;
+        s.execute(
+            "component.field",
+            json!({"id":r1,"key":"DNP","value":"no"}),
+            None,
+        )?;
+        assert!(
+            s.project.variants[0].omitted_parts.is_empty(),
+            "clearing the DNP property drops its omitted-part note"
+        );
+        Ok(())
+    }
+    #[test]
     fn items_update_edits_tracks_vias_and_labels_in_one_undoable_batch() -> Result<(), Error> {
         let mut s = Session::default();
         let net = s.execute("net.create", json!({"name":"SIG"}), None)?["result"]["id"].clone();
