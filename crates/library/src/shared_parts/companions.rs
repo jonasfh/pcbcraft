@@ -99,7 +99,7 @@ pub(super) fn circuit(record: &Value, symbol: &SymbolDefinition) -> Option<Circu
         let class = words(&row["requirement"]["class"]);
         let size = kind.read(&words(&row["value"]));
         let (value, power) = match (size, gain) {
-            (Some(size), _) => (size.to_string(), String::new()),
+            (Some(size), _) => (kind.stored_literal(size), String::new()),
             (None, Some(gain))
                 if class == "resistor.shunt" && !out.inputs.iter().any(|i| i.id == "gain") =>
             {
