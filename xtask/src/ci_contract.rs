@@ -295,6 +295,7 @@ mod tests {
         let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
         let root = dir.path();
         std::fs::create_dir_all(root.join(".github/workflows")).map_err(|e| e.to_string())?;
+        std::fs::create_dir_all(root.join("docs")).map_err(|e| e.to_string())?;
         std::fs::write(
             root.join(".github/workflows/ci.yml"),
             "steps:\n  - uses: rust\n    with:\n      components: clippy\n",
