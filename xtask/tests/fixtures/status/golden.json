@@ -21,7 +21,9 @@
         "keymap.show"
       ],
       "id": "access-keyboard-map",
-      "issues": [],
+      "issues": [
+        638
+      ],
       "listed_status": "available",
       "maturity": "alpha",
       "mcp_tools": [],
