@@ -103,6 +103,15 @@ fn a_newcomer_finds_the_celestial_switch_on_the_sources_page() -> Result<(), Str
         Some("celestial"),
         "picking the row shows it in Properties"
     );
+    let rows = app.library_source_rows();
+    let row = rows
+        .iter()
+        .find(|r| r.key == "celestial")
+        .ok_or("the Sources page has no Celestial library row")?;
+    assert_eq!(
+        row.location, "Fetched when you search",
+        "the row says when its parts are fetched, like the Open library row"
+    );
     let switch = "checkbox:Celestial library on";
     tap_id(&ctx, &mut app, switch)?;
     assert!(app.celestial_on());

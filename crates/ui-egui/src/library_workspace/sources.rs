@@ -391,7 +391,7 @@ impl App {
             key: CELESTIAL_KEY.into(),
             name: pcbcraft_library::celestial::SOURCE_NAME.into(),
             kind: t!("libws.sources.row.online.kind"),
-            location: "github.com/issus/altium-library".into(),
+            location: t!("libws.sources.row.online.location"),
             contents: t!("libws.sources.row.celestial.contents"),
             state: state_for(celestial_on, t!("libws.sources.state.ready")),
             on: celestial_on,
