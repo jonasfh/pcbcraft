@@ -70,6 +70,43 @@ struct SelectionMovePlan {
     members: Vec<Id>,
     accepted: Vec<Id>,
     refused: Option<String>,
+    /// The (dx, dy) from the last pass that filled `accepted`.
+    plan_dx: f64,
+    plan_dy: f64,
+}
+
+/// Slide a cached acceptance list to a new delta without rerunning the full
+/// refusal pass. None when the accepted batch no longer previews.
+fn advance_cached_selection_move(
+    accepted: &[Id],
+    members: &[Id],
+    dx: f64,
+    dy: f64,
+    mut refused: Option<String>,
+    build: impl Fn(&[Id], f64, f64) -> Vec<pcbcraft_engine::Command>,
+    mut preview: impl FnMut(&[pcbcraft_engine::Command]) -> Result<(), String>,
+) -> Option<(Vec<pcbcraft_engine::Command>, Vec<Id>, Option<String>)> {
+    let mut commands = build(accepted, dx, dy);
+    if preview(&commands).is_err() {
+        return None;
+    }
+    let mut accepted: Vec<Id> = accepted.to_vec();
+    for id in members {
+        if accepted.contains(id) {
+            continue;
+        }
+        let mut trial = commands.clone();
+        trial.extend(build(&[*id], dx, dy));
+        match preview(&trial) {
+            Ok(_) => {
+                commands = trial;
+                accepted.push(*id);
+            }
+            Err(err) if refused.is_none() => refused = Some(err),
+            Err(_) => {}
+        }
+    }
+    Some((commands, accepted, refused))
 }
 
 /// Distance, dx, dy and angle between two points, as one plain sentence.
@@ -567,6 +604,8 @@ impl App {
         members: Vec<Id>,
         accepted: Vec<Id>,
         refused: Option<String>,
+        plan_dx: f64,
+        plan_dy: f64,
     ) {
         self.edit.move_plan = Some(SelectionMovePlan {
             revision: self.revision,
@@ -574,12 +613,14 @@ impl App {
             members,
             accepted,
             refused,
+            plan_dx,
+            plan_dy,
         });
     }
 
     /// The commands that slide the selection by (dx, dy), and why any member
     /// was left out, such as a lock. Reuses one refusal pass per selection
-    /// while the revision stays unchanged.
+    /// while the revision stays unchanged and revalidates each new delta.
     fn selection_moves(
         &mut self,
         dx: f64,
@@ -594,9 +635,35 @@ impl App {
             && plan.tab == self.tab
             && plan.members == members
         {
-            let commands = self.commands_for_members(&plan.accepted, dx, dy);
-            let why = plan.refused.or(refused.take());
-            return (commands, why);
+            if plan.plan_dx == dx && plan.plan_dy == dy {
+                let commands = self.commands_for_members(&plan.accepted, dx, dy);
+                let why = plan.refused.or(refused);
+                return (commands, why);
+            }
+            if let Ok(session) = self.session.lock() {
+                let build = |ids: &[Id], move_dx: f64, move_dy: f64| {
+                    self.commands_for_members(ids, move_dx, move_dy)
+                };
+                let mut peek = |trial: &[pcbcraft_engine::Command]| -> Result<(), String> {
+                    session
+                        .preview(trial)
+                        .map(|_| ())
+                        .map_err(|e| e.to_string())
+                };
+                if let Some((commands, accepted, plan_refused)) = advance_cached_selection_move(
+                    &plan.accepted,
+                    &members,
+                    dx,
+                    dy,
+                    plan.refused,
+                    build,
+                    &mut peek,
+                ) {
+                    let why = plan_refused.clone().or(refused);
+                    self.store_selection_move_plan(members, accepted, plan_refused, dx, dy);
+                    return (commands, why);
+                }
+            }
         }
         let candidates = self.commands_for_members(&members, dx, dy);
         let schematic_group = self.tab == Tab::Schematic && members.len() > 1;
@@ -630,7 +697,7 @@ impl App {
                 }
             }
         };
-        self.store_selection_move_plan(members, accepted, refused.clone());
+        self.store_selection_move_plan(members, accepted, refused.clone(), dx, dy);
         (commands, refused)
     }
 
@@ -1287,6 +1354,32 @@ mod tests {
             .collect()
     }
 
+    fn move_commands(ids: &[Id], dx: f64, dy: f64) -> Vec<Command> {
+        ids.iter()
+            .map(|id| Command {
+                command: "component.move".into(),
+                params: json!({"id": id, "position": {"x": dx, "y": dy}}),
+            })
+            .collect()
+    }
+
+    fn trial_includes_id(trial: &[Command], id: Id) -> bool {
+        trial.iter().any(|c| move_target_id(c) == Some(id))
+    }
+
+    fn preview_without_members(
+        refused: &[Id],
+    ) -> impl FnMut(&[Command]) -> Result<(), String> + '_ {
+        move |trial: &[Command]| -> Result<(), String> {
+            for id in refused {
+                if trial_includes_id(trial, *id) {
+                    return Err(format!("member {id} refused"));
+                }
+            }
+            Ok(())
+        }
+    }
+
     #[test]
     fn accepted_together_preview_calls_stay_within_a_quadratic_budget() -> Result<(), String> {
         let n = 12_usize;
@@ -1308,7 +1401,128 @@ mod tests {
     }
 
     #[test]
-    fn a_cached_selection_move_plan_skips_the_second_refusal_pass() -> Result<(), String> {
+    fn advance_cached_selection_move_rejects_when_the_accepted_batch_stops_fitting()
+    -> Result<(), String> {
+        let members = vec![1_u64, 2_u64];
+        let accepted = members.clone();
+        let mut calls = 0_u32;
+        let mut preview = |trial: &[Command]| -> Result<(), String> {
+            calls += 1;
+            let max_x = trial
+                .iter()
+                .filter_map(|c| {
+                    c.params
+                        .get("position")
+                        .and_then(|p| p.get("x"))
+                        .and_then(serde_json::Value::as_f64)
+                })
+                .fold(0.0_f64, f64::max);
+            if max_x > 5.0 {
+                return Err("past limit".into());
+            }
+            Ok(())
+        };
+        let reuse = advance_cached_selection_move(
+            &accepted,
+            &members,
+            10.0,
+            0.0,
+            None,
+            move_commands,
+            &mut preview,
+        );
+        if reuse.is_some() {
+            return Err("a batch past the limit should force a full recompute".into());
+        }
+        if calls < 1 {
+            return Err("the accepted batch should be previewed".into());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn advance_cached_selection_move_brings_back_a_member_valid_at_a_later_delta()
+    -> Result<(), String> {
+        let members = vec![1_u64, 2_u64];
+        let accepted = vec![1_u64];
+        let mut preview = |trial: &[Command]| -> Result<(), String> {
+            if trial_includes_id(trial, 2) {
+                let x = trial
+                    .iter()
+                    .find(|c| move_target_id(c) == Some(2))
+                    .and_then(|c| c.params.get("position"))
+                    .and_then(|p| p.get("x"))
+                    .and_then(serde_json::Value::as_f64)
+                    .ok_or("x for member 2")?;
+                if x < 5.0 {
+                    return Err("too soon".into());
+                }
+            }
+            Ok(())
+        };
+        let (commands, accepted_after, _) = advance_cached_selection_move(
+            &accepted,
+            &members,
+            6.0,
+            0.0,
+            None,
+            move_commands,
+            &mut preview,
+        )
+        .ok_or("reuse should succeed at a later delta")?;
+        if accepted_after != members {
+            return Err(format!(
+                "both members should move at the later delta, got {accepted_after:?}"
+            ));
+        }
+        if commands.len() != 2 {
+            return Err(format!("expected two commands, got {}", commands.len()));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_cached_selection_move_plan_bounds_previews_on_the_second_delta() -> Result<(), String> {
+        let n = 8_usize;
+        let members: Vec<Id> = (0..n as u64).collect();
+        let refused: Vec<Id> = vec![6, 7];
+        let first_delta = 1.0;
+        let second_delta = 2.0;
+        let candidates = move_commands(&members, first_delta, 0.0);
+        let (_accepted_cmds, _why, first_calls) =
+            accepted_together_with(candidates, preview_without_members(&refused));
+        let accepted: Vec<Id> = (0..6).map(|k| k as u64).collect();
+        if first_calls < 2 {
+            return Err("the first pass should run the multi-refusal fallback".into());
+        }
+        let mut second_calls = 0_u32;
+        let mut preview_second = preview_without_members(&refused);
+        let wrap = |trial: &[Command]| -> Result<(), String> {
+            second_calls += 1;
+            preview_second(trial)
+        };
+        let (_commands, _accepted_after, _) = advance_cached_selection_move(
+            &accepted,
+            &members,
+            second_delta,
+            0.0,
+            Some("left out".into()),
+            move_commands,
+            &mut wrap,
+        )
+        .ok_or("second delta should reuse the cached acceptance list")?;
+        let budget = 1 + refused.len() as u32;
+        if second_calls > budget {
+            return Err(format!(
+                "second delta made {second_calls} preview calls, expected at most {budget}"
+            ));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_cached_selection_move_plan_skips_the_full_refusal_pass_on_a_later_delta()
+    -> Result<(), String> {
         let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
         let mut app = App::create(shared, Preferences::default(), None, None);
         app.refresh();
@@ -1340,47 +1554,39 @@ mod tests {
         app.set_selection(vec![free, stuck]);
         let before_x = app.project.component(free).ok_or("free part")?.position.x;
         let (first, _) = app.test_selection_moves(1.0, 0.0);
-        if app.edit.move_plan.is_none() {
-            return Err("the first move should cache a plan".into());
+        let plan_after_first = app
+            .edit
+            .move_plan
+            .clone()
+            .ok_or("first pass should cache")?;
+        if plan_after_first.plan_dx != 1.0 || plan_after_first.plan_dy != 0.0 {
+            return Err("the plan should record the first delta".into());
         }
         let (second, _) = app.test_selection_moves(2.0, 0.0);
         let plan = app.edit.move_plan.clone().ok_or("plan still cached")?;
-        if plan.members.len() != 2 {
-            return Err(format!(
-                "expected two members in the plan, got {}",
-                plan.members.len()
-            ));
+        if plan.plan_dx != 2.0 || plan.plan_dy != 0.0 {
+            return Err("the plan should follow the latest delta".into());
         }
-        if first.len() != second.len() {
+        if first.len() != second.len() || first.len() != 1 {
             return Err(format!(
-                "both passes should move the same count: {} vs {}",
+                "only the free part should move: {} then {}",
                 first.len(),
                 second.len()
             ));
         }
-        let ids_first: Vec<Id> = first.iter().filter_map(move_target_id).collect();
         let ids_second: Vec<Id> = second.iter().filter_map(move_target_id).collect();
-        if ids_first != ids_second {
-            return Err("both passes should target the same objects".into());
+        if ids_second != vec![free] {
+            return Err("the second pass should still move only the free part".into());
         }
-        if plan.accepted != ids_first {
-            return Err("the cached plan should list the accepted ids".into());
-        }
-        let x1 = first[0]
-            .params
-            .get("position")
-            .and_then(|p| p.get("x"))
-            .and_then(serde_json::Value::as_f64)
-            .ok_or("first command x")?;
         let x2 = second[0]
             .params
             .get("position")
             .and_then(|p| p.get("x"))
             .and_then(serde_json::Value::as_f64)
             .ok_or("second command x")?;
-        if (x1 - (before_x + 1.0)).abs() > 1e-6 || (x2 - (before_x + 2.0)).abs() > 1e-6 {
+        if (x2 - (before_x + 2.0)).abs() > 1e-6 {
             return Err(format!(
-                "commands should follow each delta: got {x1} and {x2} from {before_x}"
+                "the second command should use the new delta, got {x2} from {before_x}"
             ));
         }
         Ok(())
