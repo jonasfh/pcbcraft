@@ -31,6 +31,9 @@ orphan = true
 guide = false
 
 [[shot]]
+id = "start-tabs"
+
+[[shot]]
 id = "first-parts"
 group = "guide"
 project = "sample"
