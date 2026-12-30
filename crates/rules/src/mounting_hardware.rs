@@ -8,8 +8,8 @@
 //! - `FabRules::mounting_hardware_position_tolerance` grows the circle when set.
 //! - Copper closer than the circle radius to its edge counts as under the hardware.
 //! - A placed part counts when its courtyard meets the hardware circle.
-//! - Unplated drill keep-outs are skipped (see `hole_copper::is_drill_shape`).
-//! - A footprint with only unplated peg drills and no drawn courtyard is not a part here.
+//! - Unplated drill keep-outs are skipped (see `hole_copper::is_unplated_drill_copper`).
+//! - A footprint with only bare unplated peg drills and no drawn courtyard is not a part here.
 //!
 //! Dependencies: `crates/rules/src/lib.rs` (`copper`, `point_to_copper`),
 //! `crates/rules/src/courtyard.rs` (`footprint_meets_hardware_circle`),
@@ -47,7 +47,7 @@ fn graphic_layer(g: &Graphic) -> &str {
     }
 }
 
-/// True when the footprint is only mechanical drills with no authored courtyard.
+/// True when the footprint is only bare mechanical drills with no authored courtyard.
 fn footprint_skip_part_hardware_check(project: &Project, fp: &Footprint) -> bool {
     let only_unplated_drills = !fp.pads.is_empty()
         && fp.pads.iter().all(|p| {
@@ -61,16 +61,28 @@ fn footprint_skip_part_hardware_check(project: &Project, fp: &Footprint) -> bool
     if !only_unplated_drills {
         return false;
     }
-    project
+    let Some(library) = project
         .component(fp.component)
         .and_then(|c| c.library_footprint.as_ref())
-        .map(|l| {
-            l.definition
-                .graphics
-                .iter()
-                .any(|g| is_courtyard_layer(graphic_layer(g)))
-        })
-        .is_none_or(|has| !has)
+    else {
+        return false;
+    };
+    if library.definition.box_body.is_some() {
+        return false;
+    }
+    if library
+        .definition
+        .graphics
+        .iter()
+        .any(|g| !is_courtyard_layer(graphic_layer(g)))
+    {
+        return false;
+    }
+    !library
+        .definition
+        .graphics
+        .iter()
+        .any(|g| is_courtyard_layer(graphic_layer(g)))
 }
 
 fn footprint_label(project: &Project, id: Id) -> String {
@@ -115,7 +127,7 @@ pub fn mounting_hardware_findings(project: &Project) -> Vec<Finding> {
             }
             let radius = circle.diameter / 2.0 + tolerance;
             for item in &items {
-                if hole_copper::is_drill_shape(item, &unplated_drills) {
+                if hole_copper::is_unplated_drill_copper(item, &unplated_drills) {
                     continue;
                 }
                 let gap = point_to_copper(item, center);
@@ -380,7 +392,13 @@ mod tests {
         assert_eq!(count_code(&p, "mounting_hole_screw_head"), 1);
     }
 
-    fn unplated_drill_footprint(p: &mut Project, component_id: Id, at: Point, drill_mm: f64) {
+    fn unplated_drill_footprint(
+        p: &mut Project,
+        component_id: Id,
+        at: Point,
+        drill: Drill,
+        graphics: Vec<Graphic>,
+    ) {
         let peg = FootprintPad {
             number: String::new(),
             pad_type: "unplated".into(),
@@ -389,10 +407,7 @@ mod tests {
             rotation: 0.0,
             size: Point::default(),
             layers: vec![],
-            drill: Some(Drill {
-                size: Point::new(drill_mm, drill_mm),
-                offset: Point::default(),
-            }),
+            drill: Some(drill.clone()),
             roundrect_ratio: None,
             chamfer: None,
             polygon: vec![],
@@ -408,7 +423,7 @@ mod tests {
                     description: String::new(),
                     keywords: String::new(),
                     pads: vec![peg.clone()],
-                    graphics: vec![],
+                    graphics,
                     model: None,
                     rules: None,
                     box_body: None,
@@ -443,8 +458,79 @@ mod tests {
     fn mounting_hole_ignores_unplated_footprint_drill_under_screw_head() {
         let mut p = bare_project();
         p.board.holes.push(hole_with((Some(10.0), None, None)));
-        unplated_drill_footprint(&mut p, 2, Point::new(24.0, 30.0), 2.0);
+        unplated_drill_footprint(
+            &mut p,
+            2,
+            Point::new(24.0, 30.0),
+            Drill {
+                size: Point::new(2.0, 2.0),
+                offset: Point::default(),
+            },
+            vec![],
+        );
         assert_eq!(mounting_hardware_findings(&p).len(), 0);
+    }
+
+    #[test]
+    fn mounting_hole_ignores_unplated_oval_drill_under_screw_head() {
+        let mut p = bare_project();
+        p.board.holes.push(hole_with((Some(10.0), None, None)));
+        unplated_drill_footprint(
+            &mut p,
+            2,
+            Point::new(24.0, 30.0),
+            Drill {
+                size: Point::new(1.0, 3.0),
+                offset: Point::default(),
+            },
+            vec![],
+        );
+        assert_eq!(mounting_hardware_findings(&p).len(), 0);
+    }
+
+    #[test]
+    fn mounting_hole_ignores_unplated_offset_drill_under_screw_head() {
+        let mut p = bare_project();
+        p.board.holes.push(hole_with((Some(10.0), None, None)));
+        unplated_drill_footprint(
+            &mut p,
+            2,
+            Point::new(24.0, 30.0),
+            Drill {
+                size: Point::new(2.0, 2.0),
+                offset: Point::new(0.5, 0.0),
+            },
+            vec![],
+        );
+        assert_eq!(mounting_hardware_findings(&p).len(), 0);
+    }
+
+    #[test]
+    fn mounting_hole_warns_when_peg_part_has_body_but_no_courtyard() {
+        let mut p = bare_project();
+        p.board.holes.push(hole_with((Some(10.0), None, None)));
+        unplated_drill_footprint(
+            &mut p,
+            2,
+            Point::new(24.0, 30.0),
+            Drill {
+                size: Point::new(2.0, 2.0),
+                offset: Point::default(),
+            },
+            vec![Graphic::Rectangle {
+                start: Point::new(-3.0, -2.0),
+                end: Point::new(3.0, 2.0),
+                width: 0.1,
+                fill: String::new(),
+                layer: "F.Fab".into(),
+            }],
+        );
+        assert_eq!(count_code(&p, "mounting_hole_screw_head"), 1);
+        let msg = drc(&p)
+            .into_iter()
+            .find(|f| f.code == "mounting_hole_screw_head" && f.message.contains("TP2"))
+            .map(|f| f.message.clone());
+        assert!(msg.is_some_and(|m| m.contains("sits under")));
     }
 
     #[test]

@@ -112,6 +112,24 @@ pub(crate) fn is_drill_shape(item: &Copper, drills: &[Unplated]) -> bool {
         })
 }
 
+/// True when `item` is the round pad-anchor circle `copper()` emits for an unplated pad drill.
+pub(crate) fn is_unplated_pad_drill_stand_in(item: &Copper, drills: &[Unplated]) -> bool {
+    !item.pad
+        && item.net == 0
+        && item.outline.is_none()
+        && item.hole.is_none()
+        && same_point(item.start, item.end)
+        && drills.iter().any(|d| {
+            d.pad_at.is_some_and(|p| same_point(item.start, p))
+                && (item.radius - d.radius).abs() < 1e-9
+        })
+}
+
+/// True when a copper object should be treated as unplated drill keep-out, including pad stand-ins.
+pub(crate) fn is_unplated_drill_copper(item: &Copper, drills: &[Unplated]) -> bool {
+    is_drill_shape(item, drills) || is_unplated_pad_drill_stand_in(item, drills)
+}
+
 /// `hole_to_copper_via`, `hole_to_copper_pth` and `hole_to_copper_npth`
 /// findings: a drilled wall closer to copper than the fab allows.
 ///
