@@ -28,10 +28,7 @@ struct PluginExportTemplate {
 }
 
 /// Button label for one export template; `single_template` uses the generic export phrase.
-pub(crate) fn plugin_export_button_label(
-    single_template: bool,
-    template: &PluginExportTemplate,
-) -> String {
+fn plugin_export_button_label(single_template: bool, template: &PluginExportTemplate) -> String {
     if single_template {
         return t!("plugins.panel.export");
     }
