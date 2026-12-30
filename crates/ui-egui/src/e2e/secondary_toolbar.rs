@@ -71,9 +71,18 @@ fn toolbar_control_enabled(
 
 fn toolbar_control_names(ctx: &egui::Context, app: &mut App) -> Result<Vec<String>, String> {
     let bar = tool_bar_rect(ctx)?;
+    control_names_within(ctx, app, bar)
+}
+
+/// The spoken names of the controls whose centre lies inside `area`.
+fn control_names_within(
+    ctx: &egui::Context,
+    app: &mut App,
+    area: egui::Rect,
+) -> Result<Vec<String>, String> {
     let out = frame(ctx, app, vec![], egui::Modifiers::NONE);
     let Some(update) = &out.platform_output.accesskit_update else {
-        return Err("no accessibility tree for the tool bar".to_string());
+        return Err("no accessibility tree for the window".to_string());
     };
     let mut names = Vec::new();
     for (_, node) in &update.nodes {
@@ -83,8 +92,8 @@ fn toolbar_control_names(ctx: &egui::Context, app: &mut App) -> Result<Vec<Strin
         let Some(b) = node.bounds() else {
             continue;
         };
-        let center_y = ((b.y0 + b.y1) / 2.0) as f32;
-        if center_y < bar.top() || center_y > bar.bottom() {
+        let center = egui::pos2(((b.x0 + b.x1) / 2.0) as f32, ((b.y0 + b.y1) / 2.0) as f32);
+        if !area.contains(center) {
             continue;
         }
         if let Some(name) = node.label()
@@ -161,20 +170,41 @@ fn files_tab_shows_correct_tools() -> Result<(), String> {
 fn three_d_tab_shows_correct_tools() -> Result<(), String> {
     let (ctx, mut app) = sample_app();
     app.change_tab(Tab::Board3d);
-    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    // The cards over the drawing are placed on the drawing's size from the frame before.
+    for _ in 0..4 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
     let names = toolbar_control_names(&ctx, &mut app)?;
     for want in [
-        t!("workspace.turn.tip"),
-        t!("board.board3d.top_view.tip"),
-        t!("workspace.front.tip"),
-        t!("workspace.side.tip"),
-        t!("board.board3d.reset_view.tip"),
+        t!("board.board3d.show_parts"),
+        t!("board.board3d.show_silk"),
+        t!("board.board3d.show_copper"),
+        t!("board.board3d.show_mask"),
+        t!("board.board3d.part_marking"),
     ] {
         assert!(
             names.contains(&want),
-            "the 3D tool bar has a button named {want}: {names:?}"
+            "the 3D tool bar has a control named {want}: {names:?}"
         );
     }
+    let viewport = app.view3d.rect;
+    let names = control_names_within(&ctx, &mut app, viewport)?;
+    for want in [
+        t!("workspace.turn"),
+        t!("board.canvas.zoom_out"),
+        t!("board.canvas.zoom_in"),
+        t!("board.board3d.fit_view"),
+    ] {
+        assert!(
+            names.contains(&want),
+            "the 3D drawing carries a button named {want}: {names:?}"
+        );
+    }
+    let angles = t!("board.board3d.view_angle");
+    assert!(
+        names.iter().any(|name| name.starts_with(&angles)),
+        "the 3D drawing carries the {angles} angle choice: {names:?}"
+    );
     Ok(())
 }
 
