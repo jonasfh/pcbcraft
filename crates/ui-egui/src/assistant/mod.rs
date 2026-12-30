@@ -1321,6 +1321,7 @@ impl App {
         ) && result.get("isError").and_then(Value::as_bool) != Some(true)
         {
             self.cloud_document_replaced();
+            crate::browser_recovery::clear_browser_recovery_banner_on_design_change(self);
         }
         let took = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
         self.refresh();
@@ -1686,6 +1687,24 @@ impl App {
         self.assistant.app_exe = path;
         self.assistant.tried = false;
         self.assistant.backend = None;
+    }
+
+    /// Runs one assistant tool synchronously through the same path as the live gate.
+    #[cfg(test)]
+    pub(crate) fn assistant_tool_call_for_tests(
+        &mut self,
+        name: &str,
+        args: Value,
+    ) -> Result<Value, String> {
+        let (reply, answer) = channel();
+        self.assistant_receive(ToolRequest {
+            name: name.into(),
+            args,
+            reply,
+        });
+        answer
+            .recv()
+            .map_err(|e| format!("assistant tool {name} did not reply: {e}"))
     }
 
     /// Undo the last message's changes with one `undo` (the Undo button of a finished message).

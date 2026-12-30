@@ -240,6 +240,7 @@ impl App {
 mod tests {
     use super::*;
     use eframe::Storage as _;
+    use serde_json::Value;
     use std::collections::BTreeMap;
 
     #[derive(Default)]
@@ -340,6 +341,27 @@ mod tests {
         );
         eframe::App::save(&mut app, storage);
         browser_app_matching_recovery(storage)
+    }
+
+    #[test]
+    fn assistant_new_design_hides_the_recovery_banner() -> Result<(), String> {
+        let mut storage = MemoryStorage::default();
+        let mut app = sample_with_marker_in_storage(&mut storage)?;
+        assert!(
+            app.browser_recovery_banner,
+            "reload from recovery should turn the banner on"
+        );
+        let result = app.assistant_tool_call_for_tests("new_design", json!({}))?;
+        if result.get("isError").and_then(Value::as_bool) == Some(true) {
+            return Err(format!(
+                "assistant new_design should succeed in a browser app: {result}"
+            ));
+        }
+        assert!(
+            !app.browser_recovery_banner,
+            "assistant new_design should hide the recovery banner"
+        );
+        Ok(())
     }
 
     #[test]
