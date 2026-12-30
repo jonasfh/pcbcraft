@@ -4211,8 +4211,14 @@ mod place_position_tests {
             shift: true,
             primary: false,
             alt: false,
+            other: false,
         };
-        app.edit.live = tool_modifiers::active(&app.modifiers, ToolKind::Wire, held, Phase::Live);
+        app.edit.live = tool_modifiers::active(
+            &app.preferences.modifiers,
+            ToolKind::Wire,
+            held,
+            Phase::Live,
+        );
         app
     }
 

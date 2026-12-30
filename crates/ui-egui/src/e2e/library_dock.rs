@@ -428,7 +428,8 @@ fn a_newcomer_places_from_the_library_at_the_view_centre_while_holding_shift() -
         .and_then(|c| c.pin_position("1"))
         .ok_or("the sample has a part with pin 1")?;
     tap_strip(&ctx, &mut app, "icon:tool-wire")?;
-    click(&ctx, &mut app, screen_of(&app, pin), egui::Modifiers::NONE);
+    let pin_screen = screen_of(&app, pin);
+    click(&ctx, &mut app, pin_screen, egui::Modifiers::NONE);
     let expected = canvas::snap(app.schematic.center);
     assert!(
         scrolled_to_left(&ctx, &mut app, "Resistor")?,
