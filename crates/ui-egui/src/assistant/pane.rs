@@ -327,6 +327,8 @@ fn header(app: &mut App, ui: &mut egui::Ui) {
         state_dot(ui, phase, app.assistant.failed, &word);
         ui.label(word).on_hover_text(text::state_tip());
         picker_switcher(app, ui);
+        model_picker(app, ui);
+        mode_picker(app, ui);
         sign_in_box(app, ui);
         if ui
             .add_enabled(phase != Phase::Off, egui::Button::new(text::new_chat()))
@@ -513,6 +515,92 @@ fn picker_switcher(app: &mut App, ui: &mut egui::Ui) {
             app.preferences.assistant_default = id;
             app.assistant_reconnect();
         }
+    }
+}
+
+/// A list longer than this gets a box to type part of the name into.
+const FILTER_FROM: usize = 12;
+
+/// The models the running agent offers, when it reports some.
+fn model_picker(app: &mut App, ui: &mut egui::Ui) {
+    if app.assistant.models.is_empty() {
+        return;
+    }
+    let mut chosen = None;
+    let state = &mut app.assistant;
+    let shown = state
+        .models
+        .iter()
+        .find(|m| m.id == state.model)
+        .map_or(state.model.as_str(), |m| m.name.as_str());
+    egui::ComboBox::from_id_salt("assistant-model")
+        .selected_text(egui::RichText::new(shown))
+        .truncate()
+        .width(180.0)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .show_ui(ui, |ui| {
+            if state.models.len() > FILTER_FROM {
+                ui.add(
+                    egui::TextEdit::singleline(&mut state.model_filter)
+                        .hint_text(text::model_filter()),
+                )
+                .named(&text::model_filter())
+                .on_hover_text(text::model_filter_tip());
+            }
+            let wanted = state.model_filter.trim().to_lowercase();
+            for model in state.models.iter().filter(|m| {
+                m.name.to_lowercase().contains(&wanted) || m.id.to_lowercase().contains(&wanted)
+            }) {
+                let tip = if model.description.is_empty() {
+                    &model.id
+                } else {
+                    &model.description
+                };
+                if ui
+                    .selectable_label(model.id == state.model, &model.name)
+                    .on_hover_text(tip)
+                    .clicked()
+                {
+                    chosen = Some(model.id.clone());
+                    ui.close();
+                }
+            }
+        })
+        .response
+        .named(&text::model_pick())
+        .on_hover_text(text::model_pick_tip());
+    if let Some(model) = chosen {
+        app.assistant.model_filter.clear();
+        app.assistant_set_model(&model);
+    }
+}
+
+/// The running agent's own modes, when it reports some.
+fn mode_picker(app: &mut App, ui: &mut egui::Ui) {
+    if app.assistant.modes.is_empty() {
+        return;
+    }
+    let mut chosen = None;
+    let state = &app.assistant;
+    let shown = state
+        .modes
+        .iter()
+        .find(|(id, _)| *id == state.mode)
+        .map_or(state.mode.as_str(), |(_, name)| name.as_str());
+    egui::ComboBox::from_id_salt("assistant-agent-mode")
+        .selected_text(shown)
+        .show_ui(ui, |ui| {
+            for (id, name) in &state.modes {
+                if ui.selectable_label(*id == state.mode, name).clicked() {
+                    chosen = Some(id.clone());
+                }
+            }
+        })
+        .response
+        .named(&text::mode_pick())
+        .on_hover_text(text::mode_pick_tip());
+    if let Some(mode) = chosen {
+        app.assistant_set_agent_mode(&mode);
     }
 }
 

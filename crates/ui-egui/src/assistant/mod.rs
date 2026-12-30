@@ -113,6 +113,13 @@ pub(crate) struct State {
     pub(crate) agent_pick: Option<String>,
     /// Sign-in methods from the running agent.
     pub(crate) auth_methods: Vec<AuthMethod>,
+    /// The models and modes the running agent offers, and the ones in use.
+    pub(crate) models: Vec<ModelInfo>,
+    pub(crate) model: String,
+    pub(crate) modes: Vec<(String, String)>,
+    pub(crate) mode: String,
+    /// What is typed to shorten the list of models.
+    pub(crate) model_filter: String,
     /// Directory that holds `pcbcraft-cli` beside the app binary.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) app_exe: std::path::PathBuf,
@@ -157,6 +164,11 @@ impl Default for State {
             detecting: None,
             agent_pick: None,
             auth_methods: Vec::new(),
+            models: Vec::new(),
+            model: String::new(),
+            modes: Vec::new(),
+            mode: String::new(),
+            model_filter: String::new(),
             #[cfg(not(target_arch = "wasm32"))]
             app_exe: match std::env::current_exe() {
                 Ok(path) => path,
@@ -532,6 +544,53 @@ impl App {
         self.assistant.busy = false;
         self.assistant.tried = false;
         self.assistant.auth_methods.clear();
+        self.assistant.models.clear();
+        self.assistant.model.clear();
+        self.assistant.modes.clear();
+        self.assistant.mode.clear();
+    }
+
+    /// Use one of the models the agent offers, now and in its next sessions.
+    pub(crate) fn assistant_set_model(&mut self, model: &str) {
+        if !self.assistant.models.iter().any(|m| m.id == model) {
+            return;
+        }
+        if let Some(b) = self.assistant.backend.as_mut() {
+            b.set_model(model);
+        }
+        self.assistant.model = model.to_string();
+        if let Some(agent) = self.assistant.active.clone() {
+            let saved = &mut self.assistant.agent_prefs.models;
+            if saved.get(&agent).map(String::as_str) != Some(model) {
+                saved.insert(agent, model.to_string());
+                self.assistant_save_agent_prefs();
+            }
+        }
+    }
+
+    /// Switch the agent to one of its own modes.
+    pub(crate) fn assistant_set_agent_mode(&mut self, mode: &str) {
+        if !self.assistant.modes.iter().any(|(id, _)| id == mode) {
+            return;
+        }
+        if let Some(b) = self.assistant.backend.as_mut() {
+            b.set_mode(mode);
+        }
+        self.assistant.mode = mode.to_string();
+    }
+
+    /// A session is ready: use the model last chosen for this agent, when it still offers it.
+    fn assistant_apply_saved_model(&mut self) {
+        let saved = self
+            .assistant
+            .active
+            .as_ref()
+            .and_then(|agent| self.assistant.agent_prefs.models.get(agent))
+            .filter(|model| **model != self.assistant.model)
+            .cloned();
+        if let Some(model) = saved {
+            self.assistant_set_model(&model);
+        }
     }
 
     /// Give the assistant what the shell offers (an HTTP sender, a keychain).
@@ -1038,6 +1097,7 @@ impl App {
                 Event::Ready { agent, .. } => {
                     self.assistant.ready = true;
                     let _ = agent;
+                    self.assistant_apply_saved_model();
                 }
                 Event::AuthRequired { methods } => {
                     self.assistant.auth_methods = methods;
@@ -1051,6 +1111,18 @@ impl App {
                 Event::TurnEnded { reason } => {
                     self.assistant.failed = reason == "error";
                     self.assistant_finish_turn();
+                }
+                Event::Models { current, available } => {
+                    if !available.is_empty() {
+                        self.assistant.models = available;
+                    }
+                    self.assistant.model = current;
+                }
+                Event::Modes { current, available } => {
+                    if !available.is_empty() {
+                        self.assistant.modes = available;
+                    }
+                    self.assistant.mode = current;
                 }
                 Event::Permission {
                     key,

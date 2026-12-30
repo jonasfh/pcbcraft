@@ -118,6 +118,30 @@ pub(super) fn permission_auto(title: &str) -> String {
     t!("assistant.permission.auto", title = title)
 }
 
+pub(super) fn model_pick() -> String {
+    t!("assistant.model.pick")
+}
+
+pub(super) fn model_pick_tip() -> String {
+    t!("assistant.model.pick.tip")
+}
+
+pub(super) fn model_filter() -> String {
+    t!("assistant.model.filter")
+}
+
+pub(super) fn model_filter_tip() -> String {
+    t!("assistant.model.filter.tip")
+}
+
+pub(super) fn mode_pick() -> String {
+    t!("assistant.agent_mode.pick")
+}
+
+pub(super) fn mode_pick_tip() -> String {
+    t!("assistant.agent_mode.pick.tip")
+}
+
 pub(super) fn connect_title() -> String {
     t!("assistant.connect.title")
 }
