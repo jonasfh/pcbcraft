@@ -555,7 +555,7 @@ impl App {
         if session.preview(&candidates).is_ok() {
             return (candidates, refused);
         }
-        let (mut commands, mut tail) = if schematic_group {
+        let (mut commands, tail) = if schematic_group {
             let (components, rest): (Vec<_>, Vec<_>) = candidates
                 .into_iter()
                 .partition(|c| c.command.as_str() == "component.move");
