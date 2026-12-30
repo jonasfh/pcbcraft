@@ -1063,6 +1063,13 @@ fn diff_project_scalar_fields(changes: &mut Vec<DesignChange>, old: &Project, ne
         &new.package_runs,
     );
     push_object0_field(changes, "panel", "panel", &old.panel, &new.panel);
+    push_object0_field(
+        changes,
+        "assumptions",
+        "assumptions",
+        &old.assumptions,
+        &new.assumptions,
+    );
     push_object0_field(changes, "probes", "probes", &old.probes, &new.probes);
     push_object0_field(
         changes,
@@ -1127,6 +1134,20 @@ fn diff_project_scalar_fields(changes: &mut Vec<DesignChange>, old: &Project, ne
             Some("stitch_distance_mm"),
             Some(format!("{:.6}", old.stitch_distance_mm)),
             Some(format!("{:.6}", new.stitch_distance_mm)),
+        );
+    }
+    if f64_changed(
+        old.testpoint_ground_distance_mm,
+        new.testpoint_ground_distance_mm,
+    ) {
+        push_change(
+            changes,
+            "changed",
+            0,
+            "test point ground distance".into(),
+            Some("testpoint_ground_distance_mm"),
+            Some(format!("{:.6}", old.testpoint_ground_distance_mm)),
+            Some(format!("{:.6}", new.testpoint_ground_distance_mm)),
         );
     }
     if f64_changed(old.crosstalk_gap_widths, new.crosstalk_gap_widths) {
@@ -1241,6 +1262,13 @@ fn diff_board_scalar_fields(changes: &mut Vec<DesignChange>, old: &Project, new:
         "board fab rules",
         &old.board.rules,
         &new.board.rules,
+    );
+    push_object0_field(
+        changes,
+        "layer_connection",
+        "layer connection",
+        &old.board.layer_connection,
+        &new.board.layer_connection,
     );
     push_object0_field(
         changes,
