@@ -1957,7 +1957,7 @@ mod tests {
 
     #[test]
     fn improvement_on_one_net_works_while_other_nets_stay_open() -> Result<(), Error> {
-        let (mut without, n_long, n_block, n_open) = detour_fixture_with_open_foreign_net()?;
+        let (mut without, n_long, n_block, _n_open) = detour_fixture_with_open_foreign_net()?;
         without.execute(
             "route.auto",
             json!({
