@@ -2,6 +2,7 @@
 //!
 //! # Rules
 //! - The method and rivet parts list live on the board, not on a machine profile.
+//! - Rivet inventory may stay while plated or wire is selected; it applies again when method is rivet.
 //! - Rivet method with a picked size sets new via drill and pad unless a net class overrides.
 //!
 //! # Dependencies
@@ -132,14 +133,6 @@ impl LayerConnection {
         {
             return Err("add the rivet size before picking it".into());
         }
-        if self.method != LayerConnectionMethod::Rivet
-            && (self.via_rivet.is_some()
-                || !self.rivet.is_empty()
-                || self.rivet_clearance_mm.is_some()
-                || self.rivet_flare_mm.is_some())
-        {
-            return Err("rivet sizes apply only when the board joins layers with rivets".into());
-        }
         Ok(())
     }
 
@@ -218,7 +211,7 @@ mod tests {
     }
 
     #[test]
-    fn plated_method_ignores_rivet_fields_on_validate() -> Result<(), String> {
+    fn plated_method_keeps_rivet_inventory_until_rivets_are_picked_again() -> Result<(), String> {
         let mut c = LayerConnection::default();
         c.rivet.push(ViaRivet {
             name: "M0.9x2.5".into(),
@@ -227,7 +220,14 @@ mod tests {
             head_mm: None,
             pad_mm: None,
         });
-        assert!(c.validate().is_err());
+        c.via_rivet = Some("M0.9x2.5".into());
+        c.rivet_clearance_mm = Some(0.05);
+        c.rivet_flare_mm = Some(0.3);
+        c.validate()?;
+        assert_eq!(c.rivet_via_size(), None);
+        c.method = LayerConnectionMethod::Rivet;
+        c.validate()?;
+        assert_eq!(c.rivet_via_size(), Some((1.8, 0.95)));
         Ok(())
     }
 
