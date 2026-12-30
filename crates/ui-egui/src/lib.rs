@@ -48,6 +48,7 @@ mod distributors;
 mod draw_target;
 mod drill_table;
 mod editing;
+mod fabrication_export_confirm;
 mod fiber_laser_ui;
 mod file_dialogs;
 mod files_home;
@@ -103,6 +104,7 @@ mod page_part;
 mod page_scope;
 mod pages;
 mod palette;
+mod part_record_ui;
 mod parts_table;
 mod parts_table_layout;
 mod parts_table_variant;
@@ -119,6 +121,7 @@ mod project_status;
 mod properties;
 mod protocol_template_dialog;
 mod reference_panel;
+mod regulator_ui;
 mod route_drag;
 mod rule_profiles;
 mod rules_dialog;
@@ -1633,6 +1636,9 @@ pub struct App {
     protocol_template: protocol_template_dialog::State,
     distributor_place: distributor_place::State,
     setup_wizard: setup_wizard::State,
+    fabrication_export_confirm: fabrication_export_confirm::State,
+    /// Skips one fabrication confirm round trip for a dialog export.
+    fabrication_export_skip_confirm: bool,
     /// Left edge of the central page, so tests can check text keeps its margin.
     page_left: f32,
     schematic: Camera,
@@ -1785,6 +1791,8 @@ pub struct App {
 /// # Dependencies
 /// - crates/doc/src/lib.rs
 fn object_detail_rows(project: &Project, id: Id) -> Vec<(String, String)> {
+    let unit = project.unit.as_str();
+    let len = |mm: f64| pcbcraft_text::format_length_mm(mm, unit);
     let net = |id: Id| project.net_name(id).to_string();
     let layer = |value: &pcbcraft_doc::Layer| project.layer_name(*value);
     let clearance_rows = |net: Id, rows: &mut Vec<(String, String)>| {
@@ -1814,7 +1822,7 @@ fn object_detail_rows(project: &Project, id: Id) -> Vec<(String, String)> {
             t!("schematic.object_detail_rows.clearance"),
             t!(
                 "schematic.object_detail_rows.value_mm_source",
-                value = format!("{:.3}", value),
+                value = len(value),
                 source = source
             ),
         ));
@@ -1827,7 +1835,7 @@ fn object_detail_rows(project: &Project, id: Id) -> Vec<(String, String)> {
                 let other = if r.a == net { r.b } else { r.a };
                 t!(
                     "schematic.object_detail_rows.clearance_mm_away_from_v1",
-                    clearance = format!("{:.3}", r.clearance),
+                    clearance = len(r.clearance),
                     v1 = project.net_name(other)
                 )
             })
@@ -1854,19 +1862,19 @@ fn object_detail_rows(project: &Project, id: Id) -> Vec<(String, String)> {
             Some(c) if (t.width - c.width).abs() < 1e-6 => {
                 t!(
                     "schematic.object_detail_rows.width_mm_the_usual_width",
-                    width = format!("{:.3}", t.width),
+                    width = len(t.width),
                     name = c.name
                 )
             }
             Some(c) => t!(
                 "schematic.object_detail_rows.width_mm_chosen_for_this",
-                width = format!("{:.3}", t.width),
-                width2 = format!("{:.3}", c.width),
+                width = len(t.width),
+                width2 = len(c.width),
                 name = c.name
             ),
             None => t!(
                 "schematic.object_detail_rows.width_mm_chosen_for_this2",
-                width = format!("{:.3}", t.width)
+                width = len(t.width)
             ),
         };
         rows.push((t!("schematic.object_detail_rows.width"), width_note));
@@ -1876,16 +1884,16 @@ fn object_detail_rows(project: &Project, id: Id) -> Vec<(String, String)> {
             t!("schematic.object_detail_rows.from"),
             t!(
                 "schematic.object_detail_rows.x_y_mm",
-                x = format!("{:.2}", t.start.x),
-                y = format!("{:.2}", t.start.y)
+                x = len(t.start.x),
+                y = len(t.start.y)
             ),
         ));
         rows.push((
             t!("schematic.object_detail_rows.to"),
             t!(
                 "schematic.object_detail_rows.x_y_mm",
-                x = format!("{:.2}", t.end.x),
-                y = format!("{:.2}", t.end.y)
+                x = len(t.end.x),
+                y = len(t.end.y)
             ),
         ));
         if t.arc.is_some() {
@@ -1906,14 +1914,14 @@ fn object_detail_rows(project: &Project, id: Id) -> Vec<(String, String)> {
             t!("schematic.object_detail_rows.copper"),
             t!(
                 "schematic.object_detail_rows.diameter_mm",
-                diameter = format!("{:.2}", v.diameter)
+                diameter = len(v.diameter)
             ),
         ));
         rows.push((
             t!("schematic.object_detail_rows.drill"),
             t!(
                 "schematic.object_detail_rows.drill_mm",
-                drill = format!("{:.2}", v.drill)
+                drill = len(v.drill)
             ),
         ));
         rows.extend(via_span::via_span_rows(project, v));
@@ -1926,8 +1934,8 @@ fn object_detail_rows(project: &Project, id: Id) -> Vec<(String, String)> {
             t!("schematic.object_detail_rows.position"),
             t!(
                 "schematic.object_detail_rows.x_y_mm",
-                x = format!("{:.2}", v.position.x),
-                y = format!("{:.2}", v.position.y)
+                x = len(v.position.x),
+                y = len(v.position.y)
             ),
         ));
     } else if let Some(z) = project.board.zones.iter().find(|z| z.id == id) {
@@ -1962,8 +1970,8 @@ fn object_detail_rows(project: &Project, id: Id) -> Vec<(String, String)> {
             t!("schematic.object_detail_rows.position"),
             t!(
                 "schematic.object_detail_rows.x_y_mm",
-                x = format!("{:.2}", l.position.x),
-                y = format!("{:.2}", l.position.y)
+                x = len(l.position.x),
+                y = len(l.position.y)
             ),
         ));
     } else if let Some(w) = project.drawn_wires.iter().find(|w| w.id == id) {
@@ -1979,10 +1987,7 @@ fn object_detail_rows(project: &Project, id: Id) -> Vec<(String, String)> {
         rows.push((t!("schematic.object_detail_rows.text"), t.text.clone()));
         rows.push((
             t!("schematic.object_detail_rows.size"),
-            t!(
-                "schematic.object_detail_rows.size_mm",
-                size = format!("{:.2}", t.size)
-            ),
+            t!("schematic.object_detail_rows.size_mm", size = len(t.size)),
         ));
         rows.push((t!("schematic.object_detail_rows.layer"), layer(&t.layer)));
         rows.push((
@@ -2002,7 +2007,7 @@ fn object_detail_rows(project: &Project, id: Id) -> Vec<(String, String)> {
             t!("schematic.object_detail_rows.stroke"),
             t!(
                 "schematic.object_detail_rows.width_mm",
-                width = format!("{:.3}", g.width)
+                width = len(g.width)
             ),
         ));
         rows.push((
@@ -2047,17 +2052,15 @@ impl App {
         let mut open = true;
         let mut chose: Option<(String, bool)> = None;
         let muted = self.muted();
-        egui::Window::new("Pick up where you left off")
+        egui::Window::new(t!("shell.recovery.window"))
             .collapsible(false)
             .resizable(false)
             .open(&mut open)
             .show(ui, |ui| {
-                ui.label(
-                    "PCBCraft closed before this work was saved. Recover it, or throw the snapshot away.",
-                );
+                ui.label(t!("shell.recovery.body"));
                 ui.add_space(6.0);
                 if entries.is_empty() {
-                    ui.label("Nothing is left to recover.");
+                    ui.label(t!("shell.recovery.empty"));
                 }
                 for entry in &entries {
                     let what = match &entry.path {
@@ -2078,19 +2081,15 @@ impl App {
                             );
                             ui.horizontal(|ui| {
                                 if ui
-                                    .button("Recover")
-                                    .on_hover_text(
-                                        "Open this snapshot as the design, as unsaved work you can keep editing or save.",
-                                    )
+                                    .button(t!("shell.recovery.recover"))
+                                    .on_hover_text(t!("shell.recovery.recover.tip"))
                                     .clicked()
                                 {
                                     chose = Some((entry.id.clone(), true));
                                 }
                                 if ui
-                                    .button("Discard")
-                                    .on_hover_text(
-                                        "Delete this snapshot and its record; the design file on disk is not touched.",
-                                    )
+                                    .button(t!("web.recovery.discard"))
+                                    .on_hover_text(t!("shell.recovery.discard.tip"))
                                     .clicked()
                                 {
                                     chose = Some((entry.id.clone(), false));
@@ -2610,6 +2609,8 @@ impl App {
             protocol_template: protocol_template_dialog::State::default(),
             distributor_place: distributor_place::State::default(),
             setup_wizard: setup_wizard::State::default(),
+            fabrication_export_confirm: fabrication_export_confirm::State::default(),
+            fabrication_export_skip_confirm: false,
             active_page: 0,
             main_view: std::sync::Mutex::new(page_scope::MainViewCache::default()),
             main_open: page_part::MainOpen::default(),
@@ -2914,6 +2915,14 @@ impl App {
         })
     }
     pub(crate) fn export_panel_files(&mut self) {
+        if self.offer_fabrication_export_confirm(
+            fabrication_export_confirm::PendingFabricationExport::ExportPanel,
+        ) {
+            return;
+        }
+        self.export_panel_files_confirmed();
+    }
+    fn export_panel_files_confirmed(&mut self) {
         let directory = self.make_directory();
         if std::fs::create_dir_all(std::path::Path::new(&directory)).is_err() {
             self.message = t!("status.write_job_file.that_folder_could_not_be");
@@ -3223,6 +3232,7 @@ impl App {
     /// - Prefer `select_subject` when the tree row must move too.
     fn select(&mut self, id: Option<Id>) {
         self.edit.last_click = None;
+        let changed = self.selected != id;
         // Leaving a wire puts out the light it lit; choosing one lights its net.
         let lit = self.selected.and_then(|id| self.wire_net(id));
         if lit.is_some() && self.highlight_net == lit {
@@ -3233,6 +3243,9 @@ impl App {
         self.selected_unit = 1;
         if id.is_some() {
             self.outline_ui.clear_pick();
+        }
+        if changed {
+            self.view3d.invalidate_picture();
         }
         if let Some(net) = id.and_then(|id| self.wire_net(id)) {
             self.highlight_net = Some(net);
@@ -3263,11 +3276,16 @@ impl App {
             _ => None,
         };
         let key = sel.legacy_key(self.tree.selected_key.as_deref());
-        self.selected = sel.object();
+        let next = sel.object();
+        let changed = self.selected != next;
+        self.selected = next;
         self.edit.extra.clear();
         self.selected_unit = 1;
         if self.selected.is_some() {
             self.outline_ui.clear_pick();
+        }
+        if changed {
+            self.view3d.invalidate_picture();
         }
         self.tree.selected_key = key;
         match &sel {
@@ -3748,7 +3766,7 @@ impl App {
         for hole in self.project.board.holes.clone() {
             let edit = self.hole_edit.filter(|(id, _)| *id == hole.id);
             ui.horizontal(|ui| {
-                ui.label(format!("{} ", t!("board.holes_section.text")));
+                ui.label(t!("board.holes_section.text"));
                 if let Some((_, mut diameter)) = edit {
                     ui.add(crate::number_entry::localized_active(
                         egui::DragValue::new(&mut diameter)
@@ -3841,7 +3859,7 @@ impl App {
         for fid in self.project.board.fiducials.clone() {
             let edit = self.fiducial_edit.filter(|(id, _, _)| *id == fid.id);
             ui.horizontal(|ui| {
-                ui.label(format!("{} ", t!("board.fiducials_section.text")));
+                ui.label(t!("board.fiducials_section.text"));
                 if let Some((_, mut diameter, mut front)) = edit {
                     ui.add(crate::number_entry::localized_active(
                         egui::DragValue::new(&mut diameter)
@@ -5206,7 +5224,11 @@ impl App {
                         }
                     };
                     if ui
-                        .button(format!("{label} ({detail})"))
+                        .button(t!(
+                            "menu.help.tours.menu_button",
+                            label = label.as_str(),
+                            detail = detail.as_str()
+                        ))
                         .on_hover_text(t!("menu.help.tours.row.tip", tour = label.as_str()))
                         .clicked()
                     {
@@ -5950,17 +5972,12 @@ impl App {
     fn compare_window(&mut self, ctx: &egui::Context) {
         let was_open = self.compare_open;
         let mut open = self.compare_open;
-        egui::Window::new("Compare design")
+        egui::Window::new(t!("menu.file.compare.window"))
             .open(&mut open)
             .collapsible(false)
             .show(ctx, |ui| {
                 ui.set_width(ui.available_width());
-                ui.add(
-                    egui::Label::new(
-                        "Compare the open design against an older saved file. Changed parts highlight on the schematic and board.",
-                    )
-                    .wrap(),
-                );
+                ui.add(egui::Label::new(t!("menu.file.compare.intro")).wrap());
                 let picks = self.host.takes_bytes();
                 if picks
                     && ui
@@ -5971,21 +5988,20 @@ impl App {
                     self.webfs_pick_baseline();
                 }
                 if !picks {
-                    ui.label("Baseline file");
+                    ui.label(t!("menu.file.compare.baseline"));
                     ui.add(
                         egui::TextEdit::singleline(&mut self.compare_baseline_path)
-                            .hint_text("path to the older design file")
+                            .hint_text(t!("menu.file.compare.baseline_hint"))
                             .desired_width(ui.available_width()),
                     )
-                    .on_hover_text(
-                        "The saved design you want to diff against; your open design is the newer side.",
-                    );
+                    .on_hover_text(t!("menu.file.compare.baseline.tip"));
                 }
                 ui.horizontal_wrapped(|ui| {
-                    if !picks && ui
-                        .button(t!("menu.file.compare.run"))
-                        .on_hover_text(t!("menu.file.compare.run.tip"))
-                        .clicked()
+                    if !picks
+                        && ui
+                            .button(t!("menu.file.compare.run"))
+                            .on_hover_text(t!("menu.file.compare.run.tip"))
+                            .clicked()
                         && let Err(err) = self.run_design_compare()
                     {
                         self.message = err;
@@ -6011,18 +6027,13 @@ impl App {
                     }
                 });
                 ui.separator();
-                ui.add(
-                    egui::Label::new(
-                        "Legend: green tint means added, amber tint means changed. Removed items appear in the text report only.",
-                    )
-                    .wrap(),
-                );
+                ui.add(egui::Label::new(t!("menu.file.compare.legend")).wrap());
                 if let Some(diff) = &self.compare_diff {
                     ui.add(
-                        egui::Label::new(
-                            self.catalog
-                                .plural("menu.file.compare.report_records", diff.changes.len() as u64),
-                        )
+                        egui::Label::new(self.catalog.plural(
+                            "menu.file.compare.report_records",
+                            diff.changes.len() as u64,
+                        ))
                         .wrap(),
                     );
                 }
@@ -6033,7 +6044,7 @@ impl App {
         }
         if self.compare_report_open {
             let mut report_open = self.compare_report_open;
-            egui::Window::new("Compare report")
+            egui::Window::new(t!("menu.file.compare.report_window"))
                 .open(&mut report_open)
                 .default_width(420.0)
                 .show(ctx, |ui| {
@@ -6041,7 +6052,7 @@ impl App {
                         if let Some(diff) = &self.compare_diff {
                             ui.monospace(diff.to_text());
                         } else {
-                            ui.label("Run compare first to build a report.");
+                            ui.label(t!("menu.file.compare.report_empty"));
                         }
                     });
                 });
@@ -6919,7 +6930,7 @@ impl App {
                             continue;
                         };
                         ui.horizontal(|ui| {
-                            ui.label(format!("{} ", t!("docks.builds_tab.text")));
+                            ui.label(t!("docks.builds_tab.text"));
                             ui.label(&reference);
                             if ui
                                 .tap_button(t!("docks.builds_tab.text2"))
@@ -7007,7 +7018,7 @@ impl App {
                             continue;
                         };
                         ui.horizontal(|ui| {
-                            ui.label(format!("{} ", t!("docks.builds_tab.text")));
+                            ui.label(t!("docks.builds_tab.text"));
                             ui.label(t!("docks.builds_tab.reference_fits_footprint", reference = reference, footprint = swap.footprint));
                             if ui
                                 .tap_button(t!("docks.builds_tab.text2"))
@@ -7106,6 +7117,18 @@ impl App {
     }
     /// Run a write-only make file tool into the make folder, creating it first.
     fn write_make_files(&mut self, tool: &str) {
+        if tool == "gerber.export" {
+            let directory = self.make_directory();
+            let path = directory;
+            if self.offer_fabrication_export_confirm(
+                fabrication_export_confirm::PendingFabricationExport::ToolCall {
+                    name: tool.to_string(),
+                    args: json!({"path": path}),
+                },
+            ) {
+                return;
+            }
+        }
         let directory = self.make_directory();
         if std::fs::create_dir_all(&directory).is_err() {
             self.message = t!("status.write_make_files.that_folder_could_not_be");
@@ -7124,6 +7147,17 @@ impl App {
     }
     /// Write the UV print artwork for one side into the make folder.
     fn write_uv_print_files(&mut self, side: &str, label: &str) {
+        if self.offer_fabrication_export_confirm(
+            fabrication_export_confirm::PendingFabricationExport::UvPrint {
+                side: side.to_string(),
+                label: label.to_string(),
+            },
+        ) {
+            return;
+        }
+        self.write_uv_print_files_confirmed(side, label);
+    }
+    fn write_uv_print_files_confirmed(&mut self, side: &str, label: &str) {
         let directory = self.make_directory();
         if std::fs::create_dir_all(&directory).is_err() {
             self.message = t!("status.write_uv_print_files.that_folder_could_not_be");
@@ -7150,6 +7184,18 @@ impl App {
     /// # Rules
     /// - Creates the make directory first; failures stay in the status line.
     fn write_job_file(&mut self, job: &str, kind: &str, label: &str) {
+        if self.offer_fabrication_export_confirm(
+            fabrication_export_confirm::PendingFabricationExport::JobFile {
+                job: job.to_string(),
+                kind: kind.to_string(),
+                label: label.to_string(),
+            },
+        ) {
+            return;
+        }
+        self.write_job_file_confirmed(job, kind, label);
+    }
+    fn write_job_file_confirmed(&mut self, job: &str, kind: &str, label: &str) {
         let directory = self.make_directory();
         if std::fs::create_dir_all(&directory).is_err() {
             self.message = t!("status.write_job_file.that_folder_could_not_be");
@@ -7169,6 +7215,14 @@ impl App {
     }
     /// Write the complete fab package (Gerber, drill, BOM, CPL, readme) into the make folder.
     fn write_fab_complete(&mut self) {
+        if self.offer_fabrication_export_confirm(
+            fabrication_export_confirm::PendingFabricationExport::FabComplete,
+        ) {
+            return;
+        }
+        self.write_fab_complete_confirmed();
+    }
+    fn write_fab_complete_confirmed(&mut self) {
         let directory = self.make_directory();
         if std::fs::create_dir_all(&directory).is_err() {
             self.message = t!("status.write_fab_complete.that_folder_could_not_be");
@@ -8410,17 +8464,31 @@ impl App {
         let design_dir = std::path::Path::new(&self.path)
             .parent()
             .filter(|p| !p.as_os_str().is_empty());
+        let highlight = self.selected.map(|id| {
+            self.project
+                .footprint(id)
+                .map(|f| f.component)
+                .unwrap_or(id)
+        });
         let mut env = board3d::Env {
             project: &self.project,
             revision: self.revision,
-            selected: self.selected,
+            selected: highlight,
             bg: self.surface(),
             muted: self.muted(),
             design_dir,
             message: Some(&mut self.message),
         };
-        if let Some(id) = board3d::show(&mut self.view3d, ui, &mut env) {
-            self.select(Some(id));
+        if let Some(picked) = board3d::show(&mut self.view3d, ui, &mut env) {
+            let id = self.project.footprint(picked).map(|f| f.id).or_else(|| {
+                self.project
+                    .board
+                    .footprints
+                    .iter()
+                    .find(|f| f.component == picked)
+                    .map(|f| f.id)
+            });
+            self.select(id);
         }
         if let Some(visible) = self.view3d.enclosure_visible_request.take() {
             self.tool_call("board.enclosure.set_view", json!({ "visible": visible }));
@@ -8483,6 +8551,7 @@ impl App {
         self.online_update_dialog_window(&ctx);
         self.recovery_window(ui);
         self.setup_wizard_window(&ctx);
+        self.fabrication_export_confirm_window(&ctx);
         if self.home_open {
             self.start_home(ui);
         } else {
@@ -8493,6 +8562,9 @@ impl App {
             egui::CentralPanel::default()
                 .frame(egui::Frame::NONE.fill(self.surface()))
                 .show(ui, |ui| {
+                    if self.tab == Tab::Board3d {
+                        self.view3d_viewport_chrome(ui.ctx(), self.view3d.rect);
+                    }
                     self.bottom_sheet(ui);
                     self.page_left = ui.max_rect().left();
                     if let Some(workspace) = workspace::workspace_for(self.tab) {
@@ -8670,12 +8742,12 @@ mod tests {
         );
         assert_eq!(
             find(track, "Width").as_deref(),
-            Some("0.300 mm · chosen for this wire"),
+            Some("0.3 mm · chosen for this wire"),
             "a track states its width and says it was picked on purpose"
         );
         assert_eq!(
             find(via, "Drill").as_deref(),
-            Some("0.30 mm"),
+            Some("0.3 mm"),
             "a via states its drill"
         );
         assert_eq!(
@@ -9111,7 +9183,7 @@ mod tests {
             "the settings page should offer the factory files"
         );
         authoring::tests::tap(&ctx, &mut app, "Copper & drill files")?;
-        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+        crate::e2e::export::confirm_fabrication_export_if_blocked(&ctx, &mut app)?;
         let listed = |directory: &std::path::Path| -> Result<Vec<String>, String> {
             std::fs::read_dir(directory)
                 .map_err(|e| format!("the folder should exist: {e}"))?
