@@ -152,3 +152,45 @@ fn press_named(ctx: &egui::Context, app: &mut App, name: &str) -> Result<(), Str
     settle(ctx, app);
     Ok(())
 }
+
+fn pick_pin_pad(ctx: &egui::Context, app: &mut App, pin: &str, pad: u32) -> Result<(), String> {
+    let picker = format!("ComboBox Pad driven by pin {pin}");
+    tap_named_holding(ctx, app, &picker, egui::Modifiers::NONE)?;
+    frame(ctx, app, vec![], egui::Modifiers::NONE);
+    authoring::tests::tap(ctx, app, &format!("Pad {pad}"))?;
+    settle(ctx, app);
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_editing_header_pin_map_sees_custom_summary_not_preset_pinout() -> Result<(), String> {
+    let (ctx, mut app) = dock();
+    open_card(&ctx, &mut app, "Pin header generator")?;
+    press_named(&ctx, &mut app, "Button 4")?;
+    assert!(
+        paints_text(
+            &ctx,
+            &mut app,
+            "Makes GEN-HDR-254-1x4-linear, pinout Linear 1 to N"
+        )?,
+        "the form starts on the preset pinout"
+    );
+    pick_pin_pad(&ctx, &mut app, "1", 4)?;
+    assert!(
+        paints_text_tall(&ctx, &mut app, "pin to pad map edited")?,
+        "the summary names the edited map"
+    );
+    assert!(
+        paints_text_tall(&ctx, &mut app, "Custom map")?,
+        "the pinout row shows a custom map chip"
+    );
+    assert!(
+        !paints_text_tall(&ctx, &mut app, "Pin 1 is")?,
+        "the form should not state a preset pin 1 position"
+    );
+    assert!(
+        !paints_text_tall(&ctx, &mut app, "Linear 1 to N")?,
+        "the form should not name a preset pinout in the summary"
+    );
+    Ok(())
+}

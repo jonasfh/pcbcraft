@@ -21,8 +21,8 @@ use crate::{App, Tab, fonts, t};
 use pcbcraft_library::pin_pad_map::PinPadMap;
 use pcbcraft_library::{
     GeneratedHeader, HeaderConnectorKind, HeaderGeneratorInput, HeaderPinout, PITCHES_MM,
-    POSITIONS_PER_ROW_MAX, POSITIONS_PER_ROW_MIN, generate_header, header_physical_pad_labels,
-    pin_pad_preview_rows, swap_pin_pad_on_strip,
+    POSITIONS_PER_ROW_MAX, POSITIONS_PER_ROW_MIN, generate_header, header_input_uses_custom_map,
+    header_physical_pad_labels, pin_pad_preview_rows, swap_pin_pad_on_strip,
 };
 use serde_json::json;
 
@@ -220,6 +220,7 @@ impl App {
                     }
                 }
             });
+            let custom_map = state.pin_pad_map.is_some();
             ui.horizontal_wrapped(|ui| {
                 ui.label(fonts::caption(t!("library.dock.header.pinout")).color(muted));
                 for pinout in state.pinouts() {
@@ -229,9 +230,15 @@ impl App {
                         name = pinout.label(),
                         order = pinout.numbering_sentence(state.rows, state.positions)
                     );
-                    if chip(ui, &text, &tip, state.pinout == *pinout) {
+                    let on = !custom_map && state.pinout == *pinout;
+                    if chip(ui, &text, &tip, on) {
                         state.set_pinout(*pinout);
                     }
+                }
+                if custom_map {
+                    let text = t!("library.dock.header.pinout.custom");
+                    let tip = t!("library.dock.header.pinout.custom.tip");
+                    chip(ui, &text, &tip, true);
                 }
             });
             ui.horizontal(|ui| {
@@ -257,24 +264,26 @@ impl App {
         let made = state.make(kind);
         match &made {
             Ok(part) => {
-                ui.label(
-                    fonts::text(
-                        fonts::Role::Body,
-                        t!(
-                            "library.dock.header.makes",
-                            name = part.name,
-                            pinout = part.pinout.label()
-                        ),
+                let custom_map = header_input_uses_custom_map(&state.input(kind));
+                let makes = if custom_map {
+                    t!("library.dock.header.makes.custom", name = part.name)
+                } else {
+                    t!(
+                        "library.dock.header.makes",
+                        name = part.name,
+                        pinout = part.pinout.label()
                     )
-                    .strong(),
-                );
-                ui.label(
-                    fonts::caption(
-                        part.pinout
-                            .numbering_sentence(part.rows, part.positions_per_row),
-                    )
-                    .color(muted),
-                );
+                };
+                ui.label(fonts::text(fonts::Role::Body, makes).strong());
+                if !custom_map {
+                    ui.label(
+                        fonts::caption(
+                            part.pinout
+                                .numbering_sentence(part.rows, part.positions_per_row),
+                        )
+                        .color(muted),
+                    );
+                }
                 if state.positions >= POSITIONS_PER_ROW_MAX {
                     ui.label(
                         fonts::caption(t!(
@@ -330,6 +339,7 @@ impl App {
                                     }
                                 })
                                 .response
+                                .named(&t!("libws.padmap.pad_for", pin = pin.clone()))
                                 .on_hover_text(t!("library.dock.header.mapping.tip"));
                         }
                     });
@@ -425,5 +435,29 @@ mod tests {
     fn a_search_keeps_headers_when_the_word_matches() {
         assert_eq!(header_cards("header").len(), 1);
         assert_eq!(header_cards("").len(), 2);
+    }
+
+    #[test]
+    fn a_custom_pin_pad_map_uses_a_custom_part_name_not_a_preset_pinout() -> Result<(), String> {
+        let mut state = HeaderState::default();
+        state.start(HeaderConnectorKind::PinHeader);
+        state.positions = 5;
+        let base = state.make(HeaderConnectorKind::PinHeader)?;
+        let physical =
+            header_physical_pad_labels(HeaderPinout::Linear, state.positions, state.rows);
+        let mut map = base.pin_pad_map.clone();
+        swap_pin_pad_on_strip(&mut map, "1", &physical[4]);
+        state.pin_pad_map = Some(map);
+        let part = state.make(HeaderConnectorKind::PinHeader)?;
+        assert!(
+            part.name.contains("-custom"),
+            "part name should mark a custom map: {}",
+            part.name
+        );
+        assert!(
+            !part.footprint.description.contains("Pin 1 is"),
+            "stored description should not state preset pin 1 placement"
+        );
+        Ok(())
     }
 }
