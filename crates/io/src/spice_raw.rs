@@ -3,8 +3,8 @@
 //! # Rules
 //! - The header follows the published rawfile layout: `Plotname`, `Flags`, counts,
 //!   `Variables`, then `Values:` (ASCII) or `Binary:` (little endian `f64` payload).
-//! - One call reads the first plot only. Complex plots store `re,im` in ASCII and
-//!   pairs of doubles in binary.
+//! - One call reads the first plot only; further plots in the file are ignored.
+//!   Complex plots store `re,im` in ASCII and pairs of doubles in binary.
 //! - `MAX_RAW_BYTES`, `MAX_HEADER_LINES`, `MAX_VARIABLES` and `MAX_POINTS` bound input.
 //!
 //! # Dependencies
@@ -78,6 +78,7 @@ impl SpiceRawPlot {
 ///
 /// # Rules
 /// - Refuses empty input, non text headers, counts above limits, and short data.
+/// - Ignores bytes after the first plot when the file holds more than one plot.
 pub fn read_spice_raw(bytes: &[u8]) -> Result<SpiceRawPlot, String> {
     if bytes.is_empty() {
         return Err("the raw file is empty".to_string());
@@ -202,13 +203,13 @@ fn parse_plot(header_text: String, binary: &[u8]) -> Result<SpiceRawPlot, String
         }
         read_ascii_values(&text, n_vars, n_points, complex)?
     } else if !binary.is_empty() {
-        if binary.len() != need_bytes {
+        if binary.len() < need_bytes {
             return Err(format!(
                 "the raw binary payload is {} bytes but needs {need_bytes}",
                 binary.len()
             ));
         }
-        read_binary_columns(binary, n_vars, n_points, complex)?
+        read_binary_columns(&binary[..need_bytes], n_vars, n_points, complex)?
     } else {
         return Err("the raw file has no Values or Binary data".to_string());
     };
@@ -305,7 +306,13 @@ fn read_ascii_values(
             )?);
         }
     }
-    if lines.next().is_some() {
+    let rest = lines.collect::<Vec<_>>().join("\n");
+    let tail = rest.trim_start();
+    if !rest.is_empty()
+        && !tail.starts_with("Title:")
+        && !tail.starts_with("Plotname:")
+        && !tail.starts_with("Date:")
+    {
         return Err("the Values section has more points than the header names".to_string());
     }
     Ok(columns)

@@ -171,6 +171,38 @@ fn a_large_ascii_values_section_reads_back() -> Result<(), String> {
     Ok(())
 }
 
+fn append_second_plot_ascii(base: &[u8]) -> Vec<u8> {
+    let mut out = base.to_vec();
+    out.extend_from_slice(
+        b"Title: second plot\nPlotname: Second\nFlags: real\nNo. Variables: 1\nNo. Points: 1\nVariables:\n\t0\ttime\ttime\nValues:\n0\t0.0\n",
+    );
+    out
+}
+
+#[test]
+fn a_second_ascii_plot_is_ignored() -> Result<(), String> {
+    let bytes = append_second_plot_ascii(&load("op_point_values.raw")?);
+    let plot = read_spice_raw(&bytes)?;
+    assert_plot_matches(&bytes, "Operating Point", false)?;
+    let v1 = real(plot.column("v(1)").ok_or("v(1)")?[0])?;
+    if (v1 - 5.0).abs() > 1e-12 {
+        return Err(format!("v(1) is {v1} after a second plot suffix"));
+    }
+    Ok(())
+}
+
+#[test]
+fn a_second_binary_plot_is_ignored() -> Result<(), String> {
+    let mut bytes = load("op_point_binary.raw")?;
+    bytes.extend_from_slice(b"Title: trailing\nPlotname: Second\n");
+    let plot = read_spice_raw(&bytes)?;
+    assert_plot_matches(&bytes, "Operating Point", false)?;
+    if plot.point_count() != 1 {
+        return Err("the first binary plot should still have one point".to_string());
+    }
+    Ok(())
+}
+
 #[test]
 fn an_oversized_header_is_refused() -> Result<(), String> {
     let mut lines = String::from("Title: big header\n");
