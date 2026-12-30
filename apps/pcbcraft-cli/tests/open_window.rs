@@ -57,7 +57,8 @@ fn with_no_flags_it_edits_the_open_design_and_headless_leaves_it_alone() -> Resu
     assert_eq!(replies[0]["result"]["isError"], false, "{replies:?}");
     assert_eq!(parts()?, 1, "the part is in the open design");
 
-    agent(settings.path(), &["--headless"], &[add_resistor()])?;
+    let replies = agent(settings.path(), &["--headless"], &[add_resistor()])?;
+    assert_eq!(replies[0]["result"]["isError"], false, "{replies:?}");
     assert_eq!(parts()?, 1, "--headless works on a design of its own");
 
     drop(window);

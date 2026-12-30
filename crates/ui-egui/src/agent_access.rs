@@ -116,8 +116,8 @@ mod desktop {
         /// The setting as last acted on, so a failed start is not tried again every frame.
         applied: bool,
         error: Option<String>,
-        /// The path agents were last told.
-        path: String,
+        /// The file and the revision in it that agents were last told.
+        saved: (String, Option<u64>),
     }
 
     impl State {
@@ -155,18 +155,7 @@ mod desktop {
         /// window is hidden.
         pub(crate) fn agent_access_tick(&mut self, ctx: &egui::Context) {
             self.follow_agent_setting(ctx);
-            let path = if self.project_never_saved() {
-                String::new()
-            } else {
-                self.path.clone()
-            };
-            let state = &mut self.agent_access;
-            if let Some((server, _)) = &state.running
-                && state.path != path
-            {
-                server.set_path(&path);
-                state.path = path;
-            }
+            self.tell_agents_the_file();
             loop {
                 let next = match &self.agent_access.running {
                     Some((_, calls)) => calls.try_recv(),
@@ -178,7 +167,25 @@ mod desktop {
                     continue;
                 }
                 let answer = tool_reply(self.window_call(&call.name, &call.args));
+                self.tell_agents_the_file();
                 let _ = call.reply.send(answer);
+            }
+        }
+
+        /// Pass on the window's file and saved revision when they changed.
+        fn tell_agents_the_file(&mut self) {
+            let path = if self.project_never_saved() {
+                String::new()
+            } else {
+                self.path.clone()
+            };
+            let saved = (path, self.saved_revision);
+            let state = &mut self.agent_access;
+            if let Some((server, _)) = &state.running
+                && state.saved != saved
+            {
+                server.set_saved(&saved.0, saved.1);
+                state.saved = saved;
             }
         }
 
@@ -192,7 +199,7 @@ mod desktop {
             }
             self.agent_access.applied = wanted;
             self.agent_access.error = None;
-            self.agent_access.path.clear();
+            self.agent_access.saved = Default::default();
             // Dropping the old one closes it and removes its file.
             self.agent_access.running = None;
             if !wanted {
