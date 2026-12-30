@@ -6332,7 +6332,10 @@ pub fn stackup_text(p: &Project) -> Result<String, String> {
             let label = fab_layers::copper_fabrication_label(p, layer);
             let name = p.layer_name(layer);
             let function = fab_layers::copper_gerber_file_function(p, layer);
-            out.push_str(&format!("{position},{label},{name},{function}\n"));
+            out.push_str(&format!(
+                "{position},{label},{name},{}\n",
+                csv_cell(&function)
+            ));
         }
     }
     if let Some(m) = &p.board.machining {
@@ -11540,8 +11543,8 @@ mod tests {
         let project = four_layer_sig_gnd_fixture()?;
         let stackup = stackup_text(&project)?;
         assert!(stackup.contains("POSITION,LABEL,NAME,GERBER_FUNCTION"));
-        assert!(stackup.contains("2,Inner 1,In1.Cu,Copper,L2,Inr,Plane"));
-        assert!(stackup.contains("4,Bottom,B.Cu,Copper,L4,Bot"));
+        assert!(stackup.contains("2,Inner 1,In1.Cu,\"Copper,L2,Inr,Plane\""));
+        assert!(stackup.contains("4,Bottom,B.Cu,\"Copper,L4,Bot\""));
         Ok(())
     }
 
