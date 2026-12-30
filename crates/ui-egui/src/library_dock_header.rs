@@ -9,13 +9,15 @@
 //! - A pinout change rebuilds the default pin to pad map; the person may edit pads before place.
 //!
 //! # Dependencies
-//! - crates/library/src/header_generator.rs (`generate_header`, `HeaderPinout`)
+//! - crates/library/src/header_generator.rs (`generate_header`, `header_input_uses_custom_map`, `header_physical_pad_labels`, `pin_pad_preview_rows`, `swap_pin_pad_on_strip`)
+//! - crates/ui-egui/src/a11y.rs (`Named`)
 //! - crates/engine/src/authoring.rs for `part.place`
 //! - crates/ui-egui/src/library_dock.rs (`kind_allows`, `dock_sheet`, `with_sheet`)
 //!
 //! # Do not
 //! - Offer a row count or pitch the generator does not know.
 
+use crate::a11y::Named;
 use crate::ui_kit::button::{self, Size};
 use crate::{App, Tab, fonts, t};
 use pcbcraft_library::pin_pad_map::PinPadMap;
