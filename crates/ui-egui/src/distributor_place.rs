@@ -35,7 +35,9 @@ use pcbcraft_library::distributor_place::{
 };
 use pcbcraft_library::open_library::{FOOTPRINT_SKU_PREFIX, OpenLibrarySource};
 use pcbcraft_library::part_draft::DraftedPart;
-use pcbcraft_library::part_match::{Found, Ranked, Ranking, Wanted, bundled, found_in};
+use pcbcraft_library::part_match::{
+    Found, Ranked, Ranking, Wanted, bundled, found_in, generated_footprint_confident,
+};
 use pcbcraft_library::shared_parts::{ReviewState, SharedPart};
 use pcbcraft_library::sources::PartResult;
 use pcbcraft_library::{FootprintDefinition, SymbolDefinition};
@@ -339,7 +341,17 @@ impl Draft {
                     FootPick::Installed(name.name.clone())
                 })
             })
-            .or_else(|| self.matched.as_ref().map(|_| FootPick::Matched));
+            .or_else(|| {
+                self.matched
+                    .as_ref()
+                    .filter(|_| {
+                        let names = self.found().iter().flat_map(|found| {
+                            found.footprints.iter().map(|f| ("", f.name.as_str()))
+                        });
+                        generated_footprint_confident(&self.wanted, names)
+                    })
+                    .map(|_| FootPick::Matched)
+            });
         if !self.touched_symbol {
             self.symbol = symbol.unwrap_or_default();
         }

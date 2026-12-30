@@ -1,8 +1,11 @@
 //! The match table: distributor text for common parts against the names a
 //! public symbol and footprint collection holds. Rows say whether their text
 //! was seen on a distributor page or written for the table.
-use pcbcraft_library::distributor_place::suggest;
-use pcbcraft_library::part_match::{Ranking, Wanted, mpn_score, rank_footprints, rank_symbols};
+use pcbcraft_library::distributor_place::{PartShape, suggest};
+use pcbcraft_library::package_text::{Context, read_package};
+use pcbcraft_library::part_match::{
+    Ranking, Wanted, generated_footprint_confident, mpn_score, rank_footprints, rank_symbols,
+};
 use pcbcraft_library::sources::PartResult;
 
 const TABLE: &str = include_str!("fixtures/match/parts.tsv");
@@ -167,4 +170,61 @@ fn a_module_never_takes_the_bare_chips_symbol() {
     );
     assert!(mpn_score("STM32F103C8Tx", "STM32F103C8T6") > 0);
     assert!(mpn_score("STM32F103C8Tx", "STM32F103CBT6") == 0);
+}
+
+fn ic_context() -> Context {
+    Context {
+        chip: false,
+        diode: false,
+        header: false,
+        crystal: false,
+    }
+}
+
+#[test]
+fn eight_pin_soic_without_stated_width_may_preselect_generated() {
+    let package = read_package("8-SOIC", ic_context()).expect("package");
+    let wanted = Wanted {
+        mpn: "U".into(),
+        package: Some(package),
+        shape: Some(PartShape::Numbered),
+    };
+    assert!(generated_footprint_confident(&wanted, []));
+}
+
+#[test]
+fn sixteen_pin_soic_without_stated_width_does_not_preselect_generated() {
+    let package = read_package("16-SOIC", ic_context()).expect("package");
+    let wanted = Wanted {
+        mpn: "U".into(),
+        package: Some(package),
+        shape: Some(PartShape::Numbered),
+    };
+    assert!(!generated_footprint_confident(&wanted, []));
+}
+
+#[test]
+fn sixteen_pin_soic_with_stated_narrow_width_may_preselect_generated() {
+    let package = read_package("16-SOIC (3.90mm Width)", ic_context()).expect("package");
+    let wanted = Wanted {
+        mpn: "U".into(),
+        package: Some(package),
+        shape: Some(PartShape::Numbered),
+    };
+    assert!(generated_footprint_confident(&wanted, []));
+}
+
+#[test]
+fn generated_soic_is_not_preselected_when_installed_patterns_disagree() {
+    let package = read_package("8-SOIC", ic_context()).expect("package");
+    let wanted = Wanted {
+        mpn: "U".into(),
+        package: Some(package),
+        shape: Some(PartShape::Numbered),
+    };
+    let names = [
+        ("local", "SOIC-8_3.9x4.9mm_P1.27mm"),
+        ("local", "SOIC-8_5.3x5.3mm_P1.27mm"),
+    ];
+    assert!(!generated_footprint_confident(&wanted, names));
 }

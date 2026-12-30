@@ -570,6 +570,25 @@ pub fn found_in(
     }
 }
 
+/// True when a footprint from [`Package::footprint`] may be preselected.
+pub fn generated_footprint_confident<'a>(
+    wanted: &Wanted,
+    names: impl IntoIterator<Item = (&'a str, &'a str)>,
+) -> bool {
+    let Some(package) = wanted.package.as_ref() else {
+        return false;
+    };
+    if package.footprint().is_none() {
+        return false;
+    }
+    let ranking = rank_footprints(wanted, names);
+    if ranking.candidates.is_empty() {
+        package.generated_confident()
+    } else {
+        ranking.confident
+    }
+}
+
 /// The open-library folders worth listing for a part, symbols then footprints.
 pub fn libraries_for(wanted: &Wanted) -> (Vec<&'static str>, Vec<&'static str>) {
     let m = squash(&wanted.mpn);

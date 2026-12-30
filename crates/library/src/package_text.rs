@@ -95,6 +95,8 @@ pub struct Package {
     pub exposed: bool,
     /// Rows of a header.
     pub rows: Option<u32>,
+    /// True when [`Self::width`] was filled from the family standard, not from text.
+    pub standard_body: bool,
 }
 
 impl Package {
@@ -108,6 +110,24 @@ impl Package {
             width: None,
             exposed: false,
             rows: None,
+            standard_body: false,
+        }
+    }
+
+    /// True when [`Self::footprint`] may be preselected with no library name to confirm it.
+    pub fn generated_confident(&self) -> bool {
+        if self.footprint().is_none() {
+            return false;
+        }
+        match self.family {
+            Family::Soic => match self.pins {
+                Some(n) if n < 16 => true,
+                Some(16) => !self.standard_body,
+                _ => false,
+            },
+            Family::Sot223 | Family::Sot89 | Family::To | Family::UsbC | Family::Crystal => false,
+            Family::Qfn | Family::Dfn | Family::Qfp | Family::Bga | Family::Ssop => false,
+            _ => true,
         }
     }
 
@@ -250,6 +270,9 @@ impl Package {
                         Some(_) => Some(7.5),
                         None => None,
                     };
+                    if self.width.is_some() {
+                        self.standard_body = true;
+                    }
                 }
             }
             Family::Tssop => {
@@ -715,6 +738,9 @@ pub fn read_packages(attribute: &str, description: &str, context: Context) -> Op
             a.pitch = a.pitch.or(b.pitch);
             a.body = a.body.or(b.body);
             a.width = a.width.or(b.width);
+            if b.width.is_some() {
+                a.standard_body = false;
+            }
             a.exposed |= b.exposed;
             a.rows = a.rows.or(b.rows);
             Some(a)
