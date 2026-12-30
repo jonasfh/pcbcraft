@@ -26,11 +26,24 @@ fn settle(ctx: &egui::Context, app: &mut App) {
 fn a_newcomer_places_rp2040_from_its_cited_card_on_the_schematic() -> Result<(), String> {
     let (ctx, mut app) = library_open();
     tap_id(&ctx, &mut app, IC_CHIP)?;
+    let steady = waits_until(&ctx, &mut app, |app| {
+        app.dock.requests_sent > 0 && app.dock.applied == app.dock.requests_sent
+    });
+    assert!(
+        steady,
+        "the dock finished reading parts for the integrated circuit filter"
+    );
     settle(&ctx, &mut app);
     tap_id(&ctx, &mut app, "button:RP#, Raspberry Pi")?;
     settle(&ctx, &mut app);
+    assert_eq!(
+        app.dock.builtin_part.open_for_test(),
+        Some("rp2040"),
+        "tapping the RP2040 card opens it"
+    );
+    // The card sits far down the list, so look on a screen tall enough to paint it.
     assert!(
-        paints_text(&ctx, &mut app, "RP2040 as QFN-56 7x7mm")?,
+        paints_text_tall(&ctx, &mut app, "RP2040 as QFN-56 7x7mm")?,
         "the built-in part card opens its package choice"
     );
     let before = app.project.components.len();
