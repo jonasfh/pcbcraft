@@ -10159,6 +10159,22 @@ mod tests {
             pcbcraft_doc::Layer::Back,
             "the new footprint should follow the active bottom layer"
         );
+        let component = app
+            .project
+            .component(id)
+            .ok_or("selection should be a component on the board")?;
+        let expected = component
+            .unit_placement(app.selected_unit)
+            .map(|p| p.0)
+            .unwrap_or(component.position);
+        assert_eq!(
+            app.x, expected.x,
+            "inspector X should follow the selected component after the flip"
+        );
+        assert_eq!(
+            app.y, expected.y,
+            "inspector Y should follow the selected component after the flip"
+        );
         Ok(())
     }
 
