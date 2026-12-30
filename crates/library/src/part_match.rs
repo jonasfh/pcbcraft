@@ -279,7 +279,7 @@ fn agrees(wanted: &Package, shape: Option<PartShape>, name: &str, got: &Package)
                 || differs(wanted.pitch, got.pitch, 0.03)
                 || body
                 || matches!((wanted.rows, got.rows), (Some(a), Some(b)) if a != b)
-                || (small && differs(wanted.width, name_width(got), 0.25))
+                || (small && !wanted.standard_body && differs(wanted.width, name_width(got), 0.25))
                 || wanted.exposed && !got.exposed)
         }
     }
