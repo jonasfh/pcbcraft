@@ -230,9 +230,7 @@ mod tests {
             reply: None,
         };
         if kept.expired(limit, KEEP_FAILED) {
-            return Err(
-                "retain must not drop a pending entry before settle_pending runs".into(),
-            );
+            return Err("retain must not drop a pending entry before settle_pending runs".into());
         }
         Ok(())
     }
