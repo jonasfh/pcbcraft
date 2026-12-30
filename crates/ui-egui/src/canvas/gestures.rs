@@ -767,6 +767,7 @@ impl App {
                 let Some((id, at)) = self.drag.take() else {
                     return;
                 };
+                self.edit.drag_selection_accept = None;
                 if live.contains(ModAction::DuplicateDrag) {
                     let offset = Point::new(at.x - press.origin.x, at.y - press.origin.y);
                     self.run("object.duplicate", json!({"ids": [id], "offset": offset}));

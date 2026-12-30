@@ -562,6 +562,11 @@ impl App {
             && *rev == self.revision
             && *cached_drag == drag_id
             && cached_sel == &selection
+            && selection.iter().all(|id| {
+                self.follows_selection(*id)
+                    || (self.project.is_lockable(*id) && self.project.is_locked(*id))
+                    || accepted.contains(id)
+            })
         {
             let commands: Vec<_> = accepted
                 .iter()
@@ -1249,34 +1254,76 @@ mod drag_selection_accept_tests {
         Ok((app, a, stuck, b))
     }
 
+    fn schematic_with_three_movable_resistors() -> Result<(App, Id, Id, Id), String> {
+        let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+        let mut app = App::create(shared, Preferences::default(), None, None);
+        app.refresh();
+        app.tool_call("sample_design", json!({}));
+        app.tab = Tab::Schematic;
+        let place = |app: &mut App, dx: f64, dy: f64| -> Result<Id, String> {
+            let c = app.schematic.center;
+            let params = app.on_current_page(json!({
+                "kind": "resistor",
+                "position": crate::canvas::snap(Point::new(c.x + dx, c.y + dy)),
+            }));
+            let rev = app.revision;
+            app.run("component.add", params);
+            if app.revision == rev {
+                return Err(app.message.clone());
+            }
+            Ok(app.project.components.last().ok_or("part")?.id)
+        };
+        let a = place(&mut app, 0.0, 0.0)?;
+        let b = place(&mut app, 50.0, 0.0)?;
+        let c = place(&mut app, 0.0, 50.0)?;
+        Ok((app, a, b, c))
+    }
+
     #[test]
     fn a_drag_reuses_the_accepted_selection_members_across_moves() -> Result<(), String> {
+        let (mut app, a, b, c) = schematic_with_three_movable_resistors()?;
+        app.set_selection(vec![a, b, c]);
+        let origin = app.project.component(a).ok_or("part a")?.position;
+        app.drag = Some((a, origin));
+        app.selection_moves_for_drag(a, 3.0, 0.0);
+        let cache = app
+            .edit
+            .drag_selection_accept
+            .as_mut()
+            .ok_or("the first drag move should cache accepted members")?;
+        assert_eq!(
+            cache.3.len(),
+            3,
+            "every selected part should preview together"
+        );
+        cache.3.retain(|id| *id != b);
+        let (commands, _) = app.selection_moves_for_drag(a, 6.0, 0.0);
+        let moved: Vec<Id> = commands.iter().filter_map(id_from_command).collect();
+        assert!(
+            moved.contains(&a) && moved.contains(&c) && !moved.contains(&b),
+            "the second move should reuse the tampered cache and skip the dropped member"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_drag_retries_refused_members_when_the_delta_reverses() -> Result<(), String> {
         let (mut app, a, stuck, b) = schematic_with_resistors()?;
         app.set_selection(vec![a, stuck, b]);
         let origin = app.project.component(a).ok_or("part a")?.position;
         app.drag = Some((a, origin));
-        let (_, _) = app.selection_moves_for_drag(a, 3.0, 0.0);
-        let accepted_once = app
-            .edit
-            .drag_selection_accept
-            .as_ref()
-            .map(|c| c.3.clone())
-            .ok_or("the first drag move should cache accepted members")?;
+        let (right, _) = app.selection_moves_for_drag(a, 3.0, 0.0);
+        let right_moved: Vec<Id> = right.iter().filter_map(id_from_command).collect();
         assert!(
-            !accepted_once.contains(&stuck),
-            "the refused part should not be in the accepted set"
+            !right_moved.contains(&stuck),
+            "dragging right should refuse the part parked at the coordinate limit"
         );
-        let (commands, _) = app.selection_moves_for_drag(a, 6.0, 0.0);
-        let accepted_twice = app
-            .edit
-            .drag_selection_accept
-            .as_ref()
-            .map(|c| c.3.clone())
-            .ok_or("the cache should stay warm")?;
-        assert_eq!(accepted_once, accepted_twice);
-        let moved: Vec<Id> = commands.iter().filter_map(id_from_command).collect();
-        assert_eq!(moved, accepted_twice);
-        assert_eq!(moved.len(), 2);
+        let (left, _) = app.selection_moves_for_drag(a, -3.0, 0.0);
+        let left_moved: Vec<Id> = left.iter().filter_map(id_from_command).collect();
+        assert!(
+            left_moved.contains(&stuck),
+            "reversing the drag should recompute and move the part that refused to the right"
+        );
         Ok(())
     }
 }
