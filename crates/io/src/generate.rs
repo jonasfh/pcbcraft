@@ -550,7 +550,7 @@ fn outline_gcode_artifact(p: &Project, artifact: &Artifact) -> Result<GeneratedO
             .settings
             .get("tool_id")
             .and_then(serde_json::Value::as_str)
-            .or_else(|| profile.mill.tool.first().map(|t| t.id.as_str()))
+            .filter(|id| !id.is_empty())
             .ok_or_else(|| "outline settings must name tool_id".to_string())?;
         let quick = artifact_quick_swap(&artifact.settings);
         let snap = if profile.output.dialect == "snapmaker" {
@@ -1951,6 +1951,33 @@ mod generate_tests {
             return Err("expected text".into());
         };
         assert_snapmaker_body(&body)?;
+        Ok(())
+    }
+
+    #[test]
+    fn outline_without_a_tool_id_is_refused() -> Result<(), String> {
+        let mut project = Project::default();
+        project.board.width = 40.0;
+        project.board.height = 30.0;
+        project.board.thickness = 1.6;
+        let artifact = Artifact {
+            id: 1,
+            name: "outline".into(),
+            kind: "outline_gcode".into(),
+            layers: vec![],
+            settings: serde_json::json!({
+                "pass_depth_mm":0.5
+            }),
+            machine: Some(SNAPMAKER_A350T.into()),
+            path: "outline.nc".into(),
+            generated_at_revision: None,
+            generated_hash: None,
+            job: None,
+        };
+        let err = generate(&project, &artifact)
+            .err()
+            .ok_or("expected refusal")?;
+        assert!(err.contains("tool_id"), "{err}");
         Ok(())
     }
 
