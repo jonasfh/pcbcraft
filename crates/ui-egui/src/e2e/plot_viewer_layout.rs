@@ -1,4 +1,4 @@
-//! Plot viewer layout at reflow, medium and wide widths (issues #1363, #1545).
+//! Plot viewer layout at reflow, medium and wide widths (issues #1363, #1545, #2062).
 
 use super::super::*;
 use super::support::{frame, frame_at, paints_text, replay_frame, scrolled_to_at_size};
@@ -17,6 +17,12 @@ const OLD_CANVAS_MAX_WIDTH: f32 = 560.0;
 /// Side-by-side layout used a fixed canvas height before issue #1545.
 const OLD_CANVAS_HEIGHT: f32 = 180.0;
 const APERTURE_COLUMN_MIN: f32 = 120.0;
+/// Below this plot panel width the loaded viewer stacks vertically (`plot_viewer.rs`).
+const LOADED_STACK_BELOW: f32 = 520.0;
+/// Window size that keeps the plot panel just above [`LOADED_STACK_BELOW`] in side-by-side layout.
+const JUST_ABOVE_STACK: egui::Vec2 = egui::Vec2::new(560.0, 1000.0);
+/// Minimum aperture column width in the side-by-side layout (`plot_viewer.rs`).
+const APERTURE_LIST_MIN: f32 = 130.0;
 /// Narrow reserved-column layout kept the canvas below this width at 1280 points (issue #1545).
 const REGRESSION_CANVAS_MAX: f32 = 320.0;
 
@@ -251,6 +257,57 @@ fn a_newcomer_reads_the_apertures_beside_the_plot_at_a_medium_width() -> Result<
     assert!(
         column.width() >= APERTURE_COLUMN_MIN,
         "the apertures column should stay wide enough to read: width {}",
+        column.width()
+    );
+    Ok(())
+}
+
+/// A newcomer keeps a readable apertures column just above the stack breakpoint.
+#[test]
+fn a_newcomer_keeps_the_apertures_column_wide_just_above_the_stack_breakpoint() -> Result<(), String>
+{
+    let (ctx, mut app) = fresh_plot_tab();
+    let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+    write_hint_plot(dir.path())?;
+    load_plot_folder(&ctx, &mut app, dir.path())?;
+    let out = settled_at(&ctx, &mut app, JUST_ABOVE_STACK);
+    let layers_y = text_top(&out, "Layers")
+        .ok_or("the layer list heading should be visible just above the stack breakpoint")?;
+    let apertures_y = text_top(&out, "Apertures")
+        .ok_or("the apertures heading should be visible just above the stack breakpoint")?;
+    assert!(
+        (layers_y - apertures_y).abs() < COLUMN_HEADING_Y_TOL,
+        "Layers and Apertures should stay side by side just above the stack breakpoint: Layers at {layers_y}, Apertures at {apertures_y}"
+    );
+    let panel = widget_rect(&ctx, egui::Id::new(("manufacture", "plot-panel"))).ok_or(
+        "the loaded plot panel should register a layout rect just above the stack breakpoint",
+    )?;
+    assert!(
+        panel.width() >= LOADED_STACK_BELOW,
+        "the plot panel should sit in side-by-side layout: width {}",
+        panel.width()
+    );
+    assert!(
+        panel.width() < MEDIUM.x,
+        "this story targets a width just above the stack breakpoint, not a medium window: width {}",
+        panel.width()
+    );
+    let canvas = widget_rect(&ctx, egui::Id::new(("manufacture", "plot-canvas")))
+        .ok_or("the plot canvas should register a layout rect just above the stack breakpoint")?;
+    let column = widget_rect(
+        &ctx,
+        egui::Id::new(("manufacture", "plot-apertures-column")),
+    )
+    .ok_or("the apertures column should register a layout rect just above the stack breakpoint")?;
+    assert!(
+        column.min.x >= canvas.max.x - 1.0,
+        "the apertures column should stay beside the canvas: canvas right {}, column left {}",
+        canvas.max.x,
+        column.min.x
+    );
+    assert!(
+        column.width() >= APERTURE_LIST_MIN,
+        "the apertures column should keep its reserved width: width {}",
         column.width()
     );
     Ok(())

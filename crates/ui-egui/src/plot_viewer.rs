@@ -35,6 +35,8 @@ const CANVAS_MIN_HEIGHT: f32 = 180.0;
 const LOADED_STACK_BELOW: f32 = 520.0;
 /// Maximum canvas width in the side-by-side loaded layout.
 const CANVAS_MAX_WIDTH: f32 = 560.0;
+/// Smallest canvas width in the side-by-side layout; must not borrow from the aperture column reserve.
+const CANVAS_MIN_WIDTH: f32 = 80.0;
 
 /// Returns the stable egui id for the loaded-package area, as wide as the panel content.
 fn plot_panel_id() -> egui::Id {
@@ -61,6 +63,11 @@ fn aperture_column_reserve_x(ui: &egui::Ui) -> f32 {
         )
         .spacing;
     APERTURE_LIST_MIN + 2.0 * ui.spacing().item_spacing.x + separator
+}
+
+/// Canvas width in the side-by-side layout after reserving the apertures column on the row.
+fn side_by_side_canvas_width(row_left: f32, aperture_reserve_x: f32) -> f32 {
+    (row_left - aperture_reserve_x).clamp(CANVAS_MIN_WIDTH, CANVAS_MAX_WIDTH)
 }
 
 /// Width for the path field from the space left on the load row.
@@ -417,8 +424,7 @@ pub fn ui(
             // In a wrapping row `available_width` is the width of a whole new row, not what is
             // left beside the layers column.
             let row_left = ui.available_size_before_wrap().x;
-            let canvas_w =
-                (row_left - aperture_column_reserve_x(ui)).clamp(SIDE_LIST_MAX, CANVAS_MAX_WIDTH);
+            let canvas_w = side_by_side_canvas_width(row_left, aperture_column_reserve_x(ui));
             canvas_block(ui, state, &package, &theme, canvas_w, canvas_h);
             ui.separator();
             apertures_column(ui, state, &package, catalog, theme.muted);
@@ -670,7 +676,30 @@ fn paint_canvas(
 
 #[cfg(test)]
 mod tests {
-    use super::path_field_desired_width;
+    use super::{
+        APERTURE_LIST_MIN, CANVAS_MAX_WIDTH, CANVAS_MIN_WIDTH, path_field_desired_width,
+        side_by_side_canvas_width,
+    };
+
+    #[test]
+    fn side_by_side_canvas_width_leaves_room_for_the_aperture_column_reserve() {
+        let reserve = APERTURE_LIST_MIN + 24.0;
+        for row_left in [334.0_f32, 360.0, 480.0] {
+            let canvas = side_by_side_canvas_width(row_left, reserve);
+            assert!(
+                canvas + reserve <= row_left + 0.01,
+                "canvas {canvas} plus reserve {reserve} should fit in row_left {row_left}"
+            );
+        }
+    }
+
+    #[test]
+    fn side_by_side_canvas_width_stays_within_the_side_by_side_bounds() {
+        let canvas = side_by_side_canvas_width(900.0, 130.0);
+        assert_eq!(canvas, CANVAS_MAX_WIDTH);
+        let canvas = side_by_side_canvas_width(150.0, 130.0);
+        assert_eq!(canvas, CANVAS_MIN_WIDTH);
+    }
 
     #[test]
     fn the_path_field_width_stays_capped_at_two_hundred_twenty_points() {
