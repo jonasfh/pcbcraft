@@ -816,6 +816,7 @@ impl App {
         }
         if !self.browser {
             ui.add_space(theme::SPACE[3]);
+            let fetch_3d_before = self.preferences.fetch_open_library_3d;
             card(
                 ui,
                 &t!("libws.sources.fetch.title"),
@@ -840,6 +841,9 @@ impl App {
                     );
                 },
             );
+            if self.preferences.fetch_open_library_3d != fetch_3d_before {
+                self.dock.online_import_params.clear();
+            }
         }
         ui.add_space(theme::SPACE[1]);
         ui.label(fonts::caption(t!("libws.sources.note")).color(t.muted));
