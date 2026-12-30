@@ -203,6 +203,13 @@ fn a_newcomer_makes_a_part_from_its_datasheet_and_finds_it_again() -> Result<(),
     let placed = app.project.components.last().ok_or("no part")?;
     assert_eq!(placed.pins.len(), 5);
     assert!(placed.library_footprint.is_some());
+    let body: Value =
+        serde_json::from_str(placed.field("body").ok_or("no body")?).map_err(|e| e.to_string())?;
+    assert_eq!(body["family"], "sot");
+    assert_eq!(
+        body["height_mm"], 1.45,
+        "the 3D body has the datasheet's height"
+    );
     let record = app
         .project
         .library
