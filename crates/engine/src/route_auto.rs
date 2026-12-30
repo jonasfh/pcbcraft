@@ -274,6 +274,8 @@ struct SelectedRun {
 /// # Rules
 /// - A run has one net, one layer and one width, and ends at a pad, a via, a
 ///   branch or a change of width or layer, so none of those is ever part of it.
+/// - Along one polyline, consecutive selected segments form one run; an
+///   unselected segment ends the run before it.
 /// - An arc track is a run of its own.
 ///
 /// # Dependencies
@@ -308,33 +310,48 @@ fn selected_runs(p: &Project, selected: &BTreeSet<Id>) -> Vec<SelectedRun> {
                 layer,
                 width: line.width,
             };
-            let mut from = first;
+            let mut run_from = first;
             let mut ids = Vec::new();
             for (k, (&id, &end)) in line.ids.iter().zip(line.pts.iter().skip(1)).enumerate() {
-                ids.push(id);
+                let seg_start = line.pts[k];
                 let last = k + 1 == line.ids.len();
-                let at_via = || {
-                    p.board
-                        .vias
-                        .iter()
-                        .any(|v| v.net == line.net && via_touches(p, v, lay, end, end))
-                };
-                if !last && !at_via() {
-                    continue;
+                let at_via = p
+                    .board
+                    .vias
+                    .iter()
+                    .any(|v| v.net == line.net && via_touches(p, v, lay, end, end));
+                if selected.contains(&id) {
+                    if ids.is_empty() {
+                        run_from = seg_start;
+                    }
+                    ids.push(id);
                 }
-                let piece = std::mem::take(&mut ids);
-                if piece.iter().any(|id| selected.contains(id)) {
+                let next_unselected = line
+                    .ids
+                    .get(k + 1)
+                    .is_some_and(|next_id| !selected.contains(next_id));
+                let ends_selected_run =
+                    selected.contains(&id) && (last || at_via || next_unselected);
+                let ends_after_selected = !selected.contains(&id) && !ids.is_empty();
+                if ends_selected_run || ends_after_selected {
+                    let run_to = if selected.contains(&id) {
+                        end
+                    } else {
+                        seg_start
+                    };
                     runs.push(SelectedRun {
-                        ids: piece,
+                        ids: std::mem::take(&mut ids),
                         conn: Connection {
                             net: line.net,
-                            from,
-                            to: end,
+                            from: run_from,
+                            to: run_to,
                             lay: Some(lay),
                         },
                     });
+                    if selected.contains(&id) {
+                        run_from = end;
+                    }
                 }
-                from = end;
             }
         }
     }
@@ -399,12 +416,14 @@ fn other_nets_have_routed_copper(p: &Project, nets: &BTreeSet<Id>) -> bool {
 ///
 /// # Rules
 /// - When `allow_same_cost` is false, cost must strictly fall.
-/// - When true, cost may match the snapshot but must not grow (partial selection beside foreign copper).
+/// - When true, cost must match the snapshot within tolerance (partial selection
+///   beside foreign copper).
 fn improve_net_cost_acceptable(before: f64, after: f64, allow_same_cost: bool) -> bool {
+    const EPS: f64 = 1e-6;
     if allow_same_cost {
-        after <= before + 1e-6
+        (after - before).abs() <= EPS
     } else {
-        after + 1e-6 < before
+        after + EPS < before
     }
 }
 
@@ -2124,6 +2143,30 @@ mod tests {
         assert_eq!(before, after, "project must not change on refusal");
 
         Ok(())
+    }
+
+    #[test]
+    fn improve_net_cost_acceptable_matches_the_route_improve_cost_rule() {
+        assert!(
+            !improve_net_cost_acceptable(10.0, 10.0, false),
+            "full selection must refuse unchanged net cost"
+        );
+        assert!(
+            improve_net_cost_acceptable(10.0, 10.0, true),
+            "partial selection beside foreign copper may keep unchanged net cost"
+        );
+        assert!(
+            !improve_net_cost_acceptable(10.0, 10.001, true),
+            "partial selection must still refuse net cost growth"
+        );
+        assert!(
+            !improve_net_cost_acceptable(10.0, 9.0, true),
+            "partial selection must refuse net cost that falls"
+        );
+        assert!(
+            improve_net_cost_acceptable(10.0, 9.0, false),
+            "full selection keeps a strict shortening"
+        );
     }
 
     #[test]
