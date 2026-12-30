@@ -322,8 +322,8 @@ mod tests {
             return Err("not a picture".into());
         };
         assert_eq!((*mime, png_side(bytes)), ("image/png", Some(2048)));
-        assert_eq!(file_parts(&[file.clone()], ALL).len(), 1);
-        assert!(file_parts(&[file.clone()], WORDS_ONLY).is_empty());
+        assert_eq!(file_parts(std::slice::from_ref(&file), ALL).len(), 1);
+        assert!(file_parts(std::slice::from_ref(&file), WORDS_ONLY).is_empty());
         assert!(!file.reaches(WORDS_ONLY));
         assert!(files_note(&[file], WORDS_ONLY, 100).contains("not sent"));
         Ok(())
