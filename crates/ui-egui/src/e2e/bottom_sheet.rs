@@ -265,12 +265,11 @@ fn a_newcomer_keeps_the_first_fabrication_run_when_they_start_again() -> Result<
         1,
         "one file should have been written on the first frame"
     );
-    let (second_ids, second_dir) = sheet_output_run_fixtures(&mut app, "keep-second", 3)?;
-    app.begin_sheet_output_run(second_ids, second_dir);
+    app.begin_sheet_output_run(vec![first_ids[0]], app.make_directory());
+    let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     assert!(
-        app.message.contains("still being written"),
-        "the status line says the first run is not finished: {}",
-        app.message
+        frame_paints(&output, "still being written"),
+        "the Output tab names the first run after a refused second start"
     );
     let run = app
         .sheet

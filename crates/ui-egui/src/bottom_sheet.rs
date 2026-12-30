@@ -83,6 +83,8 @@ pub(crate) struct OutputRun {
     done: usize,
     ids: Vec<Id>,
     cancelled: bool,
+    /// Set when a second start is refused; shown on the Output tab until the run ends.
+    refusal: Option<String>,
 }
 
 impl OutputRun {
@@ -100,6 +102,10 @@ impl OutputRun {
 
     pub(crate) fn directory(&self) -> &str {
         &self.directory
+    }
+
+    pub(crate) fn refusal(&self) -> Option<&str> {
+        self.refusal.as_deref()
     }
 }
 
@@ -144,7 +150,7 @@ impl App {
     ///
     /// # Rules
     /// - Opens the bottom sheet on Output. `tick_sheet_output_run` does the work.
-    /// - Refuses when a batch is still writing and leaves that run in place.
+    /// - Refuses when a batch is still writing, stores the notice on that run, and opens Output.
     pub(crate) fn begin_sheet_output_run(&mut self, ids: Vec<Id>, directory: String) {
         if ids.is_empty() {
             return;
@@ -153,7 +159,10 @@ impl App {
             self.sheet.output_run.as_ref(),
             Some(run) if !run.cancelled && run.done() < run.total()
         ) {
-            self.message = t!("sheet.output_already_running");
+            if let Some(run) = self.sheet.output_run.as_mut() {
+                run.refusal = Some(t!("sheet.output_already_running"));
+            }
+            self.open_sheet(SheetTab::Output);
             return;
         }
         let total = ids.len();
@@ -163,6 +172,7 @@ impl App {
             done: 0,
             ids,
             cancelled: false,
+            refusal: None,
         });
         self.open_sheet(SheetTab::Output);
     }
@@ -891,6 +901,9 @@ impl App {
                 done = run.done(),
                 total = run.total()
             ));
+            if let Some(notice) = run.refusal() {
+                ui.label(egui::RichText::new(notice).color(self.muted()));
+            }
             let cancel = t!("sheet.output_cancel");
             let cancel_tip = t!("sheet.output_cancel.tip");
             if ghost_button(ui, None, &cancel, &cancel_tip, Size::Normal, true).clicked()
