@@ -1389,7 +1389,6 @@ pub fn read_tool(config: &UserConfig, name: &str, args: &Value) -> Result<Value,
             )
         }
         "library.builtin.generate" => {
-            let part_id = text("part_id")?;
             let package_id = match args.get("package_id") {
                 None | Some(Value::Null) => None,
                 Some(v) => Some(v.as_str().ok_or("package_id must be a string")?),
@@ -1399,6 +1398,7 @@ pub fn read_tool(config: &UserConfig, name: &str, args: &Value) -> Result<Value,
                     serde_json::from_value(listing.clone()).map_err(|e| format!("listing: {e}"))?;
                 pcbcraft_library::generate_builtin_from_listing(&listing)?
             } else {
+                let part_id = text("part_id")?;
                 pcbcraft_library::generate_builtin_catalog_part(part_id, package_id)?
             };
             Ok(json!({
