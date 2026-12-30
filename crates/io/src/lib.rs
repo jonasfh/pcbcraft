@@ -5202,6 +5202,12 @@ pub fn bom_rows_grouped(
         fields.to_vec()
     };
     type BomRowKey = (String, String, String, Vec<String>, String);
+    let mut bom_reference_counts: BTreeMap<String, usize> = BTreeMap::new();
+    for c in &p.components {
+        if c.in_bom() {
+            *bom_reference_counts.entry(c.reference.clone()).or_default() += 1;
+        }
+    }
     let mut groups: BTreeMap<BomRowKey, BomGroup> = BTreeMap::new();
     let mut dnp_groups: BTreeMap<BomRowKey, BomGroup> = BTreeMap::new();
     for c in &p.components {
@@ -5224,8 +5230,9 @@ pub fn bom_rows_grouped(
             });
         let apart = if group {
             if is_dnp {
-                variant
+                let base = variant
                     .and_then(|v| v.omitted_parts.get(&c.id))
+                    .filter(|rec| !rec.is_empty())
                     .map(|rec| {
                         format!(
                             "{}\0{}\0{}",
@@ -5234,7 +5241,12 @@ pub fn bom_rows_grouped(
                             rec.risk.as_deref().unwrap_or("")
                         )
                     })
-                    .unwrap_or_default()
+                    .unwrap_or_default();
+                if bom_reference_counts.get(&c.reference).copied().unwrap_or(0) > 1 {
+                    format!("{base}\0{}", c.id)
+                } else {
+                    base
+                }
             } else {
                 String::new()
             }
