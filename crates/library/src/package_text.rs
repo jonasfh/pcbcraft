@@ -97,6 +97,8 @@ pub struct Package {
     pub rows: Option<u32>,
     /// True when [`Self::width`] was filled from the family standard, not from text.
     pub standard_body: bool,
+    /// True when the family has no one standard body width, such as `SOP`.
+    pub(crate) no_standard_width: bool,
 }
 
 impl Package {
@@ -111,6 +113,7 @@ impl Package {
             exposed: false,
             rows: None,
             standard_body: false,
+            no_standard_width: false,
         }
     }
 
@@ -264,7 +267,7 @@ impl Package {
             Family::Soic => {
                 self.pitch.get_or_insert(1.27);
                 // MS-012 is the narrow body and stops at 16 pins.
-                if self.width.is_none() && self.body.is_none() {
+                if !self.no_standard_width && self.width.is_none() && self.body.is_none() {
                     self.width = match self.pins {
                         Some(n) if n <= 16 => Some(3.9),
                         Some(_) => Some(7.5),
@@ -424,6 +427,7 @@ fn counted(words: &[String], at: usize) -> Option<Package> {
         // A `SOP` body may be 3.9 or 5.3 mm, so it takes no standard width.
         if *name == "SOP" {
             package.pitch = Some(1.27);
+            package.no_standard_width = true;
         }
         return Some(package);
     }
@@ -727,6 +731,28 @@ pub fn read_package(text: &str, context: Context) -> Option<Package> {
     Some(package.with_standard())
 }
 
+/// Pick the body width when merging an attribute read and a description read.
+fn merge_width(
+    a_width: Option<f64>,
+    a_standard: bool,
+    b_width: Option<f64>,
+    b_standard: bool,
+) -> (Option<f64>, bool) {
+    let stated = |width: Option<f64>, standard: bool| width.is_some() && !standard;
+    if stated(a_width, a_standard) && stated(b_width, b_standard) {
+        return (a_width.or(b_width), false);
+    }
+    if stated(b_width, b_standard) {
+        return (b_width, false);
+    }
+    if stated(a_width, a_standard) {
+        return (a_width, false);
+    }
+    let width = a_width.or(b_width);
+    let standard = width.is_some() && a_standard && b_standard;
+    (width, standard)
+}
+
 /// Read two texts, the package attribute first, and let the second fill what
 /// the first leaves out.
 pub fn read_packages(attribute: &str, description: &str, context: Context) -> Option<Package> {
@@ -737,10 +763,11 @@ pub fn read_packages(attribute: &str, description: &str, context: Context) -> Op
             a.pins = a.pins.or(b.pins);
             a.pitch = a.pitch.or(b.pitch);
             a.body = a.body.or(b.body);
-            a.width = a.width.or(b.width);
-            if b.width.is_some() {
-                a.standard_body = false;
-            }
+            let (width, standard_body) =
+                merge_width(a.width, a.standard_body, b.width, b.standard_body);
+            a.width = width;
+            a.standard_body = standard_body;
+            a.no_standard_width |= b.no_standard_width;
             a.exposed |= b.exposed;
             a.rows = a.rows.or(b.rows);
             Some(a)

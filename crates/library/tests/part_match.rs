@@ -2,7 +2,7 @@
 //! public symbol and footprint collection holds. Rows say whether their text
 //! was seen on a distributor page or written for the table.
 use pcbcraft_library::distributor_place::{PartShape, suggest};
-use pcbcraft_library::package_text::{Context, read_package};
+use pcbcraft_library::package_text::{Context, read_package, read_packages};
 use pcbcraft_library::part_match::{
     Ranking, Wanted, generated_footprint_confident, mpn_score, rank_footprints, rank_symbols,
 };
@@ -215,6 +215,51 @@ fn sixteen_pin_soic_with_stated_narrow_width_may_preselect_generated() -> Result
         shape: Some(PartShape::Numbered),
     };
     assert!(generated_footprint_confident(&wanted, []));
+    Ok(())
+}
+
+#[test]
+fn merged_sixteen_pin_soic_with_no_stated_width_anywhere_is_not_confident() -> Result<(), String> {
+    let package = read_packages("16-SOIC", "IC SHIFT REGISTER 8BIT 16SOIC", ic_context())
+        .ok_or("merged 16-SOIC package")?;
+    assert!(package.standard_body, "neither text states a body width");
+    let wanted = Wanted {
+        mpn: "U".into(),
+        package: Some(package),
+        shape: Some(PartShape::Numbered),
+    };
+    assert!(!generated_footprint_confident(&wanted, []));
+    Ok(())
+}
+
+#[test]
+fn merged_sixteen_pin_soic_uses_width_stated_only_in_the_description() -> Result<(), String> {
+    let package = read_packages("16-SOIC", "16-SOIC (0.295\", 7.50mm Width)", ic_context())
+        .ok_or("merged wide 16-SOIC package")?;
+    assert!(
+        !package.standard_body,
+        "the description states the wide body"
+    );
+    assert_eq!(package.width, Some(7.5));
+    let wanted = Wanted {
+        mpn: "U".into(),
+        package: Some(package),
+        shape: Some(PartShape::Numbered),
+    };
+    assert!(!generated_footprint_confident(&wanted, []));
+    Ok(())
+}
+
+#[test]
+fn sop_without_stated_width_does_not_preselect_generated() -> Result<(), String> {
+    let package = read_package("SOP-8", ic_context()).ok_or("SOP-8 package")?;
+    assert!(package.width.is_none(), "SOP has no standard width");
+    let wanted = Wanted {
+        mpn: "U".into(),
+        package: Some(package),
+        shape: Some(PartShape::Numbered),
+    };
+    assert!(!generated_footprint_confident(&wanted, []));
     Ok(())
 }
 
