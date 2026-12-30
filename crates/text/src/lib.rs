@@ -1637,6 +1637,20 @@ mod tests {
     }
 
     #[test]
+    fn layer_change_finding_has_a_catalog_title() -> Result<(), String> {
+        let key = "check.layer_change";
+        let catalog = Catalog::english();
+        assert!(
+            catalog.defines(key),
+            "the layer_change check needs a catalog title"
+        );
+        let title = lookup(key, &[]);
+        assert_ne!(title, key, "lookup must not return the raw catalog key");
+        assert_eq!(title, "Layer change");
+        Ok(())
+    }
+
+    #[test]
     fn json_catalog_rejects_a_non_string_value() -> Result<(), String> {
         for bad in [
             r#"{"app.name": 42}"#,
