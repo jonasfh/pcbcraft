@@ -24,12 +24,16 @@ const PATH_FIELD_MAX: f32 = 220.0;
 const SIDE_LIST_MAX: f32 = 180.0;
 /// Aperture list column width cap in the loaded-package layout.
 const APERTURE_LIST_MAX: f32 = 200.0;
+/// Minimum aperture column width in the side-by-side layout so rows stay readable.
+const APERTURE_LIST_MIN: f32 = 130.0;
 /// Minimum plot canvas height when a package is loaded.
 const CANVAS_MIN_HEIGHT: f32 = 180.0;
 /// Below this panel width the layer list, canvas and aperture list stack vertically.
 const LOADED_STACK_BELOW: f32 = 520.0;
-/// Maximum canvas width in the side-by-side loaded layout.
-const CANVAS_MAX_WIDTH: f32 = 560.0;
+/// Minimum plot canvas width in the side-by-side loaded layout.
+const CANVAS_MIN_WIDTH: f32 = 80.0;
+/// Space reserved for separators beside the canvas in the side-by-side layout.
+const SIDE_BY_SIDE_GAP: f32 = 24.0;
 
 /// Width for the path field from the space left on the load row.
 fn path_field_desired_width(available: f32) -> f32 {
@@ -327,20 +331,23 @@ pub fn ui(
 
     let panel_w = ui.available_width();
     let stack = panel_w < LOADED_STACK_BELOW;
+    let canvas_h = ui.available_height().max(CANVAS_MIN_HEIGHT);
     if stack {
         ui.vertical(|ui| {
             layers_column(ui, state, &package, catalog, theme.muted);
             ui.separator();
-            canvas_block(ui, state, &package, &theme, panel_w, CANVAS_MIN_HEIGHT);
+            canvas_block(ui, state, &package, &theme, panel_w, canvas_h);
             ui.separator();
             apertures_column(ui, state, &package, catalog, theme.muted);
         });
     } else {
         ui.horizontal_wrapped(|ui| {
+            let row_w = ui.available_width();
+            let reserved = SIDE_LIST_MAX + APERTURE_LIST_MAX + SIDE_BY_SIDE_GAP;
+            let canvas_w = (row_w - reserved).max(CANVAS_MIN_WIDTH);
             layers_column(ui, state, &package, catalog, theme.muted);
             ui.separator();
-            let canvas_w = ui.available_width().clamp(SIDE_LIST_MAX, CANVAS_MAX_WIDTH);
-            canvas_block(ui, state, &package, &theme, canvas_w, CANVAS_MIN_HEIGHT);
+            canvas_block(ui, state, &package, &theme, canvas_w, canvas_h);
             ui.separator();
             apertures_column(ui, state, &package, catalog, theme.muted);
         });
@@ -391,7 +398,7 @@ fn layers_column(
 /// Draw the aperture scroll list and drill-tool table for a loaded package.
 ///
 /// # Rules
-/// - Caps width at [`APERTURE_LIST_MAX`].
+/// - Keeps width between [`APERTURE_LIST_MIN`] and [`APERTURE_LIST_MAX`].
 fn apertures_column(
     ui: &mut egui::Ui,
     state: &mut State,
@@ -400,6 +407,7 @@ fn apertures_column(
     muted: Color32,
 ) {
     ui.vertical(|ui| {
+        ui.set_min_width(APERTURE_LIST_MIN);
         ui.set_max_width(APERTURE_LIST_MAX);
         ui.label(crate::fonts::caption(t!("manufacture.plot_viewer.apertures")).color(muted))
             .on_hover_text(t!("manufacture.plot_viewer.apertures.tip"));
