@@ -526,13 +526,11 @@ mod tests {
     }
 
     #[test]
-    fn menu_reference_tables_follow_screen_order() {
+    fn menu_reference_tables_follow_screen_order() -> Result<(), String> {
         let path =
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../crates/text/strings/en.json");
-        let text = match std::fs::read_to_string(&path) {
-            Ok(t) => t,
-            Err(e) => panic!("{}: {e}", path.display()),
-        };
+        let text =
+            std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         let (pairs, errors) = pcbcraft_text::parse_json(&text);
         assert!(errors.is_empty(), "{errors:?}");
         let pages = generate(&pairs, &[], &|_| None);
@@ -556,6 +554,7 @@ mod tests {
                 }
             }
         }
+        Ok(())
     }
 
     #[test]
