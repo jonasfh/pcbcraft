@@ -281,7 +281,11 @@ fn a_newcomer_keeps_the_first_fabrication_run_when_they_start_again() -> Result<
         9,
         "the second start must not replace the batch size"
     );
-    assert_eq!(run.done(), 1, "the second start must not reset progress");
+    assert_eq!(
+        run.done(),
+        2,
+        "the first run should keep writing after a refused second start"
+    );
     assert_eq!(
         run.ids(),
         first_ids.as_slice(),
