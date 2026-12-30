@@ -28,7 +28,7 @@ pub const WEB_HOSTS: &[&str] = &["api.digikey.com", "api.mouser.com"];
 pub const KEEP_GOOD: Duration = Duration::from_secs(60);
 /// How long a failed or refused reply is kept.
 pub const KEEP_FAILED: Duration = Duration::from_secs(10);
-/// How long to wait for the first byte of a reply before counting it as failed.
+/// How long to wait for a full reply, headers and body, before counting it as failed.
 pub const REQUEST_LIMIT: Duration = Duration::from_secs(30);
 /// Plain error when no reply arrives within [`REQUEST_LIMIT`].
 pub const REQUEST_TIMEOUT_MSG: &str = "The distributor did not answer in time.";
@@ -57,9 +57,9 @@ struct Kept {
 }
 
 impl Kept {
-    fn expired(&self, pending_limit: Duration, keep_failed: Duration) -> bool {
+    fn expired(&self, _pending_limit: Duration, keep_failed: Duration) -> bool {
         match &self.reply {
-            None => self.started.elapsed() > pending_limit,
+            None => false,
             Some((reply, at)) => {
                 let good = reply.as_ref().is_ok_and(|r| (200..300).contains(&r.status));
                 at.elapsed() > if good { KEEP_GOOD } else { keep_failed }
