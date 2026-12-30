@@ -69,7 +69,6 @@ fn library_list_names_every_built_in_part() -> Result<(), String> {
 }
 
 #[test]
-#[test]
 fn a_built_in_part_from_library_list_places_on_the_schematic() -> Result<(), String> {
     let id = "lm7805";
     let config = UserConfig::detached();
