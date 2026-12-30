@@ -198,7 +198,7 @@ pub fn tool_list() -> Value {
         json!({"name":"open","description":"Open and validate a .pcbcraft project from the server host; replacement is undoable","inputSchema":object(json!({"path":{"type":"string"}}),&["path"])}),
         json!({"name":"save","description":"Atomically save the current project on the server host","inputSchema":object(json!({"path":{"type":"string"},"previous_path":{"type":"string"}}),&["path"])}),
         json!({"name":"export","description":"Export the supported PCB subset to a board interchange text file, or export a schematic/PCB preview as an SVG vector file or a PNG raster file","inputSchema":object(json!({"path":{"type":"string"},"format":{"type":"string","enum":["kicad_pcb","svg","png"]},"view":{"type":"string","enum":["schematic","pcb"]}}),&["path","format"])}),
-        json!({"name":"screenshot","description":"Return a PNG design preview from current session state (not a desktop UI screenshot)","inputSchema":object(json!({"view":{"type":"string","enum":["schematic","pcb"]}}),&["view"])}),
+        json!({"name":"screenshot","description":"Return a PNG picture. schematic and pcb draw the design and need no window; window is the open PCBCraft window as the person sees it","inputSchema":object(json!({"view":{"type":"string","enum":["schematic","pcb","window"]}}),&["view"])}),
     ];
     let mut engine_names = std::collections::HashSet::new();
     for tool in &tools {
@@ -320,6 +320,11 @@ fn title_for(name: &str) -> String {
 /// A successful tool result: the value as text and as structured content.
 pub(crate) fn text_result(value: Value) -> Value {
     json!({"content":[{"type":"text","text":value.to_string()}],"structuredContent":value,"isError":false})
+}
+/// A picture as a tool result, with a line of text beside it.
+pub fn picture_result(png: &[u8], caption: &str) -> Value {
+    let data = base64::engine::general_purpose::STANDARD.encode(png);
+    json!({"content":[{"type":"image","mimeType":"image/png","data":data},{"type":"text","text":caption}],"isError":false})
 }
 /// A failed tool result that carries the reason as text.
 pub(crate) fn error_result(error: String) -> Value {
@@ -979,10 +984,12 @@ pub(crate) fn invoke_session(
         }
         "screenshot" => {
             let view = string(args, "view")?;
+            if view == "window" {
+                return Err("no window can be pictured here: this session is not connected to an open PCBCraft window. Turn on Let AI agents connect in Preferences, Assistant, or use view schematic or pcb".into());
+            }
             let bytes = pcbcraft_io::preview_png(&s.project, view)?;
-            return Ok(
-                json!({"content":[{"type":"image","mimeType":"image/png","data":base64::engine::general_purpose::STANDARD.encode(bytes)},{"type":"text","text":format!("{view} design preview; revision {}",s.revision)}],"isError":false}),
-            );
+            let caption = format!("{view} design preview; revision {}", s.revision);
+            return Ok(picture_result(&bytes, &caption));
         }
         command => s
             .execute_as(SessionActor::Agent, command, args.clone(), None)

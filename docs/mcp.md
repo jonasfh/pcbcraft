@@ -94,6 +94,9 @@ change and can undo it.
 - A request without the token is refused with error `-32001` and runs nothing.
 - `open`, `save`, `new_design` and `sample_design` are answered by the window itself, so its title
   and file follow. The other tools also work while the window is minimised.
+- `screenshot` with `view: "window"` returns a PNG of the window as the person sees it, at most 2000
+  pixels on its longer side. A minimised window, or a session with no window, gets an error that
+  says so; `schematic` and `pcb` draw the design without a window.
 - With several windows, the one that turned the setting on last is used.
 - With no window, the tools work on a private design. Once that design has edits the session stays
   on it. Once a session has used a window and the window goes away, calls fail and say why, until a
