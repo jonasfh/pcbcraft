@@ -189,7 +189,7 @@ pub(crate) struct Dock {
     thumb_theme: [Color32; 3],
     /// The card being dragged toward the drawing.
     dragged: Option<Card>,
-    /// Pointer position in world millimetres when the drag started, for angle snap.
+    /// Pointer position in world millimetres where the press started, for angle snap.
     dragged_from: Option<Point>,
     /// The online card clicked last and when, so a double click places one part.
     online_clicked: Option<(egui::Id, f64)>,
@@ -326,7 +326,7 @@ impl Dock {
         self.dragged.as_ref()
     }
 
-    /// World position where the current library drag began, for angle snap.
+    /// World position where the press on the current library drag began, for angle snap.
     pub(crate) fn dragged_from(&self) -> Option<Point> {
         self.dragged_from
     }
@@ -3087,7 +3087,7 @@ impl App {
         }
         if response.drag_started() {
             self.dock.dragged = Some(card.clone());
-            self.dock.dragged_from = ui.ctx().input(|i| i.pointer.interact_pos()).map(|p| {
+            self.dock.dragged_from = ui.ctx().input(|i| i.pointer.press_origin()).map(|p| {
                 if self.tab == Tab::Pcb {
                     self.pcb.world(p, self.canvas_rect)
                 } else {
