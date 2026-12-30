@@ -4200,7 +4200,9 @@ mod place_position_tests {
         let mut app = App::create(shared, Preferences::default(), None, None);
         app.tool_call("sample_design", json!({}));
         let center = app.schematic.center;
-        let anchor = Point::new(center.x - 50.0, center.y);
+        // Off every 45 degree line through the view centre, so the angle
+        // constraint has to move the centre point.
+        let anchor = Point::new(center.x - 50.0, center.y - 10.0);
         app.tool = Tool::Wire(Some(PinRef {
             component: 0,
             pin: "1".into(),
