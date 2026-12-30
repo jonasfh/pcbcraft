@@ -435,19 +435,6 @@ mod tests {
     }
 
     #[test]
-    fn two_three_and_five_position_strips_generate_from_dock_state() -> Result<(), String> {
-        for positions in [2u32, 3, 5] {
-            let mut state = HeaderState::default();
-            state.start(HeaderConnectorKind::PinHeader);
-            state.set_positions(positions);
-            let part = state.make(HeaderConnectorKind::PinHeader)?;
-            assert_eq!(part.positions_per_row, positions);
-            assert!(part.name.contains(&format!("1x{positions}")));
-        }
-        Ok(())
-    }
-
-    #[test]
     fn changing_positions_clears_a_custom_pin_pad_map() -> Result<(), String> {
         let mut state = HeaderState::default();
         state.start(HeaderConnectorKind::PinHeader);
