@@ -234,8 +234,8 @@ fn a_newcomer_sees_maker_and_part_number_once_when_linked() -> Result<(), String
 }
 
 #[test]
-fn a_newcomer_sees_maker_and_part_number_once_on_a_linked_project_library_card(
-) -> Result<(), String> {
+fn a_newcomer_sees_maker_and_part_number_once_on_a_linked_project_library_card()
+-> Result<(), String> {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
     let mut app = App::create(shared.clone(), Preferences::default(), None, None);
     app.refresh();
