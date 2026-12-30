@@ -1225,7 +1225,7 @@ mod selection_preview_tests {
             .ok_or_else(|| "the command should return an id".into())
     }
 
-    /// Label before part in the pending list: the label is retried once the part move is in the batch.
+    /// Junction placement before the wire that carries its net: the junction is retried once the wire is in the batch.
     #[test]
     fn a_move_that_needs_a_later_command_is_retried_after_the_first_pass() -> Result<(), String> {
         let mut session = Session::default();
@@ -1244,46 +1244,39 @@ mod selection_preview_tests {
             .ok_or("the resistor should expose pin 1")?;
         let net = id_of(&run(&mut session, "net.create", json!({"name":"SIG"}))?)?;
         let at = Point::new(25.0, pin.y);
-        let junction = id_of(&run(
-            &mut session,
-            "label.place",
-            json!({"kind":"junction","net":net,"position":at}),
-        )?)?;
-        run(
-            &mut session,
-            "wire.place",
-            json!({"points":[pin, at],"pins":[{"component":part,"pin":"1"}],"net":net}),
-        )?;
-        let dx = 10.0;
-        let origin = session
-            .project
-            .component(part)
-            .ok_or("the part should exist")?
-            .position;
-        let part_cmd = Command {
-            command: "component.move".into(),
-            params: json!({"id":part,"position":Point::new(origin.x + dx, origin.y)}),
+        let junction_cmd = Command {
+            command: "label.place".into(),
+            params: json!({"kind":"junction","net":net,"position":at}),
         };
-        let label_cmd = Command {
-            command: "label.move".into(),
-            params: json!({"id":junction,"position":Point::new(at.x + dx, at.y)}),
+        let wire_cmd = Command {
+            command: "wire.place".into(),
+            params: json!({"points":[pin, at],"pins":[{"component":part,"pin":"1"}],"net":net}),
         };
         assert!(
-            session.preview(std::slice::from_ref(&label_cmd)).is_err(),
-            "the junction target should not preview alone before the part moves"
+            session
+                .preview(std::slice::from_ref(&junction_cmd))
+                .is_err(),
+            "a junction cannot preview before its wire exists"
         );
         assert!(
-            session.preview(std::slice::from_ref(&part_cmd)).is_ok(),
-            "the part move should preview alone"
+            session.preview(std::slice::from_ref(&wire_cmd)).is_ok(),
+            "the wire should preview alone"
         );
         let mut refused = None;
-        let commands = append_previewed(&session, vec![], vec![label_cmd, part_cmd], &mut refused);
+        let commands = append_previewed(
+            &session,
+            vec![],
+            vec![junction_cmd.clone(), wire_cmd.clone()],
+            &mut refused,
+        );
         assert_eq!(
             commands.len(),
             2,
-            "both moves should preview after retry, not {:?}",
+            "the wire and junction should preview after retry, not {:?}",
             refused
         );
+        assert_eq!(commands[0].command, wire_cmd.command);
+        assert_eq!(commands[1].command, junction_cmd.command);
         session.preview(&commands).map_err(|e| e.to_string())?;
         Ok(())
     }
@@ -1329,20 +1322,52 @@ mod selection_preview_tests {
                 })
             })
             .collect::<Result<_, String>>()?;
-        let (base, retry, _) = super::accepted_together(&session, moves);
-        assert_eq!(
-            base.len(),
-            2,
-            "the two in-range parts should preview together"
+        assert!(
+            session.preview(&moves).is_err(),
+            "the three moves should not preview in one batch"
         );
-        assert_eq!(retry.len(), 1, "the out-of-range part should be retried");
+        let (base, mut tail, _) = super::accepted_together(&session, moves);
+        assert_eq!(base.len(), 2, "two parts should preview together");
+        assert_eq!(
+            tail.len(),
+            1,
+            "the out-of-range part should land in the tail"
+        );
+        let net = id_of(&run(&mut session, "net.create", json!({"name":"SIG"}))?)?;
+        let pin = session
+            .project
+            .pin_position(&PinRef {
+                component: a,
+                pin: "1".into(),
+                unit: None,
+            })
+            .ok_or("part a should expose pin 1")?;
+        let at = Point::new(25.0, pin.y);
+        let junction_cmd = Command {
+            command: "label.place".into(),
+            params: json!({"kind":"junction","net":net,"position":at}),
+        };
+        let wire_cmd = Command {
+            command: "wire.place".into(),
+            params: json!({"points":[pin, at],"pins":[{"component":a,"pin":"1"}],"net":net}),
+        };
+        let refused_junction = session
+            .preview(std::slice::from_ref(&junction_cmd))
+            .is_err();
+        assert!(
+            refused_junction,
+            "the junction placement should be refused before the wire exists"
+        );
+        tail.extend([junction_cmd, wire_cmd]);
         let mut refused = None;
-        let out = append_previewed(&session, base, retry, &mut refused);
+        let out = append_previewed(&session, base, tail, &mut refused);
         assert_eq!(
             out.len(),
-            2,
-            "the stuck part should stay refused when nothing else can unblock it"
+            4,
+            "the in-range moves, wire, and junction should preview after retry, not {:?}",
+            refused
         );
+        session.preview(&out).map_err(|e| e.to_string())?;
         Ok(())
     }
 }
@@ -1350,6 +1375,7 @@ mod selection_preview_tests {
 #[cfg(test)]
 #[test]
 fn a_part_refused_with_its_partner_is_retried_through_selection_moves() -> Result<(), String> {
+    use pcbcraft_engine::Command;
     use pcbcraft_geom::Point;
     use pcbcraft_mcp::shared;
     use serde_json::json;
@@ -1368,33 +1394,6 @@ fn a_part_refused_with_its_partner_is_retried_through_selection_moves() -> Resul
         json!({"kind":"resistor","position":{"x":50.0,"y":18.0}}),
     );
     let b = app.project.components.last().ok_or("part b")?.id;
-    let from = app
-        .project
-        .component(a)
-        .and_then(|c| c.pin_position("2"))
-        .ok_or("pin 2 on the first part")?;
-    let to = app
-        .project
-        .component(b)
-        .and_then(|c| c.pin_position("1"))
-        .ok_or("pin 1 on the second part")?;
-    app.run("net.create", json!({"name":"SIG"}));
-    let net = app.project.nets.last().ok_or("net")?.id;
-    let mid = Point::new((from.x + to.x) / 2.0, from.y);
-    let elbow = Point::new(mid.x, to.y);
-    app.run(
-        "wire.place",
-        json!({
-            "points":[from, mid, elbow, to],
-            "pins":[{"component":a,"pin":"2"},{"component":b,"pin":"1"}],
-            "net":net
-        }),
-    );
-    app.run(
-        "label.place",
-        json!({"kind":"junction","net":net,"position":elbow}),
-    );
-    let junction = app.project.labels.last().ok_or("junction")?.id;
     app.run(
         "component.add",
         json!({"kind":"resistor","position":{"x":0.0,"y":40.0}}),
@@ -1404,21 +1403,61 @@ fn a_part_refused_with_its_partner_is_retried_through_selection_moves() -> Resul
         "component.move",
         json!({"id":stuck,"position":{"x":99_999.0,"y":40.0}}),
     );
-    app.set_selection(vec![a, b, stuck, junction]);
+    app.run("net.create", json!({"name":"SIG"}));
+    let net = app.project.nets.last().ok_or("net")?.id;
+    let label_at = Point::new(30.0, -6.0);
+    app.run(
+        "label.place",
+        json!({"kind":"label","net":net,"position":label_at}),
+    );
+    let label = app.project.labels.last().ok_or("net label")?.id;
+    app.set_selection(vec![a, b, stuck, label]);
+    let dx = 5.0;
+    let mut candidates = Vec::new();
+    for id in app.with_group_members(app.selection()) {
+        if app.follows_selection(id) {
+            continue;
+        }
+        let (command, params) = app.move_by_delta(id, dx, 0.0);
+        candidates.push(Command {
+            command: command.into(),
+            params,
+        });
+    }
+    assert!(
+        app.session
+            .lock()
+            .map_err(|e| e.to_string())?
+            .preview(&candidates)
+            .is_err(),
+        "the selection should need a retry pass"
+    );
     let before_a = app.project.component(a).ok_or("part a")?.position;
     let before_b = app.project.component(b).ok_or("part b")?.position;
-    let dx = 5.0;
+    let before_label = app
+        .project
+        .labels
+        .iter()
+        .find(|l| l.id == label)
+        .ok_or("net label")?
+        .position;
     let (commands, _) = app.selection_moves(dx, 0.0);
     assert_eq!(
         commands.len(),
-        2,
-        "only the in-range parts should preview; the stuck part and junction stay out"
+        3,
+        "the in-range parts and the net label should preview after retry"
+    );
+    assert!(
+        commands
+            .iter()
+            .any(|c| c.params["id"].as_u64() == Some(label)),
+        "the label move should be accepted on a later pass"
     );
     assert!(
         commands
             .iter()
             .all(|c| c.params["id"].as_u64() != Some(stuck)),
-        "the retried stuck part should still be refused"
+        "the out-of-range part should stay refused"
     );
     let rev = app.revision;
     app.move_selection(dx, 0.0);
@@ -1434,21 +1473,21 @@ fn a_part_refused_with_its_partner_is_retried_through_selection_moves() -> Resul
         (after_a.x - before_a.x - dx).abs() < 1e-9 && (after_b.x - before_b.x - dx).abs() < 1e-9,
         "wired parts should move together once retries settle"
     );
+    let after_label = app
+        .project
+        .labels
+        .iter()
+        .find(|l| l.id == label)
+        .ok_or("net label")?
+        .position;
+    assert!(
+        (after_label.x - before_label.x - dx).abs() < 1e-9,
+        "the retried label move should run with the parts"
+    );
     let stuck_pos = app.project.component(stuck).ok_or("stuck")?.position;
     assert!(
         (stuck_pos.x - 99_999.0).abs() < 1e-3,
         "the stuck part should not move"
-    );
-    let junction_at = app
-        .project
-        .labels
-        .iter()
-        .find(|l| l.id == junction)
-        .ok_or("junction")?
-        .position;
-    assert!(
-        junction_at.distance(elbow) < 0.05,
-        "the junction should stay until the parts in front of it move"
     );
     Ok(())
 }
