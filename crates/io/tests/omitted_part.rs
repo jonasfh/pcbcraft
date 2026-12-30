@@ -222,7 +222,7 @@ fn grouped_dnp_second_part_note_is_not_dropped_when_first_has_none() -> Result<(
 
 #[test]
 fn duplicate_reference_text_still_gets_the_right_left_off_note() -> Result<(), String> {
-    const TEMPLATE_SHEET: u64 = 3;
+    const TEMPLATE_SHEET: u64 = 30;
     const INSTANCE_A: u64 = 50;
     const INSTANCE_B: u64 = 51;
     const PROTO_ID: u64 = 10;
