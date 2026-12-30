@@ -215,10 +215,12 @@ fn agent_offers(app: &mut App, ui: &mut egui::Ui) {
     use crate::ui_kit::button::{self, Size};
     let muted = app.muted();
     let searching = app.assistant.detecting.is_some();
-    let rows = agents::entries(
+    let mut rows = agents::entries(
         app.assistant.agent_detection.as_ref(),
         &app.assistant.agent_prefs,
     );
+    // OpenCode first: it answers without an account.
+    rows.sort_by_key(|row| row.id != "opencode");
     ui.label(crate::fonts::strong(text::connect_title()));
     ui.add_space(6.0);
     let mut connect = None;
@@ -246,36 +248,26 @@ fn agent_offers(app: &mut App, ui: &mut egui::Ui) {
     } else {
         ui.add(egui::Label::new(text::connect_none()).wrap());
         ui.add_space(6.0);
-        let missing = app
+        let mut missing = app
             .assistant
             .agent_detection
             .as_ref()
             .map(agents::missing_installs)
             .unwrap_or_default();
-        egui::ScrollArea::vertical()
-            .id_salt("assistant-installs")
-            .max_height((ui.available_height() / 3.0).max(120.0))
-            .auto_shrink([false, true])
-            .show(ui, |ui| {
+        missing.sort_by_key(|(id, ..)| *id != "opencode");
+        let mut missing = missing.into_iter();
+        if let Some((_, name, install)) = missing.next() {
+            install_row(ui, name, install);
+        }
+        if missing.len() > 0 {
+            ui.menu_button(text::other_agents(), |ui| {
                 for (_, name, install) in missing {
-                    ui.label(crate::fonts::strong(name));
-                    ui.horizontal_wrapped(|ui| {
-                        if button::secondary_button(
-                            ui,
-                            None,
-                            &text::copy(),
-                            &text::copy_install_tip(),
-                            Size::Small,
-                            true,
-                        )
-                        .clicked()
-                        {
-                            ui.ctx().copy_text(install.to_string());
-                        }
-                        ui.add(egui::Label::new(crate::fonts::mono(install)).wrap());
-                    });
+                    install_row(ui, name, install);
                 }
-            });
+            })
+            .response
+            .on_hover_text(text::other_agents_tip());
+        }
         if button::secondary_button(
             ui,
             None,
@@ -292,6 +284,19 @@ fn agent_offers(app: &mut App, ui: &mut egui::Ui) {
     if let Some(id) = connect {
         app.assistant_connect_agent(id);
     }
+}
+
+/// An agent that is not installed, with the command that installs it.
+fn install_row(ui: &mut egui::Ui, name: &str, install: &str) {
+    use crate::ui_kit::button::{self, Size};
+    ui.label(crate::fonts::strong(name));
+    ui.horizontal_wrapped(|ui| {
+        let (word, tip) = (text::copy(), text::copy_install_tip());
+        if button::secondary_button(ui, None, &word, &tip, Size::Small, true).clicked() {
+            ui.ctx().copy_text(install.to_string());
+        }
+        ui.add(egui::Label::new(crate::fonts::mono(install)).wrap());
+    });
 }
 
 /// The state dot: painted, because no bundled font carries a dot glyph. Grey is off or stopped,

@@ -1828,6 +1828,8 @@
   "assistant.connect.none": "No coding agent was found on this computer. Copy an install command, run it in a terminal, then press Refresh.",
   "assistant.connect.button": "Connect {name}",
   "assistant.connect.button.tip": "Start {name} and use it for the assistant.",
+  "assistant.connect.others": "Other agents",
+  "assistant.connect.others.tip": "Install commands of the other coding agents that work here.",
   "assistant.connect.copy": "Copy",
   "assistant.agents.title": "Coding agents",
   "assistant.agents.detecting": "Looking for installed agents",
