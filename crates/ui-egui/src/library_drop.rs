@@ -243,7 +243,7 @@ impl App {
         if command == "library.import_part_archive" {
             match bytes {
                 Ok(bytes) => {
-                    self.import_part_archive(name, &bytes, note.as_deref());
+                    self.import_part_archive(name, &bytes, Some(note.as_str()));
                 }
                 Err(why) => {
                     self.message = t!("library.drop.unreadable", file = name, why = why);
