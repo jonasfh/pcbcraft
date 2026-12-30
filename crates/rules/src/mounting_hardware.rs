@@ -131,7 +131,7 @@ mod tests {
     use super::mounting_hardware_findings;
     use crate::drc;
     use pcbcraft_doc::{
-        FabRules, Footprint, Hole, Layer, LibraryFootprint, Net, Pad, Project, Track,
+        FabRules, Footprint, Hole, Id, Layer, LibraryFootprint, Net, Pad, Project, Track,
         component_template,
     };
     use pcbcraft_geom::Point;
