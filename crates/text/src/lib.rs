@@ -1586,6 +1586,41 @@ mod tests {
     }
 
     #[test]
+    fn literal_violations_catch_menu_button_caption_and_suffix() {
+        let menu = r#"fn demo(ui: &mut egui::Ui) { ui.menu_button("Open files", |_| {}); }"#;
+        let body = scan::fn_body(menu, "demo").expect("demo body");
+        assert!(
+            scan::literal_violations(body)
+                .iter()
+                .any(|v| v.contains("menu_button")),
+            "menu_button literal: {:?}",
+            scan::literal_violations(body)
+        );
+
+        let caption =
+            r#"fn demo(ui: &mut egui::Ui) { ui.label(crate::fonts::caption("Status note")); }"#;
+        let body = scan::fn_body(caption, "demo").expect("demo body");
+        assert!(
+            scan::literal_violations(body)
+                .iter()
+                .any(|v| v.contains("fonts::caption")),
+            "fonts::caption literal: {:?}",
+            scan::literal_violations(body)
+        );
+
+        let suffix =
+            r#"fn demo(ui: &mut egui::Ui) { ui.add(egui::DragValue::new(&mut v).suffix(" mm")); }"#;
+        let body = scan::fn_body(suffix, "demo").expect("demo body");
+        assert!(
+            scan::literal_violations(body)
+                .iter()
+                .any(|v| v.contains("suffix")),
+            "suffix literal: {:?}",
+            scan::literal_violations(body)
+        );
+    }
+
+    #[test]
     fn a_bad_tag_or_the_system_tag_gives_a_working_catalog() {
         assert_eq!(Catalog::for_language("zz").tag(), "en");
         assert_eq!(match_locale("xx_XX.UTF-8"), "en");
@@ -1696,8 +1731,9 @@ mod tests {
 pub mod scan {
     /// Calls whose first argument is text a person reads (compact match for
     /// converted function bodies).
-    const TEXT_CALLS: [&str; 12] = [
+    const TEXT_CALLS: [&str; 15] = [
         "button(",
+        "menu_button(",
         "on_hover_text(",
         "on_disabled_hover_text(",
         "RichText::new(",
@@ -1709,13 +1745,16 @@ pub mod scan {
         "checkbox(",
         "tap_button(",
         "ComboBox::from_label(",
+        "fonts::caption(",
+        "suffix(",
     ];
 
     /// Same set as the localization gate in `xtask/src/i18n.rs`, plus method
     /// names that carry readable text.
-    const UI_TEXT_CALLS: [&str; 16] = [
+    const UI_TEXT_CALLS: [&str; 19] = [
         ".button(",
         ".small_button(",
+        ".menu_button(",
         ".label(",
         ".heading(",
         ".on_hover_text(",
@@ -1730,6 +1769,8 @@ pub mod scan {
         ".checkbox(",
         ".tap_button(",
         "ComboBox::from_label(",
+        "fonts::caption(",
+        ".suffix(",
     ];
 
     /// Drop `#[cfg(test)]` items so scans still see production UI after an
@@ -2339,6 +2380,33 @@ mod area_tests {
         assert!(
             hits.iter().any(|h| h.contains("Rows")),
             "expected a literal excerpt, got {hits:?}"
+        );
+    }
+
+    #[test]
+    fn file_ui_literal_excerpts_catch_menu_button_caption_and_suffix() {
+        let menu_hits =
+            scan::file_ui_literal_excerpts(r#"ui.menu_button("Recent projects", |ui| {});"#);
+        assert!(
+            menu_hits.iter().any(|h| h.contains("Recent")),
+            "menu_button: {menu_hits:?}"
+        );
+
+        let caption_hits =
+            scan::file_ui_literal_excerpts(r#"ui.label(fonts::caption("Section caption text"));"#);
+        assert!(
+            caption_hits.iter().any(|h| h.contains("Section")),
+            "fonts::caption: {caption_hits:?}"
+        );
+
+        let suffix_hits = scan::file_ui_literal_excerpts(
+            r#"ui.add(egui::DragValue::new(&mut v).suffix(" mm"));"#,
+        );
+        assert!(
+            suffix_hits
+                .iter()
+                .any(|h| h.contains(" mm") || h.contains("suffix")),
+            "suffix: {suffix_hits:?}"
         );
     }
 
