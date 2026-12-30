@@ -967,7 +967,7 @@ mod tests {
                     value.starts_with("Arrastre"),
                     "es.txt key {key} should start with the noun Arrastre, got {value}"
                 ),
-                None => assert!(false, "es.txt should define {key} for the shortcut list"),
+                None => panic!("es.txt should define {key} for the shortcut list"),
             }
         }
     }
