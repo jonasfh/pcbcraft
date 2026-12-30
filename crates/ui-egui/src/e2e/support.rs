@@ -592,6 +592,12 @@ pub(crate) fn pin_board_view(app: &mut App, ctx: &egui::Context) {
     });
 }
 
+/// Stop the schematic canvas from auto-fitting so a test can keep a chosen zoom and pan.
+pub(crate) fn pin_schematic_view(app: &mut App, ctx: &egui::Context) {
+    app.needs_fit = false;
+    ctx.data_mut(|d| d.remove_temp::<(i32, i32)>(egui::Id::new(("auto-fit", false))));
+}
+
 /// One frame at an explicit window size. [`frame`] keeps 1440 by 940 unless
 /// [`REPLAY_SCREEN`] is set; this helper sets it for one call.
 pub(crate) fn frame_at(
