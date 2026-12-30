@@ -2487,6 +2487,54 @@ fn inspector(ui: &mut egui::Ui) {
     }
 
     #[test]
+    fn translated_close_tooltips_name_about_rules_window_and_design() -> Result<(), String> {
+        struct LocaleCheck {
+            tag: &'static str,
+            blob: &'static str,
+            about_window: &'static str,
+            design: &'static str,
+        }
+        let locales = [
+            LocaleCheck {
+                tag: "de",
+                blob: GERMAN_DE,
+                about_window: "Über",
+                design: "Design",
+            },
+            LocaleCheck {
+                tag: "es",
+                blob: SPANISH_ES,
+                about_window: "Acerca",
+                design: "diseño",
+            },
+            LocaleCheck {
+                tag: "fr",
+                blob: FRENCH_FR,
+                about_window: "propos",
+                design: "conception",
+            },
+        ];
+        for locale in locales {
+            let catalog = Catalog::english().with_language(locale.tag, locale.blob);
+            let about = catalog.get("about.close.tip");
+            if !about.contains(locale.about_window) || !about.contains(locale.design) {
+                return Err(format!(
+                    "about.close.tip in {} should name the About window and the design: {about}",
+                    locale.tag
+                ));
+            }
+            let done = catalog.get("rules.dialog.done.tip");
+            if !done.contains(locale.design) {
+                return Err(format!(
+                    "rules.dialog.done.tip in {} should say where return goes: {done}",
+                    locale.tag
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
     fn every_key_used_by_dialogs_exists() -> Result<(), String> {
         keys_exist(&[
             ("lib.rs", "start_home"),
