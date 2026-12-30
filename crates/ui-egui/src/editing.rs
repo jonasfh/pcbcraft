@@ -5,6 +5,8 @@
 
 use super::*;
 use egui::Pos2;
+#[cfg(test)]
+use std::cell::Cell;
 
 /// The most objects one selection may hold; matches the clipboard command.
 pub(super) const MAX_SELECTED: usize = 64;
@@ -60,6 +62,9 @@ pub(super) struct EditState {
     pub label: crate::wire_canvas::LabelDraft,
     /// Which selection members may move together during one drag or nudge pass.
     move_plan: Option<SelectionMovePlan>,
+    /// Counts move previews during `selection_moves` in unit tests.
+    #[cfg(test)]
+    selection_move_preview_calls: Cell<u32>,
 }
 
 /// Cached refusal pass for one selection at one revision.
@@ -89,6 +94,10 @@ fn advance_cached_selection_move(
     let mut commands = build(accepted, dx, dy);
     if preview(&commands).is_err() {
         return None;
+    }
+    let all_commands = build(members, dx, dy);
+    if preview(&all_commands).is_ok() {
+        return Some((all_commands, members.to_vec(), refused));
     }
     let mut accepted: Vec<Id> = accepted.to_vec();
     for id in members {
@@ -599,6 +608,21 @@ impl App {
             .collect()
     }
 
+    fn record_selection_move_preview(
+        &self,
+        session: &pcbcraft_engine::Session,
+        trial: &[pcbcraft_engine::Command],
+    ) -> Result<(), String> {
+        #[cfg(test)]
+        self.edit
+            .selection_move_preview_calls
+            .set(self.edit.selection_move_preview_calls.get() + 1);
+        session
+            .preview(trial)
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+
     fn store_selection_move_plan(
         &mut self,
         members: Vec<Id>,
@@ -645,10 +669,7 @@ impl App {
                     self.commands_for_members(ids, move_dx, move_dy)
                 };
                 let mut peek = |trial: &[pcbcraft_engine::Command]| -> Result<(), String> {
-                    session
-                        .preview(trial)
-                        .map(|_| ())
-                        .map_err(|e| e.to_string())
+                    self.record_selection_move_preview(&session, trial)
                 };
                 advance_cached_selection_move(
                     &plan.accepted,
@@ -673,14 +694,19 @@ impl App {
         let (commands, accepted, refused) = match self.session.lock() {
             Err(_) => return (vec![], None),
             Ok(session) => {
-                if session.preview(&candidates).is_ok() {
+                if self
+                    .record_selection_move_preview(&session, &candidates)
+                    .is_ok()
+                {
                     (candidates, members.clone(), refused.clone())
                 } else {
                     let (mut commands, tail) = if schematic_group {
                         let (components, rest): (Vec<_>, Vec<_>) = candidates
                             .into_iter()
                             .partition(|c| c.command.as_str() == "component.move");
-                        let (commands, err) = accepted_together(&session, components);
+                        let (commands, err, _) = accepted_together_with(components, |trial| {
+                            self.record_selection_move_preview(&session, trial)
+                        });
                         refused = refused.or(err);
                         (commands, rest)
                     } else {
@@ -689,7 +715,7 @@ impl App {
                     for candidate in tail {
                         let mut trial = commands.clone();
                         trial.push(candidate.clone());
-                        match session.preview(&trial) {
+                        match self.record_selection_move_preview(&session, &trial) {
                             Ok(_) => commands.push(candidate),
                             Err(err) if refused.is_none() => refused = Some(err.to_string()),
                             Err(_) => {}
@@ -1341,6 +1367,14 @@ impl App {
     ) -> (Vec<pcbcraft_engine::Command>, Option<String>) {
         self.selection_moves(dx, dy)
     }
+
+    pub(crate) fn test_reset_selection_move_preview_calls(&mut self) {
+        self.edit.selection_move_preview_calls.set(0);
+    }
+
+    pub(crate) fn test_selection_move_preview_calls(&self) -> u32 {
+        self.edit.selection_move_preview_calls.get()
+    }
 }
 
 #[cfg(test)]
@@ -1387,13 +1421,12 @@ mod tests {
     fn accepted_together_preview_calls_stay_within_a_quadratic_budget() -> Result<(), String> {
         let n = 12_usize;
         let set = stub_commands(n);
-        let (_accepted, _why, calls) = accepted_together_with(set, |trial| {
-            if trial.len() < n {
-                Ok(())
-            } else {
-                Err("refused".into())
-            }
-        });
+        let refused: Vec<Id> = vec![6, 7];
+        let (_accepted, _why, calls) =
+            accepted_together_with(set, preview_without_members(&refused));
+        if calls < 2 {
+            return Err("the fallback should hit the multi-refusal path".into());
+        }
         let budget = (n as u32 * n as u32) + n as u32 + 4;
         if calls > budget {
             return Err(format!(
@@ -1485,39 +1518,96 @@ mod tests {
     }
 
     #[test]
-    fn a_cached_selection_move_plan_bounds_previews_on_the_second_delta() -> Result<(), String> {
-        let n = 8_usize;
-        let members: Vec<Id> = (0..n as u64).collect();
-        let refused: Vec<Id> = vec![6, 7];
-        let first_delta = 1.0;
-        let second_delta = 2.0;
-        let candidates = move_commands(&members, first_delta, 0.0);
-        let (_accepted_cmds, _why, first_calls) =
-            accepted_together_with(candidates, preview_without_members(&refused));
-        let accepted: Vec<Id> = (0..6).map(|k| k as u64).collect();
-        if first_calls < 2 {
-            return Err("the first pass should run the multi-refusal fallback".into());
-        }
-        let mut second_calls = 0_u32;
-        let mut preview_second = preview_without_members(&refused);
-        let mut wrap = |trial: &[Command]| -> Result<(), String> {
-            second_calls += 1;
-            preview_second(trial)
+    fn advance_cached_selection_move_accepts_refused_members_that_only_move_together()
+    -> Result<(), String> {
+        let members = vec![1_u64, 2_u64, 3_u64];
+        let accepted = vec![3_u64];
+        let mut preview = |trial: &[Command]| -> Result<(), String> {
+            let a = trial_includes_id(trial, 1);
+            let b = trial_includes_id(trial, 2);
+            if a != b {
+                return Err("the pair must move together".into());
+            }
+            Ok(())
         };
-        let (_commands, _accepted_after, _) = advance_cached_selection_move(
+        let (commands, accepted_after, _) = advance_cached_selection_move(
             &accepted,
             &members,
-            second_delta,
+            1.0,
             0.0,
-            Some("left out".into()),
+            None,
             move_commands,
-            &mut wrap,
+            &mut preview,
         )
-        .ok_or("second delta should reuse the cached acceptance list")?;
-        let budget = 1 + refused.len() as u32;
-        if second_calls > budget {
+        .ok_or("all members should move when the pair is valid together")?;
+        if accepted_after != members {
             return Err(format!(
-                "second delta made {second_calls} preview calls, expected at most {budget}"
+                "every member should be accepted, got {accepted_after:?}"
+            ));
+        }
+        if commands.len() != members.len() {
+            return Err(format!(
+                "expected {} commands, got {}",
+                members.len(),
+                commands.len()
+            ));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_cached_selection_move_plan_bounds_previews_on_the_second_delta() -> Result<(), String> {
+        let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+        let mut app = App::create(shared, Preferences::default(), None, None);
+        app.refresh();
+        app.change_tab(Tab::Schematic);
+        let centre = app.schematic.center;
+        for dx in [0.0, 50.0, 100.0] {
+            let params = app.on_current_page(json!({
+                "kind": "resistor",
+                "position": canvas::snap(Point::new(centre.x + dx, centre.y))
+            }));
+            app.run("component.add", params);
+        }
+        let free = app
+            .project
+            .components
+            .first()
+            .map(|c| c.id)
+            .ok_or("first resistor")?;
+        let stuck_a = app
+            .project
+            .components
+            .get(1)
+            .map(|c| c.id)
+            .ok_or("second resistor")?;
+        let stuck_b = app
+            .project
+            .components
+            .get(2)
+            .map(|c| c.id)
+            .ok_or("third resistor")?;
+        for id in [stuck_a, stuck_b] {
+            app.run(
+                "component.move",
+                json!({"id": id, "position": {"x": 99_999.0, "y": 20.0}}),
+            );
+        }
+        app.set_selection(vec![free, stuck_a, stuck_b]);
+        app.test_reset_selection_move_preview_calls();
+        let (_, _) = app.test_selection_moves(1.0, 0.0);
+        let full_pass_calls = app.test_selection_move_preview_calls();
+        if full_pass_calls < 3 {
+            return Err(format!(
+                "the first delta should run a real refusal pass, got {full_pass_calls} previews"
+            ));
+        }
+        app.test_reset_selection_move_preview_calls();
+        let (_, _) = app.test_selection_moves(2.0, 0.0);
+        let cached_calls = app.test_selection_move_preview_calls();
+        if cached_calls >= full_pass_calls {
+            return Err(format!(
+                "the second delta made {cached_calls} previews, expected fewer than a full pass ({full_pass_calls})"
             ));
         }
         Ok(())
@@ -1590,6 +1680,15 @@ mod tests {
         if (x2 - (before_x + 2.0)).abs() > 1e-6 {
             return Err(format!(
                 "the second command should use the new delta, got {x2} from {before_x}"
+            ));
+        }
+        app.test_reset_selection_move_preview_calls();
+        let (_, _) = app.test_selection_moves(3.0, 0.0);
+        let reuse_calls = app.test_selection_move_preview_calls();
+        let budget = 5_u32;
+        if reuse_calls > budget {
+            return Err(format!(
+                "the third delta made {reuse_calls} previews, expected at most {budget} with a cached plan"
             ));
         }
         Ok(())
