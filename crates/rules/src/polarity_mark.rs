@@ -408,7 +408,7 @@ fn filled_hidden_by_pad(f: &Footprint, ring: &[Point], pad_outline: &[Point]) ->
     let world: Vec<Point> = pad_outline.iter().map(|p| f.place(*p)).collect();
     ring.iter()
         .map(|p| to_world(f, *p))
-        .any(|p| point_in_polygon(p, &world))
+        .all(|p| point_in_polygon(p, &world))
 }
 
 fn silk_hidden_under_body(def: &FootprintDefinition, check: &SilkCheck) -> bool {
