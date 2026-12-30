@@ -70,7 +70,7 @@ impl ToolSet {
         // A notification, or a message the usual checks refuse, is not for this layer.
         let id = request
             .get("id")
-            .filter(|id| id.is_string() || id.is_number());
+            .filter(|id| id.is_string() || id.is_number() || id.is_null());
         let version = request.get("jsonrpc").and_then(Value::as_str);
         let (Some(id), Some("2.0")) = (id.cloned(), version) else {
             return inner(request);
@@ -350,6 +350,9 @@ mod tests {
     #[test]
     fn a_wrong_call_says_what_to_do() -> Result<(), String> {
         let hub = hub()?;
+        let null = json!({"jsonrpc":"2.0","id":null,"method":"tools/list"});
+        let reply = ToolSet::Core.answer(null, |r| handle_rpc(&hub, r, None, None));
+        assert_eq!(reply.ok_or("no reply")?["result"], core_list());
         let old = json!({"jsonrpc":"1.0","id":1,"method":"tools/list"});
         let reply = ToolSet::Core.answer(old, |r| handle_rpc(&hub, r, None, None));
         assert_eq!(reply.ok_or("no reply")?["error"]["code"], -32600);
