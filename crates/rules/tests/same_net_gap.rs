@@ -440,10 +440,10 @@ fn same_net_gap_skipped_when_track_fills_space_past_a_slotted_inner_barrel_end()
     let pad_geom = FootprintPad {
         number: "1".into(),
         pad_type: "thru_hole".into(),
-        shape: "circle".into(),
+        shape: "oval".into(),
         position: Point::default(),
         rotation: 0.0,
-        size: Point::new(3.0, 3.0),
+        size: Point::new(1.2, 2.8),
         layers: vec!["*.Cu".into(), "*.Mask".into()],
         drill: Some(Drill {
             size: Point::new(1.0, 2.4),
@@ -481,10 +481,10 @@ fn same_net_gap_skipped_when_track_fills_space_past_a_slotted_inner_barrel_end()
         pads: vec![Pad {
             number: "1".into(),
             offset: Point::default(),
-            // The bridge comes within 0.7 mm of the pad centre. A 0.5 mm contact
-            // radius stays short of it, so the inner land is left out and the
-            // barrel is what gets measured.
-            diameter: 1.0,
+            // The bridge comes within 0.7 mm of the pad centre. The 0.6 mm contact
+            // radius of this narrow land stays short of it, so the inner land is
+            // left out and the barrel is what gets measured.
+            diameter: 1.2,
             net: Some(1),
             castellated: None,
             geometry: Some(pad_geom),
