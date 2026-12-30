@@ -2,7 +2,7 @@
 //! `drc` calls it once per footprint. It reads library graphics and placed pads.
 //!
 //! # Rules
-//! - Pin 1 dots, cathode bars, positive silk and chamfered pads count as marks.
+//! - Pin 1 dots, cathode bars, positive silk, filled silk shapes and chamfered pads count as marks.
 //! - Chamfered pads are visible marks; only silk geometry is checked for cover.
 //! - Silk marks hidden under a pad opening or under the fabrication body report.
 //! - Resistors, inductors, connectors and other non-polarised kinds are skipped.
@@ -21,10 +21,11 @@ const FAB_LAYER: &str = "F.Fab";
 const BODY_INSET_MM: f64 = 0.05;
 const SEG_EPS: f64 = 1e-9;
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 enum SilkCheck {
     Segment(Point, Point),
     Center(Point),
+    Filled(Vec<Point>),
 }
 
 fn is_silk_layer(layer: &str) -> bool {
@@ -117,6 +118,60 @@ fn pin1_mark_present(def: &FootprintDefinition) -> bool {
         }
     }
     false
+}
+
+fn is_solid_fill(fill: &str) -> bool {
+    fill == "solid"
+}
+
+fn closed_polyline_ring(points: &[Point]) -> Vec<Point> {
+    if points.len() < 3 {
+        return vec![];
+    }
+    let mut ring = points.to_vec();
+    let first = ring[0];
+    let last = ring[ring.len() - 1];
+    if (first.x - last.x).abs() < SEG_EPS && (first.y - last.y).abs() < SEG_EPS {
+        ring.pop();
+    }
+    if ring.len() >= 3 { ring } else { vec![] }
+}
+
+fn filled_silk_shapes(def: &FootprintDefinition) -> Vec<Vec<Point>> {
+    let mut out = vec![];
+    for graphic in &def.graphics {
+        match graphic {
+            Graphic::Polyline {
+                points,
+                fill,
+                layer,
+                ..
+            } if is_silk_layer(layer) && is_solid_fill(fill) => {
+                let ring = closed_polyline_ring(points);
+                if ring.len() >= 3 {
+                    out.push(ring);
+                }
+            }
+            Graphic::Rectangle {
+                start,
+                end,
+                fill,
+                layer,
+                ..
+            } if is_silk_layer(layer) && is_solid_fill(fill) => {
+                let min = Point::new(start.x.min(end.x), start.y.min(end.y));
+                let max = Point::new(start.x.max(end.x), start.y.max(end.y));
+                out.push(vec![
+                    min,
+                    Point::new(max.x, min.y),
+                    max,
+                    Point::new(min.x, max.y),
+                ]);
+            }
+            _ => {}
+        }
+    }
+    out
 }
 
 fn silk_lines(def: &FootprintDefinition) -> Vec<(Point, Point)> {
@@ -265,6 +320,7 @@ fn has_polarity_mark(def: &FootprintDefinition) -> bool {
     pin1_mark_present(def)
         || !plus_mark_segments(def).is_empty()
         || !cathode_bar_segments(def).is_empty()
+        || !filled_silk_shapes(def).is_empty()
 }
 
 fn fab_inner(def: &FootprintDefinition) -> Option<(Point, Point)> {
@@ -314,6 +370,9 @@ fn silk_checks(def: &FootprintDefinition) -> Vec<SilkCheck> {
     {
         checks.push(SilkCheck::Segment(a, b));
     }
+    for ring in filled_silk_shapes(def) {
+        checks.push(SilkCheck::Filled(ring));
+    }
     checks
 }
 
@@ -342,6 +401,16 @@ fn center_hidden_by_pad(f: &Footprint, center: Point, pad_outline: &[Point]) -> 
     point_in_polygon(wc, &world)
 }
 
+fn filled_hidden_by_pad(f: &Footprint, ring: &[Point], pad_outline: &[Point]) -> bool {
+    if pad_outline.is_empty() || ring.is_empty() {
+        return false;
+    }
+    let world: Vec<Point> = pad_outline.iter().map(|p| f.place(*p)).collect();
+    ring.iter()
+        .map(|p| to_world(f, *p))
+        .any(|p| point_in_polygon(p, &world))
+}
+
 fn silk_hidden_under_body(def: &FootprintDefinition, check: SilkCheck) -> bool {
     let Some((inner_min, inner_max)) = fab_inner(def) else {
         return false;
@@ -351,6 +420,9 @@ fn silk_hidden_under_body(def: &FootprintDefinition, check: SilkCheck) -> bool {
             point_in_rect(a, inner_min, inner_max) && point_in_rect(b, inner_min, inner_max)
         }
         SilkCheck::Center(c) => point_in_rect(c, inner_min, inner_max),
+        SilkCheck::Filled(ring) => {
+            !ring.is_empty() && ring.iter().all(|p| point_in_rect(*p, inner_min, inner_max))
+        }
     }
 }
 
@@ -360,9 +432,10 @@ fn silk_hidden_under_pad(f: &Footprint, check: SilkCheck) -> bool {
         if outline.len() < 3 {
             continue;
         }
-        let hidden = match check {
-            SilkCheck::Segment(a, b) => segment_hidden_by_pad(f, a, b, &outline),
-            SilkCheck::Center(c) => center_hidden_by_pad(f, c, &outline),
+        let hidden = match &check {
+            SilkCheck::Segment(a, b) => segment_hidden_by_pad(f, *a, *b, &outline),
+            SilkCheck::Center(c) => center_hidden_by_pad(f, *c, &outline),
+            SilkCheck::Filled(ring) => filled_hidden_by_pad(f, ring, &outline),
         };
         if hidden {
             return true;
@@ -400,7 +473,7 @@ pub(crate) fn polarity_mark_findings(project: &Project) -> Vec<Finding> {
                 ),
                 objects: vec![footprint_id, component.id],
                 hint: Some(
-                    "Add a silk dot, a cathode bar, a plus sign or a chamfered polarity pad"
+                    "Add a silk dot, a filled silk shape, a cathode bar, a plus sign or a chamfered polarity pad"
                         .into(),
                 ),
                 markers: FindingMarkers::default(),
