@@ -53,7 +53,7 @@ What each button does:
 
 Before the first comparison the report asks you to use {{ui:menu.file.compare.run}} first.
 
-<!-- guide-coverage: {{ui:menu.file.compare.run.tip}} {{ui:menu.file.compare.show_report.tip}} {{ui:menu.file.compare.stop.tip}} -->
+<!-- guide-coverage: {{ui:menu.file.compare.report_empty}} {{ui:menu.file.compare.run.tip}} {{ui:menu.file.compare.show_report.tip}} {{ui:menu.file.compare.stop.tip}} -->
 
 Added parts show in green and changed parts in amber. Removed items appear only in the text report.
 
