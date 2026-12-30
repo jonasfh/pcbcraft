@@ -17,7 +17,7 @@ of the Schematic and Layout tabs for finding and placing parts. Issues #695, #69
   that is not in the project is read-only and says how to make it editable.
 - **Tool bar:** New part, Edit symbol, Edit footprint, Import symbol/footprint file, Generate
   footprint, Refresh prices. A part from an installed library is copied into the project with
-  Add to project in the part header.
+  Add to project in the part header, and a part from the open library with Import there.
 
 ## Sources
 
@@ -76,7 +76,13 @@ beside the old file when needed so folder-relative companion model paths still r
 ## Parts from the open library
 
 With Open library switched on, type a chip number such as STM32F103R8 in the part search and
-click the card. The part is placed with its pins, the package its symbol names, and these fields
+click the card, or use Import on a card to copy the symbol, footprint and 3D model into the
+project library with source and licence notices. Imported cards show an Imported badge. When
+another part already holds the same name, choose Replace, Keep both or Cancel. Import rewrites
+the symbol's linked footprint field to the footprint name stored in the project library so
+later placement from the project card can find the footprint.
+
+The part is placed with its pins, the package its symbol names, and these fields
 when the symbol states them: Manufacturer, MPN, Datasheet and Description. A chip number also
 finds its family library, so the library name is not needed.
 
@@ -300,6 +306,26 @@ describe the files. **Shared part libraries** in the filter menu of the library 
 **Save for a shared library** writes the files of a part you made from its datasheet: a folder in your copy of the
 repository, or one archive in the browser. Nothing is sent. Add the folder with a pull request; it is marked
 `generated` until a person checks it there.
+
+## Part services
+
+Some services publish symbols, footprints and 3D models and do not let apps fetch them.
+The app links to their search for a part number, under the part list and in the Place a distributor part dialog.
+You download the archive there with your own account, then import the ZIP:
+drop it on the Library tab, or use File, Import.
+One import adds the symbol, the footprint and the 3D model, and one undo takes them back.
+The app keeps a note of the source with the project library.
+
+| Service | What works | Why |
+| --- | --- | --- |
+| Component Search Engine (SamacSys) | Search link, archive import | [Supplyframe's terms](https://intelligence.supplyframe.com/terms/) forbid automated agents and data mining. No public interface is documented. |
+| SnapMagic | Search link, archive import | [The terms](https://www.snapeda.com/about/terms) forbid automated means. Its interface is granted on request only. |
+| Ultra Librarian | Search link, archive import | Downloads need a registered account under its end user agreement. No public interface is documented. |
+| LCSC and EasyEDA | Search link only | [EasyEDA's terms](https://easyeda.com/legal) forbid automated downloading. The documented LCSC interface has no drawings. No archive in a form the app reads is offered. |
+
+The import reads current text symbol files, footprint files and STEP models from any folder of the archive.
+Older symbol and footprint forms beside them are ignored.
+The command is `library.import_part_archive`, with `path` or `data` (base64), and optional `service`, `part_number` and `notice`.
 
 ## Making a part from its datasheet
 

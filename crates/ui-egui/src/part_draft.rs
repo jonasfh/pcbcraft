@@ -15,6 +15,7 @@
 //! - crates/datasheet/src/document.rs
 use super::*;
 use crate::a11y::Named;
+use crate::canvas::text_style::{TextRole, role_font};
 use crate::targets::TapButton;
 use crate::ui_kit::button::{Size, secondary_button};
 use crate::ui_kit::checkbox::checkbox;
@@ -989,12 +990,11 @@ impl Open {
                             } else {
                                 (egui::Align2::RIGHT_CENTER, -3.0)
                             };
-                            let size = (camera.zoom * 1.6).clamp(5.0, 12.0);
                             painter.text(
                                 inner + egui::vec2(gap, 0.0),
                                 align,
                                 &pin.name,
-                                crate::fonts::scaled(false, size),
+                                role_font(TextRole::PinName, camera.zoom),
                                 muted,
                             );
                         }
