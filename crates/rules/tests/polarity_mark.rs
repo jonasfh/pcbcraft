@@ -222,6 +222,56 @@ fn an_unmarked_ceramic_capacitor_is_not_reported() -> T {
 }
 
 #[test]
+fn an_unpolarized_capacitor_footprint_text_is_not_reported() -> T {
+    let def = FootprintDefinition {
+        name: "C".into(),
+        description: "Unpolarized capacitor".into(),
+        keywords: "capacitor".into(),
+        pads: vec![smd_pad("1", -0.8, 0.0), smd_pad("2", 0.8, 0.0)],
+        graphics: vec![fab_outline()],
+        ..Default::default()
+    };
+    let p = fixture_board("capacitor", "C1", def)?;
+    assert!(polarity_codes(&p).is_empty(), "{:?}", polarity_codes(&p));
+    Ok(())
+}
+
+#[test]
+fn a_non_polar_electrolytic_capacitor_footprint_text_is_not_reported() -> T {
+    let def = FootprintDefinition {
+        name: "C".into(),
+        description: "Capacitor".into(),
+        keywords: "non-polar electrolytic".into(),
+        pads: vec![smd_pad("1", -0.8, 0.0), smd_pad("2", 0.8, 0.0)],
+        graphics: vec![fab_outline()],
+        ..Default::default()
+    };
+    let p = fixture_board("capacitor", "C1", def)?;
+    assert!(polarity_codes(&p).is_empty(), "{:?}", polarity_codes(&p));
+    Ok(())
+}
+
+#[test]
+fn an_unmarked_electrolytic_capacitor_footprint_text_is_reported() -> T {
+    let def = FootprintDefinition {
+        name: "C".into(),
+        description: "Electrolytic capacitor".into(),
+        keywords: "capacitor".into(),
+        pads: vec![smd_pad("1", -0.8, 0.0), smd_pad("2", 0.8, 0.0)],
+        graphics: vec![fab_outline()],
+        ..Default::default()
+    };
+    let p = fixture_board("capacitor", "C1", def)?;
+    assert_eq!(
+        polarity_codes(&p),
+        vec!["polarity_mark_missing"],
+        "{:?}",
+        polarity_codes(&p)
+    );
+    Ok(())
+}
+
+#[test]
 fn a_visible_mark_beside_an_outline_segment_on_a_pad_is_not_hidden() -> T {
     let def = FootprintDefinition {
         name: "D".into(),
