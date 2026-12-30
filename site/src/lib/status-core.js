@@ -39,15 +39,14 @@ export function badgeLabelsForFeature(feature) {
 }
 
 /**
- * One feature row from a status snapshot by id. StatusBadge calls this at build time so a typo
- * in features.yaml fails the site build instead of drawing no badge.
+ * Snapshot row for a status badge. Listed ids come from features.yaml; a listed id not yet in
+ * the snapshot is undefined and draws no pills. An id that is not listed fails the build.
  */
-export function featureById(data, id) {
-  const feature = data.features.find((row) => row.id === id);
-  if (!feature) {
+export function featureForStatusBadge(data, id, listedFeatureIds) {
+  if (!listedFeatureIds.has(id)) {
     throw new Error(`status badge: unknown feature id \`${id}\``);
   }
-  return feature;
+  return data.features.find((row) => row.id === id);
 }
 
 const DATA_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'data');
