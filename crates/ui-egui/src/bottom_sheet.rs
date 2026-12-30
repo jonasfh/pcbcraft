@@ -139,6 +139,7 @@ impl App {
     ///
     /// # Rules
     /// - Runs on the first layout pass only: a frame that is laid out again still writes one file.
+    /// - Leaves the selection as it was, also when a file cannot be written.
     pub(crate) fn tick_sheet_output_run(&mut self, ctx: &egui::Context) {
         if ctx.current_pass_index() > 0 {
             return;
@@ -166,10 +167,13 @@ impl App {
         let directory = run.directory.clone();
         let total = run.total;
         let revision = self.revision;
+        // The command reports the record id, which `run` takes for a picked object.
+        let kept = (self.selected, self.selected_unit);
         self.run(
             "artifact.export",
             serde_json::json!({"id": id, "directory": &directory}),
         );
+        (self.selected, self.selected_unit) = kept;
         if self.revision == revision {
             self.sheet.output_run = None;
             return;
@@ -592,9 +596,11 @@ impl App {
         );
         let dot_response = ui.allocate_rect(dot_rect, egui::Sense::hover());
         ui.painter().circle_filled(dot_rect.center(), 5.0, colour);
-        dot_response.on_hover_text(format!(
-            "{word} {}",
-            custom_heading(&self.project, &row.code)
+        let heading = custom_heading(&self.project, &row.code);
+        dot_response.on_hover_text(t!(
+            "sheet.finding_dot.tip",
+            severity = word.as_str(),
+            heading = heading.as_str()
         ));
         let chip_left = (words.right() - chip_width).max(words.left());
         let message_rect = egui::Rect::from_min_max(
