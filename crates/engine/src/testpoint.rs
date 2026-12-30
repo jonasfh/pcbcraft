@@ -148,30 +148,31 @@ mod tests {
     }
 
     #[test]
-    fn a_zero_volt_expected_reading_passes_on_ground() -> Result<(), Error> {
+    fn a_zero_volt_expected_reading_uses_the_absolute_floor_on_a_live_net() -> Result<(), Error> {
         let mut s = divider_with_test_point()?;
         s.execute(
-            "component.add",
-            json!({"kind":"test_point","reference":"TPG","position":{"x":20.0,"y":0.0}}),
-            None,
-        )?;
-        s.execute(
-            "netlist.import",
-            json!({"nets":[
-                {"name":"GND","pins":[{"reference":"V1","pin":"2"},{"reference":"R2","pin":"2"},{"reference":"TPG","pin":"1"}]},
-                {"name":"VCC","pins":[{"reference":"V1","pin":"1"},{"reference":"R1","pin":"1"}]},
-                {"name":"MID","pins":[{"reference":"R1","pin":"2"},{"reference":"R2","pin":"1"},{"reference":"TP1","pin":"1"}]},
-            ]}),
+            "component.field",
+            json!({"reference":"TP1","key": EXPECTED_READING_FIELD,"value":"0"}),
             None,
         )?;
         s.execute(
             "component.field",
-            json!({"reference":"TPG","key": EXPECTED_READING_FIELD,"value":"0"}),
+            json!({"reference":"V1","key":"sim.value","value":"0.08"}),
             None,
         )?;
         assert!(
             reading_findings(&s).is_empty(),
-            "0 V on GND should sit inside the absolute floor band"
+            "0.04 V on MID should sit inside the absolute floor band around 0 V"
+        );
+        s.execute(
+            "component.field",
+            json!({"reference":"V1","key":"sim.value","value":"0.12"}),
+            None,
+        )?;
+        assert_eq!(
+            reading_findings(&s).len(),
+            1,
+            "0.06 V on MID should be outside the absolute floor band around 0 V"
         );
         Ok(())
     }
