@@ -6,7 +6,7 @@
 //! - A waveform is written as `PWL`, `PULSE` or `SIN`; a step at `at` is
 //!   `PWL(at before at+1e-12 after)`.
 //! - A `PULSE` with zero rise or fall is written with [`STEP_EDGE_S`]; zero period
-//!   needs a transient stop and is written above that stop so the pulse does not repeat.
+//!   needs a transient stop and is written as the next `f64` above that stop so the pulse does not repeat.
 //! - The transient card is `.tran step stop`, before `.END`. Lines end with LF.
 //! - The golden file is crates/io/tests/fixtures/sim/rc_step.cir.
 //!
@@ -17,14 +17,14 @@
 //!
 //! # Do not
 //! - Do not run an external program.
-use pcbcraft_sim::{Element, Netlist, Pulse, Sine, SourceWave};
+use pcbcraft_sim::{Element, Netlist, PULSE_ZERO_EDGE_S, Pulse, Sine, SourceWave};
 
 /// Seconds after a step time where the next level starts in written `PWL`.
 const STEP_EDGE_S: f64 = 1e-12;
 
 /// A pulse time many engines treat as "use the default" when it is zero on the card.
 fn pulse_edge_seconds(time: f64) -> f64 {
-    if time == 0.0 { STEP_EDGE_S } else { time }
+    if time == 0.0 { PULSE_ZERO_EDGE_S } else { time }
 }
 
 /// The period written for a single pulse so the run length does not start a second cycle.
@@ -34,7 +34,7 @@ fn pulse_period_seconds(period: f64, tran_stop: Option<f64>) -> Result<f64, Stri
     }
     let stop =
         tran_stop.ok_or("a pulse with zero period needs a .tran stop time in the same netlist")?;
-    Ok(stop + STEP_EDGE_S)
+    Ok(f64::next_after(stop, f64::INFINITY))
 }
 
 /// Pulse timings as written on a `PULSE(...)` card.
