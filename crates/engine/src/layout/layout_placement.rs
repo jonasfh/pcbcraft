@@ -125,13 +125,7 @@ fn is_power_net(p: &Project, net: Id) -> bool {
     if is_ground_name(p.net_name(net)) {
         return false;
     }
-    let upper = p.net_name(net).to_ascii_uppercase();
-    if upper.starts_with("VCC")
-        || upper.starts_with('+')
-        || upper.contains("3V3")
-        || upper.contains("5V")
-        || upper.contains("VDD")
-    {
+    if Project::is_power_net_name(p.net_name(net)) {
         return true;
     }
     if p.labels.iter().any(|l| l.net == net && l.kind == "power") {
@@ -227,10 +221,10 @@ const PLACEMENT_NON_IC_KINDS: &[&str] = &[
     "common_mode_choke",
     "fuse",
     "transistor",
+    "mosfet",
     "antenna",
     "relay",
     "crystal",
-    "oscillator",
 ];
 
 /// Integrated circuit anchor for decoupling and crystal placement: ic-like kind or `U`
