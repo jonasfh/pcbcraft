@@ -42,6 +42,7 @@ enum Content {
 /// One file on a message.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Attachment {
+    /// The file name shown on the message.
     pub name: String,
     /// Where it is on this computer, when that is known.
     path: Option<PathBuf>,
@@ -51,7 +52,9 @@ pub struct Attachment {
 /// What the receiver of a message can take.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Takes {
+    /// It can look at pictures.
     pub pictures: bool,
+    /// It can read PDFs.
     pub documents: bool,
     /// It runs on this computer and can open files itself.
     pub paths: bool,
@@ -180,8 +183,11 @@ pub fn attach(name: &str, path: Option<&Path>, bytes: Vec<u8>) -> Result<Attachm
 /// A picture as rows of red, green, blue and opacity bytes, as a clipboard gives it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Pixels {
+    /// Pixels in a row.
     pub width: u32,
+    /// Number of rows.
     pub height: u32,
+    /// Four bytes for each pixel, row by row from the top.
     pub rgba: Vec<u8>,
 }
 

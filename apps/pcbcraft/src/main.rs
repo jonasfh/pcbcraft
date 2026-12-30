@@ -275,7 +275,7 @@ fn main() -> eframe::Result {
                     }))
                     .with_cloud_service(cloud, share);
             }
-            Ok(Box::new(app.with_host(host::host())))
+            Ok(Box::new(app.with_host(host::host()).with_agent_access()))
         }),
     )
 }

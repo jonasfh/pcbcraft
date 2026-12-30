@@ -100,7 +100,7 @@ fn spans(ui: &mut egui::Ui, spans: &[Span], colour: egui::Color32) {
         for span in spans {
             if let Span::Link { label, url } = span {
                 ui.hyperlink_to(fonts::caption(host(url)), url)
-                    .on_hover_text(format!("{label}: {url}"));
+                    .on_hover_text(super::text::link_tip(label, url));
             }
         }
     });

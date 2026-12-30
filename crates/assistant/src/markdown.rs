@@ -14,38 +14,59 @@ pub const MAX_BLOCKS: usize = 4000;
 /// Longest link target kept.
 const MAX_URL: usize = 2048;
 
+/// A piece of one line of text.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Span {
+    /// Plain text.
     Text(String),
+    /// Bold text.
     Bold(String),
+    /// Italic text.
     Italic(String),
+    /// Code inside a line.
     Code(String),
     /// A link with an `http` or `https` target; any other target is shown as its label only.
     Link {
+        /// The words of the link.
         label: String,
+        /// Where it goes.
         url: String,
     },
 }
 
+/// A part of a reply that stands on lines of its own.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Block {
+    /// Running text.
     Paragraph(Vec<Span>),
+    /// A heading.
     Heading {
+        /// 1 for the largest, up to 6.
         level: u8,
+        /// Its text.
         spans: Vec<Span>,
     },
+    /// Fenced code.
     Code {
+        /// The language named after the fence, or empty.
         lang: String,
+        /// The code as written.
         text: String,
     },
+    /// A list.
     List {
+        /// Whether the items are numbered.
         ordered: bool,
+        /// The number of the first item.
         start: u64,
+        /// The text of each item.
         items: Vec<Vec<Span>>,
     },
+    /// Quoted text.
     Quote(Vec<Span>),
     /// Preformatted text (tables).
     Pre(String),
+    /// A line across the reply.
     Rule,
 }
 

@@ -242,6 +242,10 @@ pub(super) fn file_chip(name: &str) -> String {
     t!("assistant.file.chip", name = name)
 }
 
+pub(super) fn link_tip(label: &str, url: &str) -> String {
+    t!("assistant.link.tip", label = label, url = url)
+}
+
 pub(super) fn file_chip_tip(name: &str) -> String {
     t!("assistant.file.chip.tip", name = name)
 }
