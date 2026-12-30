@@ -1271,7 +1271,7 @@ mod tests {
         let at = Point::new(20.0, 10.0);
         let radius = p.stitch_distance_mm;
         const STEPS: usize = 16;
-        let mut track_id = 40;
+        let mut track_id = 100;
         for i in 0..STEPS * 4 {
             let angle = i as f64 / (STEPS * 4) as f64 * std::f64::consts::TAU;
             let cx = at.x + radius * angle.cos();
