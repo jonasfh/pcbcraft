@@ -6315,3 +6315,18 @@ part_draft.tick.tip = Das Häkchen fällt weg, wenn sich ein Wert auf dieser Sei
 part_draft.title = {mpn} aus seinem Datenblatt erstellen
 part_draft.web = Datenblatt im Web
 part_draft.web.tip = Die Herstellerdatei im Browser öffnen.
+
+# Reading a datasheet with a model (issue #1774)
+part_draft.read = Mit dem Assistenten lesen
+part_draft.read.tip = Das Modell trägt Pins, Maße und Pads ein. Du vergleichst jede Seite trotzdem mit dem Datenblatt.
+part_draft.read.consent = Seiten des Datenblatts an {model} senden
+part_draft.read.consent.tip = Der Seitentext geht an das in den Einstellungen gewählte Modell, mit Seitenbildern, wenn es sie annimmt. Dein Entwurf wird nicht gesendet.
+part_draft.read.by = Von {model} ausgefüllt. Vergleiche jeden Wert mit seiner Seite.
+part_draft.read.pins = Die Pintabelle wird gelesen.
+part_draft.read.package = Die Gehäusezeichnung wird gelesen.
+part_draft.read.stop = Anhalten
+part_draft.read.stop.tip = Die Antwort verwerfen und die Werte lassen, wie sie sind.
+part_draft.read.stopped = die Anfrage endete ohne Antwort
+part_draft.read.failed = Die Antwort des Modells wurde nicht verwendet: {reason}.
+part_draft.read.no_pages = Keine Seite sieht nach Pintabelle oder Gehäusezeichnung aus. Trage die Werte selbst ein.
+part_draft.read.no_model = Damit ein Modell das ausfüllt, schalte den Assistenten ein und füge in den Einstellungen eine Verbindung hinzu. Ein Modell auf diesem Rechner geht auch.

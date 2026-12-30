@@ -6315,3 +6315,18 @@ part_draft.tick.tip = La coche disparaît si une valeur change sur cette page.
 part_draft.title = Créer {mpn} à partir de sa fiche technique
 part_draft.web = Fiche technique sur le web
 part_draft.web.tip = Ouvrir le fichier du fabricant dans le navigateur.
+
+# Reading a datasheet with a model (issue #1774)
+part_draft.read = Lire avec l'assistant
+part_draft.read.tip = Le modèle remplit les broches, les cotes et les pastilles. Vous comparez quand même chaque page avec la fiche technique.
+part_draft.read.consent = Envoyer des pages de la fiche technique à {model}
+part_draft.read.consent.tip = Le texte des pages va au modèle choisi dans les réglages, avec les images s'il les accepte. Votre conception n'est pas envoyée.
+part_draft.read.by = Rempli par {model}. Comparez chaque valeur avec sa page.
+part_draft.read.pins = Lecture du tableau des broches.
+part_draft.read.package = Lecture du dessin du boîtier.
+part_draft.read.stop = Arrêter
+part_draft.read.stop.tip = Ignorer la réponse et garder les valeurs telles quelles.
+part_draft.read.stopped = la demande s'est terminée sans réponse
+part_draft.read.failed = La réponse du modèle n'a pas été utilisée : {reason}.
+part_draft.read.no_pages = Aucune page ne ressemble à un tableau des broches ou à un dessin du boîtier. Saisissez les valeurs vous-même.
+part_draft.read.no_model = Pour qu'un modèle remplisse ces valeurs, activez l'assistant et ajoutez une connexion dans les réglages. Un modèle sur cet ordinateur convient aussi.
