@@ -504,12 +504,11 @@ fn same_net_gap_skipped_when_track_fills_space_past_a_slotted_inner_barrel_end()
     // Run centre y=11.44 leaves 0.14 mm edge gap (limit 0.15); y=11.45 would sit on the limit.
     let run_y = 11.44;
     // Bridge from the +Y barrel cap (slot end 10.7 + radius 0.5); do not start
-    // above 11.2 or the filler walk sees air between cap and bridge.
-    p.board.tracks.push(inner_track(
-        70,
-        Point::new(12.0, 11.2),
-        Point::new(12.0, run_y),
-    ));
+    // above 11.2 or the filler walk sees air between cap and bridge. The cap
+    // arc is 1 mm wide, so the bridge must span it or the slot walk fails.
+    let mut bridge = inner_track(70, Point::new(12.0, 11.2), Point::new(12.0, run_y));
+    bridge.width = 1.0;
+    p.board.tracks.push(bridge);
     p.board.tracks.push(inner_track(
         71,
         Point::new(12.0, run_y),
