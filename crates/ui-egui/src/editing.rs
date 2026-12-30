@@ -561,8 +561,9 @@ impl App {
                 .partition(|c| c.command.as_str() == "component.move");
             let (commands, dropped, err) = accepted_together(&session, components);
             refused = refused.or(err);
+            let mut tail = rest;
             tail.extend(dropped);
-            (commands, rest)
+            (commands, tail)
         } else {
             (Vec::new(), candidates)
         };
@@ -1329,7 +1330,11 @@ mod selection_preview_tests {
             })
             .collect::<Result<_, String>>()?;
         let (base, retry, _) = super::accepted_together(&session, moves);
-        assert_eq!(base.len(), 2, "the two in-range parts should preview together");
+        assert_eq!(
+            base.len(),
+            2,
+            "the two in-range parts should preview together"
+        );
         assert_eq!(retry.len(), 1, "the out-of-range part should be retried");
         let mut refused = None;
         let out = append_previewed(&session, base, retry, &mut refused);
@@ -1417,7 +1422,12 @@ fn a_part_refused_with_its_partner_is_retried_through_selection_moves() -> Resul
     );
     let rev = app.revision;
     app.move_selection(dx, 0.0);
-    assert_eq!(app.revision, rev + 1, "the move should commit: {}", app.message);
+    assert_eq!(
+        app.revision,
+        rev + 1,
+        "the move should commit: {}",
+        app.message
+    );
     let after_a = app.project.component(a).ok_or("part a")?.position;
     let after_b = app.project.component(b).ok_or("part b")?.position;
     assert!(
