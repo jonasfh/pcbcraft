@@ -24,6 +24,8 @@ use crate::pin_pad_map::{
     PinPadMap, auto_fill, footprint_pad_labels, validate_pin_pad_map_for_labels,
 };
 use crate::{FootprintDefinition, SymbolDefinition};
+use std::collections::HashMap;
+use std::sync::OnceLock;
 
 /// Through-hole strip the board holds (pins) or mates with a header (socket).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -422,19 +424,57 @@ fn pin1_silk_placement_ok(fp: &FootprintDefinition) -> bool {
     true
 }
 
+const HEADER_PINOUT_EN_JSON: &str = include_str!("../../text/strings/en.json");
+
+fn header_pinout_english_strings() -> Result<&'static HashMap<String, String>, String> {
+    static CACHE: OnceLock<Result<HashMap<String, String>, String>> = OnceLock::new();
+    match CACHE.get_or_init(|| {
+        let doc: serde_json::Value =
+            serde_json::from_str(HEADER_PINOUT_EN_JSON).map_err(|e| e.to_string())?;
+        let entries = doc
+            .as_object()
+            .ok_or_else(|| "en.json root must be an object".to_string())?;
+        Ok(entries
+            .iter()
+            .filter_map(|(key, value)| value.as_str().map(|text| (key.clone(), text.to_string())))
+            .collect())
+    }) {
+        Ok(map) => Ok(map),
+        Err(message) => Err(message.clone()),
+    }
+}
+
+fn fill_pinout_numbering(template: &str, rows: u32, positions: u32) -> String {
+    let pin_total = positions * rows;
+    template
+        .replace("{n}", &pin_total.to_string())
+        .replace("{positions}", &positions.to_string())
+}
+
 fn build_description(
     kind: HeaderConnectorKind,
     pinout: HeaderPinout,
+    rows: u32,
+    positions: u32,
     voltage: &Option<String>,
     current: &Option<String>,
-) -> String {
+) -> Result<String, String> {
+    let strings = header_pinout_english_strings()?;
+    let label_key = pinout.label_key();
+    let label = strings
+        .get(label_key)
+        .ok_or_else(|| format!("en.json is missing key {label_key}"))?;
+    let numbering_key = pinout.numbering_key();
+    let numbering_template = strings
+        .get(numbering_key)
+        .ok_or_else(|| format!("en.json is missing key {numbering_key}"))?;
     let kind_word = match kind {
         HeaderConnectorKind::PinHeader => "Pin header strip",
         HeaderConnectorKind::Socket => "Socket strip",
     };
     let mut out = format!(
-        "{kind_word}, generic generated part, no manufacturer part number. Pinout: {}.",
-        pinout.id()
+        "{kind_word}, generic generated part, no manufacturer part number. Pinout: {label}. {}",
+        fill_pinout_numbering(numbering_template, rows, positions)
     );
     if let Some(v) = voltage {
         out.push_str(" Voltage rating: ");
@@ -446,7 +486,7 @@ fn build_description(
         out.push_str(a);
         out.push('.');
     }
-    out
+    Ok(out)
 }
 
 /// Build footprint, symbol and pin map for a valid configuration.
@@ -484,8 +524,14 @@ pub fn generate_header(input: &HeaderGeneratorInput) -> Result<GeneratedHeader, 
     };
     let mut footprint = generate_footprint(family, LandPatternDensity::Nominal, &params)?;
     apply_pinout_numbers(&mut footprint, input.pinout, input.positions_per_row);
-    footprint.description =
-        build_description(input.kind, input.pinout, &voltage_rating, &current_rating);
+    footprint.description = build_description(
+        input.kind,
+        input.pinout,
+        input.rows,
+        input.positions_per_row,
+        &voltage_rating,
+        &current_rating,
+    )?;
     footprint.validate().map_err(|e| e.to_string())?;
     let mut symbol = generic_symbol_for(&footprint).map_err(|e| e.to_string())?;
     let physical_labels =
