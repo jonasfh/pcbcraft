@@ -9,10 +9,12 @@
 //! - crates/library/src/reader.rs
 //! - crates/library/src/sexpr.rs
 //! - crates/library/src/sources.rs
+pub mod binary_library;
 pub mod cad;
 pub mod cad_cache;
 pub mod circuit;
 pub mod component_kind;
+pub mod compound;
 pub mod connector_config;
 pub mod connector_partnumber;
 pub mod datasheet_extract;
@@ -60,10 +62,12 @@ pub mod part_types;
 pub mod part_validation;
 pub mod part_verify;
 mod paths;
+pub mod pcblib;
 pub mod pin_kind;
 pub mod pin_pad_map;
 pub mod rate_limit;
 mod reader;
+pub mod schlib;
 mod sexpr;
 pub mod shared_parts;
 pub mod source_errors;
