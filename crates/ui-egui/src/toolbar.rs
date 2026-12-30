@@ -84,8 +84,9 @@ const TOOLBAR_HINT_MAX: f32 = 220.0;
 
 /// How many toolbar items fit in `avail` before the rest go to More.
 ///
-/// Contract: overflow is counted in logical bar order. RTL only mirrors what is
-/// drawn, not which items are dropped.
+/// # Rules
+/// - Overflow is counted in logical bar order; RTL only mirrors what is drawn,
+///   not which items are dropped.
 fn toolbar_fit_count(items: &[Item], ui: &egui::Ui, avail: f32, more_w: f32) -> usize {
     let mut used = 0.0;
     let mut shown = items.len();
