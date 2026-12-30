@@ -207,7 +207,10 @@ pub use export_validate::{
     validate_ipc2581_document, validate_odb_package,
 };
 pub use fab_drawing::{fab_drawing_pdf, fab_drawing_svg};
-pub use fab_export::{DrillFunction, via_mask_opening, via_mask_opening_on_face};
+pub use fab_export::{
+    DrillFunction, gerber_files as fab_export_mask_paste_drills, via_mask_opening,
+    via_mask_opening_on_face,
+};
 /// The fiber laser package.
 /// # Dependencies
 /// - crates/io/src/fiber_laser.rs
@@ -231,6 +234,7 @@ pub use gerber::{gerber_copper, gerber_mask, gerber_paste, gerber_silk};
 pub use gerber_arc::{
     DEFAULT_MAX_DEVIATION_MM, GerberArcOptions, GerberArcReport, validate_gerber_arc,
 };
+pub use gerber_fidelity::{gerber_viafill, mask_stack_gerber_files};
 pub use gerber_job::{gerber_job, gerber_zip, with_fixed_clock};
 /// Re-export of the RGBA image type from the image crate for use by callers.
 pub use image::RgbaImage;
