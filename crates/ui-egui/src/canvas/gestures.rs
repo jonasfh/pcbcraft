@@ -375,11 +375,7 @@ impl App {
                 self.edit.live.insert(ModAction::ConstrainAngle);
             }
         }
-        let snap_kind = if dock_dnd {
-            ToolKind::Select
-        } else {
-            kind
-        };
+        let snap_kind = if dock_dnd { ToolKind::Select } else { kind };
         tm::set_snap_suspended(tm::suspends_snap(bindings, snap_kind, held, dragging));
         self.edit.hover = None;
         self.edit.hint.clear();
