@@ -10827,29 +10827,7 @@ fn apply_component_updates(
             component.sourcing = next;
         }
         if let Some(field) = entry.field.clone() {
-            let existing = component.fields.iter().position(|f| f.key == field.key);
-            match (&field.value, existing) {
-                (Some(value), Some(index)) => {
-                    component.fields[index].value = value.clone();
-                }
-                (Some(value), None) => {
-                    if component.fields.len() >= 32 {
-                        return Err(Error::Invalid(
-                            "a component carries at most 32 fields".into(),
-                        ));
-                    }
-                    component.fields.push(ComponentField {
-                        key: field.key,
-                        value: value.clone(),
-                    });
-                }
-                (None, Some(index)) => {
-                    component.fields.remove(index);
-                }
-                (None, None) => {
-                    return Err(Error::Invalid("component has no such field".into()));
-                }
-            }
+            set_component_field(component, &field.key, field.value.as_deref())?;
         }
     }
     let mut refs = std::collections::BTreeSet::new();
@@ -35032,6 +35010,43 @@ mod tests {
         assert!(
             s.project.variants[0].omitted_parts.is_empty(),
             "removing DNP clears the note"
+        );
+        Ok(())
+    }
+    #[test]
+    fn deleting_a_component_clears_its_variant_dnp_and_omitted_part() -> Result<(), Error> {
+        let mut s = Session::default();
+        let r1 = s
+            .execute(
+                "component.add",
+                json!({"kind":"resistor","reference":"R1","value":"10k","position":{"x":10.0,"y":10.0}}),
+                None,
+            )?["result"]["id"]
+            .as_u64()
+            .ok_or_else(missing)?;
+        s.execute("variant.create", json!({"name":"NoLed"}), None)?;
+        s.execute("variant.set_dnp", json!({"name":"NoLed","ids":[r1]}), None)?;
+        s.execute(
+            "variant.set_omitted_part",
+            json!({"name":"NoLed","component":r1,"reason":"panel LED option"}),
+            None,
+        )?;
+        assert!(
+            s.project.variants[0].dnp.contains(&r1),
+            "the build leaves the part off before delete"
+        );
+        assert!(
+            s.project.variants[0].omitted_parts.contains_key(&r1),
+            "the build keeps the leave-off reason before delete"
+        );
+        s.execute("object.delete", json!({"id": r1}), None)?;
+        assert!(
+            s.project.variants[0].dnp.is_empty(),
+            "deleting the component clears its id from the leave-off list"
+        );
+        assert!(
+            s.project.variants[0].omitted_parts.is_empty(),
+            "deleting the component clears its leave-off note"
         );
         Ok(())
     }
