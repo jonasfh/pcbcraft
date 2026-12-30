@@ -34994,6 +34994,43 @@ mod tests {
         Ok(())
     }
     #[test]
+    fn deleting_a_component_clears_its_variant_dnp_and_omitted_part() -> Result<(), Error> {
+        let mut s = Session::default();
+        let r1 = s
+            .execute(
+                "component.add",
+                json!({"kind":"resistor","reference":"R1","value":"10k","position":{"x":10.0,"y":10.0}}),
+                None,
+            )?["result"]["id"]
+            .as_u64()
+            .ok_or_else(missing)?;
+        s.execute("variant.create", json!({"name":"NoLed"}), None)?;
+        s.execute("variant.set_dnp", json!({"name":"NoLed","ids":[r1]}), None)?;
+        s.execute(
+            "variant.set_omitted_part",
+            json!({"name":"NoLed","component":r1,"reason":"panel LED option"}),
+            None,
+        )?;
+        assert!(
+            s.project.variants[0].dnp.contains(&r1),
+            "the build leaves the part off before delete"
+        );
+        assert!(
+            s.project.variants[0].omitted_parts.contains_key(&r1),
+            "the build keeps the leave-off reason before delete"
+        );
+        s.execute("object.delete", json!({"id": r1}), None)?;
+        assert!(
+            s.project.variants[0].dnp.is_empty(),
+            "deleting the component clears its id from the leave-off list"
+        );
+        assert!(
+            s.project.variants[0].omitted_parts.is_empty(),
+            "deleting the component clears its leave-off note"
+        );
+        Ok(())
+    }
+    #[test]
     fn items_update_edits_tracks_vias_and_labels_in_one_undoable_batch() -> Result<(), Error> {
         let mut s = Session::default();
         let net = s.execute("net.create", json!({"name":"SIG"}), None)?["result"]["id"].clone();
