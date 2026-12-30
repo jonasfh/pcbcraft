@@ -16,7 +16,9 @@ finish-args:
   - --socket=wayland
   - --socket=fallback-x11
   - --share=ipc
-  # The app and its pcbcraft-cli are two sandboxes; an agent reaches the window over loopback.
+  # Full network access. Without it the pcbcraft-cli an agent starts, a sandbox of its own, cannot
+  # reach the window over loopback, and the online libraries do not work. Flatpak has no
+  # loopback-only permission.
   - --share=network
   - --device=dri
   - --filesystem=xdg-documents
