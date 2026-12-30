@@ -772,19 +772,96 @@ fn profile_record_fields_round_trip_through_toml() -> Result<(), Error> {
 
 #[test]
 fn every_listed_profile_resolves_by_its_id() -> Result<(), Error> {
-    let mut s = Session::default();
-    s.execute("rules.profile_add", json!({"toml": LAB_TEST_PROFILE}), None)?;
-    let out = s.execute("rules.profile_list", json!({}), None)?;
-    let profiles = out["result"]["profiles"].as_array().ok_or_else(missing)?;
-    for row in profiles {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let base = std::env::temp_dir().join(format!(
+        "pcbcraft-profile-list-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    let profiles = base.join("pcbcraft").join("interface-profiles");
+    std::fs::create_dir_all(&profiles).map_err(|e| Error::Invalid(e.to_string()))?;
+    std::fs::write(profiles.join("custom-name.toml"), LAB_TEST_PROFILE)
+        .map_err(|e| Error::Invalid(e.to_string()))?;
+    let mut session = Session::default();
+    session.config = UserConfig::in_folder(base.join("pcbcraft"));
+    let out = session.execute("rules.profile_list", json!({}), None)?;
+    let listed = out["result"]["profiles"].as_array().ok_or_else(missing)?;
+    for row in listed {
         let id = row["id"].as_str().ok_or_else(missing)?;
-        let read = s.execute("rules.profile_read", json!({"id": id}), None)?;
+        let read = session.execute("rules.profile_read", json!({"id": id}), None)?;
         assert_eq!(
             read["result"]["id"].as_str(),
             Some(id),
             "listed id {id} should read back"
         );
     }
+    let _ = std::fs::remove_dir_all(&base);
+    Ok(())
+}
+
+#[test]
+fn profile_read_refuses_a_duplicated_user_profile_id() -> Result<(), Error> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let base = std::env::temp_dir().join(format!(
+        "pcbcraft-profile-read-dup-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    let profiles = base.join("pcbcraft").join("interface-profiles");
+    std::fs::create_dir_all(&profiles).map_err(|e| Error::Invalid(e.to_string()))?;
+    let text = LAB_TEST_PROFILE;
+    std::fs::write(profiles.join("a.toml"), text).map_err(|e| Error::Invalid(e.to_string()))?;
+    std::fs::write(profiles.join("b.toml"), text).map_err(|e| Error::Invalid(e.to_string()))?;
+    let mut session = Session::default();
+    session.config = UserConfig::in_folder(base.join("pcbcraft"));
+    let err = match session.execute("rules.profile_read", json!({"id": "lab-test-bus"}), None) {
+        Ok(_) => {
+            return Err(Error::Invalid(
+                "duplicate id should fail profile_read".into(),
+            ));
+        }
+        Err(e) => e,
+    };
+    assert!(
+        err.to_string().contains("duplicate user profile"),
+        "unexpected error: {err}"
+    );
+    let _ = std::fs::remove_dir_all(&base);
+    Ok(())
+}
+
+#[test]
+fn profile_read_refuses_a_user_file_named_by_id_when_it_does_not_parse() -> Result<(), Error> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let base = std::env::temp_dir().join(format!(
+        "pcbcraft-profile-bad-stem-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    let profiles = base.join("pcbcraft").join("interface-profiles");
+    std::fs::create_dir_all(&profiles).map_err(|e| Error::Invalid(e.to_string()))?;
+    std::fs::write(profiles.join("usb2.toml"), "not valid toml [[[")
+        .map_err(|e| Error::Invalid(e.to_string()))?;
+    let mut session = Session::default();
+    session.config = UserConfig::in_folder(base.join("pcbcraft"));
+    match session.execute("rules.profile_read", json!({"id": "usb2"}), None) {
+        Ok(out) => {
+            let origin = out["result"]["origin"].as_str().ok_or_else(missing)?;
+            return Err(Error::Invalid(format!(
+                "bad user file should not fall back to builtin (origin {origin})"
+            )));
+        }
+        Err(e) => {
+            assert!(
+                e.to_string().contains("parse user profile"),
+                "unexpected error: {e}"
+            );
+        }
+    }
+    let _ = std::fs::remove_dir_all(&base);
     Ok(())
 }
 

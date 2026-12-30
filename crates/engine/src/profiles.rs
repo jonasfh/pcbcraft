@@ -128,10 +128,25 @@ fn resolve_profile_by_id(
     {
         return Ok((entry.toml.clone(), "project".into()));
     }
-    if user_profiles_dir(config).is_ok()
-        && let Ok(text) = user_profile_text(config, id)
-    {
-        return Ok((text, "user".into()));
+    if let Ok(dir) = user_profiles_dir(config) {
+        let by_stem = dir.join(format!("{id}.toml"));
+        if by_stem.is_file() {
+            let text = std::fs::read_to_string(&by_stem)
+                .map_err(|e| format!("read user profile {id}: {e}"))?;
+            interface_profile_from_toml(&text)
+                .map_err(|e| format!("parse user profile {id}: {e}"))?;
+            let loaded = load_user_profiles(config);
+            let count = loaded.iter().filter(|profile| profile.id == id).count();
+            if count > 1 {
+                return Err(format!("duplicate user profile {id}"));
+            }
+            return Ok((text, "user".into()));
+        }
+        match user_profile_text(config, id) {
+            Ok(text) => return Ok((text, "user".into())),
+            Err(e) if e == format!("duplicate user profile {id}") => return Err(e),
+            Err(_) => {}
+        }
     }
     let builtin = BUILT_INS
         .iter()
