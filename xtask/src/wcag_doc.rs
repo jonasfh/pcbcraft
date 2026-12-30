@@ -195,7 +195,9 @@ mod tests {
         let errs = check_text(&text);
         let joined = errs.join("\n");
         if !joined.contains(TABLE_START) {
-            return Err(format!("expected error to name {TABLE_START}, got {joined}"));
+            return Err(format!(
+                "expected error to name {TABLE_START}, got {joined}"
+            ));
         }
         if joined.contains(TABLE_END) {
             return Err(format!(
