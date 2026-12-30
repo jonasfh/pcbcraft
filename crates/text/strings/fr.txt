@@ -6193,7 +6193,6 @@ shape.side.move.tip = Déplacer le côté choisi du décalage saisi.
 shape.side.crosses = La forme se croiserait elle-même.
 shape.side.out_of_bounds = Ce côté ne peut pas dépasser l'origine du circuit.
 shape.side.invalid = Une coordonnée de coin est hors limites.
-=========
 board.datum.add = Ajouter un repère
 board.datum.add.tip = Ajoute le repère. Annuler le retire à nouveau.
 board.datum.add_at.tip = Où placer le nouveau repère : sur un trou percé, ou libre.
