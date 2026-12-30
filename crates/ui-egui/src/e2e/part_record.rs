@@ -177,6 +177,28 @@ fn hover_library_card_row(ctx: &egui::Context, app: &mut App, label: &str) -> Re
     Ok(row)
 }
 
+fn pointer_button(pos: egui::Pos2, pressed: bool) -> egui::Event {
+    egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    }
+}
+
+/// Centre of the painted card title for a part record row.
+fn record_card_centre(ctx: &egui::Context, app: &mut App, mpn: &str) -> Result<egui::Pos2, String> {
+    let output = settled(ctx, app);
+    output
+        .shapes
+        .iter()
+        .find_map(|shape| match &shape.shape {
+            egui::Shape::Text(t) if t.galley.text() == mpn => Some(t.pos + t.galley.size() / 2.0),
+            _ => None,
+        })
+        .ok_or_else(|| format!("no part record card called {mpn:?} is on screen"))
+}
+
 fn library_card_place_icon(app: &App, part_id: Id) -> Result<Rect, String> {
     let key = format!("part-record/{part_id}");
     let id = format!("library-card-place-{key}");
@@ -205,6 +227,40 @@ fn a_newcomer_clicks_place_on_a_part_record_library_card() -> Result<(), String>
         app.project.components.len(),
         before + 1,
         "the card Place button should add one component"
+    );
+    assert!(
+        app.project
+            .components
+            .iter()
+            .any(|c| c.part == Some(part_id)),
+        "the placed part should link to the library record"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_double_clicks_a_part_record_card_to_place_it() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let part_id = seed_soic8_part_record(&shared, "TEST-SOIC8-DBL", false)?;
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    app.change_tab(Tab::Schematic);
+    let ctx = egui::Context::default();
+    settled(&ctx, &mut app);
+    let before = app.project.components.len();
+    let card = record_card_centre(&ctx, &mut app, "TEST-SOIC8-DBL")?;
+    let none = egui::Modifiers::NONE;
+    frame(&ctx, &mut app, vec![egui::Event::PointerMoved(card)], none);
+    for _ in 0..2 {
+        frame(&ctx, &mut app, vec![pointer_button(card, true)], none);
+        frame(&ctx, &mut app, vec![pointer_button(card, false)], none);
+    }
+    frame(&ctx, &mut app, vec![], none);
+    assert_eq!(
+        app.project.components.len(),
+        before + 1,
+        "a double click on a part record card places one part: {}",
+        app.message
     );
     assert!(
         app.project

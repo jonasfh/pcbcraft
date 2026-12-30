@@ -3110,7 +3110,8 @@ impl App {
                 self.paint_library_dock_drag_pill(ui, &facts.name, accent);
             }
         }
-        let picks_online = self.tab != Tab::Library && matches!(card, Card::Online(..));
+        let picks_online =
+            self.tab != Tab::Library && matches!(card, Card::Online(..) | Card::Record(_));
         if action.is_none() && response.double_clicked() && self.tab == Tab::Library {
             self.library_open_part(ui.ctx(), card);
         } else if action.is_none() && response.clicked() && picks_online {
