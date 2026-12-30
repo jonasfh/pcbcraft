@@ -452,7 +452,7 @@ fn a_newcomer_places_from_the_library_at_the_view_centre_while_holding_shift() -
         ],
         SHIFT,
     );
-    tap_named_holding(&ctx, &mut app, "Place on schematic", SHIFT)?;
+    tap_named_holding(&ctx, &mut app, "Button Place on schematic", SHIFT)?;
     assert_eq!(
         app.project.components.len(),
         before + 1,
