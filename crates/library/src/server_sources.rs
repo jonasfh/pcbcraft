@@ -260,6 +260,7 @@ impl ServerSource {
             datasheet_url: String::new(),
             product_url: String::new(),
             retrieved_at: pcbcraft_clock::unix_secs(),
+            package: String::new(),
         }
     }
 
