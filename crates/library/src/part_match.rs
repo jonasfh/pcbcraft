@@ -275,11 +275,14 @@ fn agrees(wanted: &Package, shape: Option<PartShape>, name: &str, got: &Package)
                 (Some((a, b)), Some((c, d))) if (a - c).abs() > 0.25 || (b - d).abs() > 0.25
             );
             let small = matches!(wanted.family, Family::Soic | Family::Ssop | Family::Tssop);
+            // Sixteen pins come in a narrow and a wide body, so a default width
+            // rules neither out. Every other count has one standard width.
+            let open_width = wanted.standard_body && wanted.pins == Some(16);
             !(matches!((wanted.pins, got.pins), (Some(a), Some(b)) if a != b)
                 || differs(wanted.pitch, got.pitch, 0.03)
                 || body
                 || matches!((wanted.rows, got.rows), (Some(a), Some(b)) if a != b)
-                || (small && !wanted.standard_body && differs(wanted.width, name_width(got), 0.25))
+                || (small && !open_width && differs(wanted.width, name_width(got), 0.25))
                 || wanted.exposed && !got.exposed)
         }
     }

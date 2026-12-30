@@ -297,6 +297,27 @@ fn sop_without_stated_width_does_not_preselect_generated() -> Result<(), String>
 
 #[test]
 fn generated_soic_is_not_preselected_when_installed_patterns_disagree() -> Result<(), String> {
+    let package = read_package("16-SOIC", ic_context()).ok_or("16-SOIC package")?;
+    let wanted = Wanted {
+        mpn: "U".into(),
+        package: Some(package),
+        shape: Some(PartShape::Numbered),
+    };
+    let names = [
+        ("local", "SOIC-16_3.9x9.9mm_P1.27mm"),
+        ("local", "SOIC-16W_7.5x10.3mm_P1.27mm"),
+    ];
+    assert_eq!(
+        rank_footprints(&wanted, names).candidates.len(),
+        2,
+        "both body widths are offered"
+    );
+    assert!(!generated_footprint_confident(&wanted, names));
+    Ok(())
+}
+
+#[test]
+fn eight_pin_soic_without_stated_width_takes_the_installed_narrow_pattern() -> Result<(), String> {
     let package = read_package("8-SOIC", ic_context()).ok_or("8-SOIC package")?;
     let wanted = Wanted {
         mpn: "U".into(),
@@ -307,6 +328,8 @@ fn generated_soic_is_not_preselected_when_installed_patterns_disagree() -> Resul
         ("local", "SOIC-8_3.9x4.9mm_P1.27mm"),
         ("local", "SOIC-8_5.3x5.3mm_P1.27mm"),
     ];
-    assert!(!generated_footprint_confident(&wanted, names));
+    let ranking = rank_footprints(&wanted, names);
+    assert_eq!(path(&ranking, 0), "local/SOIC-8_3.9x4.9mm_P1.27mm");
+    assert!(ranking.confident, "the wider body is not a rival");
     Ok(())
 }
