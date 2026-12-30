@@ -397,14 +397,14 @@ fn a_newcomer_edits_removes_and_sends_waiting_messages() -> Result<(), String> {
     }
     assert_eq!(queued(&app), ["second", "third"]);
     authoring::tests::tap(&ctx, &mut app, "Edit")?;
-    assert_eq!(app.assistant.input, "second");
-    assert_eq!(queued(&app), ["third"]);
+    assert_eq!(app.assistant.input, "third");
+    assert_eq!(queued(&app), ["second"]);
     authoring::tests::tap(&ctx, &mut app, "Remove")?;
     assert!(queued(&app).is_empty());
-    say(&ctx, &mut app, "second again")?;
+    say(&ctx, &mut app, "third again")?;
     authoring::tests::tap(&ctx, &mut app, "Send now")?;
     settle(&ctx, &mut app);
-    assert_eq!(heard(&lines)?, ["first", "stop", "second again"]);
+    assert_eq!(heard(&lines)?, ["first", "stop", "third again"]);
     Ok(())
 }
 
@@ -424,7 +424,8 @@ fn a_newcomer_uses_the_keys_of_the_message_box() -> Result<(), String> {
     key(&ctx, &mut app, egui::Key::Enter, egui::Modifiers::NONE);
     assert_eq!(heard(&lines)?, ["one"], "Enter sends");
     app.assistant.input = "two".into();
-    key(&ctx, &mut app, egui::Key::Enter, egui::Modifiers::COMMAND);
+    let ctrl = egui::Modifiers::CTRL.plus(egui::Modifiers::COMMAND);
+    key(&ctx, &mut app, egui::Key::Enter, ctrl);
     assert_eq!(heard(&lines)?, ["one", "stop", "two"], "Ctrl+Enter cuts in");
     key(&ctx, &mut app, egui::Key::Escape, egui::Modifiers::NONE);
     assert_eq!(heard(&lines)?.last().map(String::as_str), Some("stop"));
