@@ -4206,6 +4206,28 @@ fn machine_profile_from_json(v: &Value) -> Result<pcbcraft_doc::MachineProfile, 
     parse(v)
 }
 
+/// Refuse rivet fields on a laser section of a profile sent through `machine.set`.
+///
+/// # Rules
+/// - Rivet sizes and layer connection settings live on the board, not on a machine profile.
+/// - Callers use `board.layer_connection.set` instead.
+///
+/// # Dependencies
+/// - crates/doc/src/layer_connection.rs
+fn refuse_laser_rivet_fields_on_set(profile: &pcbcraft_doc::MachineProfile) -> Result<(), Error> {
+    let laser = &profile.laser;
+    if !laser.rivet.is_empty()
+        || laser.via_rivet.is_some()
+        || laser.rivet_clearance_mm.is_some()
+        || laser.rivet_flare_mm.is_some()
+    {
+        return Err(Error::Invalid(
+            "rivet sizes belong on the board design rules; use board.layer_connection.set".into(),
+        ));
+    }
+    Ok(())
+}
+
 /// Insert or replace a profile by id inside the project copy a command works on.
 /// Returns true when an existing profile was replaced.
 ///
@@ -23780,6 +23802,7 @@ fn run_command_part_19(
         "machine.set" => {
             let a: MachineSetParams = parse(params)?;
             let profile = machine_profile_from_json(&a.profile)?;
+            refuse_laser_rivet_fields_on_set(&profile)?;
             if !p
                 .machine_profiles
                 .iter()
@@ -49807,6 +49830,50 @@ mod tests {
         )?;
         let via = s.project.board.vias.last().ok_or_else(missing)?;
         assert_eq!((via.diameter, via.drill), (1.8, 0.95));
+        Ok(())
+    }
+
+    #[test]
+    fn machine_set_refuses_rivet_fields_on_a_laser_profile() -> Result<(), Error> {
+        let mut s = Session::sample()?;
+        s.execute("machine.add", json!({"preset":"commarker-b6-mopa"}), None)?;
+        let before = s.project.machine_profiles.clone();
+        let mut profile = before
+            .iter()
+            .find(|p| p.id == "commarker-b6-mopa")
+            .cloned()
+            .ok_or_else(|| Error::Invalid("preset was not added".into()))?;
+        profile.laser.rivet.push(pcbcraft_doc::ViaRivet {
+            name: "M0.9x2.5".into(),
+            barrel_mm: 0.9,
+            length_mm: 2.5,
+            head_mm: None,
+            pad_mm: Some(1.8),
+        });
+        let value = serde_json::to_value(&profile).map_err(|e| Error::Invalid(e.to_string()))?;
+        let err = s
+            .execute("machine.set", json!({"profile": value}), None)
+            .err()
+            .ok_or_else(|| Error::Invalid("machine.set should refuse laser rivet fields".into()))?;
+        match err {
+            Error::Invalid(m) => {
+                if !m.contains("board.layer_connection.set") {
+                    return Err(Error::Invalid(format!(
+                        "expected board.layer_connection.set in refusal, got: {m}"
+                    )));
+                }
+            }
+            other => {
+                return Err(Error::Invalid(format!(
+                    "expected Invalid error, got: {:?}",
+                    other
+                )));
+            }
+        }
+        assert_eq!(
+            s.project.machine_profiles, before,
+            "a refused set leaves machine_profiles unchanged"
+        );
         Ok(())
     }
 
