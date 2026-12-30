@@ -299,15 +299,6 @@ fn two_row_pad_row_distance_mm(pads: &[&crate::FootprintPad], pitch_mm: f64) -> 
     }
 }
 
-fn gull_wing_body_width_mm(
-    span_x: f64,
-    span_y: f64,
-    pitch_mm: f64,
-    pads: &[&crate::FootprintPad],
-) -> f64 {
-    two_row_pad_row_distance_mm(pads, pitch_mm).unwrap_or_else(|| span_x.min(span_y).max(1.0))
-}
-
 fn estimate_pitch(pads: &[&crate::FootprintPad]) -> Result<f64, String> {
     let mut pitches = Vec::new();
     for a in pads {
@@ -366,7 +357,8 @@ fn classify(
                 span_x.max(span_y),
             ));
         }
-        let body_width_mm = gull_wing_body_width_mm(span_x, span_y, pitch_mm, pads);
+        let body_width_mm = two_row_pad_row_distance_mm(pads, pitch_mm)
+            .unwrap_or_else(|| span_x.min(span_y).max(1.0));
         return Ok((
             PackageFamily::GullWing,
             span_x.max(span_y),
@@ -375,7 +367,7 @@ fn classify(
         ));
     }
     if sides >= 3 {
-        let body_width_mm = gull_wing_body_width_mm(span_x, span_y, pitch_mm, pads);
+        let body_width_mm = span_x.min(span_y).max(1.0);
         return Ok((
             PackageFamily::GullWing,
             span_x.max(span_y),

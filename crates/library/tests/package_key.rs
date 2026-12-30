@@ -97,6 +97,11 @@ fn soic8_package_key_from_generated_footprint() -> Result<(), String> {
     let key = PackageKey::from_footprint(&fp)?;
     assert_eq!(key.pin_count, 8);
     assert!((key.pitch_mm - 1.27).abs() < 0.1);
+    assert!(
+        (key.body_width_mm - 3.81).abs() < 0.01,
+        "pad-measured body width changed: {}",
+        key.body_width_mm
+    );
     Ok(())
 }
 
