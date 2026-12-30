@@ -962,13 +962,11 @@ mod tests {
                 .iter()
                 .find(|(k, _)| k.as_str() == key)
                 .map(|(_, v)| v.as_str());
-            match value {
-                Some(value) => assert!(
-                    value.starts_with("Arrastre"),
-                    "es.txt key {key} should start with the noun Arrastre, got {value}"
-                ),
-                None => panic!("es.txt should define {key} for the shortcut list"),
-            }
+            assert!(
+                value.is_some_and(|value| value.starts_with("Arrastre")),
+                "es.txt key {key} should be defined and start with the noun Arrastre, got {:?}",
+                value
+            );
         }
     }
 
