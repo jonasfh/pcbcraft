@@ -43,7 +43,10 @@ pub(crate) fn import_open(
         .ok_or_else(|| "this part has no library path to open".to_owned())?;
     let symbol = CadRef::new(CadKind::Symbol, library, name).map_err(|e| e.to_string())?;
     let (definition, _) = read_symbol_with_parents(source, &symbol).map_err(|e| e.to_string())?;
-    let footprint = source.footprint_of(&definition);
+    // A library that did not answer is an error to retry, not a part without a footprint.
+    let footprint = source
+        .footprint_of(&definition)
+        .map_err(|e| e.to_string())?;
     let model = footprint
         .as_ref()
         .and_then(|f| CadRef::new(CadKind::Model, &f.library, &f.name).ok());
@@ -90,7 +93,7 @@ pub(crate) fn peek_open(source: &dyn CadSource, sku: &str) -> Result<Value, Stri
         .ok_or_else(|| "this part has no library path to open".to_owned())?;
     let symbol = CadRef::new(CadKind::Symbol, library, name).map_err(|e| e.to_string())?;
     let (mut def, _) = read_symbol_with_parents(source, &symbol).map_err(|e| e.to_string())?;
-    let footprint = source.footprint_of(&def).and_then(|f| {
+    let footprint = source.footprint_of(&def).ok().flatten().and_then(|f| {
         let file = source.fetch_footprint(&f).ok()?;
         let found = read_footprint_file(source, &file).ok()?;
         if is_binary_library(&file.bytes) {

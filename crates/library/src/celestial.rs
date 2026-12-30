@@ -431,18 +431,29 @@ impl CelestialSource {
     }
 
     /// The one footprint called `name`, whatever folder it is in.
-    fn footprint_named(&self, name: &str) -> Option<CadRef> {
+    fn footprint_named(&self, name: &str) -> Result<Option<CadRef>, SourceError> {
         let wanted = squash(name);
         if wanted.is_empty() {
-            return None;
+            return Ok(None);
         }
-        let index = self.index(CadKind::Footprint).ok()?;
+        let Some(index) = if_answered(self.index(CadKind::Footprint))? else {
+            return Ok(None);
+        };
         let mut same = index.items.iter().filter(|i| squash(i.name()) == wanted);
-        let item = same.next()?;
-        if same.next().is_some() {
-            return None;
-        }
-        CadRef::new(CadKind::Footprint, &item.folder, item.name()).ok()
+        let (Some(item), None) = (same.next(), same.next()) else {
+            return Ok(None);
+        };
+        Ok(CadRef::new(CadKind::Footprint, &item.folder, item.name()).ok())
+    }
+}
+
+/// `None` for a file that is missing or unusable, and an error when the library did not answer,
+/// so that asking again may help.
+fn if_answered<T>(read: Result<T, SourceError>) -> Result<Option<T>, SourceError> {
+    match read {
+        Ok(found) => Ok(Some(found)),
+        Err(e @ (SourceError::Unavailable(_) | SourceError::RateLimited { .. })) => Err(e),
+        Err(SourceError::NotFound(_) | SourceError::Invalid(_)) => Ok(None),
     }
 }
 
@@ -573,13 +584,19 @@ impl CadSource for CelestialSource {
     fn mechanical_layers(&self) -> &'static [(u32, &'static str)] {
         MECHANICAL
     }
-    fn footprint_of(&self, symbol: &SymbolDefinition) -> Option<CadRef> {
-        let found = self
-            .footprint_named(&symbol.footprint)
-            .or_else(|| self.footprint_named(&symbol.name))?;
-        let file = self.fetch(&found).ok()?;
-        let footprint = read_footprint_file(self, &file).ok()?;
-        pins_have_pads(symbol, &footprint).then_some(found)
+    fn footprint_of(&self, symbol: &SymbolDefinition) -> Result<Option<CadRef>, SourceError> {
+        let named = match self.footprint_named(&symbol.footprint)? {
+            Some(named) => Some(named),
+            None => self.footprint_named(&symbol.name)?,
+        };
+        let Some(found) = named else {
+            return Ok(None);
+        };
+        let Some(file) = if_answered(self.fetch(&found))? else {
+            return Ok(None);
+        };
+        let fits = read_footprint_file(self, &file).is_ok_and(|f| pins_have_pads(symbol, &f));
+        Ok(fits.then_some(found))
     }
 }
 

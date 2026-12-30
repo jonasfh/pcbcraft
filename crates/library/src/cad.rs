@@ -464,8 +464,16 @@ pub trait CadSource: Send + Sync {
     }
 
     /// The footprint that belongs to a symbol, when the source's own files say so.
-    fn footprint_of(&self, symbol: &crate::SymbolDefinition) -> Option<CadRef> {
-        crate::online_import::footprint_ref_from_field(&symbol.footprint)
+    ///
+    /// # Rules
+    /// - A source that could not answer returns the error. `None` means there is no footprint.
+    fn footprint_of(
+        &self,
+        symbol: &crate::SymbolDefinition,
+    ) -> Result<Option<CadRef>, SourceError> {
+        Ok(crate::online_import::footprint_ref_from_field(
+            &symbol.footprint,
+        ))
     }
 
     /// What this source uses the numbered mechanical layers of `.PcbLib` files for, where

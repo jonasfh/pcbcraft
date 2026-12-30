@@ -208,6 +208,28 @@ fn a_footprint_that_lacks_a_pin_is_not_joined() -> Result<(), Boxed> {
 }
 
 #[test]
+fn a_lost_connection_is_not_taken_for_a_part_without_a_footprint() -> Result<(), Boxed> {
+    let (repo, s) = fresh()?;
+    s.fetch(&CadRef::new(CadKind::Symbol, "Logic", "MAKER IC-16")?)?;
+    // First the footprint list is out of reach, then only the footprint file.
+    for list_is_read in [false, true] {
+        if list_is_read {
+            s.search_cards(CardScope::Footprints, "ic16")?;
+        }
+        repo.offline.store(true, Ordering::SeqCst);
+        let err = import_open(&s, "Logic/MAKER IC-16", false)
+            .err()
+            .ok_or("the part came without its footprint and nothing said so")?
+            .to_string();
+        assert!(err.contains("no connection"), "{err}");
+        repo.offline.store(false, Ordering::SeqCst);
+    }
+    let params = import_open(&s, "Logic/MAKER IC-16", false)?;
+    assert_eq!(params["footprint"]["name"], "MAKER IC16");
+    Ok(())
+}
+
+#[test]
 fn a_3d_model_is_unpacked_into_the_cache() -> Result<(), Boxed> {
     let dir = tempfile::tempdir()?;
     let repo = Repo::new()?;

@@ -49,7 +49,7 @@ pub fn import_open(
         .ok_or_else(|| invalid("this part has no library path to open"))?;
     let symbol = CadRef::new(CadKind::Symbol, library, name)?;
     let (definition, _) = read_symbol_with_parents(source, &symbol)?;
-    let footprint = source.footprint_of(&definition);
+    let footprint = source.footprint_of(&definition)?;
     let model = footprint
         .as_ref()
         .and_then(|f| CadRef::new(CadKind::Model, &f.library, &f.name).ok());
