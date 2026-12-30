@@ -949,7 +949,7 @@ mod tests {
         let keys = doc
             .as_object()
             .ok_or_else(|| "en.json root must be an object".to_string())?;
-        for &rows in [1u32, 2] {
+        for rows in [1u32, 2] {
             for &pinout in HeaderPinout::for_rows(rows) {
                 let label_key = pinout.label_key();
                 if !keys.contains_key(label_key) {
