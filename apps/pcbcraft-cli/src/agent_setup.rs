@@ -20,9 +20,14 @@ pub(crate) fn run(args: &[String]) -> Result<(), String> {
     if flag(args, "--client") && !CLIENTS.iter().any(|(id, _)| Some(*id) == only) {
         return Err(format!("--client takes one of: {}", names()));
     }
-    let word = |a: &&String| !FLAGS.contains(&a.as_str()) && Some(a.as_str()) != only;
-    if let Some(unknown) = args.iter().find(word) {
-        return Err(format!("mcp setup does not know {unknown}"));
+    let mut words = args.iter();
+    while let Some(word) = words.next() {
+        if !FLAGS.contains(&word.as_str()) {
+            return Err(format!("mcp setup does not know {word}"));
+        }
+        if word == "--client" {
+            words.next();
+        }
     }
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let exe = exe.canonicalize().unwrap_or(exe);
