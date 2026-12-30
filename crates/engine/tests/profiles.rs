@@ -67,11 +67,7 @@ fn the_i2c_template_applies_to_prefixed_nets() -> Result<(), Error> {
     let scl = s.execute("net.create", json!({"name":"I2C_SCL"}), None)?["result"]["id"]
         .as_u64()
         .ok_or_else(missing)?;
-    s.execute(
-        "rules.profile_apply",
-        json!({"id":"i2c","nets_override":["I2C_SDA","I2C_SCL"]}),
-        None,
-    )?;
+    s.execute("rules.profile_apply", json!({"id":"i2c"}), None)?;
     let class = s
         .project
         .net_classes
