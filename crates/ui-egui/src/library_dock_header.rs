@@ -216,7 +216,7 @@ impl App {
             });
             ui.horizontal_wrapped(|ui| {
                 ui.label(fonts::caption(t!("library.dock.header.positions")).color(muted));
-                for n in [4u32, 6, 8, 10, 16, 20, 40] {
+                for n in [2u32, 3, 4, 5, 6, 8, 10, 16, 20, 40] {
                     if !(POSITIONS_PER_ROW_MIN..=POSITIONS_PER_ROW_MAX).contains(&n) {
                         continue;
                     }
@@ -432,6 +432,19 @@ mod tests {
     fn a_search_keeps_headers_when_the_word_matches() {
         assert_eq!(header_cards("header").len(), 1);
         assert_eq!(header_cards("").len(), 2);
+    }
+
+    #[test]
+    fn two_three_and_five_position_strips_generate_from_dock_state() -> Result<(), String> {
+        for positions in [2u32, 3, 5] {
+            let mut state = HeaderState::default();
+            state.start(HeaderConnectorKind::PinHeader);
+            state.set_positions(positions);
+            let part = state.make(HeaderConnectorKind::PinHeader)?;
+            assert_eq!(part.positions_per_row, positions);
+            assert!(part.name.contains(&format!("1x{positions}")));
+        }
+        Ok(())
     }
 
     #[test]
