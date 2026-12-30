@@ -322,7 +322,7 @@ fn a_newcomer_drags_a_part_from_the_library_onto_the_schematic() -> Result<(), S
 
 #[test]
 fn a_newcomer_library_drag_lands_the_same_with_move_tool_active() -> Result<(), String> {
-    let drop = egui::pos2(920.0, 480.0);
+    let drop = egui::pos2(650.0, 550.0);
     let shift = egui::Modifiers {
         shift: true,
         ..egui::Modifiers::NONE
@@ -375,6 +375,46 @@ fn a_newcomer_library_drag_lands_the_same_with_move_tool_active() -> Result<(), 
         (with_move.x - baseline.x).abs() < 1e-3 && (with_move.y - baseline.y).abs() < 1e-3,
         "the active move tool must not move the drop point: {:?} vs {:?}",
         with_move,
+        baseline
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_library_drag_grid_snap_ignores_move_alt() -> Result<(), String> {
+    let drop = egui::pos2(923.0, 483.0);
+    let baseline = {
+        let (ctx, mut app) = library_open()?;
+        type_in_library_search(&ctx, &mut app, "resistor")?;
+        let before = app.project.components.len();
+        drag_card_to(&ctx, &mut app, "Resistor", drop, egui::Modifiers::NONE)?;
+        app.project
+            .components
+            .get(before)
+            .ok_or("the drag should add one part")?
+            .position
+    };
+    let with_move_alt = {
+        let (ctx, mut app) = library_open()?;
+        type_in_library_search(&ctx, &mut app, "resistor")?;
+        tap_strip(&ctx, &mut app, "icon:tool-move")?;
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+        let alt = egui::Modifiers {
+            alt: true,
+            ..egui::Modifiers::NONE
+        };
+        let before = app.project.components.len();
+        drag_card_to(&ctx, &mut app, "Resistor", drop, alt)?;
+        app.project
+            .components
+            .get(before)
+            .ok_or("the drag should add one part")?
+            .position
+    };
+    assert!(
+        (with_move_alt.x - baseline.x).abs() < 1e-3 && (with_move_alt.y - baseline.y).abs() < 1e-3,
+        "alt with move armed must not turn off grid snap during a library drag: {:?} vs {:?}",
+        with_move_alt,
         baseline
     );
     Ok(())
