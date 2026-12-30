@@ -25,4 +25,5 @@ node_modules/
 /site/src/content/docs/docs/connect/
 /site/src/content/docs/docs/contributing/
 /site/src/content/docs/docs/reference/architecture.md
+/site/src/content/docs/docs/reference/platform-providers.md
 /site/src/content/docs/docs/reference/validation.md
