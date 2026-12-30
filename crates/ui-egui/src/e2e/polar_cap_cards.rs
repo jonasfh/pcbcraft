@@ -68,6 +68,14 @@ fn a_newcomer_makes_a_ten_microfarad_electrolytic_from_its_card_and_places_it() 
     tap_id(&ctx, &mut app, "button:Place on schematic")?;
     settle(&ctx, &mut app);
     assert_eq!(app.project.components.len(), before + 1, "{}", app.message);
+    let placed = app.project.components.last().ok_or("a part was placed")?;
+    let expected = app.dock.polar_cap.make(PolarCapKind::Electrolytic)?;
+    assert_eq!(placed.field("voltage_rating"), Some("16 V"));
+    assert_eq!(placed.field("package"), Some("P2.5"));
+    assert_eq!(
+        placed.field("value_f"),
+        expected.parameters.get("value_f").map(String::as_str)
+    );
     assert_eq!(
         app.dock.polar_cap.open_for_test(),
         Some(PolarCapKind::Electrolytic)
@@ -97,6 +105,14 @@ fn a_newcomer_makes_a_chip_tantalum_from_its_card_and_places_it() -> Result<(), 
     tap_id(&ctx, &mut app, "button:Place on schematic")?;
     settle(&ctx, &mut app);
     assert_eq!(app.project.components.len(), before + 1, "{}", app.message);
+    let placed = app.project.components.last().ok_or("a part was placed")?;
+    let expected = app.dock.polar_cap.make(PolarCapKind::Tantalum)?;
+    assert_eq!(placed.field("voltage_rating"), Some("16 V"));
+    assert_eq!(placed.field("package"), Some("B"));
+    assert_eq!(
+        placed.field("value_f"),
+        expected.parameters.get("value_f").map(String::as_str)
+    );
     assert_eq!(
         app.dock.polar_cap.open_for_test(),
         Some(PolarCapKind::Tantalum)
