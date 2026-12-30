@@ -103,7 +103,7 @@ The Celestial library is a free community library of about 7,900 symbols and 2,2
 - Search shows a card for each symbol and footprint whose name matches. Placing a card fetches only the files of that part.
 - The list of names is read again after a day. Files already fetched stay in the cache on your computer.
 - The files may be used in commercial designs. They may not be sold, and their author Mark Harris must be credited.
-- The public files do not say which footprint belongs to which part number. PCBCraft joins a symbol to a footprint only when both have the same name and every pin has a pad. That is the case for about 80 parts. For the others the card says that no footprint is linked, and you choose one yourself.
+- The public files do not say which footprint belongs to which part number. PCBCraft joins a symbol to a footprint only when both have the same name and every pin has a pad. That is the case for about 80 parts. For the others you choose a footprint yourself.
 - The table of part numbers, values and prices needs an account with the library's maker. PCBCraft does not use it.
 - A pad that the symbol does not draw, such as a shield tab, is added to the symbol as a plain pin.
 

@@ -945,7 +945,11 @@ impl App {
                 value(ui, t!("libws.sources.props.name"), row.name.clone());
                 value(ui, t!("libws.sources.props.location"), row.location.clone());
                 value(ui, t!("libws.sources.props.state"), row.state.clone());
-                if row.key != "online" && !row.key.starts_with(DISTRIBUTOR_PREFIX) {
+                // An online source is searched, not counted, so it has no numbers to show.
+                let counted = row.key != "online"
+                    && row.key != CELESTIAL_KEY
+                    && !row.key.starts_with(DISTRIBUTOR_PREFIX);
+                if counted {
                     value(
                         ui,
                         t!("libws.sources.props.symbols"),

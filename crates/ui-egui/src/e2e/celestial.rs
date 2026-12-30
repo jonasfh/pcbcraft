@@ -121,5 +121,34 @@ fn a_newcomer_finds_the_celestial_switch_on_the_sources_page() -> Result<(), Str
     assert!(app.celestial_on());
     tap_id(&ctx, &mut app, switch)?;
     assert!(!app.celestial_on());
+
+    // Properties on its own, so words elsewhere on the page do not count.
+    let mut output = ctx.run_ui(
+        egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(400.0, 600.0),
+            )),
+            ..Default::default()
+        },
+        |ui| app.library_sources_properties(ui),
+    );
+    output.textures_delta.clear();
+    let words: Vec<&str> = output
+        .shapes
+        .iter()
+        .filter_map(|s| match &s.shape {
+            egui::Shape::Text(text) => Some(text.galley.text()),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        words.contains(&"Celestial library") && words.contains(&"Location"),
+        "Properties shows the picked library: {words:?}"
+    );
+    assert!(
+        !words.contains(&"Symbols") && !words.contains(&"Footprints"),
+        "Properties does not claim a library that is only searched holds 0 parts: {words:?}"
+    );
     Ok(())
 }
