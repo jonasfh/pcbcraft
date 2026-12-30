@@ -3081,6 +3081,10 @@ impl App {
         }
         if action.is_none() && response.double_clicked() && self.tab == Tab::Library {
             self.library_open_part(ui.ctx(), card);
+        } else if action.is_none() && response.double_clicked() && matches!(card, Card::Online(..))
+        {
+            // The first click of the pair already places an online card, so placing here too
+            // would add a second part whenever that read finishes between the clicks.
         } else if action.is_none() && response.double_clicked() {
             let tab_target = if self.tab == Tab::Pcb {
                 "board"
