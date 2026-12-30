@@ -5383,6 +5383,8 @@ fn bom_artifact_row(line: &BomLine) -> Vec<String> {
 /// - The header and body are returned as separate vectors so callers can
 ///   serialize them in different formats.
 /// - Property columns use the same key selection rule as bom_rows.
+/// - Reason, first value and risk columns appear only when DNP rows are listed
+///   and at least one omitted part has text for them.
 ///
 /// # Dependencies
 ///
@@ -5437,11 +5439,12 @@ pub fn bom_artifact_table_grouped(
     for (_, label) in &columns {
         header.push(label.clone());
     }
-    let include_omit_columns = artifact.dnp_lines.iter().any(|line| {
-        !line.omit_reason.is_empty()
-            || !line.omit_first_value.is_empty()
-            || !line.omit_risk.is_empty()
-    });
+    let include_omit_columns = dnp == BomDnp::List
+        && artifact.dnp_lines.iter().any(|line| {
+            !line.omit_reason.is_empty()
+                || !line.omit_first_value.is_empty()
+                || !line.omit_risk.is_empty()
+        });
     if include_omit_columns {
         header.push("Reason".into());
         header.push("First value to try".into());
