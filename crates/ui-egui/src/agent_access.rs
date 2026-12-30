@@ -42,15 +42,14 @@ pub(crate) enum Status {
 }
 
 impl App {
-    /// The Preferences card with the "Let AI agents connect" switch. The browser has no card,
-    /// because a page cannot listen for programs on the computer.
+    /// The Preferences card with the "Let AI agents connect" switch.
+    ///
+    /// # Do not
+    /// - Show it in the browser; a page cannot listen for programs on the computer.
     ///
     /// # Dependencies
     /// - crates/ui-egui/src/preferences/mod.rs (Assistant tab)
     pub(crate) fn agent_access_card(&mut self, ui: &mut egui::Ui) {
-        if self.browser {
-            return;
-        }
         let t = theme::tokens(ui.ctx());
         card(
             ui,
