@@ -2991,6 +2991,11 @@ fn layer_and_net_colours_carry_a_second_cue_on_canvas_and_in_the_tree() -> Resul
         digit_alpha, dash_alpha,
         "the net digit fades with its ghosted track"
     );
+    press_on(&ctx, &mut app, "side:top/copper", egui::Key::F);
+    assert_eq!(
+        app.focus_layer, None,
+        "F again brings every layer back to full strength"
+    );
     app.run("board.stackup_add_pair", json!({"after": "F.Cu"}));
     app.refresh();
     app.run(
@@ -3006,7 +3011,10 @@ fn layer_and_net_colours_carry_a_second_cue_on_canvas_and_in_the_tree() -> Resul
     app.refresh();
     app.selected = None;
     let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    let inner_longest = longest_copper_dash_near_y(&app, &output, rgb, 10.0)?;
+    // Inner copper has its own colour, not the bottom one.
+    let inner = app.copper_layer_base(pcbcraft_doc::Layer::from_index(1)?);
+    let inner_rgb = [inner.r(), inner.g(), inner.b()];
+    let inner_longest = longest_copper_dash_near_y(&app, &output, inner_rgb, 10.0)?;
     assert!(
         inner_longest < bottom_longest,
         "inner copper dashes are shorter than bottom dashes: inner {inner_longest}, bottom {bottom_longest}"
@@ -3014,7 +3022,7 @@ fn layer_and_net_colours_carry_a_second_cue_on_canvas_and_in_the_tree() -> Resul
     Ok(())
 }
 
-/// Longest on-screen dash segment for bottom copper near a world y.
+/// Longest on-screen dash segment painted in one copper colour near a world y.
 fn longest_copper_dash_near_y(
     app: &App,
     output: &egui::FullOutput,

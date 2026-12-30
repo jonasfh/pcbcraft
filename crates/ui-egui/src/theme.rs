@@ -650,7 +650,10 @@ mod tests {
             let ctx = egui::Context::default();
             apply(&ctx, &t);
             crate::fonts::install(&ctx);
-            let state = GalleryState::new(t.is_dark());
+            let state = GalleryState {
+                tokens: t,
+                ..GalleryState::new(t.is_dark())
+            };
             let mut full = ctx.run_ui(
                 egui::RawInput {
                     screen_rect: Some(egui::Rect::from_min_size(
