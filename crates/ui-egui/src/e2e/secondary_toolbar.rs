@@ -17,6 +17,20 @@ fn sample_app() -> (egui::Context, App) {
     (ctx, app)
 }
 
+fn showcase_on_main() -> Result<(egui::Context, App), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    app.home_open = true;
+    let ctx = egui::Context::default();
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    authoring::tests::tap(&ctx, &mut app, "Showcase board")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    authoring::tests::tap(&ctx, &mut app, "Schematic")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    Ok((ctx, app))
+}
+
 fn tool_bar_rect(ctx: &egui::Context) -> Result<egui::Rect, String> {
     egui::containers::panel::PanelState::load(ctx, egui::Id::new("tool-bar"))
         .map(|s| s.outer_rect)
@@ -565,6 +579,45 @@ fn a_newcomer_picks_pseudo_rtl_and_the_layout_tool_row_mirrors_to_the_right() ->
         assert!(
             !hint.intersects(tool),
             "the Move hint must not cover toolbar tools: hint {hint:?} vs {tool:?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_on_main_in_pseudo_rtl_the_tool_hint_leaves_room_for_open_all_pages()
+-> Result<(), String> {
+    use pcbcraft_text::FIXTURE_RTL_TAG;
+
+    let (ctx, mut app) = showcase_on_main()?;
+    assert_eq!(app.schematic_page(), 0, "the showcase opens on Main");
+    assert!(app.main_is_grouping(), "Main groups named pages");
+
+    app.set_language(&ctx, FIXTURE_RTL_TAG);
+    let narrow = egui::Vec2::new(640.0, 900.0);
+    for _ in 0..3 {
+        frame_at(&ctx, &mut app, narrow, vec![], egui::Modifiers::NONE);
+    }
+    tap_strip(&ctx, &mut app, "icon:tool-move")?;
+    assert!(
+        paints_on_tool_strip(&ctx, &mut app, "More")?,
+        "a narrow window must overflow tools into More"
+    );
+    let hint = tool_strip_hint_clip_rect(&ctx, &mut app, "drop the selection")?;
+    let open_all: Vec<egui::Rect> = interactive_rects(&ctx, &mut app)
+        .into_iter()
+        .filter(|(name, rect)| rect.center().y < TOOL_BAR_BOTTOM && name.contains("Open all pages"))
+        .map(|(_, rect)| rect)
+        .collect();
+    assert!(
+        !open_all.is_empty(),
+        "Open all pages must sit on the tool bar: {}",
+        painted(&ctx, &mut app)
+    );
+    for control in open_all {
+        assert!(
+            !hint.intersects(control),
+            "the Move hint must not cover Open all pages: hint {hint:?} vs {control:?}"
         );
     }
     Ok(())
