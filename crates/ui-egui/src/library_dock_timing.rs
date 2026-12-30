@@ -448,4 +448,15 @@ mod tests {
         state.make(TimingKind::Crystal)?;
         Ok(())
     }
+
+    #[test]
+    fn the_oscillator_card_stays_visible_when_the_passive_kind_chip_is_on() {
+        let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+        let mut app = crate::App::create(shared, crate::Preferences::default(), None, None);
+        app.dock.kinds.insert("passive".to_owned());
+        assert!(
+            app.dock_timing_wanted("").contains(&TimingKind::Oscillator),
+            "the passive kind chip must still list the oscillator generator"
+        );
+    }
 }
