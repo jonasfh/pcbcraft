@@ -772,14 +772,9 @@ fn reduced_motion_shows_overlay_in_one_frame() -> Result<(), String> {
         paints_text(&ctx, &mut app, "Step 2 of 2")?,
         "step two counter"
     );
-    let anchor_rect = anchor::lookup(&ctx, target)
-        .ok_or("layout tab anchor should be registered")?;
-    let layout = tour::step_layout(
-        ctx.content_rect(),
-        target,
-        Some(anchor_rect),
-        "bottom",
-    );
+    let anchor_rect =
+        anchor::lookup(&ctx, target).ok_or("layout tab anchor should be registered")?;
+    let layout = tour::step_layout(ctx.content_rect(), target, Some(anchor_rect), "bottom");
     let hole = tour::test_shown_hole(&ctx).ok_or("overlay should publish the hole")?;
     assert_eq!(
         hole,
@@ -790,7 +785,8 @@ fn reduced_motion_shows_overlay_in_one_frame() -> Result<(), String> {
 }
 
 #[test]
-fn full_motion_does_not_snap_the_cutout_on_the_first_frame_after_a_step_change() -> Result<(), String> {
+fn full_motion_does_not_snap_the_cutout_on_the_first_frame_after_a_step_change()
+-> Result<(), String> {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
     let mut app = App::create(shared, Preferences::default(), None, None);
     app.refresh();
@@ -800,14 +796,9 @@ fn full_motion_does_not_snap_the_cutout_on_the_first_frame_after_a_step_change()
     let target = "shell.tab.layout";
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     key(&ctx, &mut app, egui::Key::ArrowRight);
-    let anchor_rect = anchor::lookup(&ctx, target)
-        .ok_or("layout tab anchor should be registered")?;
-    let layout = tour::step_layout(
-        ctx.content_rect(),
-        target,
-        Some(anchor_rect),
-        "bottom",
-    );
+    let anchor_rect =
+        anchor::lookup(&ctx, target).ok_or("layout tab anchor should be registered")?;
+    let layout = tour::step_layout(ctx.content_rect(), target, Some(anchor_rect), "bottom");
     let hole = tour::test_shown_hole(&ctx).ok_or("overlay should publish the hole")?;
     let final_hole = layout.hole.ok_or("step two should have a hole")?;
     assert_ne!(
