@@ -1048,9 +1048,8 @@ mod tests {
 
     #[test]
     fn comment_before_endsec_semicolon_is_allowed() -> Result<(), String> {
-        let text = format!(
-            "ISO-10303-21;\nDATA;\n#1=PRODUCT('n','n','',(#2));\n#2=APPLICATION_CONTEXT('core');\nENDSEC /* end of data section */;\n"
-        );
+        let text = "ISO-10303-21;\nDATA;\n#1=PRODUCT('n','n','',(#2));\n#2=APPLICATION_CONTEXT('core');\nENDSEC /* end of data section */;\n"
+            .to_string();
         let exchange = parse_exchange(&text)?;
         assert_eq!(exchange.entities.len(), 2);
         Ok(())
