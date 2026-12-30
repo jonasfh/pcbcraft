@@ -3161,6 +3161,13 @@ pub fn kicad_board(p: &Project) -> Result<String, String> {
                 if let Some(v) = r.paste_margin {
                     s.push_str(&format!(" (solder_paste_margin {v})\n"));
                 }
+                // A board file holds these corners in board space, not in footprint space.
+                for area in &r.keepouts {
+                    let outline: Vec<Point> =
+                        f.keepout_outline(area).into_iter().map(down).collect();
+                    let layers = f.keepout_layers(area, p.copper_layer_count());
+                    s.push_str(&keepout_node(area, &layers, &outline));
+                }
             }
             for graphic in &library.definition.graphics {
                 s.push_str(&kicad_graphic(graphic, f.rotation)?);
@@ -3326,15 +3333,21 @@ pub fn kicad_board(p: &Project) -> Result<String, String> {
             Some(l) => format!("(layer {})", quote(&p.layer_name(l))),
             None => "(layers \"F&B.Cu\")".to_string(),
         };
-        let r = &a.region;
+        let Some(corners) = p.rule_area_board_corners(a) else {
+            continue;
+        };
+        let corners: Vec<String> = corners
+            .into_iter()
+            .map(|c| format!("(xy {} {})", c.x, down(c).y))
+            .collect();
         s.push_str(&format!(
-            " (zone (net 0) (net_name \"\") {layer} (uuid {}) (hatch edge 0.508) (keepout (tracks {}) (vias {}) (pads {}) (copperpour {}) (footprints allowed))\n  (polygon (pts (xy {} {}) (xy {} {}) (xy {} {}) (xy {} {}))))\n",
+            " (zone (net 0) (net_name \"\") {layer} (uuid {}) (hatch edge 0.508) (keepout (tracks {}) (vias {}) (pads {}) (copperpour {}) (footprints allowed))\n  (polygon (pts {})))\n",
             quote(&uuid(a.id, 3)),
             allowed(k.tracks),
             allowed(k.vias),
             allowed(k.pads),
             allowed(k.zones),
-            r.x, b.height - r.y - r.height, r.x + r.width, b.height - r.y - r.height, r.x + r.width, b.height - r.y, r.x, b.height - r.y
+            corners.join(" ")
         ));
     }
     match &b.outline {
@@ -6625,7 +6638,8 @@ pub use idf::{idf_board, idf_library};
 /// Board as a Specctra-style board file for external autorouters: the board
 /// boundary, layer stack with a through via type, net classes, every net with
 /// its pins, component and pin placements, track wires (arcs sampled into
-/// segments), vias, zone pours and rectangular rule areas as keepouts.
+/// segments), vias, zone pours, rectangular rule areas as keepouts and the keepout
+/// outlines that belong to placed parts.
 /// Coordinates are whole micrometres at a resolution of 1000 per millimetre.
 pub fn specctra_dsn(p: &Project) -> Result<String, String> {
     p.validate()?;
@@ -6812,7 +6826,34 @@ pub fn specctra_dsn(p: &Project) -> Result<String, String> {
             path?.join(" ")
         ));
     }
-    for area in &p.board.rule_areas {
+    // Areas that move with a part are outlines at any angle, in board space.
+    for area in pcbcraft_doc::keepout_shapes(p) {
+        if area.owner.is_none() {
+            continue;
+        }
+        let kind = match (area.keepout.tracks, area.keepout.vias) {
+            (true, true) => "keepout",
+            (true, false) => "wire_keepout",
+            (false, true) => "via_keepout",
+            // The file has no word for an area that only stops pours or pads.
+            (false, false) => continue,
+        };
+        let path: Result<Vec<String>, String> = area.outline.iter().map(point).collect();
+        let path = path?.join(" ");
+        for layer in &area.layers {
+            bump(&mut count)?;
+            out.push_str(&format!(
+                "    ({kind} (layer {}) (net 0) (polygon {path}))\n",
+                p.layer_name(*layer)
+            ));
+        }
+    }
+    for area in p
+        .board
+        .rule_areas
+        .iter()
+        .filter(|a| a.footprint_ref.is_none())
+    {
         bump(&mut count)?;
         let layers: Vec<String> = match area.layer {
             Some(l) => vec![p.layer_name(l)],
@@ -9065,6 +9106,37 @@ fn model_source_is_current(model: &pcbcraft_library::Model3D) -> bool {
     a == b
 }
 
+/// One keepout area of a footprint as a source node, with the given layer names and corners.
+fn keepout_node(
+    area: &pcbcraft_library::FootprintKeepout,
+    layers: &[String],
+    outline: &[Point],
+) -> String {
+    let rule = |forbidden: bool| if forbidden { "not_allowed" } else { "allowed" };
+    // A turned part leaves noise in the last digits; a nanometre is enough. `+ 0.0` drops -0.
+    let fine = |v: f64| (v * 1e6).round() / 1e6 + 0.0;
+    let layers: Vec<String> = layers.iter().map(|l| lib_text(l)).collect();
+    let name = if area.name.is_empty() {
+        String::new()
+    } else {
+        format!(" (name {})", lib_text(&area.name))
+    };
+    let corners: Vec<String> = outline
+        .iter()
+        .map(|p| format!("(xy {} {})", fine(p.x), fine(p.y)))
+        .collect();
+    format!(
+        "  (zone (layers {}){name} (hatch full 0.508) (connect_pads (clearance 0)) (min_thickness 0.254) (keepout (tracks {}) (vias {}) (pads {}) (copperpour {}) (footprints {})) (fill (thermal_gap 0.508) (thermal_bridge_width 0.508)) (polygon (pts {})))\n",
+        layers.join(" "),
+        rule(area.tracks),
+        rule(area.vias),
+        rule(area.pads),
+        rule(area.copper_pour),
+        rule(area.footprints),
+        corners.join(" ")
+    )
+}
+
 /// Format one footprint definition as a footprint library text file. The
 /// result re-parses to the same pads, artwork, model reference and rule
 /// overrides; placed footprint and board state are untouched. Pads and the
@@ -9162,6 +9234,9 @@ pub fn footprint_library_text(
         }
         if let Some(value) = rules.paste_margin {
             out.push_str(&format!("  (solder_paste_margin {value})\n"));
+        }
+        for area in &rules.keepouts {
+            out.push_str(&keepout_node(area, &area.layers, &area.outline));
         }
     }
     append_retained_nodes(&mut out, &footprint.retained, "  ");
@@ -18962,6 +19037,7 @@ mod tests {
                         clearance: None,
                         mask_margin: Some(0.1),
                         paste_margin: Some(-0.02),
+                        keepouts: Vec::new(),
                     }),
                     raw_source: String::new(),
                     unsupported: vec![],
@@ -19053,6 +19129,7 @@ mod tests {
                         clearance: None,
                         mask_margin: Some(0.1),
                         paste_margin: Some(-0.02),
+                        keepouts: Vec::new(),
                     }),
                     raw_source: String::new(),
                     unsupported: vec![],
@@ -19107,6 +19184,7 @@ mod tests {
                 clearance: None,
                 mask_margin: Some(0.1),
                 paste_margin: None,
+                keepouts: Vec::new(),
             });
         }
         project2.validate()?;

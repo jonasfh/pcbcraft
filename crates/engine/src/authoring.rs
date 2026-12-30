@@ -1921,6 +1921,7 @@ pub(super) fn run(
                 clearance: a.clearance,
                 mask_margin: a.mask_margin,
                 paste_margin: a.paste_margin,
+                keepouts: def.rules.take().map(|r| r.keepouts).unwrap_or_default(),
             });
             def.validate().map_err(|e| Error::Invalid(e.to_string()))?;
             Ok(json!({"name": a.name, "rules": def.rules}))
@@ -1933,10 +1934,16 @@ pub(super) fn run(
                 .iter_mut()
                 .find(|s| s.name == a.name)
                 .ok_or_else(missing)?;
-            if def.rules.is_none() {
+            let Some(rules) = def.rules.take() else {
                 return Err(missing());
+            };
+            // The keepout areas are part of the land pattern, not an override.
+            if !rules.keepouts.is_empty() {
+                def.rules = Some(pcbcraft_library::FootprintRules {
+                    keepouts: rules.keepouts,
+                    ..Default::default()
+                });
             }
-            def.rules = None;
             def.validate().map_err(|e| Error::Invalid(e.to_string()))?;
             Ok(json!({"name": a.name}))
         }
@@ -4183,6 +4190,9 @@ pub(super) fn run(
                 shift_graphic(art, &shift)?;
                 count += 1;
             }
+            for corner in keepout_corners(footprint) {
+                *corner = shift(*corner)?;
+            }
             if let Some(model) = &mut footprint.model {
                 model.offset = [
                     model.offset[0] - a.delta.x,
@@ -4272,6 +4282,9 @@ pub(super) fn run(
             for art in footprint.graphics.iter_mut() {
                 scale_graphic(art, &scale, scale_dim)?;
                 count += 1;
+            }
+            for corner in keepout_corners(footprint) {
+                *corner = scale(*corner)?;
             }
             if let Some(model) = &mut footprint.model {
                 model.offset = [
@@ -4964,6 +4977,16 @@ fn mirror_symbol(symbol: &mut SymbolDefinition) -> Result<(usize, usize), Error>
     Ok((symbol.pins.len(), count))
 }
 
+/// Every corner of the keepout areas a footprint carries, so an edit of the whole
+/// footprint takes them along.
+fn keepout_corners(footprint: &mut FootprintDefinition) -> impl Iterator<Item = &mut Point> {
+    footprint
+        .rules
+        .iter_mut()
+        .flat_map(|r| r.keepouts.iter_mut())
+        .flat_map(|k| k.outline.iter_mut())
+}
+
 /// Turn every pad and footprint graphic about the origin; pad drill offsets turn with them.
 ///
 /// # Rules
@@ -4990,6 +5013,9 @@ fn rotate_footprint(
         rotate_graphic(art, cos, sin)?;
         count += 1;
     }
+    for corner in keepout_corners(footprint) {
+        *corner = rot(*corner, cos, sin)?;
+    }
     Ok((footprint.pads.len(), count))
 }
 
@@ -5013,6 +5039,9 @@ fn mirror_footprint(footprint: &mut FootprintDefinition) -> Result<(usize, usize
     for art in footprint.graphics.iter_mut() {
         mirror_graphic(art)?;
         count += 1;
+    }
+    for corner in keepout_corners(footprint) {
+        *corner = flip_x(*corner);
     }
     Ok((footprint.pads.len(), count))
 }

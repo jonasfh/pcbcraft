@@ -27,6 +27,8 @@ mod finding_set;
 #[cfg(feature = "plugin-firmware-target")]
 mod firmware_plugin;
 mod follow;
+#[cfg(test)]
+mod footprint_keepout_tests;
 mod gerber_export;
 mod images;
 mod layer_shape;

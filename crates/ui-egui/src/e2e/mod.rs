@@ -55,6 +55,7 @@ mod files_home;
 mod files_shape;
 mod findings_counts;
 mod footer;
+mod footprint_keepout;
 mod glyphs;
 mod header_cards;
 mod hide_board;
