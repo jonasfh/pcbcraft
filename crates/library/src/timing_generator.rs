@@ -504,6 +504,8 @@ fn footprint_hc49_can(name: &str) -> Result<FootprintDefinition, String> {
 
 const GRID: f64 = 2.54;
 const HALF_WIDTH: f64 = 6.35;
+/// Top of the crystal plate lines in the four-pad symbol (millimetres, y-down).
+const CRYSTAL_PLATE_Y: f64 = 2.032;
 
 fn crystal_symbol_for(
     footprint: &FootprintDefinition,
@@ -530,8 +532,8 @@ fn crystal_symbol_for(
     let pins = vec![
         pin("X1", -5.08, 0.0, 0.0)?,
         pin("X2", 5.08, 0.0, 180.0)?,
-        pin("CASE1", -2.54, 5.08, 90.0)?,
-        pin("CASE2", 2.54, 5.08, 90.0)?,
+        pin("CASE1", -2.54, CRYSTAL_PLATE_Y + GRID, 90.0)?,
+        pin("CASE2", 2.54, CRYSTAL_PLATE_Y + GRID, 90.0)?,
     ];
     crystal_symbol_body(footprint, pins)
 }
@@ -586,8 +588,8 @@ fn crystal_symbol_body(
             unit: 1,
             body_style: 1,
             primitive: Graphic::Line {
-                start: Point::new(-2.54, -2.032),
-                end: Point::new(-2.54, 2.032),
+                start: Point::new(-2.54, -CRYSTAL_PLATE_Y),
+                end: Point::new(-2.54, CRYSTAL_PLATE_Y),
                 width: 0.254,
                 layer: String::new(),
             },
@@ -596,8 +598,8 @@ fn crystal_symbol_body(
             unit: 1,
             body_style: 1,
             primitive: Graphic::Line {
-                start: Point::new(2.54, -2.032),
-                end: Point::new(2.54, 2.032),
+                start: Point::new(2.54, -CRYSTAL_PLATE_Y),
+                end: Point::new(2.54, CRYSTAL_PLATE_Y),
                 width: 0.254,
                 layer: String::new(),
             },
@@ -1189,6 +1191,36 @@ mod tests {
             assert!(
                 pin.stem_end().x.abs() - 2.54 < 1e-6,
                 "pin {} stem must end at the plate",
+                pin.name
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn four_pad_crystal_case_pins_touch_the_plates() -> Result<(), String> {
+        let part = generate_timing_part(
+            TimingKind::Crystal,
+            16e6,
+            TimingPackage::Chip3225,
+            "20 pF",
+            "",
+            CrystalPinout::CaseOn24,
+            OscillatorPinout::VddOnPin4,
+        )?;
+        for pin in &part.symbol.pins {
+            if pin.name != "CASE1" && pin.name != "CASE2" {
+                continue;
+            }
+            let stem = pin.stem_end();
+            assert!(
+                (stem.x - pin.position.x).abs() < 1e-6,
+                "case pin {} stem must stay on the plate x",
+                pin.name
+            );
+            assert!(
+                (stem.y - CRYSTAL_PLATE_Y).abs() < 1e-6,
+                "case pin {} stem must touch the plate top",
                 pin.name
             );
         }
