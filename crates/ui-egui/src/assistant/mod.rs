@@ -1702,9 +1702,15 @@ impl App {
             args,
             reply,
         });
-        answer
-            .recv()
-            .map_err(|e| format!("assistant tool {name} did not reply: {e}"))
+        answer.try_recv().map_err(|e| {
+            if e == std::sync::mpsc::TryRecvError::Empty {
+                format!(
+                    "assistant tool {name} is waiting for approval; set assistant_mode to All or approve the card"
+                )
+            } else {
+                format!("assistant tool {name} did not reply: {e}")
+            }
+        })
     }
 
     /// Undo the last message's changes with one `undo` (the Undo button of a finished message).

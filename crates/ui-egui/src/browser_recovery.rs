@@ -351,6 +351,7 @@ mod tests {
             app.browser_recovery_banner,
             "reload from recovery should turn the banner on"
         );
+        app.preferences.assistant_mode = pcbcraft_assistant::Mode::All;
         let result = app.assistant_tool_call_for_tests("new_design", json!({}))?;
         if result.get("isError").and_then(Value::as_bool) == Some(true) {
             return Err(format!(
