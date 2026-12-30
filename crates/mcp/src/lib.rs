@@ -26,7 +26,9 @@ pub use core_tools::ToolSet;
 #[cfg(not(target_arch = "wasm32"))]
 pub use gated_bridge::{ToolRequest, start_gated_bridge};
 #[cfg(not(target_arch = "wasm32"))]
-pub use live::{LiveError, LiveServer, WINDOW_TOOLS, WindowLink, serve_window, tool_reply};
+pub use live::{
+    LiveError, LiveServer, WINDOW_TOOLS, WindowCall, WindowLink, serve_window, tool_reply,
+};
 mod project_host;
 mod prompts;
 mod resources;
@@ -1329,6 +1331,16 @@ pub fn forward(
     request: &Value,
     bridge_token: Option<&str>,
 ) -> Result<Value, String> {
+    forward_within(address, request, bridge_token, REPLY_TIMEOUT)
+}
+/// [`forward`], giving up when the reply takes longer than `patience`.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn forward_within(
+    address: &str,
+    request: &Value,
+    bridge_token: Option<&str>,
+    patience: std::time::Duration,
+) -> Result<Value, String> {
     let mut payload = request.clone();
     if let Some(token) = bridge_token
         && let Some(obj) = payload.as_object_mut()
@@ -1342,7 +1354,7 @@ pub fn forward(
     )
     .map_err(|e| e.to_string())?;
     stream
-        .set_read_timeout(Some(REPLY_TIMEOUT))
+        .set_read_timeout(Some(patience))
         .map_err(|e| e.to_string())?;
     stream
         .set_write_timeout(Some(std::time::Duration::from_secs(3)))

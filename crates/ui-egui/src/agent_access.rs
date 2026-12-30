@@ -116,7 +116,7 @@ mod browser {
 mod desktop {
     use super::Status;
     use crate::{App, files_home};
-    use pcbcraft_mcp::{LiveServer, ToolRequest, picture_result, tool_reply};
+    use pcbcraft_mcp::{LiveServer, WindowCall, picture_result, tool_reply};
     use pcbcraft_text::t;
     use serde_json::{Value, json};
     use std::path::PathBuf;
@@ -145,7 +145,7 @@ mod desktop {
     pub(crate) struct State {
         /// Where connection files go; `None` until the desktop app asks for the channel.
         folder: Option<PathBuf>,
-        running: Option<(LiveServer, Receiver<ToolRequest>)>,
+        running: Option<(LiveServer, Receiver<WindowCall>)>,
         /// The setting as last acted on, so a failed start is not tried again every frame.
         applied: bool,
         error: Option<String>,
@@ -224,6 +224,10 @@ mod desktop {
                     None => return,
                 };
                 let Ok(call) = next else { break };
+                // Withdrawn while the window was busy: the agent was told it did not run.
+                if !call.begin() {
+                    continue;
+                }
                 if call.name == "screenshot" {
                     self.agent_access.pictures.push(Picture {
                         reply: call.reply,
@@ -302,6 +306,7 @@ mod desktop {
             self.agent_access.path.clear();
             // Dropping the old one closes it and removes its file.
             self.agent_access.running = None;
+            self.agent_access.pictures.clear();
             if !wanted {
                 return;
             }

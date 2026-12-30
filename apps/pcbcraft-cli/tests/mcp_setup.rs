@@ -46,7 +46,7 @@ fn setup_adds_the_entry_keeps_the_rest_and_takes_it_out_again() -> Result<(), St
     let cli = Path::new(env!("CARGO_BIN_EXE_pcbcraft-cli")).file_stem();
     let cli = cli.and_then(|n| n.to_str()).ok_or("no name")?;
     assert!(text.contains("// mine") && text.contains("\"other\"") && text.contains(cli));
-    setup(home.path(), &[])?;
+    assert!(setup(home.path(), &[])?.status.success());
     assert_eq!(read()?, text, "a second run changes nothing");
 
     assert!(setup(home.path(), &["--remove"])?.status.success());

@@ -189,7 +189,9 @@ fn an_entry_of_her_own_is_shown_and_never_changed() -> Result<(), String> {
 fn a_window_the_desktop_app_did_not_arm_touches_no_assistant() -> Result<(), String> {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
     let mut app = App::create(shared, ready(), None, None);
+    let before = app.message.clone();
     app.ai_apps_tick(&egui::Context::default());
-    assert!(!app.ai_apps_working() && app.message.is_empty());
+    assert!(!app.ai_apps_working());
+    assert_eq!(app.message, before);
     Ok(())
 }
