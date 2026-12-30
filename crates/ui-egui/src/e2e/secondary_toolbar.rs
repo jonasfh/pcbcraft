@@ -23,6 +23,26 @@ fn tool_bar_rect(ctx: &egui::Context) -> Result<egui::Rect, String> {
         .ok_or_else(|| "the secondary tool bar panel is missing".to_string())
 }
 
+/// Clip rect of tool-hint caption text on the secondary strip.
+fn tool_strip_hint_clip_rect(
+    ctx: &egui::Context,
+    app: &mut App,
+    needle: &str,
+) -> Result<egui::Rect, String> {
+    let output = frame(ctx, app, vec![], egui::Modifiers::NONE);
+    for shape in &output.shapes {
+        if let egui::Shape::Text(text) = &shape.shape {
+            if text.pos.y < TOOL_BAR_BOTTOM && text.galley.text().contains(needle) {
+                return Ok(shape.clip_rect);
+            }
+        }
+    }
+    Err(format!(
+        "no tool strip hint contains {needle:?}: {}",
+        painted(ctx, app)
+    ))
+}
+
 fn paints_on_tool_strip(ctx: &egui::Context, app: &mut App, needle: &str) -> Result<bool, String> {
     let output = frame(ctx, app, vec![], egui::Modifiers::NONE);
     Ok(output.shapes.iter().any(|shape| {
@@ -519,6 +539,33 @@ fn a_newcomer_picks_pseudo_rtl_and_the_layout_tool_row_mirrors_to_the_right() ->
         rtl_start_gap < rtl_end_gap,
         "in pseudo RTL the tool row grows from the right: start gap {rtl_start_gap} vs end gap {rtl_end_gap}"
     );
+
+    tap_strip(&ctx, &mut app, "icon:tool-move")?;
+    assert!(
+        matches!(app.tool, Tool::Move),
+        "Move must be active for the strip hint"
+    );
+    let hint = tool_strip_hint_clip_rect(&ctx, &mut app, "drop the selected")?;
+    let tools: Vec<egui::Rect> = super::audit::controls(&ctx, &app)
+        .into_iter()
+        .filter(|c| {
+            c.rect.center().y < TOOL_BAR_BOTTOM
+                && c.id
+                    .as_deref()
+                    .is_some_and(|id| id.starts_with("icon:tool-"))
+        })
+        .map(|c| c.rect)
+        .collect();
+    assert!(
+        !tools.is_empty(),
+        "expected toolbar tool buttons on the strip"
+    );
+    for tool in tools {
+        assert!(
+            !hint.intersects(tool),
+            "the Move hint must not cover toolbar tools: hint {hint:?} vs {tool:?}"
+        );
+    }
     Ok(())
 }
 

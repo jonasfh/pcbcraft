@@ -833,10 +833,7 @@ impl App {
             return;
         }
         let t = theme::tokens(ui.ctx());
-        let mut items = self.toolbar_items();
-        if self.shell_rtl {
-            items.reverse();
-        }
+        let items = self.toolbar_items();
         let pcb = self.tab == Tab::Pcb;
         // Width the right-hand options take; the tools get the rest.
         let keepout_on = pcb && matches!(self.tool, Tool::Keepout);
@@ -986,16 +983,24 @@ impl App {
         }
     }
 
-    /// The contextual tool hint at the right of the strip before route options.
+    /// The contextual tool hint at the trailing edge of the strip before route options.
     ///
     /// # Rules
     /// - Truncates with an ellipsis past [`TOOLBAR_HINT_MAX`]; hover shows the full line.
     /// - Width is reserved in `toolbar_row` so tools still fit or fall into More.
-    fn toolbar_strip_hint(&self, ui: &mut egui::Ui, t: &Tokens, hint: &str, reserve_right: f32) {
+    /// - Under right to left, the hint sits on the left so it does not cover the tools.
+    fn toolbar_strip_hint(&self, ui: &mut egui::Ui, t: &Tokens, hint: &str, reserve_options: f32) {
         let bar = ui.max_rect();
-        let edge = bar.right() - Self::PAGE_GUTTER - reserve_right;
-        let width = TOOLBAR_HINT_MAX.min((edge - bar.left()).max(0.0));
-        let hint_rect = Rect::from_min_max(pos2(edge - width, bar.top()), pos2(edge, bar.bottom()));
+        let gutter = Self::PAGE_GUTTER;
+        let hint_rect = if self.shell_rtl {
+            let left = bar.left() + gutter + reserve_options;
+            let width = TOOLBAR_HINT_MAX.min((bar.right() - left).max(0.0));
+            Rect::from_min_max(pos2(left, bar.top()), pos2(left + width, bar.bottom()))
+        } else {
+            let right = bar.right() - gutter - reserve_options;
+            let width = TOOLBAR_HINT_MAX.min((right - bar.left()).max(0.0));
+            Rect::from_min_max(pos2(right - width, bar.top()), pos2(right, bar.bottom()))
+        };
         let mut hint_ui = ui.new_child(
             egui::UiBuilder::new()
                 .max_rect(hint_rect)
