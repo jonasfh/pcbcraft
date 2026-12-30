@@ -110,9 +110,6 @@ pub fn mounting_hardware_findings(project: &Project) -> Vec<Finding> {
                 });
             }
             for fp in &project.board.footprints {
-                if fp.id == hole.id {
-                    continue;
-                }
                 if courtyard::footprint_meets_hardware_circle(project, fp, center, radius, SLACK_MM)
                 {
                     let reference = footprint_label(project, fp.id);
@@ -311,6 +308,21 @@ mod tests {
             .find(|f| f.code == "mounting_hole_screw_head" && f.message.contains("R2"))
             .map(|f| f.message.clone());
         assert!(msg.is_some_and(|m| m.contains("sits under")));
+    }
+
+    // Hole and footprint ids share one number space; equality does not mean same object.
+    #[test]
+    fn mounting_hole_warns_when_footprint_id_equals_hole_id() {
+        let mut p = bare_project();
+        p.board.holes.push(hole_with((Some(10.0), None, None)));
+        part_with_courtyard(
+            &mut p,
+            40,
+            Point::new(25.0, 30.0),
+            (3.0, 2.0),
+            Point::new(6.0, 0.0),
+        );
+        assert_eq!(count_code(&p, "mounting_hole_screw_head"), 1);
     }
 
     #[test]
