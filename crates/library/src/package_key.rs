@@ -349,7 +349,8 @@ fn classify(
     }
     if sides >= 4 && pin_count >= 16 {
         let grid = (pin_count as f64).sqrt();
-        if (grid - grid.round()).abs() < 0.01 && is_full_pad_grid(pads, pitch_mm) {
+        let square_count = (grid - grid.round()).abs() < 0.01;
+        if square_count && is_full_pad_grid(pads, pitch_mm) {
             return Ok((
                 PackageFamily::Bga,
                 span_x.max(span_y),
@@ -357,21 +358,25 @@ fn classify(
                 span_x.max(span_y),
             ));
         }
-        let body_width_mm = two_row_pad_row_distance_mm(pads, pitch_mm)
-            .unwrap_or_else(|| span_x.min(span_y).max(1.0));
+        // Saved parts carry the smaller pad span as their width at every other
+        // pin count, so only square counts measure the row distance.
+        let row_distance_mm = if square_count {
+            two_row_pad_row_distance_mm(pads, pitch_mm)
+        } else {
+            None
+        };
         return Ok((
             PackageFamily::GullWing,
             span_x.max(span_y),
-            body_width_mm,
+            row_distance_mm.unwrap_or_else(|| span_x.min(span_y).max(1.0)),
             span_x.max(span_y),
         ));
     }
     if sides >= 3 {
-        let body_width_mm = span_x.min(span_y).max(1.0);
         return Ok((
             PackageFamily::GullWing,
             span_x.max(span_y),
-            body_width_mm,
+            span_x.min(span_y).max(1.0),
             span_x.max(span_y),
         ));
     }

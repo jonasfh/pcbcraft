@@ -105,6 +105,38 @@ fn soic8_package_key_from_generated_footprint() -> Result<(), String> {
     Ok(())
 }
 
+/// Twenty pins is not a square count, so the width stays the smaller pad span
+/// that saved parts carry, not the 7.0 mm between the pad rows.
+#[test]
+fn ssop20_keeps_the_smaller_pad_span_as_its_width() -> Result<(), String> {
+    let p = LandPatternParams {
+        name: "SSOP20".into(),
+        description: String::new(),
+        keywords: String::new(),
+        pitch: 0.65,
+        pin_count: 20,
+        body_length: 7.2,
+        body_width: 5.3,
+        row_spacing: 0.0,
+        lead_width: 0.0,
+        pad_length: 0.0,
+        lead_diameter: 0.0,
+        grid_rows: 0,
+        grid_cols: 0,
+        thermal_size: 0.0,
+        pad_number: String::new(),
+    };
+    let fp = generate_footprint("ssop", LandPatternDensity::Nominal, &p)?;
+    let key = PackageKey::from_footprint(&fp)?;
+    assert_eq!(key.family, PackageFamily::GullWing);
+    assert!(
+        (key.body_width_mm - 5.85).abs() < 0.01,
+        "pad-measured body width changed: {}",
+        key.body_width_mm
+    );
+    Ok(())
+}
+
 #[test]
 fn qfn33_includes_exposed_pad_in_key() -> Result<(), String> {
     let p = LandPatternParams {
