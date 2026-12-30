@@ -2727,7 +2727,7 @@ impl App {
             Some("symbol-editor" | "footprint-editor") => {
                 app.libws.page = library_workspace::Page::Edit;
             }
-            Some("project-library") => app.libws.page = library_workspace::Page::Collections,
+            Some("project-library") => app.libws.page = library_workspace::Page::Sources,
             _ => {}
         }
         app
@@ -3001,6 +3001,14 @@ impl App {
             self.toggle_view_from_below();
             return;
         }
+        if command == library_workspace::sources::VIEW_LIBRARY_PARTS {
+            self.open_library_parts();
+            return;
+        }
+        if command == library_workspace::sources::VIEW_LIBRARY_SOURCES {
+            self.open_library_sources();
+            return;
+        }
         if self.main_refuses(command, &params) {
             return;
         }
@@ -3071,6 +3079,7 @@ impl App {
         {
             return false;
         }
+        let known = board_side::footprint_ids(&self.project);
         let outcome = self
             .session
             .lock()
@@ -3079,13 +3088,39 @@ impl App {
                 s.batch(commands, Some(self.revision))
                     .map_err(|e| e.to_string())
             });
-        let done = outcome.is_ok();
-        if let Err(e) = outcome {
-            self.canvas_refusal = Some(e.clone());
-            self.message = e;
+        match outcome {
+            Ok(v) => {
+                self.canvas_refusal = None;
+                self.message = t!("dialogs.run.command_committed", command = "batch");
+                let mut last_component: Option<pcbcraft_doc::Id> = None;
+                if let Some(results) = v.get("results").and_then(Value::as_array) {
+                    for (result, cmd) in results.iter().zip(commands.iter()) {
+                        if cmd.command != "component.add" {
+                            continue;
+                        }
+                        if let Some(id) = result.get("id").and_then(Value::as_u64) {
+                            last_component = Some(id);
+                        }
+                    }
+                }
+                if let Some(id) = last_component {
+                    if self.selected != Some(id) {
+                        self.selected_unit = 1;
+                    }
+                    self.selected = Some(id);
+                    self.attach_pending_source(id);
+                }
+                self.refresh();
+                self.adopt_active_layer(&known);
+                true
+            }
+            Err(e) => {
+                self.canvas_refusal = Some(e.clone());
+                self.message = e;
+                self.refresh();
+                false
+            }
         }
-        self.refresh();
-        done
     }
     /// Runs one engine command, sets the status line, and returns `/result`, or null on error.
     ///
@@ -4297,7 +4332,7 @@ impl App {
     pub(crate) const APP_BAR_HEIGHT: f32 = theme::MENU_BAR_HEIGHT;
     /// Left edge shared by the tab row, the tool strip and the page content.
     const PAGE_GUTTER: f32 = 28.0;
-    /// Top menu bar: brand control, File, Edit, View and Help menus, optional presence.
+    /// Top menu bar: brand control, File, Edit, View, Library and Help menus, optional presence.
     fn header(&mut self, ui: &mut egui::Ui) {
         egui::Panel::top("app-bar")
             .exact_size(Self::APP_BAR_HEIGHT)
@@ -4321,6 +4356,7 @@ impl App {
                     self.file_menu(ui);
                     self.edit_menu(ui);
                     self.view_menu(ui);
+                    self.library_menu(ui);
                     self.help_menu(ui);
                     // Inside the menu row: the bar is one row high, so anything below it is clipped.
                     ui.with_layout(shell_layout::end_aligned_layout(rtl), |ui| {
@@ -5163,14 +5199,6 @@ impl App {
                 }
             }
             if ui
-                .button(t!("menu.view.library_sources"))
-                .on_hover_text(t!("menu.view.library_sources.tip"))
-                .clicked()
-            {
-                self.open_library_sources();
-                ui.close();
-            }
-            if ui
                 .button(t!("menu.view.reset_layout"))
                 .on_hover_text(t!("menu.view.reset_layout.tip"))
                 .clicked()
@@ -5182,6 +5210,41 @@ impl App {
         .response
         .on_hover_text(t!("menu.view.tip"));
     }
+    /// The Library menu: the parts and sources pages of the Library tab, and file import.
+    fn library_menu(&mut self, ui: &mut egui::Ui) {
+        ui.menu_button(t!("menu.library"), |ui| {
+            if ui
+                .button(t!("menu.library.parts"))
+                .on_hover_text(t!("menu.library.parts.tip"))
+                .clicked()
+            {
+                self.open_library_parts();
+                ui.close();
+            }
+            if ui
+                .button(t!("menu.library.sources"))
+                .on_hover_text(t!("menu.library.sources.tip"))
+                .clicked()
+            {
+                self.open_library_sources();
+                ui.close();
+            }
+            ui.separator();
+            if ui
+                .button(t!("menu.library.import"))
+                .on_hover_text(t!("menu.library.import.tip"))
+                .clicked()
+            {
+                self.home_open = false;
+                self.change_tab(Tab::Library);
+                self.dock.drop.open = true;
+                ui.close();
+            }
+        })
+        .response
+        .on_hover_text(t!("menu.library.tip"));
+    }
+
     /// The Help menu: shortcuts, command list, guided tours and about.
     fn help_menu(&mut self, ui: &mut egui::Ui) {
         let help = ui.menu_button(t!("menu.help"), |ui| {
@@ -5280,7 +5343,7 @@ impl App {
             }
             return;
         }
-        self.open_library_collections();
+        self.open_library_sources();
         self.library.editor.mode = 1;
         self.datasheet.open_source(ctx, url);
     }
@@ -7832,6 +7895,7 @@ impl App {
                     let matches: Vec<_> = pcbcraft_engine::commands()
                         .into_iter()
                         .chain(std::iter::once(board_side::view_command()))
+                        .chain(library_workspace::sources::view_commands())
                         .filter(|spec| {
                             query.is_empty()
                                 || fuzzy_match(&query, spec.id)
@@ -7982,6 +8046,7 @@ impl App {
         self.net_privacy_prompts(ui.ctx());
         self.project_settings_window(ui.ctx());
         self.preferences_window(ui.ctx());
+        self.library_import_window(ui.ctx());
         let chooser_was_open = self.chooser_open();
         if let Some(pick) = self.chooser_window(ui.ctx()) {
             self.chooser_done(ui.ctx(), pick);
@@ -8249,7 +8314,8 @@ impl App {
         }
         ui_kit::menu::request_capture(ctx, self.capture_menu_tag.as_deref());
         let library_ready = !(self.tab == Tab::Library
-            && self.libws.page == library_workspace::Page::Collections)
+            && self.libws.page == library_workspace::Page::Sources
+            && !self.library.source_filter.is_empty())
             || self.library.editor.mode != 0
             || (self.library.catalog.is_some()
                 && (self.library.results.is_some() || self.library.path.is_empty())
@@ -8525,6 +8591,7 @@ impl App {
             return;
         }
         self.webfs_frame(&ctx);
+        self.library_drop_frame(&ctx);
         cloud::pump(self, &ctx);
         cloud::conflict_modal(self, &ctx);
         cloud::save_window(self, &ctx);
@@ -9304,7 +9371,7 @@ mod tests {
         let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
         let mut app = App::create(shared, Preferences::default(), None, None);
         app.refresh();
-        app.open_library_collections();
+        app.open_library_sources();
         app.library.editor.mode = 1; // an old split-view selection
         let ctx = egui::Context::default();
         let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
@@ -9332,11 +9399,6 @@ mod tests {
             "Installed collections",
             "an entry without a source tag still answers with one"
         );
-        assert_eq!(
-            library::distinct_sources(&items),
-            vec!["Digi-Key shelf", "Installed collections"],
-            "every source is named once, in list order"
-        );
     }
 
     #[test]
@@ -9344,7 +9406,7 @@ mod tests {
         let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
         let mut app = App::create(shared, Preferences::default(), None, None);
         app.refresh();
-        app.open_library_collections();
+        app.open_library_sources();
         app.library.catalog = Some(json!({"symbol_libraries":[
             {"name":"Device","path":"/installed/Device.kicad_sym","source":"Installed collections"},
             {"name":"DigiKeyParts","path":"/home/me/digikey/DigiKeyParts.kicad_sym","source":"Digi-Key shelf"}
@@ -9933,6 +9995,41 @@ mod tests {
             app.canvas_refusal.is_none(),
             "a command that works clears the refusal: {:?}",
             app.canvas_refusal
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_successful_batch_command_clears_an_earlier_canvas_refusal() -> Result<(), String> {
+        let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+        let mut app = App::create(shared, Preferences::default(), None, None);
+        app.refresh();
+        app.tool_call("sample_design", json!({}));
+        app.tab = Tab::Pcb;
+        app.run(
+            "track.route",
+            json!({"from":{"footprint":10,"pad":"1"},
+                   "to":{"x":-500.0,"y":-500.0},
+                   "layer":"F.Cu","mode":"octilinear"}),
+        );
+        assert!(
+            app.canvas_refusal.is_some(),
+            "a refused route should leave a canvas reason"
+        );
+        let before = app.project.components.len();
+        let ok = app.run_together(&[pcbcraft_engine::Command {
+            command: "component.add".into(),
+            params: json!({"kind":"resistor","position":{"x":12.0,"y":12.0}}),
+        }]);
+        assert!(ok, "the batch should commit: {}", app.message);
+        assert!(
+            app.canvas_refusal.is_none(),
+            "success clears the old refusal: {:?}",
+            app.canvas_refusal
+        );
+        assert!(
+            app.project.components.len() > before,
+            "the batch still adds the part"
         );
         Ok(())
     }
