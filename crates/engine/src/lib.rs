@@ -46,6 +46,7 @@ mod outline;
 mod packages;
 mod pads;
 mod part;
+mod part_archive;
 mod part_records;
 mod part_save;
 mod pin_map;
@@ -112,6 +113,31 @@ pub enum Error {
     Invalid(String),
     #[error("stale revision: expected {expected}, current {current}")]
     Stale { expected: u64, current: u64 },
+    /// Import refused because another library item already uses the same name.
+    #[error(
+        "a different {what} named {name} is already in the project library; \
+         choose replace to overwrite it or keep_both to add this one under a new name"
+    )]
+    ImportNameConflict {
+        /// Kind of library item that clashed (for example `footprint` or `symbol`).
+        what: String,
+        /// Name that both imports tried to use.
+        name: String,
+    },
+}
+impl Error {
+    /// True when `library.import_online` refused because the name is taken.
+    pub fn import_name_conflict(&self) -> bool {
+        matches!(self, Error::ImportNameConflict { .. })
+    }
+
+    /// The clashing library item when `import_name_conflict()` is true.
+    pub fn import_name_conflict_detail(&self) -> Option<(&str, &str)> {
+        match self {
+            Error::ImportNameConflict { what, name } => Some((what, name)),
+            _ => None,
+        }
+    }
 }
 impl From<String> for Error {
     fn from(s: String) -> Self {
@@ -3257,6 +3283,7 @@ pub fn commands() -> Vec<CommandSpec> {
         .chain(snapmaker::commands())
         .chain(authoring::commands())
         .chain(online::commands())
+        .chain(part_archive::commands())
         .chain(images::commands())
         .chain(packages::commands())
         .chain(outline::commands())
@@ -12689,6 +12716,9 @@ fn run_command(
         return result;
     }
     if let Some(result) = authoring::run(p, next, command, params) {
+        return result;
+    }
+    if let Some(result) = part_archive::run(p, command, params) {
         return result;
     }
     if let Some(result) = online::run(p, next, command, params) {
