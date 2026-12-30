@@ -19,9 +19,9 @@ mod text;
 use super::{App, Tab};
 use pcbcraft_assistant::{
     AcpBackend, AcpDetection, AgentPrefs, ApiBackend, AssistantBackend, AuthMethod, ChatBackend,
-    CloudProvider, Event, HttpFn, Item, Mode, ModelKeyStore, ModelProvider, PermissionOption,
-    PromptPart, ProviderBackend, StartContext, StepState, ThreadTransport, ToolRequest, Transcript,
-    Transport, Turn, Verdict, load_agent_prefs, save_agent_prefs,
+    CloudProvider, Event, HttpFn, Item, Mode, ModelInfo, ModelKeyStore, ModelProvider,
+    PermissionOption, PromptPart, ProviderBackend, StartContext, StepState, ThreadTransport,
+    ToolRequest, Transcript, Transport, Turn, Verdict, load_agent_prefs, save_agent_prefs,
 };
 #[cfg(not(target_arch = "wasm32"))]
 use pcbcraft_mcp::{self, start_gated_bridge};
