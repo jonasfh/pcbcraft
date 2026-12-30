@@ -260,6 +260,9 @@ fn a_newcomer_sees_a_larger_plot_on_a_large_window() -> Result<(), String> {
     let (ctx, mut app) = fresh_plot_tab();
     let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
     write_hint_plot(dir.path())?;
+    // Open at the size under test first: the asides remember the width of the window they first
+    // showed in, and loading runs in a wider window that would leave them too wide for this one.
+    settled_at(&ctx, &mut app, WIDE);
     load_plot_folder(&ctx, &mut app, dir.path())?;
     settled_at(&ctx, &mut app, WIDE);
     let canvas = widget_rect(&ctx, egui::Id::new(("manufacture", "plot-canvas")))
