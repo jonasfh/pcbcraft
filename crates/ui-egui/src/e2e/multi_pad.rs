@@ -50,7 +50,8 @@ fn a_newcomer_places_a_module_with_a_split_ground_pad_and_wires_it() -> Result<(
     let dir = std::env::temp_dir().join(format!("pcbcraft-multi-pad-{}", std::process::id()));
     app.use_open_source(Box::new(WithModule(RecordedLibrary::load()?)), Some(dir));
     app.dock.view = library_dock::ViewKind::Footprints;
-    app.part_search = "WROOM".into();
+    // The folder's name in the search keeps it to the folder that holds it.
+    app.part_search = "Package_QFP WROOM".into();
     assert!(
         waits_for_text(&ctx, &mut app, NAME)?,
         "the footprint list shows the module: {}",
@@ -62,7 +63,7 @@ fn a_newcomer_places_a_module_with_a_split_ground_pad_and_wires_it() -> Result<(
         .ok_or("the open library should be on")?
         .search_cards(
             pcbcraft_library::open_library::CardScope::Footprints,
-            "wroom",
+            "Package_QFP wroom",
         )
         .map_err(|e| e.to_string())?;
     let part = found
