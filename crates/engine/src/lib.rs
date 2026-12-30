@@ -1480,13 +1480,13 @@ pub fn commands() -> Vec<CommandSpec> {
         ),
         (
             "board.hole_set_hardware",
-            "Record screw head, washer or standoff diameters on a mounting hole in millimetres",
+            "Record screw head, washer or standoff diameters on a mounting hole in millimetres; keys left out stay unchanged and null clears a diameter",
             schema(
                 json!({
                     "id": id_schema(),
-                    "screw_head_diameter": {"type": "number", "exclusiveMinimum": 0, "maximum": 100},
-                    "washer_diameter": {"type": "number", "exclusiveMinimum": 0, "maximum": 100},
-                    "standoff_diameter": {"type": "number", "exclusiveMinimum": 0, "maximum": 100}
+                    "screw_head_diameter": {"type": ["number", "null"], "exclusiveMinimum": 0, "maximum": 100},
+                    "washer_diameter": {"type": ["number", "null"], "exclusiveMinimum": 0, "maximum": 100},
+                    "standoff_diameter": {"type": ["number", "null"], "exclusiveMinimum": 0, "maximum": 100}
                 }),
                 &["id"],
             ),
@@ -6929,10 +6929,11 @@ struct HoleSizeParams {
     id: Id,
     diameter: f64,
 }
-/// Parameters of `board.hole_set_hardware`: set mounting hardware diameters on one hole.
+/// Parameters of `board.hole_set_hardware`: set or clear mounting hardware diameters on one hole.
 ///
 /// # Rules
 /// - Hole must exist; each diameter is 0.001 to 100 mm when set; at least one field is sent.
+/// - Absent fields leave that diameter unchanged; null clears it.
 ///
 /// # Dependencies
 /// - crates/doc/src/lib.rs
@@ -6940,12 +6941,12 @@ struct HoleSizeParams {
 #[serde(deny_unknown_fields)]
 struct HoleHardwareParams {
     id: Id,
-    #[serde(default)]
-    screw_head_diameter: Option<f64>,
-    #[serde(default)]
-    washer_diameter: Option<f64>,
-    #[serde(default)]
-    standoff_diameter: Option<f64>,
+    #[serde(default, deserialize_with = "present")]
+    screw_head_diameter: Option<Option<f64>>,
+    #[serde(default, deserialize_with = "present")]
+    washer_diameter: Option<Option<f64>>,
+    #[serde(default, deserialize_with = "present")]
+    standoff_diameter: Option<Option<f64>>,
 }
 /// Parameters of `hole.slot`: place a slotted unplated hole from two centres.
 ///
@@ -20201,8 +20202,8 @@ fn run_command_part_12(
                 .iter_mut()
                 .find(|h| h.id == a.id)
                 .ok_or_else(missing)?;
-            let check = |v: Option<f64>, name: &str| -> Result<(), Error> {
-                if let Some(d) = v
+            let check = |v: Option<Option<f64>>, name: &str| -> Result<(), Error> {
+                if let Some(Some(d)) = v
                     && !(0.001..=100.0).contains(&d)
                 {
                     return Err(Error::Invalid(format!(
@@ -20214,14 +20215,14 @@ fn run_command_part_12(
             check(a.screw_head_diameter, "screw head diameter")?;
             check(a.washer_diameter, "washer diameter")?;
             check(a.standoff_diameter, "standoff diameter")?;
-            if let Some(d) = a.screw_head_diameter {
-                hole.screw_head_diameter = Some(d);
+            if let Some(v) = a.screw_head_diameter {
+                hole.screw_head_diameter = v;
             }
-            if let Some(d) = a.washer_diameter {
-                hole.washer_diameter = Some(d);
+            if let Some(v) = a.washer_diameter {
+                hole.washer_diameter = v;
             }
-            if let Some(d) = a.standoff_diameter {
-                hole.standoff_diameter = Some(d);
+            if let Some(v) = a.standoff_diameter {
+                hole.standoff_diameter = v;
             }
             Ok(json!({"id": a.id}))
         }
@@ -42411,6 +42412,33 @@ mod tests {
         assert_ne!(s.project.board.tracks, tracks_before);
         s.undo()?;
         assert_eq!(s.project.board.tracks, tracks_before);
+        Ok(())
+    }
+
+    #[test]
+    fn hole_set_hardware_null_clears_a_diameter_without_undo() -> Result<(), Error> {
+        let mut s = Session::default();
+        let id = s.execute(
+            "board.hole_place",
+            json!({"position":{"x":30.0,"y":20.0},"diameter":3.2}),
+            None,
+        )?["result"]["id"]
+            .as_u64()
+            .ok_or_else(missing)?;
+        s.execute(
+            "board.hole_set_hardware",
+            json!({"id": id, "screw_head_diameter": 8.0, "washer_diameter": 12.0}),
+            None,
+        )?;
+        assert_eq!(s.project.board.holes[0].screw_head_diameter, Some(8.0));
+        assert_eq!(s.project.board.holes[0].washer_diameter, Some(12.0));
+        s.execute(
+            "board.hole_set_hardware",
+            json!({"id": id, "screw_head_diameter": null}),
+            None,
+        )?;
+        assert!(s.project.board.holes[0].screw_head_diameter.is_none());
+        assert_eq!(s.project.board.holes[0].washer_diameter, Some(12.0));
         Ok(())
     }
 

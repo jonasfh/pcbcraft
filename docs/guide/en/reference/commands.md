@@ -52,7 +52,7 @@ The commands the engine accepts. The command line and the assistant server use t
 | `board.fiducial_set` | Resize a fiducial mark, move it to the other copper layer, or both at once; the mark keeps its identity and its place in the pick-and-place file, so a panel tune or a back-side build adjusts the existing mark instead of replacing it | `diameter` (optional), `id`, `layer` (optional) |
 | `board.hole_move` | Move a drilled unplated hole to a new position; its diameter is kept | `id`, `position` |
 | `board.hole_place` | Drill an unplated through hole at a position: mounting or clearance drills carry no copper and belong to no net | `diameter`, `position` |
-| `board.hole_set_hardware` | Record screw head, washer or standoff diameters on a mounting hole in millimetres | `id`, `screw_head_diameter` (optional), `standoff_diameter` (optional), `washer_diameter` (optional) |
+| `board.hole_set_hardware` | Record screw head, washer or standoff diameters on a mounting hole in millimetres; omitted keys stay unchanged and null clears one | `id`, `screw_head_diameter` (optional), `standoff_diameter` (optional), `washer_diameter` (optional) |
 | `board.hole_set_size` | Resize the drill of an unplated hole in millimetres; for a slot this is its width | `diameter`, `id` |
 | `board.layer_add` | Add a layer the designer draws for their own machines: a named cut line, perforation, silk screen, solder mask or reference layer that a laser, mill or UV printer follows beside the copper | `dot_pitch` (optional), `dot_size` (optional), `kind` (optional), `name` |
 | `board.layer_circle_add` | Draw a circle outline on a drawn layer | `layer`, `radius`, `x`, `y` |
