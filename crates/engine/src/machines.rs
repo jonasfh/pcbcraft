@@ -144,11 +144,11 @@ fn machine_for_library_save(
     if out.kind != "laser_galvo" || laser_stores_rivets(&out.laser) {
         return out;
     }
-    if let Some(existing) = user_machine_on_disk(config, &copy.id) {
-        if laser_stores_rivets(&existing.laser) {
-            copy_laser_rivets(&mut out.laser, &existing.laser);
-            return out;
-        }
+    if let Some(existing) = user_machine_on_disk(config, &copy.id)
+        && laser_stores_rivets(&existing.laser)
+    {
+        copy_laser_rivets(&mut out.laser, &existing.laser);
+        return out;
     }
     project
         .board
