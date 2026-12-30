@@ -138,6 +138,7 @@ fn item_path(item: &str) -> String {
     token.split('#').next().unwrap_or("").to_string()
 }
 
+/// Top-level folders that mark a word without a file extension as a directory path, not prose like `I/O`.
 const REPO_PATH_PREFIXES: &[&str] = &[
     ".cargo/",
     ".changes/",
@@ -166,37 +167,25 @@ fn normalized_path_token(token: &str) -> String {
         .to_string()
 }
 
-/// True when `token` names a bare filename in a list, for example `authoring.rs` after `and`.
-fn pathish_list_token(token: &str) -> bool {
-    let t = normalized_path_token(token);
-    !t.is_empty()
-        && !t.contains('/')
-        && Path::new(&t).extension().is_some_and(|ext| !ext.is_empty())
+/// True when `token` has a file extension, with or without a directory in front.
+fn file_path_token(token: &str) -> bool {
+    Path::new(&normalized_path_token(token))
+        .extension()
+        .is_some_and(|ext| !ext.is_empty())
 }
 
-/// True when `token` is a repo-root relative file or directory path.
-fn repo_relative_path_token(token: &str) -> bool {
+/// True when a word in prose or parentheses is a file, or a path under a known top-level folder.
+fn prose_path_token(token: &str) -> bool {
     let t = normalized_path_token(token);
-    if t.is_empty() {
-        return false;
-    }
-    if REPO_PATH_PREFIXES
-        .iter()
-        .any(|prefix| t.starts_with(prefix))
-    {
-        return true;
-    }
-    !t.contains('/')
-        && Path::new(&t).extension().is_some_and(|ext| !ext.is_empty())
-        && matches!(
-            t.as_str(),
-            "Cargo.toml" | "README.md" | "AGENTS.md" | "CONTRIBUTING.md"
-        )
+    file_path_token(&t)
+        || REPO_PATH_PREFIXES
+            .iter()
+            .any(|prefix| t.starts_with(prefix))
 }
 
-/// True when `token` counts as a path on a dependency or implementations line.
+/// True when the first token of a clause is a path: any file, or anything with a `/`.
 fn dependency_path_token(token: &str) -> bool {
-    repo_relative_path_token(token) || pathish_list_token(token)
+    file_path_token(token) || token.contains('/')
 }
 
 /// Splits a list item on commas and ` and ` not inside parentheses.
@@ -241,7 +230,7 @@ fn depth_zero_clauses(item: &str) -> Vec<String> {
         .collect()
 }
 
-/// File paths named inside `(...)` on a dependency list item, for example `also a.rs, b.rs`.
+/// Paths named inside `(...)` on a dependency list item, for example `also a.rs, crates/b`.
 fn parenthetical_path_tokens(item: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut depth = 0i32;
@@ -263,12 +252,8 @@ fn parenthetical_path_tokens(item: &str) -> Vec<String> {
                         for word in fragment.split_whitespace() {
                             let word = word.trim_end_matches(',');
                             let token = list_item_word_token(word);
-                            if repo_relative_path_token(&token) {
+                            if prose_path_token(&token) {
                                 out.push(token);
-                                break;
-                            }
-                            if pathish_list_token(word) {
-                                out.push(normalized_path_token(word));
                                 break;
                             }
                         }
@@ -295,12 +280,12 @@ fn list_item_word_token(word: &str) -> String {
         .to_string()
 }
 
-/// Repo-root paths introduced after the line-leading path, anywhere in the item text.
-fn slash_file_path_tokens(item: &str) -> Vec<String> {
+/// Files with a `/` and known repo directories, anywhere in the item text.
+fn slash_path_tokens(item: &str) -> Vec<String> {
     let mut out = Vec::new();
     for word in item.split_whitespace() {
         let token = list_item_word_token(word);
-        if token.contains('/') && repo_relative_path_token(&token) {
+        if token.contains('/') && prose_path_token(&token) {
             out.push(token);
         }
     }
@@ -317,7 +302,7 @@ fn item_lists_multiple_paths(item: &str) -> bool {
         }
     }
     path_count += parenthetical_path_tokens(item).len();
-    path_count = path_count.max(slash_file_path_tokens(item).len());
+    path_count = path_count.max(slash_path_tokens(item).len());
     path_count > 1
 }
 
@@ -1330,6 +1315,51 @@ mod tests {
             bad.iter()
                 .all(|m| m.contains("f.rs:3") && m.contains("one path per line"))
         );
+    }
+
+    #[test]
+    fn two_ci_paths_on_one_dependency_line_are_reported() {
+        for item in [
+            "ci/coverage.json, ci/coverage-baseline.json",
+            "ci/coverage.json and ci/coverage-baseline.json",
+            "ci/coverage.json with ci/coverage-baseline.json",
+            "ci/coverage.json (also ci/coverage-baseline.json)",
+        ] {
+            let text = fx(&format!("|//! # Dependencies\n|//! - {item}\n"));
+            let bad = check_paths(
+                "f.rs",
+                &parse_blocks(&text),
+                &exists_in(&["ci/coverage.json"]),
+            );
+            assert_eq!(bad.len(), 1, "{item}");
+            assert!(bad[0].contains("one path per line"), "{item}");
+        }
+    }
+
+    #[test]
+    fn a_second_path_not_written_from_the_repo_root_is_reported() {
+        let text = fx(
+            "|//! # Dependencies\n|//! - crates/ui-egui/src/library.rs (also ui_kit/button.rs)\n",
+        );
+        let bad = check_paths(
+            "f.rs",
+            &parse_blocks(&text),
+            &exists_in(&["crates/ui-egui/src/library.rs"]),
+        );
+        assert_eq!(bad.len(), 1);
+        assert!(bad[0].contains("one path per line"));
+    }
+
+    #[test]
+    fn two_directories_under_an_unlisted_folder_are_reported() {
+        let text = fx("|//! # Dependencies\n|//! - research/sources, research/notes\n");
+        let bad = check_paths(
+            "f.rs",
+            &parse_blocks(&text),
+            &exists_in(&["research/sources"]),
+        );
+        assert_eq!(bad.len(), 1);
+        assert!(bad[0].contains("one path per line"));
     }
 
     #[test]
