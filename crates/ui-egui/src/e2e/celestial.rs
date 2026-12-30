@@ -89,6 +89,55 @@ fn a_newcomer_switches_the_celestial_library_on_and_places_a_part() -> Result<()
 }
 
 #[test]
+fn a_newcomer_imports_a_celestial_part_without_placing_it() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    app.region().left_tab = "library".to_owned();
+    let ctx = egui::Context::default();
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    app.change_tab(Tab::Schematic);
+    app.use_open_source(Box::new(Repo(Arc::new(Mutex::new(Vec::new())))), None);
+    app.part_search = "ic16".into();
+    waits_until(&ctx, &mut app, |app| app.online_settled());
+    tap_id(&ctx, &mut app, "button:Also search the Celestial library")?;
+    assert!(
+        waits_until(&ctx, &mut app, |app| app
+            .part_sources
+            .source_for_test("Celestial library")
+            .is_some()),
+        "the search finds the part: {}",
+        app.part_sources_state()
+    );
+    let part = app
+        .part_sources
+        .source_for_test("Celestial library")
+        .ok_or("the library is not on")?;
+    let card = library_dock::Card::Online(Box::new(part), String::new());
+    app.dock_import_card(&ctx, &card);
+    let imported = waits_until(&ctx, &mut app, |app| {
+        let library = &app.project.library;
+        library.symbols.iter().any(|s| s.name == "MAKER IC-16")
+            && library.footprints.iter().any(|f| f.name == "MAKER IC-16")
+    });
+    assert!(
+        imported,
+        "the symbol and its footprint are in the project library: {}",
+        app.message
+    );
+    let notices = app.project.library.notices.join(" ");
+    assert!(
+        notices.contains("Celestial library"),
+        "the project names where the part came from: {notices}"
+    );
+    assert!(
+        app.project.components.is_empty(),
+        "importing a part places nothing"
+    );
+    Ok(())
+}
+
+#[test]
 fn a_newcomer_finds_the_celestial_switch_on_the_sources_page() -> Result<(), String> {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
     let mut app = App::create(shared, Preferences::default(), None, None);

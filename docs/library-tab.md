@@ -17,7 +17,8 @@ of the Schematic and Layout tabs for finding and placing parts. Issues #695, #69
   that is not in the project is read-only and says how to make it editable.
 - **Tool bar:** New part, Edit symbol, Edit footprint, Import symbol/footprint file, Generate
   footprint, Refresh prices. A part from an installed library is copied into the project with
-  Add to project in the part header, and a part from the open library with Import there.
+  Add to project in the part header, and a part from the open library or the Celestial library
+  with Import there.
 
 ## Sources
 
@@ -106,7 +107,7 @@ Without one the part goes on Main.
 
 The Celestial library is a free community library of about 7,900 symbols and 2,200 footprints with STEP models. It is off until you switch it on, with the button below the online results or on the Sources page.
 
-- Search shows a card for each symbol and footprint whose name matches. Placing a card fetches only the files of that part.
+- Search shows a card for each symbol and footprint whose name matches. Placing or importing a card fetches only the files of that part.
 - The list of names is read again after a day. Files already fetched stay in the cache on your computer.
 - The files may be used in commercial designs. They may not be sold, and their author Mark Harris must be credited.
 - The public files do not say which footprint belongs to which part number. PCBCraft joins a symbol to a footprint only when both have the same name and every pin has a pad. That is the case for about 80 parts. For the others you choose a footprint yourself.

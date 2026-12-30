@@ -2879,7 +2879,7 @@ impl App {
         }
         let online_importable = matches!(
             card,
-            Card::Online(p, _) if p.source == pcbcraft_library::open_library::SOURCE_NAME
+            Card::Online(p, _) if sources::is_library_card(p)
         );
         if hovered && facts.outside && online_importable {
             let spot = Rect::from_min_size(
@@ -2972,8 +2972,7 @@ impl App {
             if facts.outside
                 && matches!(
                     card,
-                    Card::Online(p, _)
-                        if p.source == pcbcraft_library::open_library::SOURCE_NAME
+                    Card::Online(p, _) if sources::is_library_card(p)
                 )
             {
                 edit.push(
@@ -3654,11 +3653,11 @@ impl App {
             );
             return;
         }
-        if part.source != pcbcraft_library::open_library::SOURCE_NAME {
+        if !sources::is_library_card(part) {
             self.message = t!("library.dock.distributor_no_cad", source = part.source);
             return;
         }
-        let Some(source) = self.part_sources.open() else {
+        let Some(source) = self.part_sources.library_of(part) else {
             self.message = t!("library.dock.online_off");
             return;
         };
@@ -3673,7 +3672,7 @@ impl App {
         }
         let fetch_3d = self.preferences.fetch_open_library_3d;
         let reply = spawn_read(ctx, move || {
-            library_online::import_open(&source, &sku, fetch_3d)
+            library_online::import_open(source.as_ref(), &sku, fetch_3d)
         });
         self.dock.pending = Some(Pending {
             intent: Intent::OnlineImport,
