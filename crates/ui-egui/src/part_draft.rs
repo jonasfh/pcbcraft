@@ -21,6 +21,7 @@ use crate::ui_kit::checkbox::checkbox;
 use crate::ui_kit::chip::BadgeKind;
 use crate::ui_kit::dialog::{self, Dialog, Outcome};
 use crate::ui_kit::select::select;
+use crate::canvas::text_style::{TextRole, role_font};
 use crate::ui_kit::tab_bar::TabItem;
 use egui::{Color32, Rect, Sense, TextureHandle, TextureOptions};
 use pcbcraft_assistant::{ModelProvider, PromptPart};
@@ -989,12 +990,11 @@ impl Open {
                             } else {
                                 (egui::Align2::RIGHT_CENTER, -3.0)
                             };
-                            let size = (camera.zoom * 1.6).clamp(5.0, 12.0);
                             painter.text(
                                 inner + egui::vec2(gap, 0.0),
                                 align,
                                 &pin.name,
-                                egui::FontId::proportional(size),
+                                role_font(TextRole::PinName, camera.zoom),
                                 muted,
                             );
                         }
@@ -1008,8 +1008,11 @@ impl Open {
                 let texture =
                     ui.ctx()
                         .load_texture("part-draft-footprint", image, TextureOptions::LINEAR);
-                let response = ui
-                    .add(egui::Image::new(&texture).fit_to_exact_size(egui::vec2(size.y, size.y)));
+                let shown = egui::vec2(size.y, size.y);
+                let (rect, response) = ui.allocate_exact_size(shown, Sense::hover());
+                let whole = Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
+                ui.painter()
+                    .image(texture.id(), rect, whole, Color32::WHITE);
                 a11y::name_control(&response, &t!("part_draft.footprint_picture"), None);
                 let how = if derive::uses_maker_land(&self.draft) {
                     t!("part_draft.land_from_maker")
