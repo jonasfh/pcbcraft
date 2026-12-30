@@ -9,6 +9,10 @@ export function badgeLabelsForFeature(
   maturity: string | null;
   proof: string | null;
 };
+export function featureById(
+  data: StatusData,
+  id: string,
+): { state?: string; maturity?: string; proof?: string; id: string };
 export const OWNER_UNTESTED_MARK: string;
 export const NO_RELEASE_NOTICE: string;
 export const STALE_AFTER_DAYS: number;

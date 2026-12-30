@@ -38,6 +38,18 @@ export function badgeLabelsForFeature(feature) {
   };
 }
 
+/**
+ * One feature row from a status snapshot by id. StatusBadge calls this at build time so a typo
+ * in features.yaml fails the site build instead of drawing no badge.
+ */
+export function featureById(data, id) {
+  const feature = data.features.find((row) => row.id === id);
+  if (!feature) {
+    throw new Error(`status badge: unknown feature id \`${id}\``);
+  }
+  return feature;
+}
+
 const DATA_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'data');
 
 export function loadStatusData(dir = DATA_DIR, env = process.env) {

@@ -20,6 +20,7 @@ export function loadStatusData(): StatusData {
 
 export {
   badgeLabelsForFeature,
+  featureById,
   ciResultText,
   groupedIssues,
   isStale,
