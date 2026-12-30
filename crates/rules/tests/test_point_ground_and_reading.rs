@@ -114,6 +114,26 @@ fn test_point_without_nearby_ground_reports_finding() -> T {
 }
 
 #[test]
+fn test_point_ground_check_reports_when_no_ground_net_is_named() -> T {
+    let mut p = board_with_test_point(None)?;
+    let gnd = p
+        .nets
+        .iter_mut()
+        .find(|n| n.id == 1)
+        .ok_or("fixture net GND missing")?;
+    gnd.name = "PWR".into();
+    p.validate()?;
+    let found = findings_code(&p, GROUND_CODE);
+    assert_eq!(found.len(), 1);
+    assert!(
+        found[0].message.contains("could not run"),
+        "{}",
+        found[0].message
+    );
+    Ok(())
+}
+
+#[test]
 fn a_nearby_ground_via_clears_the_test_point_ground_finding() -> T {
     let p = board_with_test_point(Some(11.5))?;
     assert!(findings_code(&p, GROUND_CODE).is_empty());
