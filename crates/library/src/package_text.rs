@@ -749,7 +749,8 @@ fn merge_width(
         return (a_width, false);
     }
     let width = a_width.or(b_width);
-    let standard = width.is_some() && a_standard && b_standard;
+    // Neither side stated a width; any value left is a family default.
+    let standard = width.is_some();
     (width, standard)
 }
 
@@ -768,6 +769,10 @@ pub fn read_packages(attribute: &str, description: &str, context: Context) -> Op
             a.width = width;
             a.standard_body = standard_body;
             a.no_standard_width |= b.no_standard_width;
+            if a.no_standard_width && a.standard_body {
+                a.width = None;
+                a.standard_body = false;
+            }
             a.exposed |= b.exposed;
             a.rows = a.rows.or(b.rows);
             Some(a)

@@ -233,6 +233,38 @@ fn merged_sixteen_pin_soic_with_no_stated_width_anywhere_is_not_confident() -> R
 }
 
 #[test]
+fn merged_soic_attribute_without_pins_and_sixteen_soic_description_is_not_confident(
+) -> Result<(), String> {
+    let package = read_packages("SOIC", "IC SHIFT REGISTER 8BIT 16SOIC", ic_context())
+        .ok_or("merged SOIC and 16SOIC package")?;
+    assert!(package.standard_body, "neither text states a body width");
+    let wanted = Wanted {
+        mpn: "U".into(),
+        package: Some(package),
+        shape: Some(PartShape::Numbered),
+    };
+    assert!(!generated_footprint_confident(&wanted, []));
+    Ok(())
+}
+
+#[test]
+fn merged_eight_pin_sop_and_soic_text_does_not_preselect_generated() -> Result<(), String> {
+    let package = read_packages("8-SOP", "8SOIC", ic_context())
+        .ok_or("merged 8-SOP and 8SOIC package")?;
+    assert!(
+        package.width.is_none(),
+        "SOP keeps no borrowed standard width"
+    );
+    let wanted = Wanted {
+        mpn: "U".into(),
+        package: Some(package),
+        shape: Some(PartShape::Numbered),
+    };
+    assert!(!generated_footprint_confident(&wanted, []));
+    Ok(())
+}
+
+#[test]
 fn merged_sixteen_pin_soic_uses_width_stated_only_in_the_description() -> Result<(), String> {
     let package = read_packages("16-SOIC", "16-SOIC (0.295\", 7.50mm Width)", ic_context())
         .ok_or("merged wide 16-SOIC package")?;
