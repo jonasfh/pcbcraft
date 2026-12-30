@@ -35928,10 +35928,10 @@ mod tests {
             json!({"net":sig,"start":{"x":10.0,"y":10.0},"end":{"x":25.0,"y":10.0},"width":0.3}),
             None,
         )?;
-        fn too_long(s: &Session, net: u64) -> usize {
+        fn over_net_ceiling(s: &Session, net: u64) -> usize {
             s.checks()["drc"].as_array().map_or(0, |a| {
                 a.iter()
-                    .filter(|f| f["code"] == "net_too_long" && f["objects"][0] == net)
+                    .filter(|f| f["code"] == "track_length" && f["objects"][0] == net)
                     .count()
             })
         }
@@ -35944,7 +35944,7 @@ mod tests {
             "the ceiling is stored on the net"
         );
         assert_eq!(
-            too_long(&s, sig),
+            over_net_ceiling(&s, sig),
             1,
             "15 mm routed length exceeds a 12 mm ceiling"
         );
@@ -35956,9 +35956,13 @@ mod tests {
                 .any(|n| n.id == sig && n.max_length.is_none()),
             "omitting max_length clears the ceiling"
         );
-        assert_eq!(too_long(&s, sig), 0, "no ceiling means no too-long finding");
+        assert_eq!(
+            over_net_ceiling(&s, sig),
+            0,
+            "no ceiling means no per-net length finding"
+        );
         s.execute("net.set_length", json!({"id":sig,"max_length":10.0}), None)?;
-        assert_eq!(too_long(&s, sig), 1);
+        assert_eq!(over_net_ceiling(&s, sig), 1);
         s.execute("net.set_length", json!({"id":sig,"max_length":null}), None)?;
         assert!(
             s.project
@@ -35967,7 +35971,7 @@ mod tests {
                 .any(|n| n.id == sig && n.max_length.is_none()),
             "null max_length clears the ceiling"
         );
-        assert_eq!(too_long(&s, sig), 0);
+        assert_eq!(over_net_ceiling(&s, sig), 0);
         Ok(())
     }
     #[test]
