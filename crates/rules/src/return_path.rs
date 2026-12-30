@@ -1267,27 +1267,28 @@ mod tests {
             covering_bottom: Default::default(),
             preserved: Default::default(),
         });
-        // Stay under pour fill item limits while crowding every stitch candidate
-        // on the stitching circle near the layer-change via.
+        // Block each stitch sample on the stitching circle without exceeding pour fill limits.
+        let at = Point::new(20.0, 10.0);
+        let radius = p.stitch_distance_mm;
+        const STEPS: usize = 16;
         let mut track_id = 40;
-        let mut y = 8.0;
-        while y <= 12.0 {
-            let mut x = 12.0;
-            while x <= 28.0 {
+        for i in 0..STEPS * 4 {
+            let angle = i as f64 / (STEPS * 4) as f64 * std::f64::consts::TAU;
+            let cx = at.x + radius * angle.cos();
+            let cy = at.y + radius * angle.sin();
+            for layer in [Layer::Back, Layer::Front] {
                 p.board.tracks.push(Track {
                     id: track_id,
                     net: 2,
-                    start: Point::new(x, y),
-                    end: Point::new((x + 0.35).min(40.0), y),
+                    start: Point::new(cx - 0.25, cy),
+                    end: Point::new(cx + 0.25, cy),
                     width: 0.6,
-                    layer: Layer::Back,
+                    layer,
                     arc: None,
                     preserved: Default::default(),
                 });
                 track_id += 1;
-                x += 0.45;
             }
-            y += 0.45;
         }
         p.validate()?;
         let stitch = return_path_findings(&p)
