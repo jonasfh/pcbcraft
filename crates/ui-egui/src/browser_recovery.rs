@@ -114,10 +114,10 @@ pub(crate) fn note_recovery_store_outcome(app: &mut App, outcome: RecoveryStoreO
     }
     match outcome {
         RecoveryStoreOutcome::Stored => {
-            if let Some(prior) = app.browser_recovery_store_warning {
-                if app.message == recovery_store_warning_message(prior) {
-                    app.message.clear();
-                }
+            if let Some(prior) = app.browser_recovery_store_warning
+                && app.message == recovery_store_warning_message(prior)
+            {
+                app.message.clear();
             }
             app.browser_recovery_store_warning = None;
         }
