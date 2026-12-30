@@ -234,6 +234,7 @@ impl App {
                 p.assistant_always_allow.clear();
                 p.assistant_modes.clear();
                 p.let_agents_connect = fresh.let_agents_connect;
+                p.connect_ai_apps = fresh.connect_ai_apps;
             }
             _ => {}
         }

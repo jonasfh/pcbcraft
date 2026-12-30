@@ -22,6 +22,18 @@ successful `initialize`, the stdio server answers every request except `initiali
 
 ### Set up the assistants on this computer
 
+In the app: Help, **Connect AI assistants**. Each assistant found has a Connect button, which adds
+the `pcbcraft` entry and turns on **Let AI agents connect**, so the assistant works in the open
+window. Disconnect takes the entry out, and turns window access off when no other assistant is
+connected.
+
+The app also adds the entry by itself each time it starts, to every assistant found except those
+disconnected in that window. This gives an assistant the command only; window access stays off
+until it is turned on. Preferences, Assistant, **Make PCBCraft available to AI apps on this
+computer** turns this off and takes the entries out. A development build never does it.
+
+From a terminal:
+
 ```sh
 pcbcraft-cli mcp setup             # every assistant found
 pcbcraft-cli mcp setup --dry-run   # say what would change, write nothing

@@ -73,6 +73,21 @@ impl App {
                         );
                     },
                 );
+                form_row(
+                    ui,
+                    FormWidth::Page,
+                    &t!("agents.apps.allow"),
+                    Some(&t!("agents.apps.allow.hint")),
+                    None,
+                    |ui| {
+                        checkbox(
+                            ui,
+                            &mut self.preferences.connect_ai_apps,
+                            &t!("agents.apps.allow"),
+                            &t!("agents.apps.allow.tip"),
+                        );
+                    },
+                );
                 let (words, colour) = match self.agent_access.status() {
                     Status::Off => (t!("agents.access.off"), t.muted),
                     Status::Listening => (t!("agents.access.on"), t.muted),
