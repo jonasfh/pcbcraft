@@ -1,8 +1,8 @@
 ---
-type: test
+type: fix
 area: ui-egui
 issues: [2127]
-user_visible: false
-docs: n/a: regression test and doc comment only, no behaviour change
-summary: Batch component adds keep the regression tests for selection and the active layer.
+user_visible: true
+docs: n/a: rule documented on adopt_active_layer in board_side.rs
+summary: New parts stay selected when the bottom layer flips their footprints after a batch or single add.
 ---
