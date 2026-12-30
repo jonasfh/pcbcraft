@@ -81,7 +81,10 @@ struct SelectionMovePlan {
 }
 
 /// Slide a cached acceptance list to a new delta without rerunning the full
-/// refusal pass. None when the accepted batch no longer previews.
+/// refusal pass. None when the accepted batch no longer previews. Members
+/// refused so far are tried again on top of the accepted batch, one by one and
+/// then as groups of parts, so the cost grows with the refused members and not
+/// with the whole selection.
 fn advance_cached_selection_move(
     accepted: &[Id],
     members: &[Id],
@@ -95,26 +98,50 @@ fn advance_cached_selection_move(
     if preview(&commands).is_err() {
         return None;
     }
+    if accepted.len() == members.len() {
+        return Some((commands, accepted.to_vec(), refused));
+    }
     let all_commands = build(members, dx, dy);
     if preview(&all_commands).is_ok() {
         return Some((all_commands, members.to_vec(), refused));
     }
-    let mut accepted: Vec<Id> = accepted.to_vec();
-    for id in members {
-        if accepted.contains(id) {
-            continue;
-        }
-        let mut trial = commands.clone();
-        trial.extend(build(&[*id], dx, dy));
-        match preview(&trial) {
-            Ok(_) => {
-                commands = trial;
-                accepted.push(*id);
-            }
-            Err(err) if refused.is_none() => refused = Some(err),
-            Err(_) => {}
+    // Parts go before the rest, as in the full pass: a label may only fit once
+    // the part it hangs on has moved.
+    let (parts, rest): (Vec<_>, Vec<_>) = members
+        .iter()
+        .filter(|id| !accepted.contains(id))
+        .flat_map(|id| build(&[*id], dx, dy))
+        .partition(|c| c.command.as_str() == "component.move");
+    let tried = parts.len();
+    let mut stuck = Vec::new();
+    for part in parts {
+        commands.push(part);
+        if let Err(err) = preview(&commands) {
+            refused.get_or_insert(err);
+            stuck.extend(commands.pop());
         }
     }
+    // Some of the stuck parts may fit as a group while others stay refused.
+    // Skip the search when every group was already previewed above: each part
+    // alone, and with nothing but parts left also all of them together.
+    let joined = stuck.len() < tried;
+    let already_tried = if rest.is_empty() { 2 } else { 1 };
+    if stuck.len() + usize::from(joined) > already_tried {
+        let (group, _, _) = accepted_together_with(stuck, |trial| {
+            let mut whole = commands.clone();
+            whole.extend_from_slice(trial);
+            preview(&whole)
+        });
+        commands.extend(group);
+    }
+    for candidate in rest {
+        commands.push(candidate);
+        if let Err(err) = preview(&commands) {
+            refused.get_or_insert(err);
+            commands.pop();
+        }
+    }
+    let accepted = commands.iter().filter_map(move_target_id).collect();
     Some((commands, accepted, refused))
 }
 
@@ -1543,60 +1570,102 @@ mod tests {
         Ok(())
     }
 
+    /// A pair that only moves together rejoins although member 4, a part or a
+    /// label, is still refused.
     #[test]
-    fn a_cached_selection_move_plan_bounds_previews_on_the_second_delta() -> Result<(), String> {
+    fn advance_cached_selection_move_brings_back_a_pair_while_another_member_stays_refused()
+    -> Result<(), String> {
+        for kind in ["component.move", "label.move"] {
+            let build = |ids: &[Id], dx: f64, dy: f64| -> Vec<Command> {
+                let mut commands = move_commands(ids, dx, dy);
+                for command in &mut commands {
+                    if move_target_id(command) == Some(4) {
+                        command.command = kind.into();
+                    }
+                }
+                commands
+            };
+            let preview = |trial: &[Command]| -> Result<(), String> {
+                if trial_includes_id(trial, 4) {
+                    return Err("member 4 is always refused".into());
+                }
+                if trial_includes_id(trial, 2) != trial_includes_id(trial, 3) {
+                    return Err("the pair must move together".into());
+                }
+                Ok(())
+            };
+            let (commands, accepted, _) =
+                advance_cached_selection_move(&[1], &[1, 2, 3, 4], 1.0, 0.0, None, build, preview)
+                    .ok_or("the accepted batch still fits")?;
+            let moved: Vec<Id> = commands.iter().filter_map(move_target_id).collect();
+            if accepted != [1, 2, 3] || moved != accepted {
+                return Err(format!(
+                    "only member 4 ({kind}) should stay, accepted {accepted:?}, moved {moved:?}"
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// A schematic with `free` movable resistors, and `stuck` ones so close to
+    /// the coordinate limit that a move right by 10 mm is refused.
+    fn app_with_resistors(free: usize, stuck: usize) -> Result<(App, Vec<Id>, Vec<Id>), String> {
         let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
         let mut app = App::create(shared, Preferences::default(), None, None);
         app.refresh();
         app.change_tab(Tab::Schematic);
         let centre = app.schematic.center;
-        for dx in [0.0, 50.0, 100.0] {
+        for k in 0..free + stuck {
+            let at = Point::new(centre.x + 50.0 * k as f64, centre.y);
             let params = app.on_current_page(json!({
                 "kind": "resistor",
-                "position": canvas::snap(Point::new(centre.x + dx, centre.y))
+                "position": canvas::snap(at)
             }));
             app.run("component.add", params);
         }
-        let free = app
-            .project
-            .components
-            .first()
-            .map(|c| c.id)
-            .ok_or("first resistor")?;
-        let stuck_a = app
-            .project
-            .components
-            .get(1)
-            .map(|c| c.id)
-            .ok_or("second resistor")?;
-        let stuck_b = app
-            .project
-            .components
-            .get(2)
-            .map(|c| c.id)
-            .ok_or("third resistor")?;
-        for id in [stuck_a, stuck_b] {
+        let mut free_ids: Vec<Id> = app.project.components.iter().map(|c| c.id).collect();
+        if free_ids.len() != free + stuck {
+            return Err(format!("every resistor should be placed: {}", app.message));
+        }
+        let stuck_ids = free_ids.split_off(free);
+        for (k, id) in stuck_ids.iter().enumerate() {
             app.run(
                 "component.move",
-                json!({"id": id, "position": {"x": 99_999.0, "y": 20.0}}),
+                json!({"id": id, "position": {"x": 99_999.0, "y": 20.0 * k as f64}}),
             );
         }
-        app.set_selection(vec![free, stuck_a, stuck_b]);
+        Ok((app, free_ids, stuck_ids))
+    }
+
+    #[test]
+    fn a_cached_selection_move_plan_bounds_previews_on_the_second_delta() -> Result<(), String> {
+        let (mut app, free, stuck) = app_with_resistors(12, 4)?;
+        // Set by the refused parts alone, however many others are selected.
+        let budget = (stuck.len() as u32 + 2).pow(2);
+        app.set_selection(free.iter().chain(&stuck).copied().collect());
         app.test_reset_selection_move_preview_calls();
-        let (_, _) = app.test_selection_moves(1.0, 0.0);
+        let (first, _) = app.test_selection_moves(10.0, 0.0);
         let full_pass_calls = app.test_selection_move_preview_calls();
-        if full_pass_calls < 3 {
+        if full_pass_calls <= budget {
             return Err(format!(
-                "the first delta should run a real refusal pass, got {full_pass_calls} previews"
+                "a full pass should cost more than {budget} previews, got {full_pass_calls}"
             ));
         }
         app.test_reset_selection_move_preview_calls();
-        let (_, _) = app.test_selection_moves(2.0, 0.0);
+        let (second, _) = app.test_selection_moves(11.0, 0.0);
         let cached_calls = app.test_selection_move_preview_calls();
-        if cached_calls >= full_pass_calls {
+        if cached_calls == 0 || cached_calls > budget {
             return Err(format!(
-                "the second delta made {cached_calls} previews, expected fewer than a full pass ({full_pass_calls})"
+                "the second delta made {cached_calls} previews, expected 1 to {budget} (a full pass makes {full_pass_calls})"
             ));
+        }
+        for commands in [first, second] {
+            let moved: Vec<Id> = commands.iter().filter_map(move_target_id).collect();
+            if moved != free {
+                return Err(format!(
+                    "exactly the free parts {free:?} should move, got {moved:?}"
+                ));
+            }
         }
         Ok(())
     }
@@ -1604,48 +1673,24 @@ mod tests {
     #[test]
     fn a_cached_selection_move_plan_skips_the_full_refusal_pass_on_a_later_delta()
     -> Result<(), String> {
-        let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
-        let mut app = App::create(shared, Preferences::default(), None, None);
-        app.refresh();
-        app.change_tab(Tab::Schematic);
-        let centre = app.schematic.center;
-        for dx in [0.0, 50.0] {
-            let params = app.on_current_page(json!({
-                "kind": "resistor",
-                "position": canvas::snap(Point::new(centre.x + dx, centre.y))
-            }));
-            app.run("component.add", params);
-        }
-        let free = app
-            .project
-            .components
-            .first()
-            .map(|c| c.id)
-            .ok_or("first resistor")?;
-        let stuck = app
-            .project
-            .components
-            .get(1)
-            .map(|c| c.id)
-            .ok_or("second resistor")?;
-        app.run(
-            "component.move",
-            json!({"id": stuck, "position": {"x": 99_999.0, "y": 20.0}}),
-        );
+        let (mut app, free, stuck) = app_with_resistors(1, 1)?;
+        let free = *free.first().ok_or("free resistor")?;
+        let stuck = *stuck.first().ok_or("stuck resistor")?;
         app.set_selection(vec![free, stuck]);
         let before_x = app.project.component(free).ok_or("free part")?.position.x;
-        let (first, _) = app.test_selection_moves(1.0, 0.0);
+        let (first, _) = app.test_selection_moves(10.0, 0.0);
+        let full_pass_calls = app.test_selection_move_preview_calls();
         let plan_after_first = app
             .edit
             .move_plan
             .clone()
             .ok_or("first pass should cache")?;
-        if plan_after_first.plan_dx != 1.0 || plan_after_first.plan_dy != 0.0 {
+        if plan_after_first.plan_dx != 10.0 || plan_after_first.plan_dy != 0.0 {
             return Err("the plan should record the first delta".into());
         }
-        let (second, _) = app.test_selection_moves(2.0, 0.0);
+        let (second, _) = app.test_selection_moves(11.0, 0.0);
         let plan = app.edit.move_plan.clone().ok_or("plan still cached")?;
-        if plan.plan_dx != 2.0 || plan.plan_dy != 0.0 {
+        if plan.plan_dx != 11.0 || plan.plan_dy != 0.0 {
             return Err("the plan should follow the latest delta".into());
         }
         if first.len() != second.len() || first.len() != 1 {
@@ -1665,18 +1710,19 @@ mod tests {
             .and_then(|p| p.get("x"))
             .and_then(serde_json::Value::as_f64)
             .ok_or("second command x")?;
-        if (x2 - (before_x + 2.0)).abs() > 1e-6 {
+        if (x2 - (before_x + 11.0)).abs() > 1e-6 {
             return Err(format!(
                 "the second command should use the new delta, got {x2} from {before_x}"
             ));
         }
         app.test_reset_selection_move_preview_calls();
-        let (_, _) = app.test_selection_moves(3.0, 0.0);
+        let (_, _) = app.test_selection_moves(12.0, 0.0);
         let reuse_calls = app.test_selection_move_preview_calls();
-        let budget = 5_u32;
-        if reuse_calls > budget {
+        // The accepted batch, the whole selection, and the refused part again.
+        let budget = 3_u32;
+        if reuse_calls > budget || full_pass_calls <= budget {
             return Err(format!(
-                "the third delta made {reuse_calls} previews, expected at most {budget} with a cached plan"
+                "the third delta made {reuse_calls} previews, expected at most {budget} with a cached plan (a full pass makes {full_pass_calls})"
             ));
         }
         Ok(())
