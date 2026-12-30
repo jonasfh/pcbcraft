@@ -1080,12 +1080,25 @@ fn a_newcomer_sets_up_knowledge_in_settings_and_plain_http_hides_the_key() -> Re
         paints_text(&ctx, &mut app, "Knowledge")?,
         "the Knowledge group is on screen"
     );
-    app.preferences.assistant_retrieval = Some(RetrievalConfig {
-        base_url: STORY_KB_URL.into(),
-        has_key: false,
-        tool_name: String::new(),
-    });
+    tap_id(&ctx, &mut app, "textinput:Address")?;
+    frame(
+        &ctx,
+        &mut app,
+        vec![
+            egui::Event::PointerGone,
+            egui::Event::Text(STORY_KB_URL.into()),
+        ],
+        egui::Modifiers::NONE,
+    );
     settle(&ctx, &mut app);
+    assert_eq!(
+        app.preferences
+            .assistant_retrieval
+            .as_ref()
+            .map(|c| c.base_url.as_str()),
+        Some(STORY_KB_URL),
+        "the typed knowledge address is kept"
+    );
     authoring::tests::tap(&ctx, &mut app, "Test")?;
     for _ in 0..40 {
         settle(&ctx, &mut app);
