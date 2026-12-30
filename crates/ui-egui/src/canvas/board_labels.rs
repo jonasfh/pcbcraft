@@ -17,8 +17,8 @@
 //!
 //! # Limits
 //! - Neighbour avoidance uses pad courtyards and measured labels, not library silk or board text.
-//! - Pad and neighbour courtyard checks use a fixed-size spatial grid; placed labels are scanned linearly per candidate.
-//! - `sparse_thousand_part_label_layout_stays_within_budget` guards layout time on a thousand sparse parts with pads.
+//! - Pad, neighbour courtyard and placed-label overlap checks use a fixed-size spatial grid.
+//! - `sparse_thousand_part_label_layout_stays_within_budget` guards placement time and the number of text measurements on a thousand sparse parts with pads.
 //! - Courtyard obstacles use axis-aligned pad bounds; a neighbour that fully encloses this part's courtyard is ignored so labels on parts inside a large outline still paint.
 //! - Rotation and partial overlap with a neighbour courtyard can still hide labels.
 //! - Placed labels block later candidates on every mount side.
@@ -263,18 +263,75 @@ fn overlaps_own_body(draft: &PartLabelDraft, candidate: Rect) -> bool {
         && draft.own_body.intersects(candidate)
 }
 
-fn overlaps_placed_labels(blocked: &[Rect], candidate: Rect) -> bool {
-    blocked.iter().any(|rect| rect.intersects(candidate))
+const PLACED_LABEL_GRID_CELL_PX: f32 = 96.0;
+
+struct PlacedLabelSpatialIndex {
+    rects: Vec<Rect>,
+    buckets: HashMap<(i32, i32), Vec<usize>>,
+}
+
+impl PlacedLabelSpatialIndex {
+    fn new() -> Self {
+        PlacedLabelSpatialIndex {
+            rects: Vec::new(),
+            buckets: HashMap::new(),
+        }
+    }
+
+    fn push(&mut self, rect: Rect) {
+        let index = self.rects.len();
+        self.rects.push(rect);
+        let (x0, x1, y0, y1) = spatial_grid_cell_bounds(rect, PLACED_LABEL_GRID_CELL_PX);
+        for cx in x0..=x1 {
+            for cy in y0..=y1 {
+                self.buckets.entry((cx, cy)).or_default().push(index);
+            }
+        }
+    }
+
+    fn each_rect_in_buckets<F>(&self, candidate: Rect, mut visit: F) -> bool
+    where
+        F: FnMut(usize) -> bool,
+    {
+        let (x0, x1, y0, y1) = spatial_grid_cell_bounds(candidate, PLACED_LABEL_GRID_CELL_PX);
+        for cx in x0..=x1 {
+            for cy in y0..=y1 {
+                let Some(list) = self.buckets.get(&(cx, cy)) else {
+                    continue;
+                };
+                for &index in list {
+                    if visit(index) {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
+    }
+
+    fn overlaps(&self, candidate: Rect) -> bool {
+        self.each_rect_in_buckets(candidate, |index| self.rects[index].intersects(candidate))
+    }
+
+    #[cfg(test)]
+    fn label_bucket_probe_count(&self, candidate: Rect) -> usize {
+        let mut probes = 0usize;
+        self.each_rect_in_buckets(candidate, |_| {
+            probes += 1;
+            false
+        });
+        probes
+    }
 }
 
 fn slot_clear(
     draft: &PartLabelDraft,
     pad_index: &PadSpatialIndex<'_>,
     neighbour_index: &NeighbourSpatialIndex<'_>,
-    blocked: &[Rect],
+    placed_labels: &PlacedLabelSpatialIndex,
     rect: Rect,
 ) -> bool {
-    !overlaps_placed_labels(blocked, rect)
+    !placed_labels.overlaps(rect)
         && !pad_index.any_block(draft, rect)
         && !overlaps_neighbour_bodies(neighbour_index, draft, rect)
         && !overlaps_own_body(draft, rect)
@@ -372,7 +429,7 @@ pub(crate) fn layout_part_labels<M: FnMut(&str, LabelSlot, TextRole) -> Rect>(
 ) -> Vec<PartLabelPlan> {
     let pad_index = PadSpatialIndex::new(footprint_pads);
     let neighbour_index = NeighbourSpatialIndex::new(neighbour_bodies);
-    let mut blocked: Vec<Rect> = Vec::new();
+    let mut placed_labels = PlacedLabelSpatialIndex::new();
     let mut references = vec![None; drafts.len()];
     let mut values = vec![None; drafts.len()];
 
@@ -388,9 +445,9 @@ pub(crate) fn layout_part_labels<M: FnMut(&str, LabelSlot, TextRole) -> Rect>(
             let mut reference = None;
             for slot in reference_candidates(draft, measure) {
                 let rect = measure(&draft.reference, slot, TextRole::BoardReference);
-                if slot_clear(draft, &pad_index, &neighbour_index, &blocked, rect) {
+                if slot_clear(draft, &pad_index, &neighbour_index, &placed_labels, rect) {
                     reference = Some(slot);
-                    blocked.push(rect);
+                    placed_labels.push(rect);
                     break;
                 }
             }
@@ -403,9 +460,9 @@ pub(crate) fn layout_part_labels<M: FnMut(&str, LabelSlot, TextRole) -> Rect>(
                 for at in value_candidates(draft, measure) {
                     let slot = val_slot(at);
                     let rect = measure(&draft.value, slot, TextRole::BoardValue);
-                    if slot_clear(draft, &pad_index, &neighbour_index, &blocked, rect) {
+                    if slot_clear(draft, &pad_index, &neighbour_index, &placed_labels, rect) {
                         value = Some(slot);
-                        blocked.push(rect);
+                        placed_labels.push(rect);
                         break;
                     }
                 }
@@ -1751,6 +1808,49 @@ mod tests {
     }
 
     #[test]
+    fn placed_label_lookup_checks_only_nearby_labels() -> Result<(), String> {
+        let gap = edge_gap_px(10.0);
+        let draft = draft(1, "R1", "", 50.0, gap, Rect::NOTHING);
+        let candidate = label_rect(
+            &test_fonts(),
+            "R1",
+            ref_slot(draft.ref_natural),
+            TextRole::BoardReference,
+            10.0,
+        );
+        let near = candidate.translate(Vec2::new(40.0, 0.0));
+        let mut placed = PlacedLabelSpatialIndex::new();
+        placed.push(near);
+        for index in 2..=50 {
+            let far = Rect::from_center_size(
+                Pos2::new(6000.0 + index as f32 * 8.0, 6000.0),
+                Vec2::new(24.0, 12.0),
+            );
+            placed.push(far);
+        }
+        const PLACED: usize = 50;
+        let probes = placed.label_bucket_probe_count(candidate);
+        assert!(
+            probes < PLACED,
+            "placed-label overlap must not scan every label on the board: {probes} of {PLACED}"
+        );
+        assert_eq!(
+            probes, 1,
+            "only the nearby placed label bucket should be consulted: {probes}"
+        );
+        assert!(
+            !placed.overlaps(candidate),
+            "the candidate must stay clear of the nearby placed label"
+        );
+        let blocked = candidate.translate(Vec2::new(40.0, 0.0));
+        assert!(
+            placed.overlaps(blocked),
+            "the candidate must detect overlap with a nearby placed label"
+        );
+        Ok(())
+    }
+
+    #[test]
     fn value_uses_straight_down_when_sides_are_blocked() -> Result<(), String> {
         let ctx = test_fonts();
         let gap = edge_gap_px(10.0);
@@ -1844,12 +1944,12 @@ mod tests {
     #[test]
     fn sparse_thousand_part_label_layout_stays_within_budget() -> Result<(), String> {
         use std::time::Duration;
-        let ctx = test_fonts();
         let zoom = 10.0;
         let gap = edge_gap_px(zoom);
         const COLS: i32 = 40;
         const ROWS: i32 = 25;
         const PITCH_PX: f32 = 200.0;
+        const LIMIT_MS: u64 = 200;
         let mut drafts = Vec::with_capacity((COLS * ROWS) as usize);
         let mut footprint_pads = Vec::with_capacity((COLS * ROWS) as usize);
         for row in 0..ROWS {
@@ -1870,8 +1970,18 @@ mod tests {
                 footprint_pads.push((id, SIDE, vec![pad_rect(centre_pad)]));
             }
         }
+        // Boxes of a fixed size per character: shaping a thousand strings costs far more than
+        // placing them, and would hide the placement time this test guards. The number of
+        // measurements guards the text cost, and does not depend on the machine.
+        let mut measured = 0usize;
+        let mut measure = |body: &str, slot: LabelSlot, _role: TextRole| {
+            measured += 1;
+            slot.align
+                .anchor_size(slot.at, Vec2::new(6.0 * body.len() as f32, 11.0))
+                .expand(LABEL_CLEARANCE_PAD_PX)
+        };
         let started = pcbcraft_clock::instant_now();
-        let plans = layout(&ctx, &drafts, &footprint_pads, &[], zoom);
+        let plans = layout_part_labels(&drafts, &footprint_pads, &[], &mut measure);
         let elapsed = started.elapsed();
         assert_eq!(plans.len(), 1_000, "every footprint gets a label plan");
         for (draft, plan) in drafts.iter().zip(&plans) {
@@ -1885,8 +1995,13 @@ mod tests {
             );
         }
         assert!(
-            elapsed < Duration::from_millis(500),
-            "1000 sparse part labels with pads laid out in {elapsed:?}"
+            measured <= 4 * drafts.len(),
+            "a label at its natural anchor is measured twice, not more: {measured} for {} parts",
+            drafts.len()
+        );
+        assert!(
+            elapsed < Duration::from_millis(LIMIT_MS),
+            "1000 sparse part labels with pads placed in {elapsed:?}"
         );
         Ok(())
     }
