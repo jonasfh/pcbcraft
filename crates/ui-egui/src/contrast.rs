@@ -32,7 +32,7 @@ fn luminance(c: Color32) -> f64 {
 /// - Symmetric: the lighter colour is always the numerator.
 ///
 /// # Dependencies
-/// - `crates/ui-egui/src/palette.rs` supplies the colours it is asked about.
+/// - crates/ui-egui/src/palette.rs supplies the colours it is asked about
 ///
 /// # Do not
 /// - Pass a translucent colour; composite it over its background first.

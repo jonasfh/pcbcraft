@@ -22,7 +22,7 @@ use serde_json::Value;
 /// - Distance is the straight line between pad centres, not routed copper.
 ///
 /// # Dependencies
-/// - `crates/geom/src/lib.rs` provides `Point::distance`.
+/// - crates/geom/src/lib.rs
 ///
 /// # Do not
 /// - Do not add rounding or unit conversion; callers format the output.

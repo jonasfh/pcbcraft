@@ -1346,7 +1346,7 @@ const NET_LABEL_KINDS: [&str; 3] = ["label", "global", "hierarchical"];
 /// - Keys are the row's own segment (`layer:symbols`); the caller adds the path.
 ///
 /// # Dependencies
-/// - `crates/doc/src/lib.rs` (`Project::schematic_label_page`).
+/// - crates/doc/src/lib.rs#Project::schematic_label_page
 ///
 /// # Do not
 /// - Build a lock key from the segment; use [`page_row_name`].
@@ -2348,7 +2348,7 @@ pub(crate) fn show(ui: &mut Ui, env: &Env, view: &mut TreeView) -> Vec<Action> {
 /// - Nets, stackup layers, machine layers and schematic pages other than Main.
 ///
 /// # Dependencies
-/// - `crates/engine/src/lib.rs` holds (`net.rename`, `board.stackup_rename_layer`,
+/// - crates/engine/src/lib.rs#`net.rename`
 ///   `board.layer_rename` and `schematic.rename_sheet`).
 ///
 /// # Do not
@@ -3276,7 +3276,7 @@ fn row_item(
 /// - Reads the tree state only; `run_row_act` changes it.
 ///
 /// # Dependencies
-/// - crates/ui-egui/src/ui_kit/menu.rs (`Menu`, `Item`).
+/// - crates/ui-egui/src/ui_kit/menu.rs
 /// - crates/text/strings/en.json (tree menu labels)
 ///
 /// # Do not
@@ -3916,7 +3916,7 @@ fn toggle(view: &mut TreeView, key: &str) {
 ///   `every_row_kind_explains_itself` walks a full tree to prove there is none.
 ///
 /// # Dependencies
-/// - `crates/text/strings/en.json` holds the `tree.explain.*` strings.
+/// - crates/text/strings/en.json#tree.explain.*
 ///
 /// # Do not
 /// - Describe the click action here; the action hints live on the controls.
@@ -4599,7 +4599,7 @@ impl crate::App {
     /// Layers row, or None. A page already selected is shown in full instead.
     ///
     /// # Dependencies
-    /// - `crates/ui-egui/src/lib.rs` `inspector_body` asks before drawing the selection.
+    /// - crates/ui-egui/src/lib.rs
     pub(crate) fn hovered_page_preview(&self) -> Option<Id> {
         let page = self.tree.hover_page?;
         let key = Self::page_row_key(page);
@@ -4679,7 +4679,7 @@ impl crate::App {
     /// with `board.set_layer_record` when the field is left.
     ///
     /// # Dependencies
-    /// - `crates/engine/src/lib.rs` `board.set_layer_record` stores the change.
+    /// - crates/engine/src/lib.rs
     pub(crate) fn stack_properties(&mut self, ui: &mut Ui, seg: &str) {
         let records = &self.project.board.layer_records;
         let copper: Vec<&pcbcraft_doc::LayerRecord> =
@@ -4767,7 +4767,7 @@ impl crate::App {
 /// Schematic) and applies what the user did in it.
 ///
 /// # Dependencies
-/// - `crates/ui-egui/src/layers_tree.rs` `App::layers_tree_panel` does the work.
+/// - crates/ui-egui/src/layers_tree.rs#App::layers_tree_panel does the work
 pub(crate) fn layers_tab(ui: &mut Ui, app: &mut crate::App) {
     app.layers_tree_panel(ui);
 }

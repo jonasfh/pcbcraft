@@ -86,7 +86,7 @@ impl ViaProtectionType {
 /// - Two different protections give the greater one in `ViaCovering` order, in its `b` form.
 ///
 /// # Dependencies
-/// - `crates/doc/src/lib.rs` `ViaCovering`.
+/// - crates/doc/src/lib.rs#ViaCovering .
 ///
 /// # Do not
 /// - Call this for a via that reaches one face; use `protection_for_faces`.
@@ -126,7 +126,7 @@ fn form(covering: ViaCovering, one_sided: bool) -> ViaProtectionType {
 /// - `top` and `bottom` are the coverings of those faces; a face the via does not reach is ignored.
 ///
 /// # Dependencies
-/// - crates/doc/src/via_protection.rs `protection_type`.
+/// - crates/doc/src/via_protection.rs#protection_type .
 ///
 /// # Do not
 /// - Pass a covering for a face the via does not reach and expect it to count.
@@ -152,7 +152,8 @@ impl Project {
     /// - Reads the via's own coverings, else the board default.
     ///
     /// # Dependencies
-    /// - crates/doc/src/lib.rs (`Project::via_span`, `Project::copper_layer_count`).
+    /// - crates/doc/src/lib.rs#Project::via_span
+    /// - crates/doc/src/lib.rs#Project::copper_layer_count
     ///
     /// # Do not
     /// - Cache the result; the span can change under it.

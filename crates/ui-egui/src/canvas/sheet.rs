@@ -24,7 +24,7 @@ use std::collections::HashMap;
 ///   body, pin number and selection.
 ///
 /// # Dependencies
-/// - `crates/ui-egui/src/canvas.rs` reads it through `SheetColours::for_theme`.
+/// - crates/ui-egui/src/canvas.rs
 ///
 /// # Do not
 /// - Add a literal colour for a schematic part in `canvas.rs`; add a field.

@@ -11,7 +11,7 @@
 //! change is one undo step and a library change touches only the preferences folder.
 //!
 //! # Dependencies
-//! - crates/engine/src/machines.rs for the `machine.*` library commands
+//! - crates/engine/src/machines.rs#machine.*
 //! - crates/ui-egui/src/ui_kit/rows.rs
 //! - crates/ui-egui/src/ui_kit/segmented.rs
 //! - crates/ui-egui/src/ui_kit/select.rs

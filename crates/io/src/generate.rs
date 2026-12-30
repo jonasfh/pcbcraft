@@ -43,7 +43,7 @@ use crate::{
 /// - `Files` keys are relative names; the map order is the hash order.
 ///
 /// # Dependencies
-/// - `crates/engine/src/artifacts.rs` encodes it for `artifact.generate`.
+/// - crates/engine/src/artifacts.rs
 ///
 /// # Do not
 /// - Put absolute paths or `..` segments in `Files` keys.
@@ -96,7 +96,7 @@ pub fn migrate_loaded_project(project: &mut Project) -> Result<(), String> {
 /// - Identical bytes always give the same hash; `Files` hash in name order.
 ///
 /// # Dependencies
-/// - `crates/engine/src/artifacts.rs` `artifact_is_stale`.
+/// - crates/engine/src/artifacts.rs#artifact_is_stale .
 ///
 /// # Do not
 /// - Hash anything that varies between runs, such as timestamps.
@@ -146,7 +146,7 @@ fn nibble(value: u8) -> char {
 /// - Unknown keys or invalid values are refused.
 ///
 /// # Dependencies
-/// - `crates/io/src/lib.rs` (`bom_csv`, `bom_artifact_csv_grouped`, `bom_xlsx_grouped`).
+/// - crates/io/src/lib.rs
 ///
 /// # Do not
 /// - Ignore unknown settings; refuse them loudly.
@@ -668,7 +668,7 @@ fn package_from_path(p: &Project, artifact: &Artifact) -> Result<GeneratedOutput
 /// - Kinds without a writer yet refuse with the issue that tracks them.
 ///
 /// # Dependencies
-/// - `crates/doc/src/lib.rs` `Artifact::valid`.
+/// - crates/doc/src/lib.rs#Artifact::valid .
 ///
 /// # Do not
 /// - Write to disk here; use `write_generated`.
@@ -891,7 +891,7 @@ pub fn write_generated(
 /// - Files are sorted by name so exports are deterministic.
 ///
 /// # Dependencies
-/// - `crates/doc/src/lib.rs` for `Artifact`.
+/// - crates/doc/src/lib.rs#Artifact
 ///
 /// # Do not
 /// - Call `std::fs` or `Path::join`; use plain string formatting.

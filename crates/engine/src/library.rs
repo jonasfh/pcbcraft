@@ -189,7 +189,7 @@ pub fn footprint(path: &Path) -> Result<FootprintDefinition, String> {
 /// join the one library the browser shows, no matter where they live.
 ///
 /// # Dependencies
-/// - crates/engine/src/user_config.rs for `library-sources.json`
+/// - crates/engine/src/user_config.rs#library-sources.json
 #[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub struct LibrarySource {
     /// Display name in the browser, at most 64 characters.

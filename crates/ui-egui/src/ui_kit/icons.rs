@@ -6,7 +6,7 @@
 //! Local rules: icons are 16 px, 1.4 px stroke, drawn in the colour they are given.
 //!
 //! # Dependencies
-//! - crates/ui-egui/src/ui_kit/button.rs takes an `Icon`.
+//! - crates/ui-egui/src/ui_kit/button.rs
 //!
 //! # Do not
 //! - Add a product or brand mark here; kit icons are generic shapes.

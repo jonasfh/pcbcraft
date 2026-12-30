@@ -2003,7 +2003,7 @@ impl App {
     /// locked.
     ///
     /// # Dependencies
-    /// - `crates/ui-egui/src/layers_tree.rs` `is_locked` decides what a lock covers.
+    /// - crates/ui-egui/src/layers_tree.rs
     pub(super) fn pick_object(&self, pos: Point, zoom: f32) -> Option<Id> {
         self.pick_object_any(pos, zoom)
             .filter(|id| !crate::layers_tree::is_locked(&self.project, &self.tree.locked, *id))
@@ -2015,7 +2015,7 @@ impl App {
     /// canvas does not paint cannot be clicked. Other kinds stay pickable.
     ///
     /// # Dependencies
-    /// - `crates/ui-egui/src/board_visibility.rs` decides what each eye paints.
+    /// - crates/ui-egui/src/board_visibility.rs
     pub(super) fn pcb_object_shown(&self, id: Id) -> bool {
         use crate::layer_visibility::SubLayer;
         let board = &self.project.board;

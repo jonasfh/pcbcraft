@@ -79,7 +79,7 @@ pub struct DrillRow {
 /// - One row per distinct span, plating, function, diameter and slot length.
 ///
 /// # Dependencies
-/// - crates/io/src/fab_export.rs `collect_drill_hits`.
+/// - crates/io/src/fab_export.rs#collect_drill_hits .
 ///
 /// # Do not
 /// - Merge rows of different functions that share a size; the fab reads the function.
@@ -139,7 +139,7 @@ pub const DRILL_TABLE_HEADER: &str =
 /// - One line per row, in row order, with commas between fields and no commas inside them.
 ///
 /// # Dependencies
-/// - crates/io/src/drill_table.rs `DrillRow`.
+/// - crates/io/src/drill_table.rs#DrillRow .
 ///
 /// # Do not
 /// - Format a row anywhere else; two formats would drift apart.

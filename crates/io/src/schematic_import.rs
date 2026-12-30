@@ -38,7 +38,7 @@ pub fn read_schematic_interchange_text(text: &str) -> Result<Project, String> {
 /// - Refuses symbols that use features the model lacks, with a message.
 ///
 /// # Dependencies
-/// - `crates/library/src/reader.rs` reads the embedded symbols.
+/// - crates/library/src/reader.rs reads the embedded symbols
 pub fn read_schematic_interchange_path(path: &Path, text: &str) -> Result<Project, String> {
     read_schematic(Some(path), text)
 }

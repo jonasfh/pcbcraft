@@ -28,7 +28,7 @@ use std::path::Path;
 /// - Keep in step with `commands()` in `./lib.rs`.
 ///
 /// # Dependencies
-/// - `crates/engine/src/lib.rs` `Session::execute`.
+/// - crates/engine/src/lib.rs#Session::execute .
 ///
 /// # Do not
 /// - List a command that mutates the project.
@@ -59,7 +59,7 @@ pub fn command_is_read_only(id: &str) -> bool {
 /// - Regenerating at any revision clears it while the bytes are unchanged.
 ///
 /// # Dependencies
-/// - `crates/io/src/generate.rs` (`generate`, `output_hash`).
+/// - crates/io/src/generate.rs
 ///
 /// # Do not
 /// - Compare revisions alone; that flags edits that change nothing.
@@ -80,7 +80,7 @@ pub fn artifact_is_stale(p: &Project, artifact: &Artifact) -> Result<bool, Error
 /// - A generate failure surfaces as an error rather than a silent skip.
 ///
 /// # Dependencies
-/// - `crates/engine/src/artifacts.rs` for `artifact_is_stale` in this file.
+/// - crates/engine/src/artifacts.rs#artifact_is_stale
 ///
 /// # Do not
 /// - Mutate the project.
@@ -105,7 +105,7 @@ pub fn stale_artifact_ids(p: &Project, filter: Option<&[Id]>) -> Result<Vec<Id>,
 /// - Binary output is always base64 so the result stays valid JSON.
 ///
 /// # Dependencies
-/// - `crates/io/src/generate.rs` `GeneratedOutput`.
+/// - crates/io/src/generate.rs#GeneratedOutput .
 ///
 /// # Do not
 /// - Write files from here.
@@ -156,7 +156,7 @@ pub fn format_generate_payload(output: &GeneratedOutput) -> Value {
 /// - The caller commits, so the record change is one undo step.
 ///
 /// # Dependencies
-/// - `crates/io/src/generate.rs` `write_generated`.
+/// - crates/io/src/generate.rs#write_generated .
 ///
 /// # Do not
 /// - Pass a `directory` the user did not choose.
@@ -194,8 +194,8 @@ pub fn export_artifact_record(
 /// - The stored hash and the live check both come from here, so they always agree.
 ///
 /// # Dependencies
-/// - `crates/io/src/generate.rs` (`generate`, `output_hash`).
-/// - `crates/io/src/gerber_job.rs` `with_fixed_clock`.
+/// - crates/io/src/generate.rs
+/// - crates/io/src/gerber_job.rs#with_fixed_clock .
 ///
 /// # Do not
 /// - Hash the bytes that are written; they carry the real creation time.

@@ -3509,7 +3509,7 @@ impl App {
     /// `title`) of page `page` is not hidden in the Layers tree.
     ///
     /// # Dependencies
-    /// - `crates/ui-egui/src/layers_tree.rs` `page_row_name` builds the stored name.
+    /// - crates/ui-egui/src/layers_tree.rs
     fn page_row_shown(&self, page: Id, row: &str) -> bool {
         self.layer_shown(&layers_tree::page_row_name(page, row))
     }

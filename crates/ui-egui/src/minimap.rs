@@ -264,7 +264,7 @@ fn object_point(project: &Project, pcb: bool, page: Id, id: Id) -> Option<Point>
 /// - Dots are capped at 500 so a noisy check cannot slow the frame.
 ///
 /// # Dependencies
-/// - `crates/ui-egui/src/canvas.rs` (`selection_bounds`).
+/// - crates/ui-egui/src/canvas.rs#selection_bounds
 ///
 /// # Do not
 /// - Cache the result across frames; it is cheap and must follow the selection.
@@ -737,7 +737,8 @@ impl App {
     /// - A no-op in the browser build, where the map offers pin only.
     /// - Ejecting or docking never changes the pin, the view or the saved size.
     /// # Dependencies
-    /// - crates/ui-egui/src/minimap.rs (`State::ejected`, `EJECTABLE`).
+    /// - crates/ui-egui/src/minimap.rs#State::ejected
+    /// - crates/ui-egui/src/minimap.rs#EJECTABLE
     /// # Do not
     /// - Close or reopen the map here: the open flags stay as they are.
     pub(crate) fn minimap_eject(&mut self) {
@@ -832,8 +833,8 @@ impl App {
     /// - Release goes, Esc cancels, moving off hides an unpinned map.
     ///
     /// # Dependencies
-    /// - `crates/ui-egui/src/canvas.rs` (the card rectangle and canvas rectangle).
-    /// - `crates/ui-egui/src/keymap.rs` (`KeyAction::MinimapPeek`).
+    /// - crates/ui-egui/src/canvas.rs
+    /// - crates/ui-egui/src/keymap.rs
     ///
     /// # Do not
     /// - Write the document; the map only moves the view.

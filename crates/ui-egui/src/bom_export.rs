@@ -186,8 +186,8 @@ fn mount_of(project: &Project, reference: &str) -> String {
 /// - Parts missing a required field are listed in `missing`; the rows are still built.
 ///
 /// # Dependencies
-/// - crates/engine/src/lib.rs `bom_export`.
-/// - crates/io/src/formats.rs `PART_FIELDS`.
+/// - crates/engine/src/lib.rs#bom_export .
+/// - crates/io/src/formats.rs#PART_FIELDS .
 ///
 /// # Do not
 /// - Fail on an empty project; an empty table is a fine answer.

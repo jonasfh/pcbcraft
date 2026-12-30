@@ -66,7 +66,7 @@ pub struct ExportTemplate {
 /// - Template files must be at most `MAX_TEMPLATE_BYTES`.
 ///
 /// # Dependencies
-/// - crates/plugin/SCHEMA.md export template section.
+/// - crates/plugin/SCHEMA.md export template section
 ///
 /// # Do not
 /// - Execute code or read the network; templates are data only.
@@ -175,7 +175,7 @@ fn sort_rows(rows: &mut [PinMapRow], sort: &str) {
 /// - Output size is capped at `MAX_OUTPUT_BYTES`.
 ///
 /// # Dependencies
-/// - crates/plugin/src/pin_map.rs `pin_map_rows`.
+/// - crates/plugin/src/pin_map.rs#pin_map_rows .
 ///
 /// # Do not
 /// - Mutate the project.

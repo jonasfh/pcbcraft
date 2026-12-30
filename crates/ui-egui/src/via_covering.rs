@@ -51,7 +51,7 @@ impl App {
     /// - With several vias selected the pickers change all of them in one step.
     ///
     /// # Dependencies
-    /// - crates/engine/src/via_protection.rs `run`.
+    /// - crates/engine/src/via_protection.rs#run
     ///
     /// # Do not
     /// - Offer a protection other than open to a via with no drilled hole.

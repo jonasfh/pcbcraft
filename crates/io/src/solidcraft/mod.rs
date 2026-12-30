@@ -7,7 +7,7 @@
 //! - Nets, tracks, pad numbers, copper connectivity, schematic text, CAD history, UI state.
 //! # Dependencies
 //! - crates/io/src/board_mesh.rs (board export meshes)
-//! - crates/io/src/solidcraft_format.rs (JSON and container I/O)
+//! - crates/io/src/solidcraft_format.rs
 //! # Do not
 //! - Do not link SolidCraft crates from this crate; fixtures and optional SolidCraft-side scripts check compatibility instead.
 mod board;

@@ -28,7 +28,7 @@ fn yes() -> bool {
 ///   pad on that net, component is the part id.
 ///
 /// # Dependencies
-/// - crates/engine/src/layout.rs is the first user; later placers reuse it.
+/// - crates/engine/src/layout.rs is the first user; later placers reuse it
 ///
 /// # Do not
 /// - Treat an empty scope as the whole board.

@@ -5001,7 +5001,7 @@ pub struct BomLine {
 /// - `Exclude` removes DNP parts from the output.
 ///
 /// # Dependencies
-/// - `crates/doc/src/lib.rs` for `Variant`.
+/// - crates/doc/src/lib.rs#Variant
 ///
 /// # Do not
 /// - Do not change the serde representation; it is part of the API.
@@ -5061,7 +5061,7 @@ pub struct BomArtifact {
 /// - No panic paths: all arithmetic is checked.
 ///
 /// # Dependencies
-/// - crates/io/src/lib.rs for the bill writers that print these ranges.
+/// - crates/io/src/lib.rs for the bill writers that print these ranges
 ///
 /// # Do not
 /// - Do not change the range threshold; it is part of the API.

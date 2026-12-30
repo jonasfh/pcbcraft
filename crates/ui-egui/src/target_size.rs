@@ -17,7 +17,7 @@ use egui::Rect;
 /// - Output is sorted and deduplicated so the failure message is stable.
 ///
 /// # Dependencies
-/// - `crates/ui-egui/src/e2e/support.rs` `interactive_rects` supplies the input.
+/// - crates/ui-egui/src/e2e/support.rs#interactive_rects supplies the input
 ///
 /// # Do not
 /// - Pass the painted size of a control whose hit area is larger; pass the hit area.
@@ -38,7 +38,7 @@ pub(crate) fn undersized_targets(rects: &[(String, Rect)], minimum: f32) -> Vec<
 /// - A line is `control id = reason`; a missing reason is an error.
 ///
 /// # Dependencies
-/// - `crates/ui-egui/target-size-exemptions.txt` holds the list.
+/// - crates/ui-egui/target-size-exemptions.txt holds the list
 ///
 /// # Do not
 /// - Match by prefix; an exemption names one control.

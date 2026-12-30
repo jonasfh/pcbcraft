@@ -413,7 +413,7 @@ struct FootprintParams {
 /// - `notice` is 1 to 1024 bytes and is recorded once.
 ///
 /// # Dependencies
-/// - crates/io/src/lib.rs `read_text` bounds a file read from disk.
+/// - crates/io/src/lib.rs#read_text bounds a file read from disk
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct FileImportParams {

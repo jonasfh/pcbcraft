@@ -12,7 +12,7 @@ const MAX_ROOT_BYTES: usize = 4096;
 /// - Stops with an error when more than `MAX_PLUGINS` manifests are found.
 ///
 /// # Dependencies
-/// - crates/plugin/src/manifest.rs `load_manifest`.
+/// - crates/plugin/src/manifest.rs#load_manifest .
 ///
 /// # Do not
 /// - Fetch from the network or treat the path as a marketplace index.
