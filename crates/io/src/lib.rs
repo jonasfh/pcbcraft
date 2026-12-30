@@ -138,8 +138,9 @@ pub use board_import::{
 };
 pub use board_mesh::{
     BoardMesh, COPPER_THICKNESS, MASK_THICKNESS, MAX_TRIANGLES, MeshLayers, MeshPart, ModelLookup,
-    ModelPlacement, ModelStatus, PartKind, SILK_THICKNESS, apply_matrix, board_mesh,
-    board_mesh_with_dir, model_matrix, with_models,
+    ModelPlacement, ModelStatus, PartKind, SILK_THICKNESS, apply_matrix,
+    board_carved_outline_rings, board_mesh, board_mesh_with_dir, board_outer_ring, model_matrix,
+    with_models,
 };
 pub use bom_flavour::{
     BomColumn, BomLimits, BomProfile, BomTable, DERIVED_TOKENS, ExportOptions, MissingField,
@@ -288,9 +289,9 @@ pub use neoden_yy1::{
 /// # Dependencies
 /// - crates/io/src/package.rs
 pub use package::{
-    MANIFEST_NAME, MAX_PACKAGE_FILES, MAX_PREVIOUS_PACKAGE_BYTES, PACKAGE_CREATION_DATE,
-    PackageEntry, attach_revision_notes_entry, package_manifest, package_revision_notes,
-    package_stored_zip_entries, package_zip, previous_bom_from_package,
+    ExportFindingCounts, MANIFEST_NAME, MAX_PACKAGE_FILES, MAX_PREVIOUS_PACKAGE_BYTES,
+    PACKAGE_CREATION_DATE, PackageEntry, attach_revision_notes_entry, package_manifest,
+    package_revision_notes, package_stored_zip_entries, package_zip, previous_bom_from_package,
 };
 /// Panel fabrication file and placement text generation.
 /// # Dependencies
@@ -365,8 +366,8 @@ pub use spice_raw::{
 };
 pub use starter_models::{cache_subdir, materialize, resolve_path};
 pub use stencil::{
-    AreaRatioWarning, StencilManifest, StencilOptions, area_ratio_warnings, paste_gerber_files,
-    stencil_cut_files, stencil_cut_svg, stencil_files, stencil_manifest_text,
+    AreaRatioWarning, StencilCutFile, StencilManifest, StencilOptions, area_ratio_warnings,
+    paste_gerber_files, stencil_cut_files, stencil_cut_svg, stencil_files, stencil_manifest_text,
     stencil_options_from_settings, validate_stencil_options,
 };
 pub use stencil_laser::{LaserBoardCutOptions, laser_board_cut_dxf, laser_board_cut_svg};
@@ -1007,14 +1008,14 @@ pub fn design_block_read(bytes: &[u8]) -> Result<DesignBlock, String> {
 /// A small vector PDF writer: the drawing is collected as path and text
 /// operations in page space (PostScript points, origin bottom left) and
 /// assembled into a one-page document without any external dependency.
-struct PdfPage {
-    ops: String,
+pub(crate) struct PdfPage {
+    pub(crate) ops: String,
     count: usize,
     scale: f64,
     origin_x: f64,
     origin_y: f64,
     /// True emits PDF font resources; false emits PostScript font setup.
-    pdf_font: bool,
+    pub(crate) pdf_font: bool,
 }
 /// Any surface that can receive the shared view drawing: path outlines,
 /// circles and text, in millimetre design coordinates.
@@ -1023,6 +1024,7 @@ struct PdfPage {
 /// - crates/io/src/lib.rs
 /// - crates/io/src/drawing_frame.rs
 /// - crates/io/src/assembly_drawing.rs
+/// - crates/io/src/fab_drawing.rs
 pub trait DrawPage {
     fn path(&mut self, points: &[Point], rgb: [f64; 3], w: f64, fill: bool) -> Result<(), String>;
     fn circle(
@@ -1071,7 +1073,7 @@ impl PdfPage {
     fn fit(&mut self, min: Point, max: Point) {
         self.fit_to(842.0, 595.0, 28.0, min, max);
     }
-    fn fit_to(&mut self, page_w: f64, page_h: f64, margin: f64, min: Point, max: Point) {
+    pub(crate) fn fit_to(&mut self, page_w: f64, page_h: f64, margin: f64, min: Point, max: Point) {
         let design_w = (max.x - min.x).max(1.0);
         let design_h = (max.y - min.y).max(1.0);
         let fit_w = (page_w - 2.0 * margin) / (design_w * PDF_K);
@@ -1107,7 +1109,7 @@ impl PdfPage {
             .replace('(', r"\(")
             .replace(')', r"\)")
     }
-    fn op(&mut self, text: &str) -> Result<(), String> {
+    pub(crate) fn op(&mut self, text: &str) -> Result<(), String> {
         self.count += 1;
         if self.count > PDF_MAX_OPS {
             return Err("the drawing is too complex for one PDF page".into());
@@ -1116,7 +1118,7 @@ impl PdfPage {
         self.ops.push('\n');
         Ok(())
     }
-    fn color(&mut self, rgb: [f64; 3], stroke: bool) -> Result<(), String> {
+    pub(crate) fn color(&mut self, rgb: [f64; 3], stroke: bool) -> Result<(), String> {
         let [r, g, b] = rgb;
         self.op(&format!(
             "{} {} {} {}",
@@ -1692,7 +1694,7 @@ pub fn pdf_plain_text_document(body: &str) -> Result<Vec<u8>, String> {
 pub fn postscript(p: &Project, view: &str) -> Result<String, String> {
     p.validate()?;
     if view == "fab" {
-        return Err("fab view is available as PDF and SVG only".into());
+        return fab_drawing::fab_postscript(p);
     }
     if !vector_plot_view_allowed(view) {
         return Err("view must be pcb, schematic, assembly-top, or assembly-bottom".into());
@@ -1751,15 +1753,15 @@ pub fn postscript(p: &Project, view: &str) -> Result<String, String> {
 /// one pen-down polyline in plotter units, circles become 32-segment
 /// polygons, fills plot as outlines and text becomes a box of its own
 /// approximate width so label positions still reach the paper.
-struct Hpgl {
-    body: String,
+pub(crate) struct Hpgl {
+    pub(crate) body: String,
     ops: usize,
     scale: f64,
     ox: f64,
     oy: f64,
 }
 impl Hpgl {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             body: String::new(),
             ops: 0,
@@ -1768,7 +1770,7 @@ impl Hpgl {
             oy: 0.0,
         }
     }
-    fn fit(&mut self, min: Point, max: Point) {
+    pub(crate) fn fit(&mut self, min: Point, max: Point) {
         let w = (max.x - min.x).max(0.001);
         let h = (max.y - min.y).max(0.001);
         self.scale = (950.0 / w).min(700.0 / h);
@@ -1843,7 +1845,7 @@ impl DrawPage for Hpgl {
 pub fn hpgl_plot(p: &Project, view: &str) -> Result<String, String> {
     p.validate()?;
     if view == "fab" {
-        return Err("fab view is available as PDF and SVG only".into());
+        return fab_drawing::fab_hpgl(p);
     }
     if !vector_plot_view_allowed(view) {
         return Err("view must be pcb, schematic, assembly-top, or assembly-bottom".into());
@@ -2282,6 +2284,16 @@ struct PrismEdgeSegment {
     c_to: Coords,
 }
 
+struct RingGeom {
+    ring: Vec<Point>,
+    z0: f64,
+    z1: f64,
+    bottom_pt: Vec<u32>,
+    top_pt: Vec<u32>,
+    bottom_v: Vec<u32>,
+    top_v: Vec<u32>,
+}
+
 struct StepDoc {
     lines: Vec<String>,
     next: u32,
@@ -2635,6 +2647,260 @@ impl StepDoc {
         }
         Ok(faces)
     }
+
+    fn build_ring_geom(&mut self, ring: &[Point], z0: f64, z1: f64) -> Result<RingGeom, String> {
+        let count = ring.len();
+        let mut bottom_pt = Vec::with_capacity(count);
+        let mut top_pt = Vec::with_capacity(count);
+        let mut bottom_v = Vec::with_capacity(count);
+        let mut top_v = Vec::with_capacity(count);
+        for p in ring {
+            let b = (p.x, p.y, z0);
+            let t = (p.x, p.y, z1);
+            let bp = self.point(b)?;
+            let tp = self.point(t)?;
+            bottom_pt.push(bp);
+            top_pt.push(tp);
+            bottom_v.push(self.add(&format!("VERTEX_POINT('',#{bp})"))?);
+            top_v.push(self.add(&format!("VERTEX_POINT('',#{tp})"))?);
+        }
+        Ok(RingGeom {
+            ring: ring.to_vec(),
+            z0,
+            z1,
+            bottom_pt,
+            top_pt,
+            bottom_v,
+            top_v,
+        })
+    }
+
+    fn prism_side_walls(
+        &mut self,
+        share: &mut PrismEdgeShare<'_>,
+        geom: &RingGeom,
+    ) -> Result<Vec<u32>, String> {
+        let count = geom.ring.len();
+        let z0 = geom.z0;
+        let z1 = geom.z1;
+        let mut faces = Vec::new();
+        for index in 0..count {
+            let next = (index + 1) % count;
+            let a = geom.ring[index];
+            let b = geom.ring[next];
+            let dx = b.x - a.x;
+            let dy = b.y - a.y;
+            let length = (dx * dx + dy * dy).sqrt();
+            if length < 1e-9 {
+                continue;
+            }
+            let ux = dx / length;
+            let uy = dy / length;
+            let (nx, ny) = (uy, -ux);
+            let bi = geom.bottom_v[index];
+            let bj = geom.bottom_v[next];
+            let ti = geom.top_v[index];
+            let tj = geom.top_v[next];
+            let c_bi = (a.x, a.y, z0);
+            let c_bj = (b.x, b.y, z0);
+            let c_ti = (a.x, a.y, z1);
+            let c_tj = (b.x, b.y, z1);
+            let oriented = [
+                self.shared_oriented_edge(
+                    share,
+                    PrismEdgeSegment {
+                        v_from: bi,
+                        v_to: bj,
+                        p_from: geom.bottom_pt[index],
+                        p_to: geom.bottom_pt[next],
+                        c_from: c_bi,
+                        c_to: c_bj,
+                    },
+                )?,
+                self.shared_oriented_edge(
+                    share,
+                    PrismEdgeSegment {
+                        v_from: bj,
+                        v_to: tj,
+                        p_from: geom.bottom_pt[next],
+                        p_to: geom.top_pt[next],
+                        c_from: c_bj,
+                        c_to: c_tj,
+                    },
+                )?,
+                self.shared_oriented_edge(
+                    share,
+                    PrismEdgeSegment {
+                        v_from: tj,
+                        v_to: ti,
+                        p_from: geom.top_pt[next],
+                        p_to: geom.top_pt[index],
+                        c_from: c_tj,
+                        c_to: c_ti,
+                    },
+                )?,
+                self.shared_oriented_edge(
+                    share,
+                    PrismEdgeSegment {
+                        v_from: ti,
+                        v_to: bi,
+                        p_from: geom.top_pt[index],
+                        p_to: geom.bottom_pt[index],
+                        c_from: c_ti,
+                        c_to: c_bi,
+                    },
+                )?,
+            ];
+            faces.push(self.advanced_face_from_loop(
+                &oriented,
+                geom.bottom_pt[index],
+                (nx, ny, 0.0),
+                (ux, uy, 0.0),
+            )?);
+        }
+        Ok(faces)
+    }
+
+    fn cap_oriented_loop(
+        &mut self,
+        share: &mut PrismEdgeShare<'_>,
+        geom: &RingGeom,
+        top: bool,
+        forward: bool,
+    ) -> Result<Vec<u32>, String> {
+        let count = geom.ring.len();
+        let z = if top { geom.z1 } else { geom.z0 };
+        let (vertices, points) = if top {
+            (&geom.top_v, &geom.top_pt)
+        } else {
+            (&geom.bottom_v, &geom.bottom_pt)
+        };
+        let mut oriented = Vec::with_capacity(count);
+        for i in 0..count {
+            let j = if forward {
+                (i + 1) % count
+            } else {
+                (i + count - 1) % count
+            };
+            let c_i = (geom.ring[i].x, geom.ring[i].y, z);
+            let c_j = (geom.ring[j].x, geom.ring[j].y, z);
+            oriented.push(self.shared_oriented_edge(
+                share,
+                PrismEdgeSegment {
+                    v_from: vertices[i],
+                    v_to: vertices[j],
+                    p_from: points[i],
+                    p_to: points[j],
+                    c_from: c_i,
+                    c_to: c_j,
+                },
+            )?);
+        }
+        Ok(oriented)
+    }
+
+    fn advanced_face_with_holes(
+        &mut self,
+        outer_oriented: &[u32],
+        inner_oriented: &[Vec<u32>],
+        plane_origin: u32,
+        normal: Coords,
+        reference: Coords,
+    ) -> Result<u32, String> {
+        let listed_outer: Vec<String> = outer_oriented.iter().map(|e| format!("#{e}")).collect();
+        let loop_id = self.add(&format!("EDGE_LOOP('',({}))", listed_outer.join(",")))?;
+        let outer_bound = self.add(&format!("FACE_OUTER_BOUND('',#{loop_id},.T.)"))?;
+        let mut bounds = vec![outer_bound];
+        for inner in inner_oriented {
+            let listed: Vec<String> = inner.iter().map(|e| format!("#{e}")).collect();
+            let hole_loop = self.add(&format!("EDGE_LOOP('',({}))", listed.join(",")))?;
+            bounds.push(self.add(&format!("FACE_INNER_BOUND('',#{hole_loop},.T.)"))?);
+        }
+        let listed_bounds: Vec<String> = bounds.iter().map(|b| format!("#{b}")).collect();
+        let axis = self.direction(normal)?;
+        let ref_dir = self.direction(reference)?;
+        let placement = self.add(&format!(
+            "AXIS2_PLACEMENT_3D('',#{plane_origin},#{axis},#{ref_dir})"
+        ))?;
+        let plane = self.add(&format!("PLANE('',#{placement})"))?;
+        self.add(&format!(
+            "ADVANCED_FACE('',({}),#{plane},.T.)",
+            listed_bounds.join(",")
+        ))
+    }
+
+    /// Extrude a counter-clockwise outer ring with clockwise holes from z0 to z1.
+    fn prism_with_holes(
+        &mut self,
+        outer: &[Point],
+        holes: &[Vec<Point>],
+        z0: f64,
+        z1: f64,
+    ) -> Result<Vec<u32>, String> {
+        let mut outer = prepare_ring(outer);
+        if ring_signed_area(&outer) < 0.0 {
+            outer.reverse();
+        }
+        let hole_rings: Vec<Vec<Point>> = holes
+            .iter()
+            .map(|hole| {
+                let mut ring = prepare_ring(hole);
+                if ring_signed_area(&ring) > 0.0 {
+                    ring.reverse();
+                }
+                ring
+            })
+            .filter(|ring| ring.len() >= 3)
+            .collect();
+        if outer.len() < 3 {
+            return Ok(Vec::new());
+        }
+        let mut edge_cache: HashMap<(u32, u32), u32> = HashMap::new();
+        let mut edge_use: HashMap<u32, i32> = HashMap::new();
+        let mut share = PrismEdgeShare {
+            cache: &mut edge_cache,
+            use_count: &mut edge_use,
+        };
+        let mut faces = Vec::new();
+        let outer_geom = self.build_ring_geom(&outer, z0, z1)?;
+        faces.extend(self.prism_side_walls(&mut share, &outer_geom)?);
+        let mut hole_geoms = Vec::with_capacity(hole_rings.len());
+        for ring in &hole_rings {
+            let geom = self.build_ring_geom(ring, z0, z1)?;
+            faces.extend(self.prism_side_walls(&mut share, &geom)?);
+            hole_geoms.push(geom);
+        }
+        let top_outer = self.cap_oriented_loop(&mut share, &outer_geom, true, true)?;
+        let top_inner: Vec<Vec<u32>> = hole_geoms
+            .iter()
+            .map(|geom| self.cap_oriented_loop(&mut share, geom, true, true))
+            .collect::<Result<_, _>>()?;
+        faces.push(self.advanced_face_with_holes(
+            &top_outer,
+            &top_inner,
+            outer_geom.top_pt[0],
+            (0.0, 0.0, 1.0),
+            (1.0, 0.0, 0.0),
+        )?);
+        let bottom_outer = self.cap_oriented_loop(&mut share, &outer_geom, false, false)?;
+        let bottom_inner: Vec<Vec<u32>> = hole_geoms
+            .iter()
+            .map(|geom| self.cap_oriented_loop(&mut share, geom, false, false))
+            .collect::<Result<_, _>>()?;
+        faces.push(self.advanced_face_with_holes(
+            &bottom_outer,
+            &bottom_inner,
+            outer_geom.bottom_pt[outer_geom.bottom_pt.len() - 1],
+            (0.0, 0.0, -1.0),
+            (1.0, 0.0, 0.0),
+        )?);
+        for use_count in edge_use.values() {
+            if *use_count != 0 {
+                return Err("a STEP solid edge is not shared by two faces".into());
+            }
+        }
+        Ok(faces)
+    }
 }
 
 fn ring_signed_area(ring: &[Point]) -> f64 {
@@ -2805,9 +3071,18 @@ pub fn step_board_with_models(
     let refs: BTreeMap<u64, &pcbcraft_doc::Component> =
         p.components.iter().map(|c| (c.id, c)).collect();
     let mut items = vec![base];
-    let outline_faces = doc.prism(&outline, depth, false)?;
-    if !outline_faces.is_empty() {
-        let listed: Vec<String> = outline_faces.iter().map(|f| format!("#{f}")).collect();
+    let surfaces = board_mesh::step_board_surfaces_for_solid(&outline, &p.board.cutouts)?;
+    // A cutout can split the board. Each piece is its own closed shell, so it is its own solid.
+    for (piece_outer, piece_holes) in surfaces {
+        let faces = if piece_holes.is_empty() {
+            doc.prism(&piece_outer, depth, false)?
+        } else {
+            doc.prism_with_holes(&piece_outer, &piece_holes, 0.0, depth)?
+        };
+        if faces.is_empty() {
+            continue;
+        }
+        let listed: Vec<String> = faces.iter().map(|f| format!("#{f}")).collect();
         let shell = doc.add(&format!("CLOSED_SHELL('',({}))", listed.join(",")))?;
         items.push(doc.add(&format!("MANIFOLD_SOLID_BREP('BOARD',#{shell})"))?);
     }
@@ -5446,7 +5721,7 @@ pub fn parts_table_csv(
         out.push_str(&csv_cell(&footprint));
         for (key, _) in &columns {
             out.push(',');
-            out.push_str(&csv_cell(c.field(key).unwrap_or("")));
+            out.push_str(&csv_cell(&c.bom_value(key)));
         }
         out.push('\n');
     }
@@ -5824,15 +6099,7 @@ pub fn manufacturability_lines(p: &Project) -> Vec<String> {
 /// drill tolerance, so a drill press operator can pick tools at a glance.
 pub fn drill_chart_csv(p: &Project) -> Result<String, String> {
     p.validate()?;
-    const MAX_TOOLS: usize = 64;
-    let hits = project_drill_hits(p)?;
-    let mut tools: BTreeMap<(u64, u64, bool), usize> = BTreeMap::new();
-    for hit in hits {
-        *tools.entry((hit.d, hit.span, hit.plated)).or_default() += 1;
-    }
-    if tools.len() > MAX_TOOLS {
-        return Err("drill chart needs 64 or fewer distinct drill tools".into());
-    }
+    let tools = fab_export::drill_tool_counts(p)?;
     let total: usize = tools.values().sum();
     let title = if p.name.trim().is_empty() {
         "untitled board"
@@ -5851,7 +6118,7 @@ pub fn drill_chart_csv(p: &Project) -> Result<String, String> {
             *d as f64 / 1_000.0,
             *span as f64 / 1_000.0,
             if *plated { "yes" } else { "no" },
-            hits
+            hits,
         ));
     }
     out.push_str(&format!("TOTAL,,,,{total}\n"));
@@ -6857,6 +7124,32 @@ pub fn board_text(p: &Project, t: &pcbcraft_doc::BoardText) -> String {
         let token = format!("${{{}}}", field.key);
         if out.contains(&token) {
             out = out.replace(&token, &field.value);
+        }
+    }
+    for key in [
+        "Manufacturer",
+        "MPN",
+        "Description",
+        "Datasheet",
+        "Lifecycle",
+        "Suppliers",
+        "Moisture level",
+        "RoHS",
+        "REACH",
+        "Halogen free",
+        "Packaging",
+        "Stock",
+    ] {
+        let token = format!("${{{key}}}");
+        if out.contains(&token) {
+            out = out.replace(&token, &c.bom_value(key));
+        }
+    }
+    for sp in &c.sourcing.suppliers {
+        let key = format!("Supplier:{}", sp.supplier);
+        let token = format!("${{{key}}}");
+        if out.contains(&token) {
+            out = out.replace(&token, sp.part_number.as_str());
         }
     }
     out
@@ -10266,6 +10559,31 @@ mod tests {
     }
 
     #[test]
+    fn board_text_resolves_typed_sourcing_tokens_without_properties() -> Result<(), String> {
+        let mut p = Project::default();
+        let mut c = pcbcraft_doc::component_template("resistor", 2, "R5".into(), Point::default())
+            .ok_or("template missing")?;
+        c.sourcing.manufacturer = "Yageo".into();
+        c.sourcing.mpn = "RC0603".into();
+        p.components.push(c);
+        let bound = pcbcraft_doc::BoardText {
+            id: 2,
+            text: "${Manufacturer} ${MPN}".into(),
+            position: Point::default(),
+            rotation: 0.0,
+            size: 1.0,
+            layer: pcbcraft_doc::Layer::Front,
+            component: Some(2),
+        };
+        assert_eq!(
+            board_text(&p, &bound),
+            "Yageo RC0603",
+            "export previews must expand typed sourcing tokens"
+        );
+        Ok(())
+    }
+
+    #[test]
     fn gerber_files_at_names_every_layer_file() -> Result<(), String> {
         let mut p = Project::default();
         p.board.width = 20.0;
@@ -10424,6 +10742,9 @@ mod tests {
             position: Point::new(5.0, 5.0),
             diameter: 3.2,
             end: None,
+            screw_head_diameter: None,
+            washer_diameter: None,
+            standoff_diameter: None,
         });
         project.board.tracks.push(pcbcraft_doc::Track {
             id: 503,
@@ -10622,6 +10943,9 @@ mod tests {
             position: Point::new(1.5, 1.5),
             diameter: 3.2,
             end: None,
+            screw_head_diameter: None,
+            washer_diameter: None,
+            standoff_diameter: None,
         });
         project.board.machining = Some(pcbcraft_doc::MachiningNotes {
             edge_plating: None,
@@ -10661,18 +10985,27 @@ mod tests {
             position: Point::new(10.0, 10.0),
             diameter: 1.0,
             end: Some(Point::new(14.0, 10.0)),
+            screw_head_diameter: None,
+            washer_diameter: None,
+            standoff_diameter: None,
         });
         project.board.holes.push(pcbcraft_doc::Hole {
             id: 511,
             position: Point::new(10.0, 20.0),
             diameter: 1.0,
             end: Some(Point::new(14.0, 20.0)),
+            screw_head_diameter: None,
+            washer_diameter: None,
+            standoff_diameter: None,
         });
         project.board.holes.push(pcbcraft_doc::Hole {
             id: 512,
             position: Point::new(30.0, 10.0),
             diameter: 1.0,
             end: None,
+            screw_head_diameter: None,
+            washer_diameter: None,
+            standoff_diameter: None,
         });
         project.validate()?;
         let text = drill_chart_csv(&project)?;
@@ -10695,6 +11028,9 @@ mod tests {
             position: Point::new(10.0, 10.0),
             diameter: 1.0,
             end: Some(Point::new(14.0, 10.0)),
+            screw_head_diameter: None,
+            washer_diameter: None,
+            standoff_diameter: None,
         });
         project.validate()?;
         let files = gerber_files(&project)?;
@@ -11163,8 +11499,10 @@ mod tests {
             let hpgl = hpgl_plot(&project, view)?;
             assert!(hpgl.starts_with("IN;SP1;"), "{view} HP-GL opens");
         }
-        assert!(postscript(&project, "fab").is_err());
-        assert!(hpgl_plot(&project, "fab").is_err());
+        let fab_ps = postscript(&project, "fab")?;
+        assert!(fab_ps.starts_with("%!PS-Adobe-3.0"), "fab PostScript opens");
+        let fab_hpgl = hpgl_plot(&project, "fab")?;
+        assert!(fab_hpgl.starts_with("IN;SP1;"), "fab HP-GL opens");
         assert!(pdf_document(&project, "layout").is_err());
         assert!(pdf_document(&Project::default(), "pcb")?.starts_with(b"%PDF-1.4"));
         Ok(())
@@ -11284,8 +11622,11 @@ mod tests {
             "every reference names a defined entity"
         );
         let faces = data.matches("ADVANCED_FACE(").count();
-        let loops = data.matches("EDGE_LOOP(").count();
-        assert_eq!(faces, loops, "every face has exactly one outer bound");
+        let outer_bounds = data.matches("FACE_OUTER_BOUND(").count();
+        assert_eq!(
+            faces, outer_bounds,
+            "every face has exactly one outer bound"
+        );
         assert!(
             faces >= 18,
             "the outline and both pads close at least six faces each"
@@ -11368,6 +11709,25 @@ mod tests {
             hi = Point::new(hi.x.max(p.x), hi.y.max(p.y));
         }
         (lo, hi)
+    }
+
+    /// Count board and part manifold solids, not per-pad prisms.
+    fn step_board_and_part_solid_count(step: &str) -> usize {
+        let Ok(data) = step_data_section(step) else {
+            return 0;
+        };
+        step_entity_map(data)
+            .values()
+            .filter(|body| {
+                let Some(rest) = body.strip_prefix("MANIFOLD_SOLID_BREP('") else {
+                    return false;
+                };
+                let Some((name, _)) = rest.split_once('\'') else {
+                    return false;
+                };
+                name == "BOARD" || !name.starts_with("PAD_")
+            })
+            .count()
     }
 
     fn fixture_bytes(name: &str) -> Vec<u8> {
@@ -11707,8 +12067,9 @@ mod tests {
         face_id: u32,
     ) -> Result<[f64; 3], String> {
         let face = map.get(&face_id).ok_or("face missing")?;
+        // The plane follows every bound of the face, and a face with holes has more than one.
         let plane = step_entity_refs(face)
-            .get(1)
+            .last()
             .copied()
             .ok_or("face plane missing")?;
         let plane_body = map.get(&plane).ok_or("plane missing")?;
@@ -11913,6 +12274,25 @@ mod tests {
         );
         let (origin, z_axis, x_axis) = step_occurrence_local_placement(&export.text, "R2")?;
         let want_origin = apply_matrix(&matrix, [0.0, 0.0, 0.0]);
+        let mut zero_offset = model.clone();
+        zero_offset.offset = [0.0; 3];
+        let matrix_without_offset = model_matrix(
+            &zero_offset,
+            footprint.position,
+            footprint.rotation,
+            false,
+            project.board.thickness,
+        );
+        let origin_without_offset = apply_matrix(&matrix_without_offset, [0.0, 0.0, 0.0]);
+        let shift = [
+            origin[0] - origin_without_offset[0],
+            origin[1] - origin_without_offset[1],
+            origin[2] - origin_without_offset[2],
+        ];
+        let shift_len = (shift[0] * shift[0] + shift[1] * shift[1] + shift[2] * shift[2]).sqrt();
+        if shift_len < 1e-3 {
+            return Err("the model offset must move the occurrence origin".into());
+        }
         assert_close3("occurrence origin", origin, want_origin)?;
         let want_z = normalize3([
             apply_matrix(&matrix, [0.0, 0.0, 1.0])[0] - want_origin[0],
@@ -12112,6 +12492,11 @@ mod tests {
         let project = two_part_project(false, 0.0)?;
         let step = step_board(&project)?;
         assert_eq!(
+            step_board_and_part_solid_count(&step),
+            3,
+            "one board solid and one box solid per placed part"
+        );
+        assert_eq!(
             step.matches("MANIFOLD_SOLID_BREP(").count(),
             7,
             "board solid, one solid per pad, and one solid for each placed part"
@@ -12291,6 +12676,212 @@ mod tests {
         );
         assert_step_shell_edges_balanced(&step)?;
         Ok(())
+    }
+
+    #[test]
+    fn step_board_cuts_an_inner_circular_cutout_from_the_solid() -> Result<(), String> {
+        let mut project = Project::default();
+        project.board.width = 40.0;
+        project.board.height = 30.0;
+        project
+            .board
+            .cutouts
+            .push(pcbcraft_doc::Cutout::circle(1, Point::new(11.0, 13.0), 4.0));
+        let step = step_board(&project)?;
+        assert_eq!(
+            step.matches("MANIFOLD_SOLID_BREP(").count(),
+            1,
+            "one board solid holds the whole shell"
+        );
+        assert!(
+            step.matches("FACE_INNER_BOUND(").count() >= 2,
+            "the cutout must open the top and bottom caps"
+        );
+        assert!(
+            !step_board_top_cap_covers_point(&step, 11.1, 13.2)?,
+            "material must not cover the cutout centre on the top cap"
+        );
+        assert_step_shell_edges_balanced(&step)?;
+        Ok(())
+    }
+
+    #[test]
+    fn step_board_notches_the_solid_where_a_cutout_crosses_the_edge() -> Result<(), String> {
+        let mut project = Project::default();
+        project.board.width = 40.0;
+        project.board.height = 30.0;
+        // The upper right quarter of the board is missing.
+        project.board.outline = Some(vec![
+            Point::new(0.0, 0.0),
+            Point::new(40.0, 0.0),
+            Point::new(40.0, 20.0),
+            Point::new(20.0, 20.0),
+            Point::new(20.0, 30.0),
+            Point::new(0.0, 30.0),
+        ]);
+        project
+            .board
+            .cutouts
+            .push(pcbcraft_doc::Cutout::circle(1, Point::new(20.0, 25.0), 3.0));
+        let step = step_board(&project)?;
+        assert_eq!(step.matches("MANIFOLD_SOLID_BREP('BOARD',").count(), 1);
+        assert_eq!(
+            step.matches("FACE_INNER_BOUND(").count(),
+            0,
+            "a cutout open to the edge is part of the outline, not a hole"
+        );
+        assert!(
+            !step_board_top_cap_covers_point(&step, 18.1, 25.2)?,
+            "the notch must be open"
+        );
+        assert!(
+            step_board_top_cap_covers_point(&step, 5.1, 25.2)?,
+            "the rest of the board must stay"
+        );
+        assert_step_shell_edges_balanced(&step)
+    }
+
+    #[test]
+    fn step_board_writes_one_solid_for_each_piece_a_slot_leaves() -> Result<(), String> {
+        let mut project = Project::default();
+        project.board.width = 40.0;
+        project.board.height = 30.0;
+        // Two plates joined by a bridge, and a slot across the whole bridge.
+        project.board.outline = Some(vec![
+            Point::new(0.0, 0.0),
+            Point::new(15.0, 0.0),
+            Point::new(15.0, 10.0),
+            Point::new(25.0, 10.0),
+            Point::new(25.0, 0.0),
+            Point::new(40.0, 0.0),
+            Point::new(40.0, 30.0),
+            Point::new(25.0, 30.0),
+            Point::new(25.0, 20.0),
+            Point::new(15.0, 20.0),
+            Point::new(15.0, 30.0),
+            Point::new(0.0, 30.0),
+        ]);
+        let slot = vec![
+            Point::new(19.0, 8.0),
+            Point::new(21.0, 8.0),
+            Point::new(21.0, 22.0),
+            Point::new(19.0, 22.0),
+        ];
+        project
+            .board
+            .cutouts
+            .push(pcbcraft_doc::Cutout::path(1, slot, Vec::new()));
+        let step = step_board(&project)?;
+        assert_eq!(
+            step.matches("MANIFOLD_SOLID_BREP('BOARD',").count(),
+            2,
+            "each separate piece of the board is its own solid"
+        );
+        assert_eq!(step.matches("CLOSED_SHELL(").count(), 2);
+        assert_step_shell_edges_balanced(&step)
+    }
+
+    fn step_board_top_cap_covers_point(step: &str, x: f64, y: f64) -> Result<bool, String> {
+        let data = step_data_section(step)?;
+        let map = step_entity_map(data);
+        let board_body = map
+            .values()
+            .find(|body| body.starts_with("MANIFOLD_SOLID_BREP('BOARD',"))
+            .ok_or("board solid missing")?;
+        let shell = step_entity_refs(board_body)
+            .first()
+            .copied()
+            .ok_or("board shell missing")?;
+        let shell_body = map.get(&shell).ok_or("board shell missing")?;
+        let at = Point::new(x, y);
+        for face_id in step_entity_refs(shell_body) {
+            let normal = step_advanced_face_normal(&map, face_id)?;
+            if normal[2] <= 0.9 {
+                continue;
+            }
+            let face_body = map.get(&face_id).ok_or("face missing")?;
+            if !step_face_covers_point(&map, face_body, at)? {
+                continue;
+            }
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
+    fn step_face_covers_point(
+        map: &BTreeMap<u32, String>,
+        face_body: &str,
+        at: Point,
+    ) -> Result<bool, String> {
+        let refs = step_entity_refs(face_body);
+        let bound = refs.first().copied().ok_or("face bound missing")?;
+        let bound_body = map.get(&bound).ok_or("face bound missing")?;
+        let outer_loop = if bound_body.starts_with("FACE_OUTER_BOUND(") {
+            step_entity_refs(bound_body)
+                .first()
+                .copied()
+                .ok_or("outer loop missing")?
+        } else {
+            return Err("face bound is not an outer bound".into());
+        };
+        if !point_in_step_loop(map, outer_loop, at)? {
+            return Ok(false);
+        }
+        for bound_id in refs.iter().skip(1) {
+            let Some(bound_body) = map.get(bound_id) else {
+                continue;
+            };
+            if !bound_body.starts_with("FACE_INNER_BOUND(") {
+                continue;
+            }
+            let inner_loop = step_entity_refs(bound_body)
+                .first()
+                .copied()
+                .ok_or("inner loop missing")?;
+            if point_in_step_loop(map, inner_loop, at)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    fn point_in_step_loop(
+        map: &BTreeMap<u32, String>,
+        loop_id: u32,
+        at: Point,
+    ) -> Result<bool, String> {
+        let loop_body = map.get(&loop_id).ok_or("edge loop missing")?;
+        let oriented: Vec<u32> = step_entity_refs(loop_body);
+        let mut vertices = Vec::new();
+        for edge_id in oriented {
+            let edge_body = map.get(&edge_id).ok_or("oriented edge missing")?;
+            let forward = edge_body.contains(".T.)");
+            let backward = edge_body.contains(".F.)");
+            if forward == backward {
+                return Err("oriented edge record has an ambiguous sense".into());
+            }
+            let curve = step_entity_refs(edge_body)
+                .last()
+                .copied()
+                .ok_or("oriented edge curve missing")?;
+            let curve_body = map.get(&curve).ok_or("edge curve missing")?;
+            let curve_ends = step_entity_refs(curve_body);
+            let v_start = curve_ends
+                .first()
+                .copied()
+                .ok_or("edge curve start missing")?;
+            let v_end = curve_ends.get(1).copied().ok_or("edge curve end missing")?;
+            let vertex = if forward { v_start } else { v_end };
+            let vertex_body = map.get(&vertex).ok_or("vertex missing")?;
+            let point = step_entity_refs(vertex_body)
+                .first()
+                .copied()
+                .ok_or("vertex point missing")?;
+            let point_body = map.get(&point).ok_or("point missing")?;
+            let coords = step_coords_triple(point_body)?;
+            vertices.push(Point::new(coords[0], coords[1]));
+        }
+        Ok(pcbcraft_geom::point_in_polygon(at, &vertices))
     }
 
     use std::collections::BTreeMap;
@@ -13946,6 +14537,9 @@ mod tests {
             position: Point::new(2.0, 2.0),
             diameter: 3.0,
             end: Default::default(),
+            screw_head_diameter: None,
+            washer_diameter: None,
+            standoff_diameter: None,
         });
         project.validate()?;
         let text = ipc2581_text(&project)?;
@@ -16679,6 +17273,9 @@ mod tests {
             position: Point::new(0.5, 0.5),
             diameter: 3.0,
             end: Default::default(),
+            screw_head_diameter: None,
+            washer_diameter: None,
+            standoff_diameter: None,
         });
         project.board.texts.push(pcbcraft_doc::BoardText {
             id: 51,
@@ -17763,6 +18360,9 @@ mod tests {
             position: Point::new(3.2, 8.0),
             diameter: 1.0,
             end: None,
+            screw_head_diameter: None,
+            washer_diameter: None,
+            standoff_diameter: None,
         });
         project.bindings.push(pcbcraft_doc::Binding {
             object: 5,
@@ -18280,6 +18880,9 @@ mod tests {
             position: Point::new(15.0, 5.0),
             diameter: 3.0,
             end: None,
+            screw_head_diameter: None,
+            washer_diameter: None,
+            standoff_diameter: None,
         });
         project.validate()?;
         let files = gerber_files(&project)?;
@@ -18316,6 +18919,9 @@ mod tests {
             position: Point::new(5.0, 5.0),
             diameter: 3.2,
             end: None,
+            screw_head_diameter: None,
+            washer_diameter: None,
+            standoff_diameter: None,
         });
         project.validate()?;
         let files = gerber_files(&project)?;
@@ -18367,6 +18973,9 @@ mod tests {
             position: Point::new(15.0, 5.0),
             diameter: 3.0,
             end: None,
+            screw_head_diameter: None,
+            washer_diameter: None,
+            standoff_diameter: None,
         });
         project.validate()?;
         let map = drill_map_plot(&project)?;
