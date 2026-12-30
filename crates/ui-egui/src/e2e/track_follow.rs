@@ -505,3 +505,56 @@ fn a_newcomer_moves_more_than_a_batch_of_pads_and_undoes_once() -> Result<(), St
     assert_eq!(app.project.board, was, "one undo puts every part back");
     Ok(())
 }
+
+#[test]
+fn a_large_group_move_preview_matches_commit() -> Result<(), String> {
+    let (_ctx, mut app) = routed()?;
+    for i in 0..130 {
+        app.tool_call(
+            "pad.add",
+            json!({"shape":"circle","width":0.5,
+                   "position":{"x":2.0 + f64::from(i % 26) * 2.0,"y":2.0 + f64::from(i / 26) * 2.0}}),
+        );
+    }
+    let ids: Vec<Id> = app.project.board.footprints.iter().map(|f| f.id).collect();
+    assert!(ids.len() > 128, "{}: {}", ids.len(), app.message);
+    let commands: Vec<pcbcraft_engine::Command> = ids
+        .iter()
+        .map(|id| pcbcraft_engine::Command {
+            command: "object.nudge".into(),
+            params: json!({"id":id,"dx":0.0,"dy":1.0}),
+        })
+        .collect();
+    let previewed = app
+        .session
+        .lock()
+        .map_err(|_| "session lock")?
+        .preview(&commands)
+        .map_err(|e| e.to_string())?
+        .board
+        .tracks;
+    let mut batches = 0;
+    for chunk in commands.chunks(128) {
+        if !app.run_together(chunk) {
+            return Err(app.message.clone());
+        }
+        batches += 1;
+    }
+    if batches > 1 {
+        app.session
+            .lock()
+            .map_err(|_| "session lock")?
+            .squash_last_undo(batches);
+        app.refresh();
+    }
+    assert_eq!(
+        app.project.board.tracks, previewed,
+        "preview and commit settle copper the same way"
+    );
+    assert_eq!(
+        open_nets(&app)?,
+        0,
+        "routed nets stay joined after a large move"
+    );
+    Ok(())
+}

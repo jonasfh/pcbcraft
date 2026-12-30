@@ -15,6 +15,8 @@ const MEASURE_SNAP: f64 = 10.0;
 const PASTE_STEP: f64 = 5.0;
 /// One arrow-key nudge step on the design grid, in mm.
 const NUDGE_STEP: f64 = 0.5;
+/// How many move commands one engine batch accepts; matches `Session::batch`.
+const MOVE_COMMAND_BATCH: usize = 128;
 
 /// Everything the editing gestures remember between frames.
 #[derive(Default)]
@@ -618,9 +620,9 @@ impl App {
             return;
         }
         let nudged = commands.len();
-        // One batch holds at most 128 commands; the batches undo as one step.
+        // One batch holds at most MOVE_COMMAND_BATCH commands; the batches undo as one step.
         let mut steps = 0;
-        let all = commands.chunks(128).all(|some| {
+        let all = commands.chunks(MOVE_COMMAND_BATCH).all(|some| {
             let done = self.run_together(some);
             steps += usize::from(done);
             done

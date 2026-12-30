@@ -3665,18 +3665,24 @@ impl Session {
     /// The design as `commands` would leave it, with wiring and copper
     /// settled, without committing anything: no revision bump, no undo entry.
     /// A drag draws this while the pointer is held.
+    ///
+    /// More than 128 commands are applied in the same 128 command chunks
+    /// `batch` uses, so a drag preview matches a committed group move.
     pub fn preview(&self, commands: &[Command]) -> Result<Project, Error> {
         let mut candidate = self.project.clone();
         let mut next = self.next_id;
-        follow::apply(
-            &self.config,
-            &self.project,
-            &mut candidate,
-            &mut next,
-            commands,
-            self.revision,
-            SessionActor::Default,
-        )?;
+        for chunk in commands.chunks(128) {
+            let original = candidate.clone();
+            follow::apply(
+                &self.config,
+                &original,
+                &mut candidate,
+                &mut next,
+                chunk,
+                self.revision,
+                SessionActor::Default,
+            )?;
+        }
         Ok(candidate)
     }
     /// Run one command on a scratch copy and return its result without
