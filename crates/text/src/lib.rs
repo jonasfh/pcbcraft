@@ -807,7 +807,8 @@ impl Catalog {
         let (value, key, kind) = match unit {
             "mil" => (value_mm / 0.0254, "unit.mil", "mil"),
             "inch" => (value_mm / 25.4, "unit.inch", "inch"),
-            _ => (value_mm, "unit.mm", "mm"),
+            "mm" => (value_mm, "unit.mm", "mm"),
+            _ => (value_mm, "unit.mm", "mm_unknown"),
         };
         let (max_places, min_fraction) = length_fraction_limits(kind, value);
         let body = trim_fraction_zeros(format!("{value:.max_places$}"), min_fraction);
@@ -840,6 +841,8 @@ fn length_fraction_limits(unit: &str, value_in_unit: f64) -> (usize, usize) {
             let min = if value_in_unit.abs() < 0.01 { 5 } else { 3 };
             (6, min)
         }
+        "mm" => (3, 0),
+        "mm_unknown" => (3, 3),
         _ => (3, 0),
     }
 }
