@@ -1372,9 +1372,10 @@ impl App {
                     }
                 };
                 let id = call;
+                let title = self.assistant_title(&request.name, &request.args);
                 self.assistant.transcript.push(Item::Approval {
                     id,
-                    title: pcbcraft_assistant::describe(&request.name, &request.args),
+                    title,
                     detail,
                     summary,
                     answer: None,
@@ -1389,6 +1390,12 @@ impl App {
                 });
             }
         }
+    }
+
+    /// What the call does, for the title of its review card.
+    fn assistant_title(&self, tool: &str, args: &Value) -> String {
+        let session = self.session.lock().ok();
+        pcbcraft_assistant::describe(tool, args, session.as_deref())
     }
 
     /// For `execute` and `batch`: run them on a copy and say what they would change.

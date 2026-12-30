@@ -219,7 +219,7 @@ impl App {
         let title = format!(
             "{}: {}",
             text::step_n(st.next + 1, st.commands.len()),
-            pcbcraft_assistant::describe("execute", &args)
+            self.assistant_title("execute", &args)
         );
         self.assistant.transcript.push(Item::Approval {
             id,

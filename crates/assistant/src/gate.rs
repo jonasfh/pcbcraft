@@ -8,6 +8,7 @@
 //! refused with the engine's reason. Every tool in the list gets a verdict in every mode.
 //! Do not: let a tool that writes a file or replaces the design into the read list.
 
+use pcbcraft_engine::Session;
 use serde_json::Value;
 
 /// How much the assistant may do without asking.
@@ -322,15 +323,24 @@ pub fn tool_key(tool: &str, args: &Value) -> String {
     tool.to_string()
 }
 
-/// A plain title for the approval card.
-pub fn describe(tool: &str, args: &Value) -> String {
+/// A plain title for the approval card: what the call does, naming parts and nets as `design`
+/// knows them. A command without a title of its own, or one that points to something that is not
+/// in the design, keeps its plain name.
+pub fn describe(tool: &str, args: &Value, design: Option<&Session>) -> String {
     let text = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).map(str::to_string);
+    let one = |v: &Value| {
+        describe_command(
+            &text(v, "command").unwrap_or_default(),
+            v.get("params").unwrap_or(&Value::Null),
+            design,
+        )
+    };
     match tool {
-        "batch" => format!("Batch of {} commands", commands_of(tool, args).len()),
-        "execute" => describe_command(
-            &text(args, "command").unwrap_or_default(),
-            args.get("params").unwrap_or(&Value::Null),
-        ),
+        "batch" => match args.get("commands").and_then(Value::as_array) {
+            Some(list) if list.len() == 1 => list.iter().map(one).collect(),
+            _ => format!("Batch of {} commands", commands_of(tool, args).len()),
+        },
+        "execute" => one(args),
         "undo" => "Undo the last change".into(),
         "redo" => "Redo the last change".into(),
         "new_design" => "Start a new empty design".into(),
@@ -345,21 +355,94 @@ pub fn describe(tool: &str, args: &Value) -> String {
             };
             format!("{verb} {name}")
         }
-        other => describe_command(other, args),
+        other => describe_command(other, args, design),
     }
 }
 
-fn describe_command(command: &str, params: &Value) -> String {
-    let get = |k: &str| params.get(k).and_then(Value::as_str);
+fn describe_command(command: &str, params: &Value, design: Option<&Session>) -> String {
+    let get = |k: &str| params.get(k).and_then(Value::as_str).map(short);
     if command == "component.add" {
-        let kind = get("kind").unwrap_or("part");
+        let kind = get("kind").unwrap_or_else(|| "part".into());
         return match (get("reference"), get("value")) {
             (Some(r), Some(v)) => format!("Add {kind} {r} ({v})"),
             (Some(r), None) => format!("Add {kind} {r}"),
             _ => format!("Add a {kind}"),
         };
     }
-    command.replace(['.', '_'], " ")
+    design
+        .and_then(|design| named_title(command, params, design))
+        .unwrap_or_else(|| command.replace(['.', '_'], " "))
+}
+
+/// The title of a common command, or `None` when it has none or names something unknown.
+fn named_title(command: &str, params: &Value, design: &Session) -> Option<String> {
+    let word = |k: &str| params.get(k).and_then(Value::as_str).map(short);
+    let number = |k: &str| params.get(k).and_then(Value::as_f64);
+    let id = |k: &str| params.get(k).and_then(Value::as_u64);
+    let project = &design.project;
+    let part = |id: u64| project.component(id).map(|c| short(&c.reference));
+    let placed = |id: u64| project.footprint(id).and_then(|f| part(f.component));
+    let net = |id: u64| {
+        let found = project.nets.iter().find(|n| n.id == id)?;
+        Some(short(&found.name))
+    };
+    let pins = || {
+        let list = params.get("pins")?.as_array()?;
+        if list.len() > 3 {
+            return Some(format!("{} pins", list.len()));
+        }
+        let names: Option<Vec<String>> = list
+            .iter()
+            .map(|pin| {
+                let part = part(pin.get("component")?.as_u64()?)?;
+                let pin = short(pin.get("pin")?.as_str()?);
+                Some(format!("{part} pin {pin}"))
+            })
+            .collect();
+        names.filter(|n| !n.is_empty()).map(|n| n.join(", "))
+    };
+    Some(match command {
+        "component.value" => format!("Set {} to {}", part(id("id")?)?, word("value")?),
+        "component.reference" => format!("Rename {} to {}", part(id("id")?)?, word("reference")?),
+        "component.move" => format!("Move {} on the schematic", part(id("id")?)?),
+        "component.rotate" => format!(
+            "Turn {} to {}° on the schematic",
+            part(id("id")?)?,
+            number("degrees")?
+        ),
+        "footprint.move" => format!("Move {} on the board", placed(id("id")?)?),
+        "footprint.rotate" => format!(
+            "Turn {} to {}° on the board",
+            placed(id("id")?)?,
+            number("degrees")?
+        ),
+        "net.create" => format!("Add net {}", word("name")?),
+        "net.rename" => format!("Rename net {} to {}", net(id("id")?)?, word("name")?),
+        "net.connect" => format!("Connect {} to {}", pins()?, net(id("net")?)?),
+        "net.disconnect" => format!("Disconnect {} from {}", pins()?, net(id("net")?)?),
+        "track.add" => format!("Add a track on {}", net(id("net")?)?),
+        "board.resize" => format!(
+            "Make the board a {} x {} mm rectangle",
+            number("width")?,
+            number("height")?
+        ),
+        _ => return None,
+    })
+}
+
+/// A name or value on one line and at most 40 characters, so that it cannot hide the rest of the
+/// title.
+fn short(text: &str) -> String {
+    const MOST: usize = 40;
+    let line: String = text
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    if line.chars().count() <= MOST {
+        return line;
+    }
+    let cut: String = line.chars().take(MOST - 1).collect();
+    format!("{cut}…")
 }
 
 #[cfg(test)]
@@ -577,12 +660,59 @@ mod tests {
     #[test]
     fn the_card_title_names_the_part() {
         let a = add("R1");
-        assert_eq!(describe("execute", &a), "Add resistor R1 (10k)");
+        assert_eq!(describe("execute", &a, None), "Add resistor R1 (10k)");
         assert_eq!(tool_key("execute", &a), "component.add");
         assert_eq!(
-            describe("batch", &json!({"commands":[{},{}]})),
+            describe("batch", &json!({"commands":[{},{}]}), None),
             "Batch of 2 commands"
         );
+    }
+
+    #[test]
+    fn the_card_title_says_what_a_common_command_does() -> Result<(), String> {
+        let design = Session::sample().map_err(|e| e.to_string())?;
+        let r1 = design
+            .project
+            .components
+            .iter()
+            .find(|c| c.reference == "R1")
+            .ok_or("the example has no R1")?
+            .id;
+        let net = design.project.nets.first().ok_or("no net")?;
+        let title = |command: &str, params: Value| {
+            let args = json!({"command": command, "params": params});
+            describe("execute", &args, Some(&design))
+        };
+        let value = json!({"id": r1, "value": "470 ohm"});
+        assert_eq!(title("component.value", value.clone()), "Set R1 to 470 ohm");
+        assert_eq!(
+            title("net.rename", json!({"id": net.id, "name": "SUPPLY"})),
+            format!("Rename net {} to SUPPLY", net.name)
+        );
+        assert_eq!(
+            title(
+                "net.connect",
+                json!({"net": net.id, "pins": [{"component": r1, "pin": "1"}]})
+            ),
+            format!("Connect R1 pin 1 to {}", net.name)
+        );
+        let single = json!({"commands": [{"command": "component.value", "params": value}]});
+        assert_eq!(
+            describe("batch", &single, Some(&design)),
+            "Set R1 to 470 ohm"
+        );
+        let long = title(
+            "component.value",
+            json!({"id": r1, "value": "1\n".repeat(90)}),
+        );
+        assert!(!long.contains('\n') && long.chars().count() < 60, "{long}");
+        // No title of its own, and a part that is not in the design.
+        assert_eq!(title("zone.pour", json!({})), "zone pour");
+        assert_eq!(
+            title("component.value", json!({"id": 999_999, "value": "1k"})),
+            "component value"
+        );
+        Ok(())
     }
 
     #[test]
