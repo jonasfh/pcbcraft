@@ -96,6 +96,13 @@ fn a_newcomer_finds_the_celestial_switch_on_the_sources_page() -> Result<(), Str
     let ctx = egui::Context::default();
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     app.open_library_sources();
+    let select = "button:Celestial library";
+    tap_id(&ctx, &mut app, select)?;
+    assert_eq!(
+        app.libws.sources_selected.as_deref(),
+        Some("celestial"),
+        "picking the row shows it in Properties"
+    );
     let switch = "checkbox:Celestial library on";
     tap_id(&ctx, &mut app, switch)?;
     assert!(app.celestial_on());
