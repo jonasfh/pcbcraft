@@ -1,0 +1,8 @@
+---
+type: fix
+area: engine
+issues: [2253]
+user_visible: true
+docs: [crates/doc/src/lib.rs, crates/engine/src/lib.rs]
+summary: Variant omitted-part notes work when DNP is set on the component property, not only the variant list.
+---
