@@ -1166,8 +1166,7 @@ impl App {
                 let spawned = std::thread::Builder::new()
                     .name("pcbcraft-part-draft-load".into())
                     .spawn(move || {
-                        let bytes =
-                            pcbcraft_datasheet::load_bytes(&url).map_err(|e| e.to_string());
+                        let bytes = pcbcraft_datasheet::load_bytes(&url).map_err(|e| e.to_string());
                         let _ = tx.send(bytes);
                         ctx.request_repaint();
                     });
