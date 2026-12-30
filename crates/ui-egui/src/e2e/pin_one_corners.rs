@@ -133,11 +133,7 @@ fn a_newcomer_sees_pin_one_in_the_same_corner_in_the_preview_and_on_the_board() 
     for _ in 0..4 {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
-    tap_id(
-        &ctx,
-        &mut app,
-        "button:Top view. Look straight down at the board.",
-    )?;
+    tap_segment(&ctx, &mut app, "3D view", 0.0, f32::INFINITY, 1, 4)?;
     for _ in 0..3 {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
