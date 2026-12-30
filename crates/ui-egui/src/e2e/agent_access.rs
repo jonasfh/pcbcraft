@@ -146,13 +146,14 @@ fn an_agent_sees_the_window_as_she_does() -> Result<(), String> {
     let started = pcbcraft_clock::instant_now();
     let mut events = vec![];
     while !working.is_finished() && started.elapsed() < std::time::Duration::from_secs(60) {
-        let out = ctx.run_ui(
+        let mut out = ctx.run_ui(
             egui::RawInput {
                 events: std::mem::take(&mut events),
                 ..Default::default()
             },
             |ui| app.agent_access_tick(ui.ctx()),
         );
+        out.textures_delta.clear();
         for command in out.viewport_output.values().flat_map(|v| &v.commands) {
             if let egui::ViewportCommand::Screenshot(user_data) = command {
                 events.push(egui::Event::Screenshot {
@@ -192,7 +193,8 @@ fn an_agent_sees_the_window_as_she_does() -> Result<(), String> {
             ..Default::default()
         };
         raw.viewports.insert(egui::ViewportId::ROOT, info);
-        let _ = ctx.run_ui(raw, |ui| app.agent_access_tick(ui.ctx()));
+        let mut out = ctx.run_ui(raw, |ui| app.agent_access_tick(ui.ctx()));
+        out.textures_delta.clear();
     }
     let replies = working.join().map_err(|_| "the agent's thread failed")??;
     assert!(started.elapsed() < std::time::Duration::from_secs(6));
