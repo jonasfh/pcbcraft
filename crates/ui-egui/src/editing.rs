@@ -138,7 +138,7 @@ fn accepted_together_with(
     };
     while let Err(err) = peek(&set) {
         why.get_or_insert_with(|| err);
-        let fits_without = |k: usize| {
+        let mut fits_without = |k: usize| {
             let mut trial = set.clone();
             trial.remove(k);
             peek(&trial).is_ok()
@@ -598,37 +598,38 @@ impl App {
             let why = plan.refused.or(refused.take());
             return (commands, why);
         }
-        let Ok(session) = self.session.lock() else {
-            return (vec![], None);
-        };
         let candidates = self.commands_for_members(&members, dx, dy);
         let schematic_group = self.tab == Tab::Schematic && members.len() > 1;
-        if session.preview(&candidates).is_ok() {
-            let accepted: Vec<Id> = members.clone();
-            let why = refused.clone();
-            self.store_selection_move_plan(members, accepted, why.clone());
-            return (candidates, why);
-        }
-        let (mut commands, tail) = if schematic_group {
-            let (components, rest): (Vec<_>, Vec<_>) = candidates
-                .into_iter()
-                .partition(|c| c.command.as_str() == "component.move");
-            let (commands, err) = accepted_together(&session, components);
-            refused = refused.or(err);
-            (commands, rest)
-        } else {
-            (Vec::new(), candidates)
-        };
-        for candidate in tail {
-            let mut trial = commands.clone();
-            trial.push(candidate.clone());
-            match session.preview(&trial) {
-                Ok(_) => commands.push(candidate),
-                Err(err) if refused.is_none() => refused = Some(err.to_string()),
-                Err(_) => {}
+        let (commands, accepted, refused) = match self.session.lock() {
+            Err(_) => return (vec![], None),
+            Ok(session) => {
+                if session.preview(&candidates).is_ok() {
+                    (candidates, members.clone(), refused.clone())
+                } else {
+                    let (mut commands, tail) = if schematic_group {
+                        let (components, rest): (Vec<_>, Vec<_>) = candidates
+                            .into_iter()
+                            .partition(|c| c.command.as_str() == "component.move");
+                        let (commands, err) = accepted_together(&session, components);
+                        refused = refused.or(err);
+                        (commands, rest)
+                    } else {
+                        (Vec::new(), candidates)
+                    };
+                    for candidate in tail {
+                        let mut trial = commands.clone();
+                        trial.push(candidate.clone());
+                        match session.preview(&trial) {
+                            Ok(_) => commands.push(candidate),
+                            Err(err) if refused.is_none() => refused = Some(err.to_string()),
+                            Err(_) => {}
+                        }
+                    }
+                    let accepted: Vec<Id> = commands.iter().filter_map(move_target_id).collect();
+                    (commands, accepted, refused)
+                }
             }
-        }
-        let accepted: Vec<Id> = commands.iter().filter_map(move_target_id).collect();
+        };
         self.store_selection_move_plan(members, accepted, refused.clone());
         (commands, refused)
     }
