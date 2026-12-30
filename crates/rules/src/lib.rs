@@ -502,6 +502,20 @@ pub(crate) fn copper(project: &Project) -> Vec<Copper> {
                     pcbcraft_doc::fill::PlatedConnectKind::Via,
                 )
             {
+                if let Some(h) = item.hole.as_ref() {
+                    if h.radius > 0.0 {
+                        let mut barrel = item.clone();
+                        barrel.layer = layer;
+                        barrel.start = h.start;
+                        barrel.end = h.end;
+                        barrel.radius = h.radius;
+                        barrel.contact_radius = h.radius;
+                        barrel.conservative = false;
+                        barrel.outline = None;
+                        barrel.outline_error = 0.0;
+                        result.push(barrel);
+                    }
+                }
                 continue;
             }
             let mut pad = item.clone();
@@ -6906,6 +6920,80 @@ mod tests {
         assert!(
             top.radius > inner_pad.radius,
             "the top end layer should still carry the full land"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_via_barrel_is_kept_on_inner_layers_when_the_pad_is_removed() -> Result<(), String> {
+        let mut p = six_layer_project();
+        let via_id = 20;
+        span_via(&mut p, via_id, None, None);
+        span_track(&mut p, 21, 0);
+        span_track(&mut p, 22, 5);
+        p.validate()?;
+        let items = copper(&p);
+        let inner = Layer::from_index(2).map_err(|e| e.to_string())?;
+        let inner_barrel = items
+            .iter()
+            .find(|c| c.id == via_id && c.pad && c.layer == inner)
+            .ok_or("inner via barrel copper missing")?;
+        assert!(
+            (inner_barrel.radius - 0.2).abs() < 1e-6,
+            "inner rule copper should be drill-sized, not the full land"
+        );
+        let top = items
+            .iter()
+            .find(|c| c.id == via_id && c.pad && c.layer == Layer::Front)
+            .ok_or("top via pad copper missing")?;
+        assert!(
+            top.radius > inner_barrel.radius,
+            "the top end layer should still carry the full land"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_foreign_net_track_through_a_removed_inner_via_barrel_still_fails_drc() -> Result<(), String>
+    {
+        let mut p = six_layer_project();
+        let via_id = 30;
+        span_via(&mut p, via_id, None, None);
+        span_track(&mut p, 31, 0);
+        span_track(&mut p, 32, 5);
+        let track_id = 40;
+        let inner = Layer::from_index(2).map_err(|e| e.to_string())?;
+        p.board.tracks.push(Track {
+            id: track_id,
+            net: 2,
+            start: Point::new(11.0, 10.55),
+            end: Point::new(13.0, 10.55),
+            width: 0.25,
+            layer: inner,
+            arc: None,
+            preserved: Default::default(),
+        });
+        p.board.rules = Some(FabRules {
+            hole_to_copper_pth: Some(0.6),
+            ..Default::default()
+        });
+        p.validate()?;
+        let findings = drc(&p);
+        assert!(
+            findings.iter().any(|f| {
+                (f.code == "clearance" || f.code == "copper_short")
+                    && f.objects.contains(&via_id)
+                    && f.objects.contains(&track_id)
+            }),
+            "clearance should see the plated via barrel on the inner layer: {findings:?}"
+        );
+        assert!(
+            findings.iter().any(|f| {
+                f.code == "hole_to_copper_pth"
+                    && f.objects.contains(&via_id)
+                    && f.objects.contains(&track_id)
+            }),
+            "hole-to-copper should probe the via barrel on the inner layer: {findings:?}"
         );
         Ok(())
     }
