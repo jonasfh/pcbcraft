@@ -49917,13 +49917,16 @@ mod tests {
             .position(|p| p.id == id)
             .ok_or_else(|| Error::Invalid("preset was not added".into()))?;
         s.project.machine_profiles[idx].laser.via_rivet = Some("M0.9x2.5".into());
-        s.project.machine_profiles[idx].laser.rivet.push(pcbcraft_doc::ViaRivet {
-            name: "M0.9x2.5".into(),
-            barrel_mm: 0.9,
-            length_mm: 2.5,
-            head_mm: None,
-            pad_mm: Some(1.8),
-        });
+        s.project.machine_profiles[idx]
+            .laser
+            .rivet
+            .push(pcbcraft_doc::ViaRivet {
+                name: "M0.9x2.5".into(),
+                barrel_mm: 0.9,
+                length_mm: 2.5,
+                head_mm: None,
+                pad_mm: Some(1.8),
+            });
         let mut profile = s.project.machine_profiles[idx].clone();
         profile.laser.source_watts = Some(33.0);
         let value = serde_json::to_value(&profile).map_err(|e| Error::Invalid(e.to_string()))?;
