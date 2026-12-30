@@ -8,7 +8,7 @@
 //! - crates/engine/src/profiles.rs (`BUILT_INS`, `profile_apply` via `App::run`)
 //! - crates/ui-egui/src/ui_kit/dialog.rs
 //! - crates/rules/src/companion.rs (`companion_findings`)
-//! - crates/rules/src/net_pair_leg.rs (`pair_leg_matches_net`)
+//! - crates/rules/src/net_pair_leg.rs (`pair_leg_matches_net`, `profile_leg_matches_net`)
 //!
 //! # Do not
 //! - Open from programmatic command paths.
@@ -22,7 +22,7 @@ use crate::{App, fonts, number_entry, theme};
 use pcbcraft_engine::Command;
 use pcbcraft_engine::profiles::BUILT_INS;
 use pcbcraft_io::interface_profile_from_toml;
-use pcbcraft_rules::pair_leg_matches_net;
+use pcbcraft_rules::{pair_leg_matches_net, profile_leg_matches_net};
 use pcbcraft_text::t;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
@@ -224,12 +224,6 @@ fn resolve_pair_leg_on_board(leg: &str, pool: &[&str]) -> Result<Option<String>,
     }
 }
 
-fn net_in_scope_or_alias(scope: &[String], spec_name: &str) -> bool {
-    scope
-        .iter()
-        .any(|n| n == spec_name || pair_leg_matches_net(spec_name, n))
-}
-
 fn termination_pair_targets(scope: &[String]) -> Vec<String> {
     let scope_set: BTreeSet<&str> = scope.iter().map(String::as_str).collect();
     let mut pairs = Vec::new();
@@ -255,22 +249,27 @@ fn companion_target_nets(
     if let Some(spec) = doc.companion.iter().find(|c| c.role == role)
         && !spec.nets.is_empty()
     {
-        let matched: Vec<String> = spec
-            .nets
-            .iter()
-            .filter(|name| scope.is_empty() || net_in_scope_or_alias(scope, name))
-            .cloned()
-            .collect();
+        let mut matched = BTreeSet::new();
+        for leg in &spec.nets {
+            if scope.is_empty() {
+                matched.insert(leg.clone());
+            } else {
+                for name in scope {
+                    if profile_leg_matches_net(leg, name) {
+                        matched.insert(name.clone());
+                    }
+                }
+            }
+        }
         if !matched.is_empty() {
-            return matched;
+            return matched.into_iter().collect();
         }
     }
     match role {
         "pull_up" => scope
             .iter()
             .filter(|name| {
-                let u = name.to_ascii_uppercase();
-                u == "SDA" || u == "SCL"
+                profile_leg_matches_net("SDA", name) || profile_leg_matches_net("SCL", name)
             })
             .cloned()
             .collect(),
@@ -1145,6 +1144,22 @@ mod tests {
             "PCIE_TX_DP must not join the USB template scope: {names:?}"
         );
         assert!(names.iter().any(|n| n == "USB_DM"), "USB_DM partner stays");
+        Ok(())
+    }
+
+    #[test]
+    fn pull_up_targets_list_each_prefixed_i2c_line_in_scope() -> Result<(), String> {
+        let text = include_str!("../../engine/profiles/i2c.toml");
+        let doc = interface_profile_from_toml(text)?;
+        let scope = vec!["I2C_SDA".to_owned(), "I2C_SCL".to_owned()];
+        let targets = companion_target_nets("pull_up", &doc, &scope);
+        assert_eq!(
+            targets.len(),
+            2,
+            "one target per scoped I2C line: {targets:?}"
+        );
+        assert!(targets.iter().any(|n| n == "I2C_SDA"));
+        assert!(targets.iter().any(|n| n == "I2C_SCL"));
         Ok(())
     }
 
