@@ -310,10 +310,7 @@ mod tests {
 
     #[test]
     fn panel_export_collector_includes_placement_when_panel_is_enabled() -> Result<(), String> {
-        let mut session = pcbcraft_engine::Session::default();
-        session
-            .execute("sample_design", json!({}), None)
-            .map_err(|e| e.to_string())?;
+        let mut session = pcbcraft_engine::Session::sample().map_err(|e| e.to_string())?;
         session
             .execute(
                 "panel.set",
