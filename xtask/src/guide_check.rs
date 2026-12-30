@@ -294,9 +294,10 @@ fn sentence_length_errors(body: &str, rel: &str) -> Vec<String> {
 
 /// Splits prose into sentences for the word-count rule.
 ///
-/// Stops on `!` and `?`. Stops on `.` only when `period_ends_sentence` says the dot is a
-/// sentence end. Ordinals, one-letter abbrevs and `e.g.`/`i.e.` are resolved on the token
-/// before the dot, not the whole line. Multi-letter abbrevs like `Dr.` can still split early.
+/// Stops on `!` and `?`. Stops on `.` when `period_ends_sentence` agrees. Ordinals use only
+/// digit-only text before the dot; `e.g.`/`i.e.` use the one-letter token before each dot.
+/// After `"`, `'`, `)` or `]`, splits when the next word starts with an uppercase letter.
+/// Multi-letter abbrevs like `Dr.` can still split early.
 fn split_sentences(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut start = 0;
@@ -309,6 +310,11 @@ fn split_sentences(text: &str) -> Vec<String> {
         if ch == '.' && period_ends_sentence(text, i) {
             push_sentence(text, start, i, &mut out);
             start = i + 1;
+            continue;
+        }
+        if matches!(ch, '"' | '\'' | ')' | ']') && closing_delimiter_ends_sentence(text, i) {
+            push_sentence(text, start, i, &mut out);
+            start = i + ch.len_utf8();
         }
     }
     let tail = text[start..].trim();
@@ -331,18 +337,10 @@ fn push_sentence(text: &str, start: usize, end_inclusive: usize, out: &mut Vec<S
 /// True when a `.` at `dot_index` ends a guide sentence for the word-count rule.
 fn period_ends_sentence(text: &str, dot_index: usize) -> bool {
     let token = token_before_dot(text, dot_index);
-    if !token.is_empty() && token.chars().all(|c| c.is_ascii_digit()) {
+    if is_ordinal_list_marker(text, dot_index) {
         return false;
     }
-    if token.len() == 1
-        && token
-            .chars()
-            .next()
-            .is_some_and(|c| c.is_ascii_alphabetic())
-    {
-        return false;
-    }
-    if is_letter_dot_letter_abbrev(token) {
+    if is_one_letter_abbrev_before_dot(text, dot_index, token) {
         return false;
     }
     match text[dot_index + 1..].chars().next() {
@@ -353,29 +351,64 @@ fn period_ends_sentence(text: &str, dot_index: usize) -> bool {
     }
 }
 
+/// True when a list marker like `1.` ends at `dot_index` (digits only before the dot).
+fn is_ordinal_list_marker(text: &str, dot_index: usize) -> bool {
+    let before = &text[..dot_index];
+    let trimmed = before.trim();
+    !trimmed.is_empty() && trimmed.chars().all(|c| c.is_ascii_digit())
+}
+
+/// True when `e.` or the second dot of `e.g.` should not end a sentence.
+fn is_one_letter_abbrev_before_dot(text: &str, dot_index: usize, token: &str) -> bool {
+    if token.len() != 1 {
+        return false;
+    }
+    let Some(letter) = token.chars().next() else {
+        return false;
+    };
+    if !letter.is_ascii_alphabetic() {
+        return false;
+    }
+    if text[..dot_index].trim_start() == token {
+        return true;
+    }
+    is_letter_dot_letter_immediately_before_dot(text, dot_index)
+}
+
+fn is_letter_dot_letter_immediately_before_dot(text: &str, dot_index: usize) -> bool {
+    if dot_index < 3 {
+        return false;
+    }
+    let slice = &text[dot_index - 3..dot_index];
+    let mut chars = slice.chars();
+    let a = chars.next();
+    let b = chars.next();
+    let c = chars.next();
+    if chars.next().is_some() {
+        return false;
+    }
+    matches!(
+        (a, b, c),
+        (Some(a), Some('.'), Some(c)) if a.is_ascii_alphabetic() && c.is_ascii_alphabetic()
+    )
+}
+
 fn token_before_dot(text: &str, dot_index: usize) -> &str {
     let before = &text[..dot_index];
     let start = before
         .char_indices()
         .rev()
-        .find(|(_, c)| !c.is_ascii_alphanumeric())
+        .find(|(_, c)| !c.is_ascii_alphanumeric() && *c != '\'')
         .map(|(i, c)| i + c.len_utf8())
         .unwrap_or(0);
-    before[start..].trim()
+    &before[start..]
 }
 
-fn is_letter_dot_letter_abbrev(token: &str) -> bool {
-    let mut chars = token.chars();
-    let Some(a) = chars.next() else {
-        return false;
-    };
-    let Some(b) = chars.next() else {
-        return false;
-    };
-    let Some(c) = chars.next() else {
-        return false;
-    };
-    chars.next().is_none() && a.is_ascii_alphabetic() && b == '.' && c.is_ascii_alphabetic()
+/// True when prose after a closing quote or bracket starts a new sentence.
+fn closing_delimiter_ends_sentence(text: &str, close_index: usize) -> bool {
+    let ch = text[close_index..].chars().next().unwrap_or('\0');
+    let after = text[close_index + ch.len_utf8()..].trim_start();
+    after.chars().next().is_some_and(|c| c.is_ascii_uppercase())
 }
 
 fn resolve_link(from_rel: &str, target: &str) -> String {
@@ -954,15 +987,49 @@ mod tests {
     }
 
     #[test]
-    fn a_period_before_a_quote_does_not_end_the_sentence() {
-        let sentences = split_sentences(r#"Say "stop." then continue."#);
+    fn a_period_inside_a_quote_splits_at_the_closing_quote() {
+        let sentences = split_sentences(r#"Say "stop." Then continue."#);
+        assert_eq!(sentences.len(), 2, "{sentences:?}");
+        assert_eq!(sentences[0], r#"Say "stop.""#);
+        assert_eq!(sentences[1], "Then continue.");
+    }
+
+    #[test]
+    fn a_period_inside_a_paren_splits_when_the_next_word_is_capitalized() {
+        let sentences = split_sentences("See fig. (a.) Next step.");
+        assert_eq!(sentences.len(), 2, "{sentences:?}");
+        assert_eq!(sentences[0], "See fig. (a.)");
+        assert_eq!(sentences[1], "Next step.");
+    }
+
+    #[test]
+    fn a_period_inside_a_paren_stays_in_one_sentence_when_prose_continues() {
+        let sentences = split_sentences("See note (fig.) for art.");
         assert_eq!(sentences.len(), 1, "{sentences:?}");
     }
 
     #[test]
-    fn a_period_before_a_closing_paren_does_not_end_the_sentence() {
-        let sentences = split_sentences("See note (fig.) for art.");
-        assert_eq!(sentences.len(), 1, "{sentences:?}");
+    fn a_possessive_apostrophe_does_not_fake_a_one_letter_abbrev() {
+        let sentences = split_sentences("Save the board's. Then close.");
+        assert_eq!(sentences.len(), 2, "{sentences:?}");
+    }
+
+    #[test]
+    fn a_contraction_apostrophe_does_not_fake_a_one_letter_abbrev() {
+        let sentences = split_sentences("If you don't. Then save.");
+        assert_eq!(sentences.len(), 2, "{sentences:?}");
+    }
+
+    #[test]
+    fn a_sentence_ending_number_splits_mid_line() {
+        let sentences = split_sentences("Needs WebGL 2. A recent browser works.");
+        assert_eq!(sentences.len(), 2, "{sentences:?}");
+    }
+
+    #[test]
+    fn a_single_letter_word_mid_line_ends_a_sentence() {
+        let sentences = split_sentences("Press X. Then wait.");
+        assert_eq!(sentences.len(), 2, "{sentences:?}");
     }
 
     #[test]
