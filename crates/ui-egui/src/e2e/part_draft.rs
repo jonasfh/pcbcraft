@@ -351,6 +351,7 @@ fn a_newcomer_has_a_model_fill_in_the_part_and_still_compares_it() -> Result<(),
     let open = window(&mut app)?;
     assert_eq!(open.draft.pins.len(), 5, "{}", open.note);
     assert_eq!(open.draft.reader, "test model");
+    assert_eq!(open.shown_page(), Some(4), "the pin table is on screen");
     assert_eq!(
         open.draft.package.pitch.value,
         Some(Span::exact(0.95)),
