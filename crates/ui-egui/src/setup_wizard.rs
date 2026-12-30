@@ -229,7 +229,7 @@ fn size_field(ui: &mut egui::Ui, label: &str, tip: &str, value: &mut f64) {
             egui::DragValue::new(value)
                 .speed(0.5)
                 .range(5.0..=1000.0)
-                .suffix(" mm"),
+                .suffix(format!(" {}", t!("unit.mm"))),
         )
         .named(label)
         .on_hover_text(tip);
@@ -243,7 +243,7 @@ fn mm_field(ui: &mut egui::Ui, label: &str, tip: &str, value: &mut f64) {
             egui::DragValue::new(value)
                 .speed(0.01)
                 .range(0.01..=10.0)
-                .suffix(" mm"),
+                .suffix(format!(" {}", t!("unit.mm"))),
         )
         .named(label)
         .on_hover_text(tip);

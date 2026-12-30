@@ -118,7 +118,7 @@ impl App {
                     egui::DragValue::new(&mut stub)
                         .range(0.0..=20.0)
                         .speed(0.01)
-                        .suffix(" mm"),
+                        .suffix(format!(" {}", t!("unit.mm"))),
                 )
                 .named(&t!("a11y.back_drill_longest_stub"))
                 .on_hover_text(t!("via_backdrill.stub.tip"))
@@ -131,7 +131,7 @@ impl App {
                     egui::DragValue::new(&mut dia)
                         .range(0.05..=20.0)
                         .speed(0.01)
-                        .suffix(" mm"),
+                        .suffix(format!(" {}", t!("unit.mm"))),
                 )
                 .named(&t!("a11y.back_drill_diameter"))
                 .on_hover_text(t!("via_backdrill.size.tip"))

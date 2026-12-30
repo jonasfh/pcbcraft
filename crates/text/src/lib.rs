@@ -1586,9 +1586,11 @@ mod tests {
     }
 
     #[test]
-    fn literal_violations_catch_menu_button_caption_and_suffix() {
+    fn literal_violations_catch_menu_button_caption_and_suffix() -> Result<(), String> {
         let menu = r#"fn demo(ui: &mut egui::Ui) { ui.menu_button("Open files", |_| {}); }"#;
-        let body = scan::fn_body(menu, "demo").expect("demo body");
+        let Some(body) = scan::fn_body(menu, "demo") else {
+            return Err("demo body missing for menu_button sample".into());
+        };
         assert!(
             scan::literal_violations(body)
                 .iter()
@@ -1599,7 +1601,9 @@ mod tests {
 
         let caption =
             r#"fn demo(ui: &mut egui::Ui) { ui.label(crate::fonts::caption("Status note")); }"#;
-        let body = scan::fn_body(caption, "demo").expect("demo body");
+        let Some(body) = scan::fn_body(caption, "demo") else {
+            return Err("demo body missing for caption sample".into());
+        };
         assert!(
             scan::literal_violations(body)
                 .iter()
@@ -1610,7 +1614,9 @@ mod tests {
 
         let suffix =
             r#"fn demo(ui: &mut egui::Ui) { ui.add(egui::DragValue::new(&mut v).suffix(" mm")); }"#;
-        let body = scan::fn_body(suffix, "demo").expect("demo body");
+        let Some(body) = scan::fn_body(suffix, "demo") else {
+            return Err("demo body missing for suffix sample".into());
+        };
         assert!(
             scan::literal_violations(body)
                 .iter()
@@ -1618,6 +1624,7 @@ mod tests {
             "suffix literal: {:?}",
             scan::literal_violations(body)
         );
+        Ok(())
     }
 
     #[test]
@@ -1922,7 +1929,9 @@ pub mod scan {
         if let Some(rest) = after.strip_prefix("format!") {
             let rest = rest.trim_start();
             if let Some(inner) = balanced_parens_inside(rest) {
-                return quoted_string_literals(inner);
+                // Only the format template can carry user-visible words; later
+                // string literals are usually `t!(...)` keys.
+                return quoted_string_literals(inner).into_iter().take(1).collect();
             }
         }
         Vec::new()
@@ -2464,6 +2473,17 @@ ui.label("Save the board");
         assert!(
             hits.iter().any(|h| h.contains("Min track")),
             "format! templates should be scanned: {hits:?}"
+        );
+    }
+
+    #[test]
+    fn file_ui_literal_excerpts_skips_t_keys_after_a_format_template() {
+        let hits = scan::file_ui_literal_excerpts(
+            r#"ui.add(egui::DragValue::new(&mut v).suffix(format!(" {}", t!("unit.mm"))));"#,
+        );
+        assert!(
+            hits.is_empty(),
+            "catalog keys inside format! should not count as literals: {hits:?}"
         );
     }
 

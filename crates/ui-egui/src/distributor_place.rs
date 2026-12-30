@@ -1413,7 +1413,7 @@ fn make_footprint(ui: &mut egui::Ui, w: &mut Wizard) {
                 egui::DragValue::new(value)
                     .speed(0.05)
                     .range(0.0..=200.0)
-                    .suffix(" mm"),
+                    .suffix(format!(" {}", t!("unit.mm"))),
             )
             .named(&label)
             .on_hover_text(t!("library.place.number.tip"));
