@@ -1011,6 +1011,7 @@ fn console_lines(item: &pcbcraft_assistant::Item, detail: bool) -> Vec<String> {
 }
 
 /// Opens a folder in the browser build (always unsupported).
+#[cfg(target_arch = "wasm32")]
 fn open_folder_in_file_manager(directory: &str) -> Result<(), String> {
     let path = std::path::Path::new(directory);
     if !path.is_dir() {
@@ -1150,12 +1151,11 @@ mod tests {
                 .status()
                 .map_err(|e| e.to_string())?;
             let outcome = outcome_after_folder_open_wait(status, false);
-            assert!(
-                outcome.is_err(),
-                "a failed launcher must not be reported as success"
-            );
+            let Err(reason) = outcome else {
+                return Err("a failed launcher must not be reported as success".to_string());
+            };
             assert_eq!(
-                outcome.unwrap_err(),
+                reason,
                 t!("sheet.open_folder.unavailable"),
                 "the status line reason matches main"
             );
