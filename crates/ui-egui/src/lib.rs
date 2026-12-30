@@ -18,6 +18,7 @@
 )]
 #![warn(missing_docs)]
 mod a11y;
+mod agent_access;
 mod analyze;
 mod arrange;
 mod art_layer_panel;
@@ -1100,6 +1101,9 @@ struct Preferences {
     /// Show vendor and marketplace features; off hides every such control.
     #[serde(default)]
     vendor_integrations_enabled: bool,
+    /// Let AI agents on this computer edit the open design (see `agent_access`).
+    #[serde(default)]
+    let_agents_connect: bool,
 }
 fn default_units() -> String {
     "mm".into()
@@ -1185,6 +1189,7 @@ impl Default for Preferences {
             library_sources_off: Vec::new(),
             plugin_root: String::new(),
             vendor_integrations_enabled: false,
+            let_agents_connect: false,
         }
     }
 }
@@ -1601,6 +1606,8 @@ pub struct App {
     project_settings: project_settings::State,
     /// The Edit > Preferences dialog.
     prefs_ui: preferences::State,
+    /// The channel for AI agents on this computer.
+    agent_access: agent_access::State,
     /// Board checks running away from the frame (see `board_check`).
     board_check: Option<board_check::Pending>,
     /// While set, a refresh that would run the board checks from scratch starts a worker.
@@ -2592,6 +2599,7 @@ impl App {
             stack_edit: None,
             project_settings: Default::default(),
             prefs_ui: Default::default(),
+            agent_access: Default::default(),
             board_check: None,
             defer_checks: false,
             repaint: None,
@@ -8660,6 +8668,12 @@ impl App {
     }
 }
 impl eframe::App for App {
+    /// eframe hook: runs before each frame and while the window is hidden, so an agent's call is
+    /// answered with the window behind others.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn logic(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+        self.agent_access_tick(ctx);
+    }
     /// eframe hook: each painted frame runs `show`.
     fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
         self.show(ui);

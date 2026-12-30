@@ -144,6 +144,7 @@ fn run() -> Result<(), String> {
             println!("{result}");
         }
         "mcp" => {
+            let config = session.config.clone();
             let hub = pcbcraft_mcp::DocumentHub::new(
                 session,
                 option(&args, "--project").map(str::to_string),
@@ -189,6 +190,18 @@ fn run() -> Result<(), String> {
                 .filter(|t| !t.is_empty());
             if flag(&args, "--allow-remote") || flag(&args, "--token-file") {
                 return Err("--allow-remote and --token-file only apply with --http".into());
+            }
+            // With no design and no address named, work in the open window when it allows that.
+            let named = ["--connect", "--project", "--sample", "--headless"]
+                .iter()
+                .any(|key| flag(&args, key));
+            if !named && let Ok(folder) = config.subfolder("control") {
+                return pcbcraft_mcp::serve_window(
+                    &mut std::io::stdin().lock(),
+                    &mut std::io::stdout().lock(),
+                    &hub,
+                    &pcbcraft_mcp::WindowLink::new(folder),
+                );
             }
             pcbcraft_mcp::serve(
                 &mut std::io::stdin().lock(),
@@ -301,7 +314,7 @@ new: pcbcraft-cli new --out design.pcbcraft [--name TITLE]\n\
 init: pcbcraft-cli init DIRECTORY [--name TITLE] [--force]\n\
 Diff: pcbcraft-cli diff FILE_A FILE_B [--format text|json] (exit 1 when designs differ)\n\
 Tool: pcbcraft-cli tool NAME --args JSON [--save FILE]\n\
-MCP: pcbcraft-cli mcp [--connect 127.0.0.1:7991 [--token T]] | --http 127.0.0.1:PORT [--token-file FILE] [--allow-remote [--allow-origin ORIGIN]...]]\n\
+MCP: pcbcraft-cli mcp [--headless | --connect 127.0.0.1:7991 [--token T]] | --http 127.0.0.1:PORT [--token-file FILE] [--allow-remote [--allow-origin ORIGIN]...]]\n\
 Desktop: pcbcraft --sample --control 127.0.0.1:7991\n\
 See README.md and docs/mcp.md for schemas and examples."
         ),

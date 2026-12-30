@@ -1020,13 +1020,9 @@ impl Open {
                 let side = size.y.min(ui.available_width());
                 let (rect, response) =
                     ui.allocate_exact_size(egui::vec2(side, side), Sense::hover());
-                let at = Rect::from_center_size(rect.center(), egui::Vec2::splat(side));
-                ui.painter_at(rect).image(
-                    texture.id(),
-                    at,
-                    Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
-                    Color32::WHITE,
-                );
+                let whole = Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
+                ui.painter_at(rect)
+                    .image(texture.id(), rect, whole, Color32::WHITE);
                 a11y::name_control(&response, &t!("part_draft.footprint_picture"), None);
                 let how = if derive::uses_maker_land(&self.draft) {
                     t!("part_draft.land_from_maker")
