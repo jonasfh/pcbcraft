@@ -20,6 +20,7 @@
 //! - crates/ui-egui/src/ui_kit/table.rs
 //! - crates/ui-egui/src/lib.rs (`Preferences`, `App::set_language`)
 //! - crates/ui-egui/src/assistant/settings.rs (connection cards)
+//! - crates/ui-egui/src/agent_access.rs (the AI agents card)
 //! - crates/ui-egui/src/preferences/libraries_tab.rs (Libraries tab body)
 //!
 //! # Do not
@@ -161,6 +162,8 @@ impl App {
                     ui.add_space(theme::SPACE[3]);
                 }
                 assistant::settings::behaviour_card(self, ui);
+                ui.add_space(theme::SPACE[3]);
+                self.agent_access_card(ui);
             }
             _ => {}
         }
@@ -230,6 +233,7 @@ impl App {
                 p.assistant_turn_limit = fresh.assistant_turn_limit;
                 p.assistant_always_allow.clear();
                 p.assistant_modes.clear();
+                p.let_agents_connect = fresh.let_agents_connect;
             }
             _ => {}
         }

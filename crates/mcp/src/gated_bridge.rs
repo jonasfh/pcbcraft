@@ -17,11 +17,11 @@ pub struct ToolRequest {
     pub reply: Sender<Value>,
 }
 
-const UNAUTHORIZED: i64 = -32001;
+pub(crate) const UNAUTHORIZED: i64 = -32001;
 const TOOL_TIMEOUT: Duration = Duration::from_secs(300);
 
 /// Compare two secrets without stopping at the first differing byte.
-fn same_secret(a: &str, b: &str) -> bool {
+pub(crate) fn same_secret(a: &str, b: &str) -> bool {
     let (a, b) = (a.as_bytes(), b.as_bytes());
     let mut diff = a.len() ^ b.len();
     for index in 0..a.len().max(b.len()) {
@@ -31,7 +31,8 @@ fn same_secret(a: &str, b: &str) -> bool {
     diff == 0
 }
 
-fn strip_token(mut request: Value) -> (Option<String>, Value) {
+/// Take the token out of a request, so it goes no further.
+pub(crate) fn strip_token(mut request: Value) -> (Option<String>, Value) {
     let token = request
         .get("token")
         .and_then(Value::as_str)
