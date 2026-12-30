@@ -13847,6 +13847,7 @@ mod tests {
         });
         project.validate()?;
         let files = gerber_files(&project)?;
+        let mut total_d03 = 0usize;
         for (name, text) in &files {
             if !name.ends_with(".gbr") {
                 continue;
@@ -13855,7 +13856,21 @@ mod tests {
             let layer = parse_gerber_layer(text, name)?;
             assert_eq!(layer.flash_count, writer_flashes, "flash count for {name}");
             assert_eq!(layer.draw_count, writer_draws, "draw count for {name}");
+            let d03_lines = text
+                .lines()
+                .filter(|line| line.trim().ends_with("D03*"))
+                .count();
+            assert_eq!(
+                d03_lines,
+                layer.flashes.len(),
+                "D03 lines should match parsed flashes for {name}"
+            );
+            total_d03 += d03_lines;
         }
+        assert!(
+            total_d03 > 0,
+            "the export should include at least one D03 flash overall"
+        );
         Ok(())
     }
 
@@ -19853,6 +19868,236 @@ mod tests {
         );
         Ok(())
     }
+
+    fn append_oval_slot_fixtures(project: &mut Project) {
+        let oval_geometry = || pcbcraft_library::FootprintPad {
+            number: "1".into(),
+            pad_type: "thru_hole".into(),
+            shape: "oval".into(),
+            position: Point::new(0.0, 0.0),
+            rotation: 0.0,
+            size: Point::new(1.6, 1.6),
+            layers: vec!["*.Cu".into(), "*.Mask".into()],
+            drill: Some(pcbcraft_library::Drill {
+                size: Point::new(0.8, 0.5),
+                offset: Point::default(),
+            }),
+            roundrect_ratio: None,
+            raw_source: String::new(),
+            chamfer: Default::default(),
+            polygon: Default::default(),
+        };
+        // Every object on a project draws from one id pool: the net is 1 and the vias are 10 to 12.
+        let oval_pad = |component: u64| pcbcraft_doc::Footprint {
+            id: 10 + component,
+            component,
+            position: if component == 21 {
+                Point::new(10.0, 10.0)
+            } else {
+                Point::new(30.0, 10.0)
+            },
+            rotation: if component == 21 { 0.0 } else { 90.0 },
+            pads: vec![pcbcraft_doc::Pad {
+                number: "1".into(),
+                offset: Point::new(0.0, 0.0),
+                diameter: 1.6,
+                net: None,
+                geometry: Some(oval_geometry()),
+                castellated: Default::default(),
+            }],
+            locked: Default::default(),
+            preserved: Default::default(),
+            side: Default::default(),
+        };
+        for id in 21..=22u64 {
+            project.components.push(pcbcraft_doc::Component {
+                id,
+                reference: format!("J{id}"),
+                value: "slot".into(),
+                kind: "connector".into(),
+                position: Point::new(10.0, 30.0),
+                rotation: 0.0,
+                pins: vec![pcbcraft_doc::Pin {
+                    number: "1".into(),
+                    name: String::new(),
+                    offset: Point::new(0.0, 0.0),
+                    net: None,
+                    electrical_type: "passive".into(),
+                    direction: None,
+                    unit: 1,
+                    appearances: Default::default(),
+                }],
+                units: vec![],
+                library_symbol: None,
+                library_footprint: Some(pcbcraft_doc::LibraryFootprint {
+                    library: "Slots".into(),
+                    definition: pcbcraft_library::FootprintDefinition {
+                        name: "SLOT-1".into(),
+                        description: String::new(),
+                        keywords: String::new(),
+                        pads: vec![oval_geometry()],
+                        graphics: vec![],
+                        raw_source: String::new(),
+                        unsupported: vec![],
+                        box_body: Default::default(),
+                        model: Default::default(),
+                        retained: Default::default(),
+                        rules: Default::default(),
+                    },
+                }),
+                fields: vec![],
+                compliance: Default::default(),
+                include_in_bom: true,
+                include_in_placement: true,
+                instance: Default::default(),
+                part: None,
+                prototype: Default::default(),
+                sheet: Default::default(),
+                sourcing: Default::default(),
+            });
+            project.board.footprints.push(oval_pad(id));
+        }
+    }
+
+    fn assert_fabrication_plot_drills(pkg: &PlotPackage) -> Result<(), String> {
+        let round: Vec<_> = pkg
+            .drill_hits
+            .iter()
+            .filter(|h| h.slot_end.is_none())
+            .collect();
+        assert_eq!(
+            round.len(),
+            3,
+            "through, blind and buried plated holes should load"
+        );
+        let has_round = |x: f64, y: f64| {
+            round
+                .iter()
+                .any(|h| (h.x_mm - x).abs() < 1e-3 && (h.y_mm - y).abs() < 1e-3)
+        };
+        assert!(has_round(5.0, 5.0), "through plated hole");
+        assert!(has_round(7.0, 5.0), "blind plated hole");
+        assert!(has_round(9.0, 5.0), "buried plated hole");
+        let slots: Vec<_> = pkg
+            .drill_hits
+            .iter()
+            .filter(|h| h.slot_end.is_some())
+            .collect();
+        assert_eq!(slots.len(), 2, "both routed oval slots should load");
+        let has_slot = |sx: f64, sy: f64, ex: f64, ey: f64| {
+            slots.iter().any(|h| {
+                h.slot_end.is_some_and(|end| {
+                    let near = |p: (f64, f64), q: (f64, f64)| {
+                        (p.0 - q.0).abs() < 1e-3 && (p.1 - q.1).abs() < 1e-3
+                    };
+                    // A slot is the same cut from either end.
+                    let start = (h.x_mm, h.y_mm);
+                    (near(start, (sx, sy)) && near(end, (ex, ey)))
+                        || (near(start, (ex, ey)) && near(end, (sx, sy)))
+                })
+            })
+        };
+        assert!(
+            has_slot(9.85, 10.0, 10.15, 10.0),
+            "the unrotated slot ends should load"
+        );
+        assert!(
+            has_slot(30.0, 9.85, 30.0, 10.15),
+            "the rotated slot ends should load"
+        );
+        assert!(
+            pkg.drill_tools
+                .iter()
+                .any(|t| (t.diameter_mm - 0.3).abs() < 1e-6),
+            "0.300 mm drill tools should appear"
+        );
+        assert!(
+            pkg.drill_tools
+                .iter()
+                .any(|t| (t.diameter_mm - 0.5).abs() < 1e-6),
+            "0.500 mm rout tool should appear"
+        );
+        let hits_03: usize = pkg
+            .drill_tools
+            .iter()
+            .filter(|t| (t.diameter_mm - 0.3).abs() < 1e-6)
+            .map(|t| t.hit_count)
+            .sum();
+        assert_eq!(
+            hits_03, 3,
+            "each span drill file should keep its round hit count"
+        );
+        let rout_tool = pkg
+            .drill_tools
+            .iter()
+            .find(|t| (t.diameter_mm - 0.5).abs() < 1e-6)
+            .ok_or_else(|| "rout tool missing from the loaded package".to_string())?;
+        assert_eq!(rout_tool.hit_count, 2, "both slots share the rout tool");
+        Ok(())
+    }
+
+    #[test]
+    fn fabrication_plot_loads_plated_blind_and_rout_slots_from_folder_and_zip() -> Result<(), String>
+    {
+        let mut project = six_layer_project();
+        let via = |id, x, from: Option<u8>, to: Option<u8>| pcbcraft_doc::Via {
+            id,
+            net: 1,
+            position: Point::new(x, 5.0),
+            diameter: 0.6,
+            drill: 0.3,
+            from_layer: from.and_then(|i| pcbcraft_doc::Layer::from_index(i).ok()),
+            to_layer: to.and_then(|i| pcbcraft_doc::Layer::from_index(i).ok()),
+            covering: None,
+            backdrill: Default::default(),
+            covering_bottom: Default::default(),
+            preserved: Default::default(),
+        };
+        project.board.vias.push(via(10, 5.0, None, None));
+        project.board.vias.push(via(11, 7.0, None, Some(1)));
+        project.board.vias.push(via(12, 9.0, Some(2), Some(3)));
+        project.board.via_spans.push((2, 3));
+        append_oval_slot_fixtures(&mut project);
+        project.validate()?;
+        let files = gerber_files(&project)?;
+        assert!(
+            files.contains_key("pcb-Rout.drl"),
+            "oval slots should write a rout drill file"
+        );
+        assert!(
+            files.contains_key("pcb-Drill-L1-L2.drl"),
+            "a blind span should write its own drill file"
+        );
+        let plot_names: Vec<_> = files
+            .keys()
+            .filter(|name| name.ends_with(".gbr") || name.ends_with(".drl"))
+            .cloned()
+            .collect();
+        let dir = std::env::temp_dir().join(format!("plot-load-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        for name in &plot_names {
+            let text = files
+                .get(name)
+                .ok_or_else(|| format!("missing export file {name}"))?;
+            std::fs::write(dir.join(name), text).map_err(|e| e.to_string())?;
+        }
+        let from_folder = load_plot_folder(&dir)?;
+        assert_fabrication_plot_drills(&from_folder)?;
+        let entries: Vec<(String, Vec<u8>)> = plot_names
+            .iter()
+            .map(|name| {
+                let text = files.get(name).ok_or_else(|| format!("missing {name}"))?;
+                Ok((name.clone(), text.as_bytes().to_vec()))
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        let zip = zip_entries(&entries)?;
+        let from_zip = load_plot_zip(&zip)?;
+        assert_fabrication_plot_drills(&from_zip)?;
+        let _ = std::fs::remove_dir_all(&dir);
+        Ok(())
+    }
+
     #[test]
     fn step_board_names_each_datum_with_its_coordinates() -> Result<(), String> {
         let mut project = Project::default();
