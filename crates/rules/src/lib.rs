@@ -6963,18 +6963,20 @@ mod tests {
         span_track(&mut p, 32, 5);
         let track_id = 40;
         let inner = Layer::from_index(2).map_err(|e| e.to_string())?;
+        // Beside the drill-sized barrel (0.2 mm radius here), not through its centre.
+        // 0.35 mm from the via axis leaves under 0.2 mm clearance to the track edge.
         p.board.tracks.push(Track {
             id: track_id,
             net: 2,
-            start: Point::new(11.0, 10.55),
-            end: Point::new(13.0, 10.55),
+            start: Point::new(11.0, 10.35),
+            end: Point::new(13.0, 10.35),
             width: 0.25,
             layer: inner,
             arc: None,
             preserved: Default::default(),
         });
         p.board.rules = Some(FabRules {
-            hole_to_copper_pth: Some(0.6),
+            hole_to_copper_via: Some(0.6),
             ..Default::default()
         });
         p.validate()?;
@@ -6989,7 +6991,7 @@ mod tests {
         );
         assert!(
             findings.iter().any(|f| {
-                f.code == "hole_to_copper_pth"
+                f.code == "hole_to_copper_via"
                     && f.objects.contains(&via_id)
                     && f.objects.contains(&track_id)
             }),
