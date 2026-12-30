@@ -57,7 +57,16 @@ struct Waiting {
     request: ToolRequest,
     /// Set while a batch is applied one command at a time.
     each: Option<steps::Stepwise>,
+    /// When the call arrived. An agent gives up on it after a while.
+    since: pcbcraft_clock::Instant,
 }
+
+/// A coding agent's change waits this long for the user, a minute less than its call may take, so
+/// the agent hears "declined" and no card stays that could still change the design.
+const ANSWER_WITHIN: std::time::Duration = std::time::Duration::from_secs(240);
+
+/// Error lines of an agent shown when it ends.
+const EXIT_LINES: usize = 6;
 
 /// Everything the pane keeps between frames.
 pub(crate) struct State {
@@ -118,6 +127,14 @@ pub(crate) struct State {
     detecting: Option<std::sync::mpsc::Receiver<AcpDetection>>,
     /// Pane switcher override for this session.
     pub(crate) agent_pick: Option<String>,
+    /// The running agent reads pictures.
+    takes_pictures: bool,
+    /// The agent needs a sign-in before it takes messages.
+    sign_in: bool,
+    /// The last message was not taken for want of a sign-in: send it once the agent is ready.
+    resend: bool,
+    /// [`ANSWER_WITHIN`]; tests shorten it.
+    pub(crate) answer_within: std::time::Duration,
     /// Sign-in methods from the running agent.
     pub(crate) auth_methods: Vec<AuthMethod>,
     /// The models and modes the running agent offers, and the ones in use.
@@ -174,6 +191,10 @@ impl Default for State {
             #[cfg(not(target_arch = "wasm32"))]
             detecting: None,
             agent_pick: None,
+            takes_pictures: false,
+            sign_in: false,
+            resend: false,
+            answer_within: ANSWER_WITHIN,
             auth_methods: Vec::new(),
             models: Vec::new(),
             model: String::new(),
@@ -196,6 +217,7 @@ impl Default for State {
 pub(crate) enum Phase {
     Off,
     Starting,
+    SignIn,
     Ready,
     Working,
     Waiting,
@@ -214,6 +236,8 @@ impl State {
     pub(crate) fn phase(&self) -> Phase {
         if self.backend.is_none() {
             Phase::Off
+        } else if self.sign_in {
+            Phase::SignIn
         } else if self.waiting() > 0 {
             Phase::Waiting
         } else if self.ready && self.stopped {
@@ -556,6 +580,9 @@ impl App {
         self.assistant.busy = false;
         self.assistant.tried = false;
         self.assistant.auth_methods.clear();
+        self.assistant.sign_in = false;
+        self.assistant.resend = false;
+        self.assistant.takes_pictures = false;
         self.assistant.models.clear();
         self.assistant.model.clear();
         self.assistant.modes.clear();
@@ -664,19 +691,24 @@ impl App {
     }
 
     fn assistant_prompt(&mut self, text: String) {
+        self.assistant
+            .transcript
+            .push(Item::User { text: text.clone() });
+        self.assistant_begin(&text);
+    }
+
+    /// Start a turn for a message that is already in the conversation.
+    fn assistant_begin(&mut self, text: &str) {
         self.assistant.stopped = false;
         self.assistant.failed = false;
-        self.assistant.last_prompt = text.clone();
+        self.assistant.last_prompt = text.to_string();
         let (revision, history) = self
             .session
             .lock()
             .map_or((0, 0), |s| (s.revision, s.history_len()));
-        self.assistant.turn = Some(Turn::new(revision, history, text.clone()));
-        self.assistant
-            .transcript
-            .push(Item::User { text: text.clone() });
+        self.assistant.turn = Some(Turn::new(revision, history, text.to_string()));
         self.assistant.busy = true;
-        let parts = self.assistant_parts(&text);
+        let parts = self.assistant_parts(text);
         if let Some(b) = self.assistant.backend.as_mut() {
             b.prompt(&parts);
         }
@@ -713,7 +745,7 @@ impl App {
                 .assistant_connections
                 .iter()
                 .find(|c| Some(&c.id) == self.assistant.active.as_ref())
-                .is_some_and(|c| c.images);
+                .map_or(self.assistant.takes_pictures, |c| c.images);
             match pcbcraft_assistant::picture(takes, data) {
                 Ok(part) => parts.push(part),
                 Err(reason) => self.assistant.transcript.push(Item::Note {
@@ -897,6 +929,19 @@ impl App {
         if let Some(b) = self.assistant.backend.as_mut() {
             b.new_session();
         }
+        if self.assistant_uses_agent() {
+            // Messages wait until the agent's new session is open.
+            self.assistant.ready = false;
+        }
+    }
+
+    /// The user signed in elsewhere: ask the agent for a session again.
+    pub(crate) fn assistant_sign_in_again(&mut self) {
+        self.assistant.sign_in = false;
+        self.assistant.auth_methods.clear();
+        if let Some(b) = self.assistant.backend.as_mut() {
+            b.new_session();
+        }
     }
 
     /// Answer the approval card `id`: run the held call, or tell the model it was declined.
@@ -1048,6 +1093,7 @@ impl App {
                     key,
                     request,
                     each: None,
+                    since: pcbcraft_clock::instant_now(),
                 });
             }
         }
@@ -1112,6 +1158,50 @@ impl App {
         self.assistant_save();
     }
 
+    /// The agent's program ended: say so with its last error lines, and offer Connect again.
+    fn assistant_exited(&mut self, tail: &[String]) {
+        let waiting: Vec<u64> = self.assistant.waiting.iter().map(|w| w.id).collect();
+        for id in waiting {
+            self.assistant_answer(id, false, false);
+        }
+        self.assistant.transcript.cancel_questions();
+        self.assistant_finish_turn();
+        self.assistant.backend = None;
+        self.assistant.ready = false;
+        self.assistant.sign_in = false;
+        self.assistant.sent = None;
+        let mut text = text::exited();
+        for line in &tail[tail.len().saturating_sub(EXIT_LINES)..] {
+            text.push('\n');
+            text.push_str(line);
+        }
+        self.assistant
+            .transcript
+            .push(Item::Note { text, error: true });
+    }
+
+    /// Decline a coding agent's changes the user did not answer in time.
+    fn assistant_decline_unanswered(&mut self) {
+        if !self.assistant_uses_agent() {
+            return;
+        }
+        let within = self.assistant.answer_within;
+        let late: Vec<u64> = self
+            .assistant
+            .waiting
+            .iter()
+            .filter(|w| w.since.elapsed() >= within)
+            .map(|w| w.id)
+            .collect();
+        for id in late {
+            self.assistant_answer(id, false, false);
+            self.assistant.transcript.push(Item::Note {
+                text: text::unanswered(),
+                error: false,
+            });
+        }
+    }
+
     /// Called once per frame: apply what the backend reported and answer its tool calls.
     pub(crate) fn assistant_poll(&mut self) {
         let events = self
@@ -1122,13 +1212,21 @@ impl App {
             .unwrap_or_default();
         for event in events {
             match event {
-                Event::Ready { agent, .. } => {
+                Event::Ready { images, .. } => {
                     self.assistant.ready = true;
-                    let _ = agent;
+                    self.assistant.takes_pictures = images;
+                    self.assistant.sign_in = false;
+                    self.assistant.auth_methods.clear();
                     self.assistant_apply_saved_model();
+                    if std::mem::take(&mut self.assistant.resend) {
+                        let text = self.assistant.last_prompt.clone();
+                        self.assistant_begin(&text);
+                    }
                 }
                 Event::AuthRequired { methods } => {
                     self.assistant.auth_methods = methods;
+                    self.assistant.sign_in = true;
+                    self.assistant.ready = false;
                 }
                 Event::AuthStatus(line) => {
                     self.assistant.transcript.push(Item::Note {
@@ -1137,6 +1235,11 @@ impl App {
                     });
                 }
                 Event::TurnEnded { reason } => {
+                    if reason == "auth" {
+                        self.assistant.resend = true;
+                        // The agent's next session knows nothing yet: send the whole note again.
+                        self.assistant.sent = None;
+                    }
                     self.assistant.failed = reason == "error";
                     self.assistant_finish_turn();
                 }
@@ -1157,18 +1260,14 @@ impl App {
                     title,
                     options,
                 } => self.assistant_permission(key, title, options),
-                Event::Exited { .. } => {
-                    self.assistant.transcript.cancel_questions();
-                    self.assistant_finish_turn();
-                    self.assistant.backend = None;
-                    self.assistant.ready = false;
-                }
+                Event::Exited { tail } => self.assistant_exited(&tail),
                 other => self.assistant.transcript.on_event(other),
             }
         }
         while let Ok(request) = self.assistant.tools.1.try_recv() {
             self.assistant_receive(request);
         }
+        self.assistant_decline_unanswered();
         if !self.assistant.busy
             && self.assistant.ready
             && let Some(at) = self
@@ -1265,6 +1364,19 @@ impl App {
     }
 
     /// Sign in to the running agent with one of the methods it offered.
+    /// The program of the running agent, for the sign-in command it leaves out.
+    pub(crate) fn assistant_agent_program(&self) -> String {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(entry) = agents::current(
+            self.assistant.agent_detection.as_ref(),
+            &self.assistant.agent_prefs,
+            self.assistant.agent_pick.as_deref(),
+        ) {
+            return entry.argv.first().cloned().unwrap_or_default();
+        }
+        String::new()
+    }
+
     pub(crate) fn assistant_authenticate(&mut self, method: &str) {
         if let Some(b) = self.assistant.backend.as_mut() {
             b.authenticate(method);

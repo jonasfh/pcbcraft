@@ -142,6 +142,38 @@ pub(super) fn mode_pick_tip() -> String {
     t!("assistant.agent_mode.pick.tip")
 }
 
+pub(super) fn exited() -> String {
+    t!("assistant.exited")
+}
+
+pub(super) fn unanswered() -> String {
+    t!("assistant.unanswered")
+}
+
+pub(super) fn state_sign_in() -> String {
+    t!("assistant.state_sign_in")
+}
+
+pub(super) fn sign_in_body() -> String {
+    t!("assistant.sign_in.body")
+}
+
+pub(super) fn sign_in_agent_tip() -> String {
+    t!("assistant.sign_in.agent.tip")
+}
+
+pub(super) fn sign_in_copy_tip() -> String {
+    t!("assistant.sign_in.copy.tip")
+}
+
+pub(super) fn sign_in_again() -> String {
+    t!("assistant.sign_in.again")
+}
+
+pub(super) fn sign_in_again_tip() -> String {
+    t!("assistant.sign_in.again.tip")
+}
+
 pub(super) fn connect_title() -> String {
     t!("assistant.connect.title")
 }

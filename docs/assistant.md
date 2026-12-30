@@ -58,6 +58,9 @@ session `configOptions`) and keeps the model chosen for each agent.
 When the agent asks before it runs something of its own, the pane shows its question with
 its options. Questions about PCBCraft's own tools are allowed at once, because the
 review card already asks about the change.
+An agent that needs a sign-in shows how, and gets the message once it is ready. When its
+program ends, the pane shows its last error lines. A change left unanswered for four
+minutes is declined, before the agent's own call runs out.
 Custom commands and the active choice are kept in `assistant/agents.json` under
 the user configuration folder.
 

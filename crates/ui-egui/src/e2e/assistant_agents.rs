@@ -193,3 +193,170 @@ fn a_newcomer_is_not_asked_twice_about_a_design_tool() -> Result<(), String> {
     assert_eq!(heard, ["7 allow_once"], "the review card asks instead");
     Ok(())
 }
+
+/// An agent that plays one list of events per message and per new session.
+struct PlayedAgent {
+    events: Vec<Event>,
+    prompts: std::collections::VecDeque<Vec<Event>>,
+    sessions: std::collections::VecDeque<Vec<Event>>,
+    heard: Heard,
+}
+
+/// What an agent was sent, as short lines.
+type Heard = std::sync::Arc<std::sync::Mutex<Vec<String>>>;
+
+impl PlayedAgent {
+    fn new(prompts: Vec<Vec<Event>>, sessions: Vec<Vec<Event>>) -> (Self, Heard) {
+        let heard = Heard::default();
+        let agent = Self {
+            events: vec![agent_ready()],
+            prompts: prompts.into(),
+            sessions: sessions.into(),
+            heard: std::sync::Arc::clone(&heard),
+        };
+        (agent, heard)
+    }
+}
+
+fn agent_ready() -> Event {
+    Event::Ready {
+        agent: "played".into(),
+        images: true,
+    }
+}
+
+impl ChatBackend for PlayedAgent {
+    fn poll(&mut self) -> Vec<Event> {
+        std::mem::take(&mut self.events)
+    }
+    fn prompt(&mut self, parts: &[PromptPart]) {
+        let line: Vec<&str> = parts
+            .iter()
+            .map(|part| match part {
+                PromptPart::Text(text) => text.lines().last().unwrap_or(""),
+                PromptPart::Picture { .. } => "[picture]",
+                _ => "[other]",
+            })
+            .collect();
+        if let Ok(mut heard) = self.heard.lock() {
+            heard.push(line.join(" "));
+        }
+        self.events
+            .extend(self.prompts.pop_front().unwrap_or_default());
+    }
+    fn cancel(&mut self) {}
+    fn new_session(&mut self) {
+        self.events
+            .extend(self.sessions.pop_front().unwrap_or_default());
+    }
+    fn answer_permission(&mut self, _: u64, _: Option<&str>) {}
+    fn authenticate(&mut self, _: &str) {}
+    fn set_model(&mut self, _: &str) {}
+    fn set_mode(&mut self, _: &str) {}
+    fn shutdown(&mut self, _: bool) {}
+}
+
+/// The app talking to `agent`.
+fn with_agent(ctx: &egui::Context, agent: PlayedAgent) -> App {
+    let mut app = with_calls(vec![]);
+    app.assistant_use(Box::new(agent));
+    settle(ctx, &mut app);
+    app
+}
+
+fn say(ctx: &egui::Context, app: &mut App, words: &str) -> Result<(), String> {
+    app.assistant.input = words.into();
+    authoring::tests::tap(ctx, app, "Send")?;
+    settle(ctx, app);
+    Ok(())
+}
+
+fn heard(lines: &Heard) -> Result<Vec<String>, String> {
+    Ok(lines.lock().map_err(|e| e.to_string())?.clone())
+}
+
+#[test]
+fn a_newcomer_signs_in_to_her_agent_and_her_message_goes_out() -> Result<(), String> {
+    let needs_sign_in = vec![
+        Event::TurnEnded {
+            reason: "auth".into(),
+        },
+        Event::AuthRequired {
+            methods: vec![pcbcraft_assistant::AuthMethod {
+                id: "login".into(),
+                name: "Example login".into(),
+                description: String::new(),
+                kind: pcbcraft_assistant::AuthKind::Terminal {
+                    args: vec![],
+                    command: Some(("example".into(), vec!["auth login".into()])),
+                },
+            }],
+        },
+    ];
+    let (agent, lines) = PlayedAgent::new(vec![needs_sign_in], vec![vec![agent_ready()]]);
+    let ctx = egui::Context::default();
+    let mut app = with_agent(&ctx, agent);
+    say(&ctx, &mut app, "add a fuse")?;
+    assert_eq!(app.assistant.phase(), crate::assistant::Phase::SignIn);
+    assert!(paints_text(&ctx, &mut app, "example \"auth login\"")?);
+    authoring::tests::tap(&ctx, &mut app, "Try again")?;
+    settle(&ctx, &mut app);
+    assert_eq!(heard(&lines)?, ["add a fuse", "add a fuse"]);
+    assert_eq!(app.assistant.phase(), crate::assistant::Phase::Working);
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_reads_why_her_agent_stopped() -> Result<(), String> {
+    let gone = vec![Event::Exited {
+        tail: (1..=8).map(|n| format!("error line {n}")).collect(),
+    }];
+    let (agent, _) = PlayedAgent::new(vec![gone], vec![]);
+    let ctx = egui::Context::default();
+    let mut app = with_agent(&ctx, agent);
+    say(&ctx, &mut app, "hello")?;
+    assert_eq!(app.assistant.phase(), crate::assistant::Phase::Off);
+    let said = app.assistant.transcript.items.iter().any(|item| {
+        matches!(item, pcbcraft_assistant::Item::Note { text, error: true }
+            if text.contains("error line 8") && !text.contains("error line 2"))
+    });
+    assert!(said, "the last lines are shown");
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_sends_a_picture_of_the_board_to_an_agent_that_reads_pictures() -> Result<(), String> {
+    let (agent, lines) = PlayedAgent::new(vec![], vec![]);
+    let ctx = egui::Context::default();
+    let mut app = with_agent(&ctx, agent);
+    app.assistant.attach = true;
+    say(&ctx, &mut app, "what is this")?;
+    assert_eq!(heard(&lines)?, ["what is this [picture]"]);
+    Ok(())
+}
+
+#[test]
+fn a_change_nobody_answers_is_declined_before_the_agent_gives_up() -> Result<(), String> {
+    let mut app = with_calls(vec![(
+        "execute".into(),
+        json!({"command":"component.add","params":{
+            "kind":"resistor","reference":"R1","value":"10k","position":{"x":20.0,"y":20.0}}}),
+    )]);
+    let ctx = egui::Context::default();
+    settle(&ctx, &mut app);
+    app.assistant.agent_prefs.backend = pcbcraft_assistant::AssistantBackend::Agent {
+        id: "example".into(),
+    };
+    say(&ctx, &mut app, "add a resistor")?;
+    assert_eq!(app.assistant.waiting(), 1);
+    app.assistant.answer_within = std::time::Duration::ZERO;
+    settle(&ctx, &mut app);
+    assert_eq!(app.assistant.waiting(), 0);
+    assert!(app.project.components.is_empty(), "nothing was added");
+    assert!(paints_text(
+        &ctx,
+        &mut app,
+        "not answered within four minutes"
+    )?);
+    Ok(())
+}

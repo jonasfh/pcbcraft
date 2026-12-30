@@ -18,6 +18,7 @@ pub(crate) fn show(app: &mut App, ui: &mut egui::Ui) {
         .inner_margin(egui::Margin::ZERO)
         .show(ui, |ui| {
             header(app, ui);
+            sign_in_box(app, ui);
             if app.assistant.confirm_forget {
                 forget_bar(app, ui);
             }
@@ -303,7 +304,7 @@ fn state_dot(ui: &mut egui::Ui, phase: Phase, failed: bool, word: &str) {
     } else {
         match phase {
             Phase::Off | Phase::Stopped => t.muted,
-            Phase::Starting | Phase::Working | Phase::Waiting => t.gold,
+            Phase::Starting | Phase::SignIn | Phase::Working | Phase::Waiting => t.gold,
             Phase::Ready => t.mask,
         }
     };
@@ -318,6 +319,7 @@ fn header(app: &mut App, ui: &mut egui::Ui) {
     let word = match phase {
         Phase::Off => text::state_off(),
         Phase::Starting => text::state_starting(),
+        Phase::SignIn => text::state_sign_in(),
         Phase::Ready => text::state_ready(),
         Phase::Working => text::state_working(),
         Phase::Waiting => text::state_waiting(),
@@ -329,7 +331,6 @@ fn header(app: &mut App, ui: &mut egui::Ui) {
         picker_switcher(app, ui);
         model_picker(app, ui);
         mode_picker(app, ui);
-        sign_in_box(app, ui);
         if ui
             .add_enabled(phase != Phase::Off, egui::Button::new(text::new_chat()))
             .on_hover_text(text::new_chat_tip())
@@ -604,39 +605,73 @@ fn mode_picker(app: &mut App, ui: &mut egui::Ui) {
     }
 }
 
+/// The agent needs a sign-in: each way it offers, and Try again once that is done.
 fn sign_in_box(app: &mut App, ui: &mut egui::Ui) {
-    if app.assistant.auth_methods.is_empty() {
+    use pcbcraft_assistant::AuthKind;
+    if app.assistant.phase() != Phase::SignIn {
         return;
     }
-    ui.add_space(6.0);
+    ui.add_space(8.0);
     ui.label(crate::fonts::strong(text::sign_in_title()));
+    ui.add(egui::Label::new(text::sign_in_body()).wrap());
     let mut method = None;
     for auth in &app.assistant.auth_methods {
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label(auth.name.as_str());
             match &auth.kind {
-                pcbcraft_assistant::AuthKind::Agent => {
-                    if ui.button(text::sign_in_agent()).clicked() {
+                AuthKind::Agent => {
+                    if ui
+                        .button(text::sign_in_agent())
+                        .on_hover_text(text::sign_in_agent_tip())
+                        .clicked()
+                    {
                         method = Some(auth.id.clone());
                     }
                 }
-                pcbcraft_assistant::AuthKind::EnvVar { vars } => {
-                    ui.label(vars.join(", "));
+                AuthKind::EnvVar { vars } => {
+                    ui.label(crate::fonts::mono(vars.join(", ")));
                 }
-                pcbcraft_assistant::AuthKind::Terminal { args, command } => {
-                    let line = if let Some((prog, more)) = command {
-                        format!("{prog} {}", more.join(" "))
-                    } else {
-                        args.join(" ")
+                AuthKind::Terminal { args, command } => {
+                    let line = match command {
+                        Some((program, args)) => command_line(program, args),
+                        None => command_line(&app.assistant_agent_program(), args),
                     };
-                    if ui.button(text::copy_install()).clicked() {
-                        ui.ctx().copy_text(line);
+                    if ui
+                        .button(text::copy())
+                        .on_hover_text(text::sign_in_copy_tip())
+                        .clicked()
+                    {
+                        ui.ctx().copy_text(line.clone());
                     }
+                    ui.add(egui::Label::new(crate::fonts::mono(line)).wrap());
                 }
             }
         });
     }
+    if ui
+        .button(text::sign_in_again())
+        .on_hover_text(text::sign_in_again_tip())
+        .clicked()
+    {
+        app.assistant_sign_in_again();
+    }
     if let Some(id) = method {
         app.assistant_authenticate(&id);
     }
+}
+
+/// A command to paste into a terminal; words with spaces are quoted.
+fn command_line(program: &str, args: &[String]) -> String {
+    std::iter::once(program)
+        .chain(args.iter().map(String::as_str))
+        .filter(|word| !word.is_empty())
+        .map(|word| {
+            if word.contains(char::is_whitespace) {
+                format!("\"{word}\"")
+            } else {
+                word.to_string()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
