@@ -138,6 +138,9 @@ fn parse_plot(header_text: String, binary: &[u8]) -> Result<SpiceRawPlot, String
             }
         }
         if let Some(rest) = line.strip_prefix("Values:") {
+            if matches!(mode, HeaderMode::ValuesTail) {
+                break;
+            }
             let mut block = String::new();
             if !rest.is_empty() {
                 block.push_str(rest.trim_start());
@@ -169,6 +172,12 @@ fn parse_plot(header_text: String, binary: &[u8]) -> Result<SpiceRawPlot, String
                 variables.push(parse_variable_line(line)?);
             }
             HeaderMode::ValuesTail => {
+                if line.starts_with("Title:")
+                    || line.starts_with("Plotname:")
+                    || line.starts_with("Date:")
+                {
+                    break;
+                }
                 let block = values_block.get_or_insert_with(String::new);
                 if !block.is_empty() {
                     block.push('\n');
