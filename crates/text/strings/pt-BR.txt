@@ -1450,6 +1450,7 @@ check.peripheral_instance_conflict = Conflito de periférico
 check.missing_companion = Peças complementares presentes
 check.keepout = Área proibida
 check.length_group_skew = Skew do grupo de comprimento
+check.layer_change = Mudança de camada
 check.mask_covers_pad = Máscara cobre pad
 check.mask_web = Filete de máscara entre pads
 check.notch_feature = Entalhe do pad fino demais
