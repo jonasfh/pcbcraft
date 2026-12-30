@@ -411,28 +411,28 @@ fn filled_hidden_by_pad(f: &Footprint, ring: &[Point], pad_outline: &[Point]) ->
         .any(|p| point_in_polygon(p, &world))
 }
 
-fn silk_hidden_under_body(def: &FootprintDefinition, check: SilkCheck) -> bool {
+fn silk_hidden_under_body(def: &FootprintDefinition, check: &SilkCheck) -> bool {
     let Some((inner_min, inner_max)) = fab_inner(def) else {
         return false;
     };
     match check {
         SilkCheck::Segment(a, b) => {
-            point_in_rect(a, inner_min, inner_max) && point_in_rect(b, inner_min, inner_max)
+            point_in_rect(*a, inner_min, inner_max) && point_in_rect(*b, inner_min, inner_max)
         }
-        SilkCheck::Center(c) => point_in_rect(c, inner_min, inner_max),
+        SilkCheck::Center(c) => point_in_rect(*c, inner_min, inner_max),
         SilkCheck::Filled(ring) => {
             !ring.is_empty() && ring.iter().all(|p| point_in_rect(*p, inner_min, inner_max))
         }
     }
 }
 
-fn silk_hidden_under_pad(f: &Footprint, check: SilkCheck) -> bool {
+fn silk_hidden_under_pad(f: &Footprint, check: &SilkCheck) -> bool {
     for pad in &f.pads {
         let outline = pad.outline_points();
         if outline.len() < 3 {
             continue;
         }
-        let hidden = match &check {
+        let hidden = match check {
             SilkCheck::Segment(a, b) => segment_hidden_by_pad(f, *a, *b, &outline),
             SilkCheck::Center(c) => center_hidden_by_pad(f, *c, &outline),
             SilkCheck::Filled(ring) => filled_hidden_by_pad(f, ring, &outline),
@@ -484,7 +484,7 @@ pub(crate) fn polarity_mark_findings(project: &Project) -> Vec<Finding> {
             continue;
         }
         for check in silk_checks(def) {
-            if silk_hidden_under_pad(f, check) {
+            if silk_hidden_under_pad(f, &check) {
                 result.push(Finding {
                     code: "polarity_mark_under_pad",
                     severity: project.rule_severity("polarity_mark_under_pad", "warning"),
@@ -497,7 +497,7 @@ pub(crate) fn polarity_mark_findings(project: &Project) -> Vec<Finding> {
                 });
                 break;
             }
-            if silk_hidden_under_body(def, check) {
+            if silk_hidden_under_body(def, &check) {
                 result.push(Finding {
                     code: "polarity_mark_under_body",
                     severity: project.rule_severity("polarity_mark_under_body", "warning"),
