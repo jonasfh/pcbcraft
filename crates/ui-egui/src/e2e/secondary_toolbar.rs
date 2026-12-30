@@ -471,6 +471,49 @@ fn toolbar_buttons_have_accessible_names() -> Result<(), String> {
     Ok(())
 }
 
+/// Accessible names on the Layout tool row at `size`, not counting More.
+fn layout_row_tool_labels(
+    ctx: &egui::Context,
+    app: &mut App,
+    size: egui::Vec2,
+) -> Result<Vec<String>, String> {
+    app.change_tab(Tab::Pcb);
+    REPLAY_SCREEN.with(|cell| cell.set(Some((size.x, size.y))));
+    frame(ctx, app, vec![], egui::Modifiers::NONE);
+    let bar = tool_bar_rect(ctx)?;
+    let names = control_names_in(ctx, app, bar)?;
+    REPLAY_SCREEN.with(|cell| cell.set(None));
+    let more = t!("toolbar.more");
+    Ok(names.into_iter().filter(|n| n != &more).collect())
+}
+
+#[test]
+fn a_newcomer_sees_the_same_layout_tools_on_the_row_in_both_directions() -> Result<(), String> {
+    use pcbcraft_text::FIXTURE_RTL_TAG;
+
+    let size = egui::Vec2::new(320.0, 640.0);
+    let (ctx, mut app) = sample_app();
+    let mut ltr = layout_row_tool_labels(&ctx, &mut app, size)?;
+    ltr.sort();
+    assert!(
+        ltr.iter().any(|n| n == "Select"),
+        "Select stays on the Layout row at 320 points: {ltr:?}"
+    );
+    assert!(
+        ltr.len() < 15,
+        "some Layout tools should move into More at 320 points: {ltr:?}"
+    );
+
+    app.set_language(&ctx, FIXTURE_RTL_TAG);
+    let mut rtl = layout_row_tool_labels(&ctx, &mut app, size)?;
+    rtl.sort();
+    assert_eq!(
+        ltr, rtl,
+        "pseudo RTL should show the same tools on the row as English"
+    );
+    Ok(())
+}
+
 #[test]
 fn secondary_toolbar_is_forty_pixels_high() -> Result<(), String> {
     let (ctx, mut app) = sample_app();
