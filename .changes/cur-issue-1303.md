@@ -2,7 +2,7 @@
 type: fix
 area: library
 issues: [1303]
-user_visible: false
-docs: n/a: behaviour fix in listing key parsing and tests only
-summary: Listing footprint keys measure SOIC and SSOP width from pad rows, not pad spans.
+user_visible: true
+docs: n/a: fixes package key matching and one untranslated caption, no documented rule changes
+summary: Part searches tell narrow and wide SOIC, SOP and SSOP packages apart, and the trace count on the Simulation tab is translated.
 ---
