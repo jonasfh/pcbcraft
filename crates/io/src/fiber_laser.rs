@@ -30,8 +30,8 @@
 //! - Talk to a machine. This module only writes text.
 use crate::{DxfWriter, gerber, stencil};
 use pcbcraft_doc::{
-    CUTOUT_CHORD_ERROR, DEFAULT_RIVET_CLEARANCE_MM, LaserOperation, Layer, MachineProfile, Project,
-    ViaRivet,
+    CUTOUT_CHORD_ERROR, DEFAULT_RIVET_CLEARANCE_MM, LaserOperation, Layer, LayerConnectionMethod,
+    MachineProfile, Project, ViaRivet,
 };
 use pcbcraft_geom::Point;
 use pcbcraft_geom::poly::{self, Region, Ring};
@@ -435,10 +435,17 @@ fn via_list(p: &Project, rivet: Option<&Rivet<'_>>) -> String {
             p.board.vias.len(),
             r.describe()
         ),
-        None => format!(
-            "\nVias, {}: the design does not use rivets, so each is drilled at its design size (board millimetres)\n",
-            p.board.vias.len()
-        ),
+        None => {
+            let summary = if p.board.layer_connection.method == LayerConnectionMethod::Rivet {
+                "no rivet is picked, so each is drilled at its design size"
+            } else {
+                "the design does not use rivets, so each is drilled at its design size"
+            };
+            format!(
+                "\nVias, {}: {summary} (board millimetres)\n",
+                p.board.vias.len()
+            )
+        }
     };
     for (index, via) in p.board.vias.iter().enumerate() {
         out.push_str(&format!(
@@ -2097,6 +2104,29 @@ mod tests {
         rivets_on_board(&mut riveted, Some(1.5));
         let riveted = fiber_laser_package(&riveted, &machine()?, &FiberLaserOptions::default())?;
         assert!(file(&riveted, "laser-notes.txt")?.contains("rivet M0.9x2.5"));
+        Ok(())
+    }
+
+    #[test]
+    fn laser_notes_say_no_rivet_is_picked_when_the_method_is_rivet_but_none_is_chosen()
+    -> Result<(), String> {
+        use pcbcraft_doc::LayerConnection;
+        let mut p = two_sided();
+        p.board.layer_connection = LayerConnection {
+            method: LayerConnectionMethod::Rivet,
+            rivet: vec![ViaRivet {
+                name: "rivet 1".into(),
+                barrel_mm: 0.9,
+                length_mm: 2.5,
+                head_mm: None,
+                pad_mm: Some(1.8),
+            }],
+            ..LayerConnection::default()
+        };
+        let package = fiber_laser_package(&p, &machine()?, &FiberLaserOptions::default())?;
+        let notes = file(&package, "laser-notes.txt")?;
+        assert!(notes.contains("no rivet is picked"));
+        assert!(!notes.contains("does not use rivets"));
         Ok(())
     }
 
