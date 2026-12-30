@@ -768,10 +768,6 @@ fn reduced_motion_shows_overlay_in_one_frame() -> Result<(), String> {
         "step one counter"
     );
     key(&ctx, &mut app, egui::Key::ArrowRight);
-    assert!(
-        paints_text(&ctx, &mut app, "Step 2 of 2")?,
-        "step two counter"
-    );
     let anchor_rect =
         anchor::lookup(&ctx, target).ok_or("layout tab anchor should be registered")?;
     let layout = tour::step_layout(ctx.content_rect(), target, Some(anchor_rect), "bottom");
@@ -780,6 +776,10 @@ fn reduced_motion_shows_overlay_in_one_frame() -> Result<(), String> {
         hole,
         layout.hole.ok_or("step two should have a hole")?,
         "reduce motion snaps to the new cutout on the first painted frame after a step change"
+    );
+    assert!(
+        paints_text(&ctx, &mut app, "Step 2 of 2")?,
+        "step two counter"
     );
     Ok(())
 }
