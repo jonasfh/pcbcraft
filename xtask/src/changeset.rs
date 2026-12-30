@@ -714,6 +714,26 @@ mod tests {
     }
 
     #[test]
+    fn site_feature_changeset_passes_when_docs_are_na() {
+        const CS: &str = "---\ntype: docs\narea: site\nissues: [1374]\nuser_visible: true\n\
+docs: n/a: site feature list and yaml gate only; no path under docs/\n\
+summary: The features page assistant blurb matches what the browser story proves.\n---\n";
+        let pr = files(&[
+            ".changes/cur-issue-1374.md",
+            "site/src/data/features.yaml",
+            "site/src/lib/features-core.js",
+        ]);
+        let read = |p: &str| (p == ".changes/cur-issue-1374.md").then(|| CS.to_string());
+        assert!(check(&pr, &[], &read).is_ok());
+        let bad_docs = CS.replace(
+            "docs: n/a: site feature list and yaml gate only; no path under docs/",
+            "docs: [site/src/data/features.yaml]",
+        );
+        let read_bad = move |p: &str| (p == ".changes/cur-issue-1374.md").then(|| bad_docs.clone());
+        assert!(check(&pr, &[], &read_bad).is_err());
+    }
+
+    #[test]
     fn changelog_groups_by_area_and_type() -> Result<(), String> {
         let a = parse("a", GOOD).map_err(|e| format!("{}: {e:?}", "a"))?;
         let mut b = a.clone();
