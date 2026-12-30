@@ -642,9 +642,12 @@ pub fn copy_companion_folder_for_relocated_save(
     };
     let mut copies = Vec::new();
     for source in referenced_companion_files(project, &old_dir)? {
-        let relative = source.strip_prefix(&old_dir).map_err(|_| {
-            "A companion CAD path did not sit beside the previous design.".to_string()
-        })?;
+        let relative = source
+            .strip_prefix(&old_dir)
+            .map_err(|_| {
+                "A companion CAD path did not sit beside the previous design.".to_string()
+            })?
+            .to_path_buf();
         copies.push((source, new_dir.join(relative)));
     }
     for (source, destination) in &copies {
