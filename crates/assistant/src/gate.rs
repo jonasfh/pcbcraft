@@ -205,20 +205,24 @@ fn command_needs_plugin_approval(command: &str) -> bool {
 }
 
 fn calls_plugin_approve(tool: &str, args: &Value) -> bool {
-    if tool == "execute" {
-        return args
-            .get("command")
-            .and_then(Value::as_str)
-            .is_some_and(command_needs_plugin_approval);
-    }
-    commands_of(tool, args).iter().any(|c| {
+    engine_commands(tool, args).iter().any(|c| {
         c.get("command")
             .and_then(Value::as_str)
             .is_some_and(command_needs_plugin_approval)
     })
 }
 
-fn commands_of(tool: &str, args: &Value) -> Vec<Value> {
+/// Whether the engine has a command of this name. The names are kept, as building the command
+/// list takes long for a check on every call.
+fn is_engine_command(name: &str) -> bool {
+    static NAMES: std::sync::LazyLock<std::collections::HashSet<&'static str>> =
+        std::sync::LazyLock::new(|| pcbcraft_engine::commands().iter().map(|c| c.id).collect());
+    NAMES.contains(name)
+}
+
+/// The engine commands in a call, each with its `command` and `params`: from `execute`, `batch`
+/// and `dry_run`, and from a command called as a tool of its own name.
+pub fn engine_commands(tool: &str, args: &Value) -> Vec<Value> {
     match tool {
         "execute" => vec![args.clone()],
         "batch" | "dry_run" => args
@@ -226,13 +230,16 @@ fn commands_of(tool: &str, args: &Value) -> Vec<Value> {
             .and_then(Value::as_array)
             .cloned()
             .unwrap_or_default(),
+        name if is_engine_command(name) => {
+            vec![serde_json::json!({"command": name, "params": args})]
+        }
         _ => vec![],
     }
 }
 
-/// True when an `execute` or `batch` holds nothing but commands that read.
+/// True when a call holds nothing but commands that read.
 fn only_reads(tool: &str, args: &Value) -> bool {
-    let commands = commands_of(tool, args);
+    let commands = engine_commands(tool, args);
     !commands.is_empty()
         && commands.iter().all(|c| {
             c.get("command")
@@ -249,6 +256,19 @@ pub fn edits_design(tool: &str, args: &Value) -> bool {
         t if only_reads(t, args) => false,
         _ => true,
     }
+}
+
+/// True when a call names a file or folder, or writes into a library outside the design.
+fn files_or_library(tool: &str, args: &Value) -> bool {
+    is_file_tool(tool)
+        || engine_commands(tool, args).iter().any(|c| {
+            let name = c.get("command").and_then(Value::as_str).unwrap_or("");
+            is_file_tool(name)
+                || c.get("params").is_some_and(|p| {
+                    params_touch_files(p) || command_writes_folder_library(name, p)
+                })
+        })
+        || (!matches!(tool, "execute" | "batch") && params_touch_files(args))
 }
 
 /// Decide what happens to `tool` called with `args`.
@@ -269,7 +289,7 @@ pub fn request(
     if let Err(reason) = pcbcraft_mcp::check_args(tool, args) {
         return Verdict::Refuse(reason);
     }
-    if tool == "batch" && commands_of(tool, args).len() > BATCH_LIMIT {
+    if tool == "batch" && engine_commands(tool, args).len() > BATCH_LIMIT {
         return Verdict::Refuse(format!("a batch holds at most {BATCH_LIMIT} commands"));
     }
     if READS.contains(&tool) {
@@ -285,16 +305,7 @@ pub fn request(
             Verdict::Run { change: true }
         };
     }
-    let files = is_file_tool(tool)
-        || commands_of(tool, args).iter().any(|c| {
-            let name = c.get("command").and_then(Value::as_str).unwrap_or("");
-            is_file_tool(name)
-                || c.get("params").is_some_and(|p| {
-                    params_touch_files(p) || command_writes_folder_library(name, p)
-                })
-        })
-        || (!matches!(tool, "execute" | "batch") && params_touch_files(args));
-    if files {
+    if files_or_library(tool, args) {
         return if mode == Mode::All {
             Verdict::Run {
                 change: edits_design(tool, args),
@@ -338,7 +349,7 @@ pub fn describe(tool: &str, args: &Value, design: Option<&Session>) -> String {
     match tool {
         "batch" => match args.get("commands").and_then(Value::as_array) {
             Some(list) if list.len() == 1 => list.iter().map(one).collect(),
-            _ => format!("Batch of {} commands", commands_of(tool, args).len()),
+            _ => format!("Batch of {} commands", engine_commands(tool, args).len()),
         },
         "execute" => one(args),
         "undo" => "Undo the last change".into(),
@@ -665,6 +676,42 @@ mod tests {
         assert_eq!(
             describe("batch", &json!({"commands":[{},{}]}), None),
             "Batch of 2 commands"
+        );
+    }
+
+    #[test]
+    fn a_command_called_by_its_own_name_gets_the_verdict_it_gets_through_execute() {
+        let kinds = [
+            json!({}),
+            json!({"target": "shared"}),
+            json!({"path": "/tmp/a.txt"}),
+        ];
+        for command in pcbcraft_engine::commands() {
+            let name = command.id;
+            if READS.contains(&name) {
+                continue;
+            }
+            for params in &kinds {
+                let through = json!({"command": name, "params": params});
+                // An export is not counted as a change when it is called by its own name.
+                if !is_file_tool(name) {
+                    assert_eq!(
+                        edits_design(name, params),
+                        edits_design("execute", &through),
+                        "{name}"
+                    );
+                }
+                assert_eq!(
+                    files_or_library(name, params),
+                    files_or_library("execute", &through),
+                    "{name} {params}"
+                );
+            }
+        }
+        let find = json!({"reference": "R*"});
+        assert_eq!(
+            request("component.find", &find, Mode::Ask, 0, &[]),
+            Verdict::Run { change: false }
         );
     }
 
