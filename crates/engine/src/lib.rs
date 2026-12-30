@@ -44194,19 +44194,32 @@ mod tests {
         )?;
         let tmp = output_job_temp("legacy-pdf-fab-refuse")?;
         let directory = tmp.path().to_path_buf();
-        let out = s.execute(
+        let message = match s.execute(
             "output_job.run",
             json!({"name":"look","directory":directory.to_string_lossy()}),
             None,
-        )?["result"]
-            .clone();
+        ) {
+            Err(error) => error.to_string(),
+            Ok(_) => {
+                return Err(Error::Invalid(
+                    "expected output_job.run to refuse when the linked fabrication record fails and nothing else is written".into(),
+                ));
+            }
+        };
+        let detail: Value = serde_json::from_str(&message).map_err(|_| {
+            Error::Invalid(format!(
+                "expected JSON failure detail listing the fabrication failure: {message}"
+            ))
+        })?;
+        let failed = detail
+            .get("failed")
+            .and_then(Value::as_array)
+            .ok_or_else(|| Error::Invalid("expected failed array in refusal".into()))?;
         assert!(
-            out["failed"]
-                .as_array()
-                .is_some_and(|failed| failed.iter().any(|entry| {
-                    entry.get("kind") == Some(&json!("fab_drawing"))
-                        || entry.get("artifact") == Some(&json!("legacy board pdf"))
-                })),
+            failed.iter().any(|entry| {
+                entry.get("kind") == Some(&json!("fab_drawing"))
+                    || entry.get("artifact") == Some(&json!("legacy board pdf"))
+            }),
             "the fabrication record should fail on this board"
         );
         let pcb_board_pdf = pcbcraft_io::pdf_document(&s.project, "pcb").map_err(Error::Invalid)?;
