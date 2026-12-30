@@ -6193,7 +6193,6 @@ shape.side.move.tip = Die gewählte Seite um den Versatz verschieben.
 shape.side.crosses = Dabei würde sich die Form selbst schneiden.
 shape.side.out_of_bounds = Diese Seite kann nicht über den Board-Ursprung hinaus verschoben werden.
 shape.side.invalid = Eine Eckkoordinate liegt außerhalb des gültigen Bereichs.
-=========
 board.datum.add = Bezugspunkt hinzufügen
 board.datum.add.tip = Fügt den Bezugspunkt hinzu. Rückgängig nimmt ihn wieder weg.
 board.datum.add_at.tip = Wohin der neue Bezugspunkt kommt: auf eine Bohrung oder frei.
@@ -6744,7 +6743,6 @@ part_draft.circuit.add = Begleitteil hinzufügen
 part_draft.circuit.add.tip = Eine Zeile hinzufügen und aus dem Datenblatt ausfüllen
 part_draft.circuit.leave_out = Schaltung weglassen
 part_draft.circuit.leave_out.tip = Dieses Teil ohne Begleitteile und Layoutregeln speichern
-=========
 props.sheet.drawing.colour.hint = #rrggbb
 shell.recovery.body = PCBCraft wurde geschlossen, bevor diese Arbeit gespeichert war. Hol sie zurück oder wirf den Schnappschuss weg.
 shell.recovery.discard.tip = Löscht diesen Schnappschuss und seinen Eintrag; die Design-Datei auf der Festplatte bleibt unberührt.

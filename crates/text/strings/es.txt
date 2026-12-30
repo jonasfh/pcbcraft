@@ -6266,7 +6266,6 @@ shape.side.move.tip = Mover el lado elegido según el desplazamiento.
 shape.side.crosses = Así la forma se cruzaría consigo misma.
 shape.side.out_of_bounds = Ese lado no puede pasar del origen del circuito.
 shape.side.invalid = Una coordenada de esquina está fuera de rango.
-=========
 board.datum.add = Añadir punto de referencia
 board.datum.add.tip = Añade el punto de referencia. Deshacer lo vuelve a quitar.
 board.datum.add_at.tip = Dónde va el nuevo punto de referencia: en un agujero taladrado o libre.
@@ -6817,7 +6816,6 @@ part_draft.circuit.add = Añadir pieza de apoyo
 part_draft.circuit.add.tip = Añadir una fila y rellenarla con la hoja de datos
 part_draft.circuit.leave_out = Dejar fuera el circuito
 part_draft.circuit.leave_out.tip = Guardar esta pieza sin piezas de apoyo ni reglas de trazado
-=========
 props.sheet.drawing.colour.hint = #rrggbb
 shell.recovery.body = PCBCraft se cerró antes de guardar este trabajo. Recupéralo o tira el snapshot.
 shell.recovery.discard.tip = Borra este snapshot y su registro; el archivo del diseño en disco no se toca.

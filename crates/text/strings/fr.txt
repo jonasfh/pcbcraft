@@ -6193,7 +6193,6 @@ shape.side.move.tip = Déplacer le côté choisi du décalage saisi.
 shape.side.crosses = La forme se croiserait elle-même.
 shape.side.out_of_bounds = Ce côté ne peut pas dépasser l'origine du circuit.
 shape.side.invalid = Une coordonnée de coin est hors limites.
-=========
 board.datum.add = Ajouter un repère
 board.datum.add.tip = Ajoute le repère. Annuler le retire à nouveau.
 board.datum.add_at.tip = Où placer le nouveau repère : sur un trou percé, ou libre.
@@ -6744,7 +6743,6 @@ part_draft.circuit.add = Ajouter un composant associé
 part_draft.circuit.add.tip = Ajouter une ligne et la remplir d'après la fiche technique
 part_draft.circuit.leave_out = Laisser le circuit de côté
 part_draft.circuit.leave_out.tip = Enregistrer ce composant sans composants associés ni règles de tracé
-=========
 props.sheet.drawing.colour.hint = #rrggbb
 shell.recovery.body = PCBCraft s'est fermé avant que ce travail soit enregistré. Récupérez-le ou jetez l'instantané.
 shell.recovery.discard.tip = Supprime cet instantané et son entrée ; le fichier de conception sur le disque n'est pas touché.
