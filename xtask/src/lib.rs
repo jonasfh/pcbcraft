@@ -415,7 +415,9 @@ fn test(without_stories: bool) -> Result<(), String> {
     } else {
         run_env("cargo", &["test", "--workspace", "--locked"], &pinned)?
     }
-    shots_tests()?;
+    if plan.full || plan.guide {
+        shots_tests()?;
+    }
     datasheet_spike()
 }
 

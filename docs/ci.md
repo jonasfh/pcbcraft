@@ -195,7 +195,7 @@ Runs of `main`, the merge queue and manual dispatch run every test and every job
 
 | Changed path | What runs |
 | --- | --- |
-| Documentation | No Rust job |
+| Documentation except `docs/guide/` and `docs/shots/` | No Rust job |
 | A manifest, the lock file, `.github/`, `.config/`, `xtask/`, `vendor/`, `examples/`, `assets/`, any path outside a package and `site/` | Everything |
 | The `doc`, `geom`, `clock` or `text` crate | Everything |
 | Another crate or app | Its tests and those of every package that depends on it. Every story when the app depends on it |
