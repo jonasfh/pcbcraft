@@ -7118,12 +7118,19 @@ mod tests {
     fn offset_and_slotted_drills_keep_the_pad_centre_as_the_reported_point() -> Result<(), String> {
         fn place_offset_pad(p: &mut Project, id: Id, at: Point, offset: Point, slot_y: f64) {
             let mut pad_geom = thru_hole_pad_geometry();
-            if let Some(drill) = pad_geom.drill.as_mut() {
-                drill.offset = offset;
-                if slot_y > 0.0 {
-                    drill.size.y = slot_y;
+            if slot_y > 0.0 {
+                pad_geom.size = Point::new(3.0, 3.0);
+                if let Some(drill) = pad_geom.drill.as_mut() {
+                    drill.size = Point::new(1.0, slot_y);
+                    drill.offset = offset;
+                }
+            } else if offset.x.abs() + offset.y.abs() > 1e-9 {
+                pad_geom.size = Point::new(2.2, 2.2);
+                if let Some(drill) = pad_geom.drill.as_mut() {
+                    drill.offset = offset;
                 }
             }
+            let land = pad_geom.size.x.max(pad_geom.size.y);
             let part_id = id;
             if let Some(mut c) = component_template("resistor", part_id, format!("R{id}"), at) {
                 c.pins.truncate(1);
@@ -7150,7 +7157,7 @@ mod tests {
                 pads: vec![Pad {
                     number: "1".into(),
                     offset: Point::default(),
-                    diameter: 1.6,
+                    diameter: land,
                     net: Some(1),
                     castellated: None,
                     geometry: Some(pad_geom),
@@ -7159,9 +7166,9 @@ mod tests {
             });
         }
         let mut p = six_layer_project();
-        let offset = Point::new(0.6, 0.0);
+        let offset = Point::new(0.5, 0.0);
         place_offset_pad(&mut p, 10, Point::new(12.0, 10.0), offset, 0.0);
-        place_offset_pad(&mut p, 20, Point::new(32.0, 10.0), Point::default(), 2.4);
+        place_offset_pad(&mut p, 11, Point::new(32.0, 10.0), Point::default(), 2.4);
         p.validate()?;
         let inner = Layer::from_index(2).map_err(|e| e.to_string())?;
         let items = copper(&p);
@@ -7175,7 +7182,7 @@ mod tests {
             let pad = f.pads.first().ok_or("pad missing")?;
             Ok(f.pad_world_position(pad))
         };
-        for fp in [20_u64, 30] {
+        for fp in [20_u64, 21] {
             let centre = pad_centre(fp)?;
             let barrel = items
                 .iter()
@@ -7199,7 +7206,7 @@ mod tests {
             "two pads on one net should need one airwire"
         );
         let centre_a = pad_centre(20)?;
-        let centre_b = pad_centre(30)?;
+        let centre_b = pad_centre(21)?;
         assert!(
             wires[0].from.distance(centre_a) < 1e-6 && wires[0].to.distance(centre_b) < 1e-6,
             "airwire ends should meet at pad centres, not drill centres"
