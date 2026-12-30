@@ -139,6 +139,9 @@ fn item_path(item: &str) -> String {
 }
 
 const REPO_PATH_PREFIXES: &[&str] = &[
+    ".cargo/",
+    ".changes/",
+    ".cursor/",
     ".github/",
     "apps/",
     "assets/",
@@ -1305,6 +1308,22 @@ mod tests {
             "f.rs",
             &parse_blocks(&text),
             &exists_in(&[".github/workflows/ci.yml", ".github/workflows/nightly.yml"]),
+        );
+        assert_eq!(bad.len(), 1);
+        assert!(
+            bad.iter()
+                .all(|m| m.contains("f.rs:3") && m.contains("one path per line"))
+        );
+    }
+
+    #[test]
+    fn two_changes_paths_on_one_dependency_line_are_reported() {
+        let text =
+            fx("|//!\n|//! # Dependencies\n|//! - .changes/README.md, .changes/TEMPLATE.md\n");
+        let bad = check_paths(
+            "f.rs",
+            &parse_blocks(&text),
+            &exists_in(&[".changes/README.md", ".changes/TEMPLATE.md"]),
         );
         assert_eq!(bad.len(), 1);
         assert!(
