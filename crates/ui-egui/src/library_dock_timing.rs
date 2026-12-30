@@ -185,7 +185,7 @@ impl App {
             .into_iter()
             .filter(|kind| match kind {
                 TimingKind::Crystal => self.kind_allows("crystal"),
-                TimingKind::Oscillator => self.kind_allows("oscillator"),
+                TimingKind::Oscillator => self.kind_allows("crystal"),
             })
             .collect()
     }

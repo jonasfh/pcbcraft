@@ -6,6 +6,8 @@ use pcbcraft_library::{CrystalPinout, OscillatorPinout};
 
 const PASSIVE_CHIP: &str =
     "Show only resistors, capacitors, inductors, diodes and similar parts. Click again to clear.";
+const IC_CHIP: &str = "Show only integrated circuits and transistors. Click again to clear.";
+const CONNECTOR_CHIP: &str = "Show only connectors and headers. Click again to clear.";
 
 fn dock() -> (egui::Context, App) {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
@@ -38,6 +40,11 @@ fn open_card(ctx: &egui::Context, app: &mut App, card: &str) -> Result<(), Strin
         app.dock.requests_sent > 0 && app.dock.applied == app.dock.requests_sent
     });
     assert!(steady, "the dock finished reading passive parts");
+    assert!(
+        app.dock.error.is_empty(),
+        "the passive listing must not fail: {}",
+        app.dock.error
+    );
     settle(ctx, app);
     tap_id(ctx, app, &format!("button:{card}"))?;
     let opened = waits_until(ctx, app, |app| app.dock.timing.open_for_test().is_some());
@@ -138,5 +145,35 @@ fn a_newcomer_makes_a_sixteen_megahertz_oscillator_from_its_card_and_places_it_o
     tap_id(&ctx, &mut app, "button:Place on schematic")?;
     settle(&ctx, &mut app);
     assert_eq!(app.project.components.len(), before + 1);
+    Ok(())
+}
+
+fn wait_listing_without_error(ctx: &egui::Context, app: &mut App) {
+    let steady = waits_until(ctx, app, |app| {
+        app.dock.requests_sent > 0 && app.dock.applied == app.dock.requests_sent
+    });
+    assert!(steady, "the dock finished reading installed parts");
+    assert!(
+        app.dock.error.is_empty(),
+        "the library listing must not fail: {}",
+        app.dock.error
+    );
+    settle(ctx, app);
+}
+
+#[test]
+fn a_newcomer_sees_no_listing_error_when_every_kind_chip_is_on() -> Result<(), String> {
+    let (ctx, mut app) = dock();
+    for chip in [
+        super::audit::fold_label(PASSIVE_CHIP),
+        super::audit::fold_label(IC_CHIP),
+        super::audit::fold_label(CONNECTOR_CHIP),
+    ] {
+        tap_id(&ctx, &mut app, &format!("button:{chip}"))?;
+    }
+    tap_id(&ctx, &mut app, "button:More filters")?;
+    settle(&ctx, &mut app);
+    tap_named_holding(&ctx, &mut app, "Mechanical", egui::Modifiers::NONE)?;
+    wait_listing_without_error(&ctx, &mut app);
     Ok(())
 }

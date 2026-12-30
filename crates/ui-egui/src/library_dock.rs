@@ -56,7 +56,6 @@ const KINDS: [(&str, &str, &str, &[&str]); 4] = [
             "diode",
             "led",
             "crystal",
-            "oscillator",
         ],
     ),
     (
