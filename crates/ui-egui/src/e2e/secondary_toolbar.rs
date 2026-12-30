@@ -164,11 +164,11 @@ fn three_d_tab_shows_correct_tools() -> Result<(), String> {
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     let names = toolbar_control_names(&ctx, &mut app)?;
     for want in [
-        t!("workspace.turn.tip"),
-        t!("board.board3d.top_view.tip"),
-        t!("workspace.front.tip"),
-        t!("workspace.side.tip"),
-        t!("board.board3d.reset_view.tip"),
+        t!("board.board3d.show_parts"),
+        t!("board.board3d.show_silk"),
+        t!("board.board3d.show_mask"),
+        t!("board.board3d.show_copper"),
+        t!("board.board3d.part_marking"),
     ] {
         assert!(
             names.contains(&want),
