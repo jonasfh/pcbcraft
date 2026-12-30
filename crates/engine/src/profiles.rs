@@ -525,10 +525,9 @@ fn duplicate_user_profile_ids(profiles: &[LoadedUserProfile]) -> BTreeSet<String
 }
 
 fn user_profile_text(config: &UserConfig, id: &str) -> Result<String, String> {
-    let loaded: Vec<&LoadedUserProfile> = load_user_profiles(config)
-        .iter()
-        .filter(|profile| profile.id == id)
-        .collect();
+    let profiles = load_user_profiles(config);
+    let loaded: Vec<&LoadedUserProfile> =
+        profiles.iter().filter(|profile| profile.id == id).collect();
     match loaded.len() {
         0 => Err(format!("no user profile {id}")),
         1 => Ok(loaded[0].text.clone()),
