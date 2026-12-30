@@ -7,9 +7,12 @@
 //! # Dependencies
 //! - crates/engine/src/lib.rs (`Session`, `commands()`)
 //! - crates/mcp/src/document_hub.rs (several open designs)
+//! - crates/mcp/src/agent_setup.rs (our entry in the assistants' own settings)
 //! - crates/mcp/src/live.rs (the open window's channel for outside agents)
 //! - crates/mcp/src/tool_files.rs (byte blobs for browser download)
 #![warn(missing_docs)]
+#[cfg(not(target_arch = "wasm32"))]
+pub mod agent_setup;
 mod document_hub;
 #[cfg(not(target_arch = "wasm32"))]
 mod gated_bridge;

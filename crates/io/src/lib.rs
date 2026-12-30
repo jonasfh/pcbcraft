@@ -43,6 +43,10 @@ mod model_vendor_zip;
 mod orientation;
 mod parametric_body;
 mod placement_flavour;
+#[cfg(not(target_arch = "wasm32"))]
+mod replace;
+#[cfg(not(target_arch = "wasm32"))]
+pub use replace::replace_with_backup;
 #[cfg(feature = "plugin-firmware-target")]
 pub mod plugins;
 mod silk_font;
