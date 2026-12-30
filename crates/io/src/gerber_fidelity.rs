@@ -244,16 +244,11 @@ fn mask_kind(rec: &pcbcraft_doc::LayerRecord) -> &str {
 }
 
 /// Extra mask-layer Gerber files from the recorded stack (variants and outward index).
-pub fn mask_stack_gerber_files(p: &Project) -> Result<BTreeMap<String, String>, String> {
-    mask_stack_gerber_files_at(p, &crate::gerber_job::now_utc())
-}
-
-/// Like [`mask_stack_gerber_files`], with the `%TF.CreationDate` the caller pins for packages.
 pub(crate) fn mask_stack_gerber_files_at(
     p: &Project,
     creation: &str,
 ) -> Result<BTreeMap<String, String>, String> {
-    use crate::gerber::{DEFAULT_MASK_MARGIN, gerber_mask_for_stack_row};
+    use crate::gerber::DEFAULT_MASK_MARGIN;
     p.validate()?;
     let rows: Vec<(usize, &pcbcraft_doc::LayerRecord)> = p
         .board
@@ -328,11 +323,6 @@ pub fn board_needs_viafill(p: &Project) -> bool {
             ViaCovering::Filled | ViaCovering::FilledCovered | ViaCovering::FilledCapped
         )
     })
-}
-
-/// Gerber Viafill layer: one flash per filled via.
-pub fn gerber_viafill(p: &Project) -> Result<String, String> {
-    gerber_viafill_at(p, &crate::gerber_job::now_utc())
 }
 
 pub(crate) fn gerber_viafill_at(p: &Project, creation: &str) -> Result<String, String> {

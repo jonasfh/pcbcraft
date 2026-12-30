@@ -988,12 +988,7 @@ pub fn fab_readme_text(
     Ok(out)
 }
 
-/// RS-274X fabrication bundle with X2 attributes, split drills, mask and paste.
-pub fn gerber_files(p: &Project) -> Result<BTreeMap<String, String>, String> {
-    gerber_files_at(p, &crate::gerber_job::now_utc())
-}
-
-/// Like [`gerber_files`], with the `%TF.CreationDate` the caller pins for packages.
+/// Mask, paste, drill extras for the full fabrication bundle in `lib.rs`.
 pub(crate) fn gerber_files_at(
     p: &Project,
     creation: &str,
@@ -1533,7 +1528,9 @@ fn mask_paste_project() -> Result<Project, String> {
 #[test]
 fn bundle_mask_and_paste_files_carry_date_and_valid_hash() -> Result<(), String> {
     let project = mask_paste_project()?;
-    let files = crate::gerber_job::with_fixed_clock(0, || gerber_files(&project))?;
+    let files = crate::gerber_job::with_fixed_clock(0, || {
+        gerber_files_at(&project, &crate::gerber_job::now_utc())
+    })?;
     let names = ["pcb-F.Mask.gbr", "pcb-F.Paste.gbr"];
     for name in &names {
         let content = files.get(*name).ok_or(format!("missing {name}"))?;
@@ -1552,7 +1549,9 @@ fn bundle_mask_and_paste_files_carry_date_and_valid_hash() -> Result<(), String>
         crate::gerber_fidelity::verify_gerber_md5(content)?;
     }
     // Two runs under the same clock are byte-identical
-    let files2 = crate::gerber_job::with_fixed_clock(0, || gerber_files(&project))?;
+    let files2 = crate::gerber_job::with_fixed_clock(0, || {
+        gerber_files_at(&project, &crate::gerber_job::now_utc())
+    })?;
     for name in &names {
         let a = files
             .get(*name)

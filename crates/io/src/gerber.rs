@@ -938,22 +938,6 @@ pub(crate) fn silk_strokes(p: &Project, layer: Layer) -> (Vec<Stroke>, usize) {
     (strokes, dropped_text)
 }
 
-/// Solder mask for one stack row, with an explicit `%TF.FileFunction` string.
-pub fn gerber_mask_for_stack_row(
-    p: &Project,
-    layer: Layer,
-    file_function: &str,
-    default_margin: f64,
-) -> Result<String, String> {
-    gerber_mask_for_stack_row_at(
-        p,
-        layer,
-        file_function,
-        default_margin,
-        &crate::gerber_job::now_utc(),
-    )
-}
-
 pub(crate) fn gerber_mask_for_stack_row_at(
     p: &Project,
     layer: Layer,
@@ -995,11 +979,6 @@ pub(crate) fn gerber_mask_for_stack_row_at(
         "mask layer from stack",
         &[],
     ))
-}
-
-/// Viafill layer for filled vias.
-pub fn gerber_viafill_layer(p: &Project) -> Result<String, String> {
-    gerber_viafill_layer_at(p, &crate::gerber_job::now_utc())
 }
 
 pub(crate) fn gerber_viafill_layer_at(p: &Project, creation: &str) -> Result<String, String> {
