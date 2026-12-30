@@ -3,8 +3,8 @@
 ## Getting started
 
 Build the CLI, start MCP on stdio, and call `design.summary` and `inspect_design` before any edit.
-For the same project the desktop shows, run the app with `--control` and connect
-with `pcbcraft-cli mcp --connect`. Tool and command counts on fork `main` are in
+To work in the design the desktop shows, turn on **Let AI agents connect** in
+Preferences, Assistant (see [The open window](#the-open-window)). Tool and command counts on fork `main` are in
 [getting-started.md](getting-started.md).
 
 ```sh
@@ -33,7 +33,30 @@ Example client configuration after `cargo build -p pcbcraft-cli`:
 }
 ```
 
-For a visible session, launch:
+### The open window
+
+Preferences, Assistant, **Let AI agents connect** is off for a new install. While it is on,
+`pcbcraft-cli mcp` with no flags edits the design in the open window, and the person sees each
+change and can undo it.
+
+- The window listens on a free loopback port. Other computers cannot reach it.
+- It writes `control/PORT.json` in the PCBCraft settings folder, with the address and a random
+  token made for this launch. Only the user can read the file and its folder. The file goes when
+  the setting is turned off or the app closes.
+- A request without the token is refused with error `-32001` and runs nothing.
+- `open`, `save`, `new_design` and `sample_design` are answered by the window itself, so its title
+  and file follow. The other tools also work while the window is minimised.
+- With several windows, the one that turned the setting on last is used.
+- With no window, the tools work on a private design. Once that design has edits the session stays
+  on it. Once a session has used a window and the window goes away, calls fail and say why, until a
+  window is back.
+- `--headless`, `--project FILE` and `--sample` always use a private design.
+
+The code is `crates/mcp/src/live.rs` and `crates/ui-egui/src/agent_access.rs`.
+
+### A fixed port without a token
+
+For local automation, launch:
 
 ```sh
 pcbcraft --sample --control 127.0.0.1:7991
@@ -53,7 +76,8 @@ port on `127.0.0.1`, returns the port to the app, and requires a per-launch rand
 token on every JSON line. Requests without a matching token get error `-32001`
 (unauthorized). `tools/list` is answered locally from the tool registry;
 `tools/call` is handed to the assistant gate and may wait up to 300 seconds while
-the user approves a change.
+the user approves a change. The CLI waits as long for that reply; an app that cannot
+be reached still fails within three seconds.
 
 The agent's MCP entry uses `pcbcraft-cli mcp --connect 127.0.0.1:PORT --token TOKEN`.
 The token is passed on the command line in the agent session setup, not in the agent's
@@ -193,12 +217,17 @@ library in one undoable step. It takes a `symbol` definition, an optional `footp
 definition, an optional `model` (a file path with optional offset, scale and rotate),
 up to four `notices` that record the source and licence in the project library, and
 `on_conflict` (`refuse` by default, `replace`, or `keep_both`). Importing identical
-content again changes nothing and answers `unchanged`. `library.place_online` does the
+content again changes nothing and answers `unchanged`. When a footprint is stored, the
+symbol's linked footprint field is set to that footprint's project-library name so
+`part.place` by symbol name can assign the footprint. A symbol already in the project
+library keeps a link that works: moving it to a footprint of another name counts as a
+name clash and follows `on_conflict`. `library.place_online` does the
 same import and then places the part: `target` is `schematic` or `layout`, `position`
 is the drop point in that view, and a layout drop also adds the part to the schematic
 at a free spot, with the footprint on the board at `position`. Pad numbers must match
 the symbol pins or the whole command changes nothing. The engine never fetches files;
-the caller reads them with the library crate first.
+the caller reads them with the library crate first. It also takes a `part` record, which is kept in the project library, linked to the
+placed part and always arrives unverified; a record with the same manufacturer and part number is replaced and keeps its id.
 
 `library.save {path}` atomically writes a `.pcbcraft-lib` collection without
 changing history. `library.load {path}` validates and replaces the project-library
@@ -280,7 +309,7 @@ waveform is produced until then.
 
 ## Limits
 
-MCP messages are capped at 1 MiB. The live bridge is loopback-only trusted
+MCP requests are capped at 1 MiB, and a reply read from the desktop at 64 MiB. The live bridge is loopback-only trusted
 automation with no remote authentication. Initial checks exposed through `checks`
 are not full ERC/DRC. Preview `export` supports PNG and SVG for schematic/PCB
 views; it does not write fabrication BMP rasters (those PNGs come from output
