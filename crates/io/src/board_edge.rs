@@ -191,6 +191,53 @@ fn dxf_arc_endpoints(center: Point, radius: f64, start_deg: f64, end_deg: f64) -
     (at(start_deg), at(end_deg))
 }
 
+#[derive(Clone)]
+struct DxfRawSeg {
+    a: Point,
+    b: Point,
+    mid: Option<Point>,
+}
+
+fn chain_raw_segments(raw: &[DxfRawSeg]) -> Result<Vec<DxfRawSeg>, String> {
+    let try_from = |start: usize, flip: bool| -> Option<Vec<DxfRawSeg>> {
+        let mut unused: Vec<usize> = (0..raw.len()).filter(|&i| i != start).collect();
+        let mut first = raw[start].clone();
+        if flip {
+            std::mem::swap(&mut first.a, &mut first.b);
+        }
+        let mut chain = vec![first];
+        while !unused.is_empty() {
+            let tail = chain.last()?.b;
+            let pos = unused
+                .iter()
+                .position(|&i| points_close(raw[i].a, tail) || points_close(raw[i].b, tail))?;
+            let idx = unused.remove(pos);
+            let mut seg = raw[idx].clone();
+            if points_close(seg.b, tail) && !points_close(seg.a, tail) {
+                std::mem::swap(&mut seg.a, &mut seg.b);
+            }
+            if !points_close(seg.a, tail) {
+                return None;
+            }
+            chain.push(seg);
+        }
+        let first = chain.first()?.a;
+        let last = chain.last()?.b;
+        if !points_close(first, last) {
+            return None;
+        }
+        Some(chain)
+    };
+    for start in 0..raw.len() {
+        for flip in [false, true] {
+            if let Some(chain) = try_from(start, flip) {
+                return Ok(chain);
+            }
+        }
+    }
+    Err("edge segments do not form one closed loop".into())
+}
+
 fn dxf_arc_mid(center: Point, radius: f64, start_deg: f64, end_deg: f64) -> Option<Point> {
     let (start, end) = dxf_arc_endpoints(center, radius, start_deg, end_deg);
     let mut sweep = (end_deg - start_deg).to_radians();
@@ -252,20 +299,14 @@ pub fn dxf_import_outline(
         )));
     }
 
-    #[derive(Clone)]
-    struct RawSeg {
-        a: Point,
-        b: Point,
-        mid: Option<Point>,
-    }
-    let mut raw: Vec<RawSeg> = Vec::new();
+    let mut raw: Vec<DxfRawSeg> = Vec::new();
     for e in entities {
         if !e.layer.eq_ignore_ascii_case("edge") {
             continue;
         }
         match &e.shape {
             super::DxfShape::Line { start, end } => {
-                raw.push(RawSeg {
+                raw.push(DxfRawSeg {
                     a: *start,
                     b: *end,
                     mid: None,
@@ -279,7 +320,7 @@ pub fn dxf_import_outline(
             } => {
                 let (a, b) = dxf_arc_endpoints(*center, *radius, *start_deg, *end_deg);
                 let mid = dxf_arc_mid(*center, *radius, *start_deg, *end_deg);
-                raw.push(RawSeg { a, b, mid });
+                raw.push(DxfRawSeg { a, b, mid });
             }
             _ => {}
         }
@@ -287,30 +328,7 @@ pub fn dxf_import_outline(
     if raw.len() < 3 || raw.len() > 64 {
         return Ok(None);
     }
-    let mut unused: Vec<usize> = (0..raw.len()).collect();
-    let mut chain: Vec<RawSeg> = Vec::with_capacity(raw.len());
-    chain.push(raw[unused.remove(0)].clone());
-    while !unused.is_empty() {
-        let tail = chain.last().map(|s| s.b).ok_or("empty chain")?;
-        let pos = unused
-            .iter()
-            .position(|&i| points_close(raw[i].a, tail) || points_close(raw[i].b, tail))
-            .ok_or("edge segments do not form one closed loop")?;
-        let idx = unused.remove(pos);
-        let mut seg = raw[idx].clone();
-        if points_close(seg.b, tail) && !points_close(seg.a, tail) {
-            std::mem::swap(&mut seg.a, &mut seg.b);
-        }
-        if !points_close(seg.a, tail) {
-            return Err("edge segments do not form one closed loop".into());
-        }
-        chain.push(seg);
-    }
-    let first = chain.first().map(|s| s.a).ok_or("empty chain")?;
-    let last = chain.last().map(|s| s.b).ok_or("empty chain")?;
-    if !points_close(first, last) {
-        return Err("edge segments do not close".into());
-    }
+    let chain = chain_raw_segments(&raw)?;
     let vertices: Vec<Point> = chain.iter().map(|s| s.a).collect();
     if vertices.len() < 3 || vertices.len() > 64 {
         return Ok(None);
@@ -467,10 +485,11 @@ mod tests {
                 },
             },
             line(p(12.0, 6.0), p(12.0, 0.0)),
+            line(p(0.0, 0.0), p(0.0, 9.0)),
         ];
         let imported = dxf_import_outline(&entities)?.ok_or("mixed lines and arc should chain")?;
         assert_eq!(imported.0, DxfOutlineSource::Chained);
-        assert_eq!(imported.1.len(), 4);
+        assert_eq!(imported.1.len(), 5);
         assert!(
             imported.2.iter().any(|m| m.is_some()),
             "arc segment should keep a midpoint"
