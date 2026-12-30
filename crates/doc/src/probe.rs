@@ -90,7 +90,7 @@ impl ProbeExpect {
     ///
     /// # Rules
     /// - The tolerance is 0 to 100 percent of the size of the target.
-    /// - The half width is at least `MIN_TARGET_TOLERANCE_VOLTS` so 0 V is not exact-only.
+    /// - At 0 V the half width is `MIN_TARGET_TOLERANCE_VOLTS` because a percent of zero is zero.
     /// - The bounds are rounded to nine decimals so 5 V at 5 percent is exactly 4.75 to 5.25.
     pub fn from_target(target: f64, tolerance_percent: f64) -> Result<Self, String> {
         if !target.is_finite() || target.abs() > MAX_PROBE_VOLTS {
@@ -101,7 +101,12 @@ impl ProbeExpect {
         if !tolerance_percent.is_finite() || !(0.0..=100.0).contains(&tolerance_percent) {
             return Err("the tolerance must be a percentage from 0 to 100".into());
         }
-        let span = (target.abs() * tolerance_percent / 100.0).max(MIN_TARGET_TOLERANCE_VOLTS);
+        let percent_span = target.abs() * tolerance_percent / 100.0;
+        let span = if target == 0.0 {
+            MIN_TARGET_TOLERANCE_VOLTS
+        } else {
+            percent_span
+        };
         let range = Self {
             min: Some(round9(target - span)),
             max: Some(round9(target + span)),
