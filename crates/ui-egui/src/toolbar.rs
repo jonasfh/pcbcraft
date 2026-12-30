@@ -886,6 +886,7 @@ impl App {
             "schematic"
         };
         let mut action = None;
+        let shell_rtl = self.shell_rtl;
         let paint_row = |ui: &mut egui::Ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
             ui.add_space(Self::PAGE_GUTTER - 8.0);
@@ -975,7 +976,7 @@ impl App {
                 self.toolbar_main_open(ui, &t);
             }
         };
-        if self.shell_rtl {
+        if shell_rtl {
             ui.with_layout(shell_layout::start_aligned_layout(true), paint_row);
         } else {
             ui.horizontal_centered(paint_row);

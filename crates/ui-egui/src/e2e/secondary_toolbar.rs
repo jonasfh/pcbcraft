@@ -472,7 +472,8 @@ fn toolbar_buttons_have_accessible_names() -> Result<(), String> {
 }
 
 #[test]
-fn a_newcomer_picks_pseudo_rtl_and_the_layout_tool_row_mirrors_to_the_right() -> Result<(), String> {
+fn a_newcomer_picks_pseudo_rtl_and_the_layout_tool_row_mirrors_to_the_right() -> Result<(), String>
+{
     use pcbcraft_text::FIXTURE_RTL_TAG;
 
     let (ctx, mut app) = sample_app();
@@ -482,7 +483,8 @@ fn a_newcomer_picks_pseudo_rtl_and_the_layout_tool_row_mirrors_to_the_right() ->
         frame_at(&ctx, &mut app, size, vec![], egui::Modifiers::NONE);
     }
     let bar = tool_bar_rect(&ctx)?;
-    let ltr_select = control_center_within(&ctx, &mut app, "icon:tool-select", 0.0, TOOL_BAR_BOTTOM)?;
+    let ltr_select =
+        control_center_within(&ctx, &mut app, "icon:tool-select", 0.0, TOOL_BAR_BOTTOM)?;
     let ltr_route = control_center_within(&ctx, &mut app, "icon:tool-route", 0.0, TOOL_BAR_BOTTOM)?;
     assert!(
         ltr_select.x < ltr_route.x,
@@ -502,7 +504,8 @@ fn a_newcomer_picks_pseudo_rtl_and_the_layout_tool_row_mirrors_to_the_right() ->
         frame_at(&ctx, &mut app, size, vec![], egui::Modifiers::NONE);
     }
     let bar = tool_bar_rect(&ctx)?;
-    let rtl_select = control_center_within(&ctx, &mut app, "icon:tool-select", 0.0, TOOL_BAR_BOTTOM)?;
+    let rtl_select =
+        control_center_within(&ctx, &mut app, "icon:tool-select", 0.0, TOOL_BAR_BOTTOM)?;
     let rtl_route = control_center_within(&ctx, &mut app, "icon:tool-route", 0.0, TOOL_BAR_BOTTOM)?;
     assert!(
         rtl_select.x > rtl_route.x,
