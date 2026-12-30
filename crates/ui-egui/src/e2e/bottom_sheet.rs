@@ -334,7 +334,7 @@ fn a_newcomer_opens_the_make_folder_without_freezing_the_window() -> Result<(), 
     authoring::tests::tap(&ctx, &mut app, "Open folder")?;
     let ms = start.elapsed().as_secs_f64() * 1000.0;
     assert!(ms < 2000.0, "Open folder took {ms:.0} ms on the UI thread");
-    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    settle(&ctx, &mut app);
     assert!(
         app.message.contains("Opened the make folder"),
         "the status line says the folder opened: {}",
