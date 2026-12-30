@@ -11,6 +11,7 @@ const NAME: &str = "WROOM-like_Module";
 /// The recorded open library with the module added to one of its folders.
 struct WithModule(RecordedLibrary);
 
+/// Contract: crates/library/src/open_library.rs
 impl Fetcher for WithModule {
     fn get(&self, url: &str) -> Result<Vec<u8>, FetchError> {
         if url.contains(NAME) {
@@ -74,7 +75,7 @@ fn a_newcomer_places_a_module_with_a_split_ground_pad_and_wires_it() -> Result<(
             .project
             .board
             .footprints
-            .is_empty())?,
+            .is_empty()),
         "picking the module puts it on the board: {}",
         app.message
     );

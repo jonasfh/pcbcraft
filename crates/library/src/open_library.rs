@@ -71,6 +71,7 @@ pub enum FetchError {
 /// - `apps/pcbcraft/src/online_http.rs`
 /// - `crates/library/src/web_transport.rs`
 /// - `crates/ui-egui/src/e2e/support.rs`
+/// - `crates/ui-egui/src/e2e/multi_pad.rs`
 /// - `crates/ui-egui/src/sources.rs`
 /// - `apps/pcbcraft-web/src/transport.rs`
 pub trait Fetcher: Send + Sync {
