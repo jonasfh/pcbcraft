@@ -478,3 +478,26 @@ fn a_newcomer_sends_files_with_her_message() -> Result<(), String> {
     let _ = std::fs::remove_dir_all(&folder);
     Ok(())
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn a_newcomer_removes_the_agent_in_use_and_it_stops() -> Result<(), String> {
+    let (agent, _) = PlayedAgent::new(vec![], vec![]);
+    let ctx = egui::Context::default();
+    let mut app = with_agent(&ctx, agent);
+    let prefs = &mut app.assistant.agent_prefs;
+    prefs.custom.push(pcbcraft_assistant::CustomAgent {
+        id: "custom-1".into(),
+        name: "Mine".into(),
+        command: "example".into(),
+    });
+    prefs.backend = pcbcraft_assistant::AssistantBackend::Agent {
+        id: "custom-1".into(),
+    };
+    app.assistant_remove_agent("custom-1");
+    settle(&ctx, &mut app);
+    assert_eq!(app.assistant.phase(), crate::assistant::Phase::Off);
+    assert!(app.assistant.agent_prefs.custom.is_empty());
+    assert!(!app.assistant_uses_agent(), "none is chosen");
+    Ok(())
+}

@@ -15,7 +15,7 @@ mod gated_bridge;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod http;
 #[cfg(not(target_arch = "wasm32"))]
-pub use gated_bridge::{ToolRequest, start_gated_bridge};
+pub use gated_bridge::{GatedBridge, ToolRequest, start_gated_bridge};
 mod project_host;
 mod prompts;
 mod resources;

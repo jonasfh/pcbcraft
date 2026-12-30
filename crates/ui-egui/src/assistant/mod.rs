@@ -142,6 +142,9 @@ pub(crate) struct State {
     detecting: Option<std::sync::mpsc::Receiver<AcpDetection>>,
     /// Pane switcher override for this session.
     pub(crate) agent_pick: Option<String>,
+    /// The way of the running agent to the design; closed with the agent.
+    #[cfg(not(target_arch = "wasm32"))]
+    bridge: Option<pcbcraft_mcp::GatedBridge>,
     /// The running agent reads pictures.
     takes_pictures: bool,
     /// The agent needs a sign-in before it takes messages.
@@ -212,6 +215,8 @@ impl Default for State {
             #[cfg(not(target_arch = "wasm32"))]
             detecting: None,
             agent_pick: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            bridge: None,
             takes_pictures: false,
             sign_in: false,
             resend: false,
@@ -372,6 +377,26 @@ impl App {
         self.assistant.agent_prefs.backend = AssistantBackend::Agent { id };
         self.assistant_save_agent_prefs();
         self.assistant_reconnect();
+    }
+
+    /// Take a custom agent off the list; the one in use is stopped, and none is chosen.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn assistant_remove_agent(&mut self, id: &str) {
+        let prefs = &mut self.assistant.agent_prefs;
+        prefs.custom.retain(|agent| agent.id != id);
+        prefs.models.remove(id);
+        let chosen = matches!(&prefs.backend, AssistantBackend::Agent { id: now } if now == id);
+        if chosen {
+            prefs.backend = AssistantBackend::default();
+        }
+        self.assistant_save_agent_prefs();
+        let picked = self.assistant.agent_pick.as_deref() == Some(id);
+        if picked {
+            self.assistant.agent_pick = None;
+        }
+        if chosen || picked || self.assistant.active.as_deref() == Some(id) {
+            self.assistant_reconnect();
+        }
     }
 
     pub(crate) fn assistant_uses_agent(&self) -> bool {
@@ -563,8 +588,8 @@ impl App {
                 return;
             }
         };
-        let port = match start_gated_bridge(self.assistant.tools.0.clone(), token.clone()) {
-            Ok(p) => p,
+        let bridge = match start_gated_bridge(self.assistant.tools.0.clone(), token.clone()) {
+            Ok(b) => b,
             Err(reason) => {
                 self.assistant.transcript.push(Item::Note {
                     text: reason,
@@ -575,12 +600,18 @@ impl App {
         };
         let work_dir = self.assistant_work_dir();
         let _ = std::fs::create_dir_all(&work_dir);
-        let started =
-            AcpBackend::start(&entry.argv, work_dir, port, token, &self.assistant.app_exe)
-                .map(|b| Box::new(b) as Box<dyn ChatBackend>);
+        let started = AcpBackend::start(
+            &entry.argv,
+            work_dir,
+            bridge.port(),
+            token,
+            &self.assistant.app_exe,
+        )
+        .map(|b| Box::new(b) as Box<dyn ChatBackend>);
         match started {
             Ok(backend) => {
                 self.assistant_use(backend);
+                self.assistant.bridge = Some(bridge);
                 self.assistant.active = Some(entry.id);
                 self.assistant.auth_methods.clear();
             }
@@ -597,6 +628,8 @@ impl App {
         if let Some(mut b) = self.assistant.backend.take() {
             b.shutdown(false);
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        drop(self.assistant.bridge.take());
         self.assistant.active = None;
         self.assistant.ready = false;
         self.assistant.busy = false;
@@ -1358,6 +1391,8 @@ impl App {
         self.assistant.transcript.cancel_questions();
         self.assistant_finish_turn();
         self.assistant.backend = None;
+        #[cfg(not(target_arch = "wasm32"))]
+        drop(self.assistant.bridge.take());
         self.assistant.ready = false;
         self.assistant.sign_in = false;
         self.assistant.sent = None;
