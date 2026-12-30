@@ -58,6 +58,9 @@ pub(super) struct EditState {
     pub rename: Option<crate::canvas::gestures::Rename>,
     /// The net name or power symbol the armed Label or Power tool will place.
     pub label: crate::wire_canvas::LabelDraft,
+    /// Members of a multi-select drag that preview accepts, until the drag ends
+    /// or a move with new deltas is refused.
+    pub drag_selection_accept: Option<(u64, Id, Vec<Id>, Vec<Id>, Option<String>)>,
 }
 
 /// Distance, dx, dy and angle between two points, as one plain sentence.
@@ -132,6 +135,10 @@ fn accepted_together(
         }
     }
     (set, why)
+}
+
+fn id_from_command(cmd: &pcbcraft_engine::Command) -> Option<Id> {
+    cmd.params.get("id").and_then(serde_json::Value::as_u64)
 }
 
 impl App {
@@ -537,14 +544,53 @@ impl App {
         (commands, refused)
     }
 
+    /// Like `selection_moves`, but reuses the accepted member list for the
+    /// active drag when batch preview still passes at the new delta.
+    fn selection_moves_for_drag(
+        &mut self,
+        drag_id: Id,
+        dx: f64,
+        dy: f64,
+    ) -> (Vec<pcbcraft_engine::Command>, Option<String>) {
+        let selection = self.with_group_members(self.selection());
+        if let Some((rev, cached_drag, cached_sel, accepted, refused)) =
+            &self.edit.drag_selection_accept
+            && *rev == self.revision
+            && *cached_drag == drag_id
+            && cached_sel == &selection
+        {
+            let commands: Vec<_> = accepted
+                .iter()
+                .map(|id| {
+                    let (command, params) = self.move_by_delta(*id, dx, dy);
+                    pcbcraft_engine::Command {
+                        command: command.into(),
+                        params,
+                    }
+                })
+                .collect();
+            if let Ok(session) = self.session.lock()
+                && session.preview(&commands).is_ok()
+            {
+                return (commands, refused.clone());
+            }
+            self.edit.drag_selection_accept = None;
+        }
+        let (commands, refused) = self.selection_moves(dx, dy);
+        let accepted: Vec<Id> = commands.iter().filter_map(id_from_command).collect();
+        self.edit.drag_selection_accept =
+            Some((self.revision, drag_id, selection, accepted, refused.clone()));
+        (commands, refused)
+    }
+
     /// The commands a drag of `id` to `at` runs when the pointer lets go.
-    fn drag_moves(&self, id: Id, at: Point) -> Vec<pcbcraft_engine::Command> {
+    fn drag_moves(&mut self, id: Id, at: Point) -> Vec<pcbcraft_engine::Command> {
         let origin = self.drag_origin(id);
         let part = self.project.footprint(id).is_some() || self.project.component(id).is_some();
         if let Some(origin) = origin {
             let (dx, dy) = (at.x - origin.x, at.y - origin.y);
             if self.selection().len() > 1 || self.with_group_members(vec![id]).len() > 1 {
-                return self.selection_moves(dx, dy).0;
+                return self.selection_moves_for_drag(id, dx, dy).0;
             }
             if !part {
                 let (command, params) = self.move_by_delta(id, dx, dy);
@@ -1162,5 +1208,71 @@ impl App {
                 );
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod drag_selection_accept_tests {
+    use super::*;
+    use pcbcraft_geom::Point;
+
+    fn schematic_with_resistors() -> Result<(App, Id, Id, Id), String> {
+        let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+        let mut app = App::create(shared, Preferences::default(), None, None);
+        app.refresh();
+        app.tool_call("sample_design", json!({}));
+        app.tab = Tab::Schematic;
+        let place = |app: &mut App, dx: f64, dy: f64| -> Result<Id, String> {
+            let c = app.schematic.center;
+            let params = app.on_current_page(json!({
+                "kind": "resistor",
+                "position": crate::canvas::snap(Point::new(c.x + dx, c.y + dy)),
+            }));
+            let rev = app.revision;
+            app.run("component.add", params);
+            if app.revision == rev {
+                return Err(app.message.clone());
+            }
+            Ok(app.project.components.last().ok_or("part")?.id)
+        };
+        let a = place(&mut app, 0.0, 0.0)?;
+        let b = place(&mut app, 50.0, 18.0)?;
+        let stuck = place(&mut app, 0.0, 40.0)?;
+        app.run(
+            "component.move",
+            json!({"id": stuck, "position": {"x": 99_999.0, "y": 0.0}}),
+        );
+        Ok((app, a, stuck, b))
+    }
+
+    #[test]
+    fn a_drag_reuses_the_accepted_selection_members_across_moves() -> Result<(), String> {
+        let (mut app, a, stuck, b) = schematic_with_resistors()?;
+        app.set_selection(vec![a, stuck, b]);
+        let origin = app.project.component(a).ok_or("part a")?.position;
+        app.drag = Some((a, origin));
+        let (_, _) = app.selection_moves_for_drag(a, 3.0, 0.0);
+        let accepted_once = app
+            .edit
+            .drag_selection_accept
+            .as_ref()
+            .map(|c| c.3.clone())
+            .ok_or("the first drag move should cache accepted members")?;
+        assert!(
+            !accepted_once.contains(&stuck),
+            "the refused part should not be in the accepted set"
+        );
+        let (commands, _) = app.selection_moves_for_drag(a, 6.0, 0.0);
+        let accepted_twice = app
+            .edit
+            .drag_selection_accept
+            .as_ref()
+            .map(|c| c.3.clone())
+            .ok_or("the cache should stay warm")?;
+        assert_eq!(accepted_once, accepted_twice);
+        let moved: Vec<Id> = commands.iter().filter_map(id_from_command).collect();
+        assert_eq!(moved, accepted_twice);
+        assert_eq!(moved.len(), 2);
+        Ok(())
     }
 }
