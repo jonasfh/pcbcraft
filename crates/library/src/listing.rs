@@ -439,9 +439,23 @@ const IMPERIAL_CHIPS: [&str; 11] = [
 
 /// Families whose first number names the variant, not the pin count.
 const VARIANT_FAMILIES: [&str; 5] = ["sot", "to", "sod", "sc", "sma"];
-const PIN_FAMILIES: [&str; 14] = [
-    "soic", "tssop", "ssop", "msop", "qfn", "dfn", "qfp", "lqfp", "tqfp", "dip", "bga", "lga",
-    "wlcsp", "sop",
+const PIN_FAMILIES: [&str; 16] = [
+    "soic",
+    "tssop",
+    "ssop",
+    "msop",
+    "qfn",
+    "dfn",
+    "qfp",
+    "lqfp",
+    "tqfp",
+    "dip",
+    "bga",
+    "lga",
+    "wlcsp",
+    "sop",
+    "module",
+    "connector",
 ];
 /// Families that carry a body width suffix on the listing key.
 const WIDTH_FAMILIES: [&str; 3] = ["soic", "sop", "ssop"];
@@ -1570,6 +1584,8 @@ mod tests {
             ("SOIC-8-208mil", "soic-8-w5.3"),
             ("PDIP-8", "dip-8"),
             ("SPDIP-28", "dip-28"),
+            ("Module-41 (ESP32-S3-WROOM-1)", "module-41"),
+            ("Connector-16 (SMT top mount)", "connector-16"),
             ("Mystery", ""),
         ];
         for (text, key) in keys {
