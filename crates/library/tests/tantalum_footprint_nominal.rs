@@ -1,8 +1,8 @@
 //! Tantalum molded land patterns match IPC nominal references (issue #1868).
 
 use pcbcraft_library::{
-    Graphic, LandPatternDensity, LandPatternParams, generate_footprint, generate_tantalum,
-    POLAR_CAP_PINOUTS, TANTALUM_CASES,
+    Graphic, LandPatternDensity, LandPatternParams, POLAR_CAP_PINOUTS, TANTALUM_CASES,
+    generate_footprint, generate_tantalum,
 };
 
 const TOL: f64 = 0.01;
@@ -76,8 +76,12 @@ fn every_tantalum_case_matches_ipc_nominal_pads_and_capc_text() -> Result<(), St
             &tantalum_params(body_l, body_w),
         )?;
         assert_pad_nominal(&def, cx, pl, pw)?;
-        let label = fab_ipc_name(&def).ok_or_else(|| format!("case {case} missing CAPC fab text"))?;
-        assert!(label.contains('X'), "fab text should follow CAPC metric pattern");
+        let label =
+            fab_ipc_name(&def).ok_or_else(|| format!("case {case} missing CAPC fab text"))?;
+        assert!(
+            label.contains('X'),
+            "fab text should follow CAPC metric pattern"
+        );
         assert!(!label.contains("RESC"), "fab text must not name a resistor");
     }
     Ok(())
