@@ -795,7 +795,9 @@ mod tests {
 
     #[test]
     fn spice_netlist_still_requires_an_inductor_value() -> Result<(), String> {
-        let err = spice_netlist(&ferrite_divider_project()).err().unwrap_or_default();
+        let err = spice_netlist(&ferrite_divider_project())
+            .err()
+            .unwrap_or_default();
         if !err.contains("L1") {
             return Err(format!("wanted L1 named in the error, got: {err}"));
         }
