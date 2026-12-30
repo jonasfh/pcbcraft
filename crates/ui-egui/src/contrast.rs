@@ -45,7 +45,7 @@ pub(crate) fn contrast_ratio(a: Color32, b: Color32) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::palette::{ThemeColours, palette, visuals};
+    use crate::palette::{ThemeColours, copper_layer_colour, palette, visuals};
     use crate::theme::{Tokens, composite};
 
     /// One foreground against one background with the minimum it must reach.
@@ -229,6 +229,12 @@ mod tests {
             Pair {
                 name: "back-copper-on-board",
                 fg: c.back,
+                bg: c.board,
+                min: NON_TEXT,
+            },
+            Pair {
+                name: "inner-copper-on-board",
+                fg: copper_layer_colour(t.dark, 1, 3),
                 bg: c.board,
                 min: NON_TEXT,
             },
@@ -471,11 +477,13 @@ mod tests {
             .collect()
     }
 
-    /// Both shipped themes pass every token pair.
+    /// Every shipped chrome theme passes every token pair.
     #[test]
     fn every_design_token_pair_meets_contrast_in_both_themes() {
         let mut failures = token_failures("dark", &Tokens::DARK);
         failures.extend(token_failures("light", &Tokens::LIGHT));
+        failures.extend(token_failures("hc-dark", &Tokens::DARK_HIGH_CONTRAST));
+        failures.extend(token_failures("hc-light", &Tokens::LIGHT_HIGH_CONTRAST));
         assert!(
             failures.is_empty(),
             "token pairs below the minimum:\n{}",

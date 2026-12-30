@@ -3,7 +3,7 @@
 // a nightly pre-release attaches the same packages with the version in the name.
 // Rules: link only files present in the release data read at build time (scripts/fetch-releases.mjs).
 // Stable wins over nightly. Catalog names must match the files the release workflow attaches.
-// Do not: link a file from the catalog alone, or list tagged-only names (source archives, standalone exe).
+// Do not: link a file from the catalog alone, or list tagged-only names (source archives).
 const REPO_URL = 'https://github.com/wdunn001/pcbcraft';
 
 const LINUX_ARCHES = ['x86_64', 'aarch64'];

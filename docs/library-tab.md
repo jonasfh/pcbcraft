@@ -8,14 +8,29 @@ of the Schematic and Layout tabs for finding and placing parts. Issues #695, #69
 
 - **Left aside:** the same Library browser as everywhere else (search, source and kind filters,
   cards), a little wider. Picking a card, or pressing the open button that shows on a card in
-  the other tabs, opens that part here. The "Browse component libraries" link at the end of the
-  list opens this tab.
+  the other tabs, opens that part here. The menu bar item Library > Library parts opens this page
+  from anywhere.
 - **Centre:** one tab per open part (up to eight) and a Compare tab when two or more are open.
   A part has five pages: Overview, Datasheet, Vendors, 3D model and Edit.
 - **Right aside:** the part's Properties. A part placed in the project edits its manufacturer,
   part number, lifecycle, compliance and supplier numbers there, one undo step per edit. A part
   that is not in the project is read-only and says how to make it editable.
-- **Tool bar:** New part, Edit symbol, Edit footprint, Import, Refresh prices.
+- **Tool bar:** New part, Edit symbol, Edit footprint, Import symbol/footprint file, Generate
+  footprint, Refresh prices. A part from an installed library is copied into the project with
+  Add to project in the part header, and a part from the open library with Import there.
+
+## Sources
+
+The page tabs at the top are Parts and Sources. The menu bar item Library > Library sources opens
+Sources from anywhere. The table lists where parts come from, each with an On switch. Choosing a
+source by its name shows its symbols and footprints under the table:
+
+| Source | What shows |
+| --- | --- |
+| This project | New symbol, New footprint, Generate footprint, Load library, Save library, and the saved definitions with Edit, Place, Export and Remove. |
+| Built in parts | The starter symbols, each with Place in schematic. |
+| Installed libraries, a linked folder | Pick a library, search, filter, preview, Place in schematic, Assign to the selected part, Edit a copy. |
+| Open library, a distributor | A line saying to search it from the parts list on the left. |
 
 ## Pages
 
@@ -27,7 +42,7 @@ of the Schematic and Layout tabs for finding and placing parts. Issues #695, #69
 | 3D model | The part on a small board in the board renderer, the model file, offset, rotation and scale, and the pads drawn over the model's outline. |
 | Edit | The symbol and footprint editor of the Libraries page, a pin map that shows which footprint pad each symbol pin reaches, and a Pad assignments card with a pad picker for every pin and a role picker for every pad. |
 
-In the browser build, dropping a PDF opens the floating reader pane on page one. Dropping on a blocked http(s) link while the library datasheet reader shows link-out attaches the file to that link when page storage has room. Attached copies share page storage with design recovery (about 3 MiB of encoded blob budget, LRU eviction, and browser save may evict or clear them when recovery needs the space); **Clear saved copy** forgets the attachment and shows the link again. Saving a large design may clear saved copies so the design can still be recovered. If recovery still cannot be stored, saved copies are put back. PDFs over 25 MiB are refused before parsing on web open paths.
+In the browser build, dropping a PDF opens the floating reader pane on page one. File > Open picks a PDF the same way. Dropping on a blocked http(s) link while the library datasheet reader shows link-out attaches the file to that link when page storage has room. The File, Edit, View and Help menus stay available while that reader is open. Attached copies share page storage with design recovery (about 3 MiB of encoded blob budget, LRU eviction, and browser save may evict or clear them when recovery needs the space); **Clear saved copy** forgets the attachment and shows the link again. Saving a large design may clear saved copies so the design can still be recovered; the library reader then says saved copies were removed. If recovery still cannot be stored, saved copies are put back. PDFs over 25 MiB are refused before parsing on web open paths.
 
 ## Prices come from cached answers
 
@@ -61,9 +76,17 @@ beside the old file when needed so folder-relative companion model paths still r
 ## Parts from the open library
 
 With Open library switched on, type a chip number such as STM32F103R8 in the part search and
-click the card. The part is placed with its pins, the package its symbol names, and these fields
+click the card, or use Import on a card to copy the symbol, footprint and 3D model into the
+project library with source and licence notices. Imported cards show an Imported badge. When
+another part already holds the same name, choose Replace, Keep both or Cancel. Import rewrites
+the symbol's linked footprint field to the footprint name stored in the project library so
+later placement from the project card can find the footprint.
+
+The part is placed with its pins, the package its symbol names, and these fields
 when the symbol states them: Manufacturer, MPN, Datasheet and Description. A chip number also
 finds its family library, so the library name is not needed.
+
+A placed part may have up to 256 pins, and a pin name up to 256 bytes. A larger symbol is refused, and the message names the limit.
 
 On the Schematic tab a card places the part on the page that was open when the card was clicked.
 The placement commands `part.place` and `library.place_online` take a `sheet` page id for this.
@@ -124,20 +147,34 @@ own card.
   Prices are cached values and may have changed since their date.
 - The web app keeps answers in memory only, until the page is closed. See the next section.
 - A distributor card lists stock and price and has no drawing of its own. Placing one (click, drag,
-  double-click or the card menu) opens a dialog. It shows what was matched from the category and
-  description: a symbol shape, a package and a pin count, and the value. Each can be changed, and a
-  symbol or footprint from the project, from the installed libraries (by name), from an imported file
-  or from typed package dimensions can be used instead. A part with nothing matched opens the same
-  dialog with nothing chosen.
+  double-click or the card menu) opens a dialog. It shows what was read from the part's package
+  attributes, category and description: a symbol shape, a package and a pin count, and the value.
+  Each can be changed, and a symbol or footprint from the project, from the installed libraries, from
+  the app, from the open library, from an imported file or from typed package dimensions can be used
+  instead. A part with nothing matched opens the same dialog with nothing chosen.
 - A pin order is never chosen for you. Diodes, LEDs, polarised capacitors and transistors wait for one,
   and every part other than a resistor, unpolarised capacitor or inductor waits for the tick that the
   pins were compared with the datasheet.
 - Place runs `library.place_online` once. The part carries the maker, the maker's part number, the
   distributor's number and link, the datasheet link, stock, the value, and a Price field with the unit
   price at the smallest quantity.
-- Matching is in `crates/library/src/distributor_place.rs`. Footprints are generated for chip sizes,
-  SOT-23, SOD-123, SOD-323, narrow SOIC up to 16 pins, TSSOP, MSOP, DIP and pin headers whose rows and
-  pitch are stated. Other packages are named and left to you.
+- Matching looks in the project, the installed libraries, the parts the app ships and the open
+  library. A part number matches a symbol of the same name, a name with `x` wildcards, or a name the
+  part number extends by an ordering code (`ESP32-WROOM-32E-N4` takes `ESP32-WROOM-32E`). A module
+  never takes the symbol of the chip it carries. A footprint matches by the package: chip size, pin
+  count, pitch, body size and exposed pad, or by the footprint the matched symbol names.
+- A library match is preselected only when nothing the text leaves open separates it from another
+  plain footprint. Otherwise the candidates are listed, best first, and Place waits for your choice on
+  the board. A wide SOIC with no body length, a QFN with no exposed pad size and a module with no
+  library entry are of this kind.
+- The open library is only listed when the dialog opens. A file is fetched when you press its Get
+  button, and it brings its licence notice with it. When the open library is switched off, the dialog
+  has a button that switches it on.
+- With no library match, footprints are made for chip sizes, SOT-23, SOD-123, SOD-323, narrow SOIC
+  up to 16 pins, TSSOP, MSOP, DIP and pin headers whose rows and pitch are stated.
+- The package reader is `crates/library/src/package_text.rs` and the ranking is
+  `crates/library/src/part_match.rs`. The match table of common parts is
+  `crates/library/tests/fixtures/match/parts.tsv`.
 - The sources are built by `configured_sources` in `crates/ui-egui/src/distributors.rs`, which is
   where the other distributors join the list.
 
@@ -194,11 +231,21 @@ library first. The CLI and MCP reach the same edits through `library.pin_pad_ass
 and `only` to keep other pins' pads) and `library.pin_pad_role` (name, pad, role). A refused call,
 for an unknown part, pin, pad or role, changes nothing.
 
+## Open library and distributor stock
+
+When a distributor key is stored, each open-library card in the dock also asks the dated
+distributor cache for the same manufacturer part number and paints stock and price on that card.
+The first distributor that is switched on is asked, one part at a time in the background and only
+after the normal distributor search has answered, so stock appears card by card. A part it does not
+carry keeps its CAD card and is not asked for again until the saved answer expires. With Offline on
+nothing is sent and only saved answers are shown. Once a card has its stock and maker, the list shows
+that one card instead of a second distributor card for the same part number.
+With no key the CAD side and licence stay, and a muted line says to add a key to see stock.
+
 ## Not built yet
 
 - Symbol and footprint canvases side by side on the Edit page; today one editor shows one at a time.
 - Auto-align of the model to the pads, and snapping.
-- Joining the open library part to a distributor listing for stock and price by part number.
 
 ## Machines
 
@@ -217,8 +264,85 @@ A Reflow oven records its soldering area (the work area), rated power, top tempe
 In Manufacture, the Pick and place file row has a Machine dropdown fed by the library. Write job file is available when the machine's declared output dialect has a writer; it does not depend on a machine name. The commands behind all of this are `machine.library_list`, `machine.add`, `machine.install`, `machine.duplicate`, `machine.update_from_library`, `machine.library_save`, `machine.library_hide` and `machine.library_remove`; the job file command is `placement_job.export` (`placement_yy1.export` still works for one release).
 
 
-## Add downloaded file
+## Import a symbol or footprint file
 
-Some sites do not allow apps to fetch their files. Download the symbol or footprint file yourself, open the Library tab of the left aside, and drop the file there. The file joins the project library with the licence note shown under "Add downloaded file" (change it before dropping if you wish), and one undo removes it. PCBCraft contacts no provider.
+**Import symbol/footprint file** on the Library tool bar, or Library > Import symbol or footprint
+file in the menu bar, adds a file you have to this project's library. It works with no part open.
+The dialog holds the licence note, which is kept with the project next to the imported part
+(change it before you choose the file if you wish). Choose file then picks a symbol file or a
+footprint file. A file dropped anywhere on the Library tab, or beside a drawing while the parts
+list shows, is added the same way with the same note. One undo removes it. This is the way in for
+sites that do not allow apps to fetch their files: download the file yourself, then import it.
+PCBCraft contacts no provider.
 
-From a command, `library.import_symbol_file` and `library.import_footprint_file` take `path` or `text` (the file contents, at most 8 MiB) and an optional `notice`.
+The file can be a text symbol or footprint file, or a binary `.SchLib` symbol library or `.PcbLib` footprint library. A binary library may hold many parts; all of them are added in one step.
+
+- Pins keep their number, name, electrical type, unit and place. A pin that the file draws twice under two names becomes one pin with both names.
+- Pads keep their number, shape, size, hole, slot, turn and side. Free pad outlines come across as custom pads.
+- Solid copper drawn over the pads of one number becomes part of that pad. Copper on another layer under it is left out. Copper that belongs to no pad stays a drawing, and such a footprint cannot be placed on the board yet.
+- Solder mask and paste margins become footprint margins when all pads agree.
+- A mechanical layer becomes a courtyard or an assembly drawing only when the file says what the layer is for. Other mechanical layers become plain drawings.
+- The STEP model inside a footprint file is stored with the footprint. The browser build leaves the model out.
+- Vias under a part, keepout shapes, pictures, text frames and symbol text parameters are left out. The message after the import names what was left out.
+
+From a command, `library.import_symbol_file` and `library.import_footprint_file` take `path`, `text` (the contents of a text file) or `data` (the contents of a binary file, as base64), at most 8 MiB, and an optional `notice`. Their answer lists the added `names` and the `notes` about what was left out.
+
+## Part services
+
+Some services publish symbols, footprints and 3D models and do not let apps fetch them.
+The app links to their search for a part number, under the part list and in the Place a distributor part dialog.
+You download the archive there with your own account, then import the ZIP:
+drop it on the Library tab, or use File, Import.
+One import adds the symbol, the footprint and the 3D model, and one undo takes them back.
+The app keeps a note of the source with the project library.
+
+| Service | What works | Why |
+| --- | --- | --- |
+| Component Search Engine (SamacSys) | Search link, archive import | [Supplyframe's terms](https://intelligence.supplyframe.com/terms/) forbid automated agents and data mining. No public interface is documented. |
+| SnapMagic | Search link, archive import | [The terms](https://www.snapeda.com/about/terms) forbid automated means. Its interface is granted on request only. |
+| Ultra Librarian | Search link, archive import | Downloads need a registered account under its end user agreement. No public interface is documented. |
+| LCSC and EasyEDA | Search link only | [EasyEDA's terms](https://easyeda.com/legal) forbid automated downloading. The documented LCSC interface has no drawings. No archive in a form the app reads is offered. |
+
+The import reads current text symbol files, footprint files and STEP models from any folder of the archive.
+Older symbol and footprint forms beside them are ignored.
+The command is `library.import_part_archive`, with `path` or `data` (base64), and optional `service`, `part_number` and `notice`.
+
+## Making a part from its datasheet
+
+When no library holds a distributor part, **Make from datasheet** in the place window opens the
+datasheet beside the values a symbol and a footprint need. The desktop app fetches the file from the
+part's datasheet link. In the browser, or when the link fails, attach the PDF or drop it on the window.
+
+- Three pages hold the values: **Pins**, **Package** and **Pads**. Each value has the datasheet page it
+  came from, and **Show** turns to that page and boxes it.
+- A value with no page cannot be saved. A value that is not in the text of its page needs the **I see it**
+  tick, because drawings and scans can hold numbers the text does not.
+- The checks compare the pieces: every pin is listed once and matches the lead count, the row of leads fits
+  the body, the pads reach the leads, no pads overlap, and a pad under the part has a pin row.
+- With no recommended pattern in the datasheet, leave **Pads** empty. They are worked out from the lead sizes
+  and tolerances by the usual land pattern method.
+- **Save part** works only when nothing is open and all three pages are ticked as compared. A later change drops
+  the tick of that page.
+- Saved parts stay on this computer, or in this browser, and are picked first the next time the same part is placed.
+
+**Read with the assistant** lets a model fill in the pins, the package sizes and the pads. It uses the
+connection chosen in Settings: a service with your own key, or a model on this computer. It works in the
+desktop app and in the browser.
+
+- Nothing is sent until you tick **Send datasheet pages to** the named model. The text of up to ten pages goes
+  out per question, with pictures of up to four of them when the connection takes pictures. Your design is not sent.
+- The pages are picked by their headings, so the same datasheet always gives the same pages.
+- The answer only fills in the form. A page number that was not sent is dropped, the checks run on every value
+  and the three ticks are still yours to make.
+- An answer that was cut off or is not a filled-in form is not used, and the values stay as they were.
+- A connected coding agent cannot be used for this yet; it needs a model connection.
+
+The part also gets a 3D body with the datasheet's body size and largest height, and a lead at every pad. The
+3D view and the exports that draw part bodies use it. A module is drawn as a small circuit board with a metal
+can beside its pads; the outline of that can is worked out from the pads, not read from the datasheet.
+
+Packages covered: SOT with 3 to 8 leads, leads on two or four sides, no-lead packages, two-row through hole
+and modules with edge pads. Ball grids, power tabs and connectors are not covered.
+
+The checks and the drawing are in `crates/library/src/part_draft/`, the window in
+`crates/ui-egui/src/part_draft.rs`.

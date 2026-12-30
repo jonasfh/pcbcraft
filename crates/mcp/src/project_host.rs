@@ -7,8 +7,10 @@ use std::sync::MutexGuard;
 /// # Implementations
 /// - crates/mcp/src/project_host.rs
 /// - apps/pcbcraft-web/src/wasm_host.rs
+/// - crates/ui-egui/src/e2e/browser_limits.rs
 /// - crates/ui-egui/src/e2e/webfs.rs
 /// - crates/ui-egui/src/e2e/import_dialog.rs
+/// - crates/ui-egui/src/e2e/datasheet_browser.rs
 ///
 /// The UI asks the provider and never touches the file system itself. A provider
 /// that moves bytes (`takes_bytes` is true) picks files to open, downloads one

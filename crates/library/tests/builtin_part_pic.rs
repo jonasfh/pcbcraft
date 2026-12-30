@@ -1,4 +1,5 @@
 //! Pin tables and pad layouts of the built-in PIC parts, typed from the datasheets.
+use pcbcraft_library::listing::{Category, category_from};
 use pcbcraft_library::{
     FootprintPad, GeneratedBuiltinPart, Graphic, auto_fill, catalog_listings,
     generate_builtin_part, load_builtin, parse_part_file, validate_pin_pad_map,
@@ -49,16 +50,16 @@ fn assert_at(part: &GeneratedBuiltinPart, number: &str, x: f64, y: f64) -> Resul
 }
 
 // DS41190G, pin diagram, page 4.
-const PIC12F675: &str = "VDD GP5/T1CKI/OSC1/CLKIN GP4/AN3/T1G/OSC2/CLKOUT GP3/MCLR/VPP \
+const PIC12F675: &str = "VDD GP5/T1CKI/OSC1/CLKIN GP4/AN3/T1G/OSC2/CLKOUT GP3/~MCLR/VPP \
     GP2/AN2/T0CKI/INT/COUT GP1/AN1/CIN-/VREF/ICSPCLK GP0/AN0/CIN+/ICSPDAT VSS";
 
 // DS40044F, pin diagram, page 2.
-const PIC16F628A: &str = "RA2/AN2/VREF RA3/AN3/CMP1 RA4/T0CKI/CMP2 RA5/MCLR/VPP VSS RB0/INT \
+const PIC16F628A: &str = "RA2/AN2/VREF RA3/AN3/CMP1 RA4/T0CKI/CMP2 RA5/~MCLR/VPP VSS RB0/INT \
     RB1/RX/DT RB2/TX/CK RB3/CCP1 RB4/PGM RB5 RB6/T1OSO/T1CKI/PGC RB7/T1OSI/PGD VDD \
     RA6/OSC2/CLKOUT RA7/OSC1/CLKIN RA0/AN0 RA1/AN1";
 
 // DS39632E, 28-pin diagram, page 4.
-const PIC18F2550: &str = "MCLR/VPP/RE3 RA0/AN0 RA1/AN1 RA2/AN2/VREF-/CVREF RA3/AN3/VREF+ \
+const PIC18F2550: &str = "~MCLR/VPP/RE3 RA0/AN0 RA1/AN1 RA2/AN2/VREF-/CVREF RA3/AN3/VREF+ \
     RA4/T0CKI/C1OUT/RCV RA5/AN4/SS/HLVDIN/C2OUT VSS OSC1/CLKI OSC2/CLKO/RA6 RC0/T1OSO/T13CKI \
     RC1/T1OSI/CCP2/UOE RC2/CCP1 VUSB RC4/D-/VM RC5/D+/VP RC6/TX/CK RC7/RX/DT/SDO VSS VDD \
     RB0/AN12/INT0/FLT0/SDI/SDA RB1/AN10/INT1/SCK/SCL RB2/AN8/INT2/VMO RB3/AN9/CCP2/VPO \
@@ -111,6 +112,20 @@ fn pic16f628a_pins_carry_the_datasheet_names() -> Result<(), String> {
 fn pic18f2550_pins_carry_the_datasheet_names() -> Result<(), String> {
     assert_pinout("pic18f2550", "dip28", PIC18F2550)?;
     assert_pinout("pic18f2550", "soic28", PIC18F2550)
+}
+
+#[test]
+fn pic_keywords_stay_under_the_ic_filter_after_placement() -> Result<(), String> {
+    for (id, package) in [
+        ("pic12f675", "dip8"),
+        ("pic16f628a", "dip18"),
+        ("pic18f2550", "dip28"),
+    ] {
+        let part = make(id, package)?;
+        let text = format!("{} {}", part.symbol.keywords, part.symbol.name);
+        assert_eq!(category_from("", &text), Category::IcMcu, "{id} {package}");
+    }
+    Ok(())
 }
 
 #[test]

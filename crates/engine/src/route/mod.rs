@@ -13,7 +13,7 @@ mod drag;
 mod shove;
 pub(crate) mod walk;
 
-use super::{PadRef, pad};
+use super::{PadRef, pad, pad_hint};
 use crate::Error;
 use pcbcraft_doc::{Cutout, Id, Layer, Project};
 use pcbcraft_geom::Point;
@@ -28,6 +28,7 @@ use walk::{Failure, Hull, Space, find_path};
 use walk::WALK_ITERATIONS;
 
 pub(crate) use drag::run as drag;
+pub(crate) use shove::lines;
 
 /// Extra room added to every hull so routed copper never sits exactly on the limit.
 pub(crate) const MARGIN: f64 = 1e-4;
@@ -67,6 +68,17 @@ pub(crate) enum Endpoint {
     Point(Point),
 }
 
+impl Endpoint {
+    /// Where this end is, roughly: enough to pick the nearest of several pads
+    /// at the other end.
+    fn hint(&self, p: &Project) -> Option<Point> {
+        match self {
+            Endpoint::Pad(r) => pad_hint(p, r),
+            Endpoint::Point(point) => Some(*point),
+        }
+    }
+}
+
 /// Resolve both ends and the net being routed. Pads supply their net; a bare
 /// point needs `net` in the command.
 pub(crate) fn resolve(
@@ -80,10 +92,11 @@ pub(crate) fn resolve(
         || Error::Invalid("route requires distinct pads on the same net and a valid width".into());
     let mut nets = vec![];
     let mut points = vec![];
-    for e in [from, to] {
+    for (e, other) in [(from, to), (to, from)] {
         match e {
             Endpoint::Pad(r) => {
-                let (point, n) = pad(p, r, layer)?;
+                let toward = points.first().copied().or_else(|| other.hint(p));
+                let (point, n) = pad(p, r, layer, toward)?;
                 points.push(point);
                 nets.push(n);
             }
@@ -133,7 +146,7 @@ pub(crate) fn resolve_between_layers(
     let mut nets = vec![];
     let start = match from {
         Endpoint::Pad(r) => {
-            let (point, n) = pad(p, r, start_layer)?;
+            let (point, n) = pad(p, r, start_layer, to.hint(p))?;
             nets.push(n);
             point
         }
@@ -151,7 +164,7 @@ pub(crate) fn resolve_between_layers(
     };
     let end = match to {
         Endpoint::Pad(r) => {
-            let (point, n) = pad(p, r, end_layer)?;
+            let (point, n) = pad(p, r, end_layer, Some(start))?;
             nets.push(n);
             point
         }
@@ -311,6 +324,7 @@ pub(crate) fn run(
     width: f64,
     layer: Layer,
     mode: Mode,
+    protected_tracks: &BTreeSet<Id>,
 ) -> Result<Value, Error> {
     let before = errors(p);
     let lo = p.board.clearance + width / 2.0;
@@ -357,7 +371,7 @@ pub(crate) fn run(
     let mut pushed = vec![];
     let mut touched = vec![];
     for (k, line) in lines.lines.iter().enumerate() {
-        let used = shove::apply(p, next, line, layer)?;
+        let used = shove::apply(p, next, line, layer, protected_tracks)?;
         touched.extend(used.iter().copied());
         if k == 0 {
             ids = used;

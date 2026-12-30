@@ -131,6 +131,9 @@ pub struct LandPatternParams {
     /// Exposed thermal pad side in millimetres for QFN; derived from the body when zero.
     #[serde(default)]
     pub thermal_size: f64,
+    /// Pad number for single-pad families such as test points; defaults to `1`.
+    #[serde(default)]
+    pub pad_number: String,
 }
 
 /// Generate a footprint from an IPC-7351B land pattern family.
@@ -173,6 +176,8 @@ pub fn generate_footprint(
         "sod" => sod(density, params)?,
         "sod_tvs" => sod_tvs(density, params)?,
         "to_single" => to_single(density, params)?,
+        "test_point_smd" => test_point_smd(density, params)?,
+        "test_point_thru" => test_point_thru(density, params)?,
         _ => return Err(format!("unknown land pattern family {family}")),
     };
     def.name = params.name.clone();
@@ -447,6 +452,127 @@ fn smt_dual_row(
             density = density.suffix()
         ),
     ))
+}
+
+fn test_point_pad_number(params: &LandPatternParams) -> Result<String, String> {
+    let n = params.pad_number.trim();
+    if n.is_empty() {
+        return Ok("1".into());
+    }
+    if n.len() > 32 {
+        return Err("pad number must be 1 to 32 characters".into());
+    }
+    Ok(n.to_owned())
+}
+
+/// Round surface-mount test pad: mask opening and no paste.
+fn test_point_smd(
+    density: LandPatternDensity,
+    params: &LandPatternParams,
+) -> Result<FootprintDefinition, String> {
+    let diameter = require_finite_positive(params.body_length, "pad diameter")?;
+    if !(0.3..=5.0).contains(&diameter) {
+        return Err("pad diameter must be 0.3 to 5.0 mm".into());
+    }
+    let pad_number = test_point_pad_number(params)?;
+    let mut pad = smd_circle(&pad_number, 0.0, 0.0, diameter);
+    pad.layers = vec!["F.Cu".into(), "F.Mask".into()];
+    let silk_r = diameter / 2.0 + 0.35;
+    let stroke = density.silk_stroke();
+    let half = (diameter / 2.0 + density.courtyard_excess()).max(silk_r + stroke / 2.0);
+    let graphics = vec![
+        Graphic::Rectangle {
+            start: Point::new(-half, -half),
+            end: Point::new(half, half),
+            width: 0.1,
+            fill: String::new(),
+            layer: COURTYARD_LAYER.to_owned(),
+        },
+        Graphic::Rectangle {
+            start: Point::new(-diameter / 2.0, -diameter / 2.0),
+            end: Point::new(diameter / 2.0, diameter / 2.0),
+            width: 0.1,
+            fill: String::new(),
+            layer: FAB_LAYER.to_owned(),
+        },
+        Graphic::Circle {
+            center: Point::new(0.0, 0.0),
+            radius: silk_r,
+            width: stroke,
+            fill: String::new(),
+            layer: SILK_LAYER.to_owned(),
+        },
+    ];
+    Ok(FootprintDefinition {
+        name: String::new(),
+        description: "Round test pad for in-circuit probing".into(),
+        keywords: "test point generic".into(),
+        pads: vec![pad],
+        graphics,
+        model: None,
+        rules: None,
+        box_body: None,
+        raw_source: String::new(),
+        unsupported: vec![],
+        retained: vec![],
+    })
+}
+
+/// Round plated through-hole test pad.
+fn test_point_thru(
+    density: LandPatternDensity,
+    params: &LandPatternParams,
+) -> Result<FootprintDefinition, String> {
+    let drill = if params.lead_diameter > 0.0 {
+        require_finite_positive(params.lead_diameter, "drill diameter")?
+    } else {
+        require_finite_positive(params.body_length, "drill diameter")?
+    };
+    if !(0.3..=3.0).contains(&drill) {
+        return Err("drill diameter must be 0.3 to 3.0 mm".into());
+    }
+    let annular = (drill + 0.6).min(drill * 2.0 + 0.2);
+    let pad_number = test_point_pad_number(params)?;
+    let pad = th_pad(&pad_number, 0.0, 0.0, annular, drill);
+    let silk_r = annular / 2.0 + 0.2;
+    let stroke = density.silk_stroke();
+    let half = (annular / 2.0 + density.courtyard_excess()).max(silk_r + stroke / 2.0);
+    let graphics = vec![
+        Graphic::Rectangle {
+            start: Point::new(-half, -half),
+            end: Point::new(half, half),
+            width: 0.1,
+            fill: String::new(),
+            layer: COURTYARD_LAYER.to_owned(),
+        },
+        Graphic::Rectangle {
+            start: Point::new(-annular / 2.0, -annular / 2.0),
+            end: Point::new(annular / 2.0, annular / 2.0),
+            width: 0.1,
+            fill: String::new(),
+            layer: FAB_LAYER.to_owned(),
+        },
+        Graphic::Circle {
+            center: Point::new(0.0, 0.0),
+            radius: silk_r,
+            width: stroke,
+            fill: String::new(),
+            layer: SILK_LAYER.to_owned(),
+        },
+    ];
+    Ok(FootprintDefinition {
+        name: String::new(),
+        description: "Through-hole test pad for in-circuit probing".into(),
+        keywords: "test point generic".into(),
+        pads: vec![pad],
+        graphics,
+        model: None,
+        rules: None,
+        box_body: None,
+        raw_source: String::new(),
+        unsupported: vec![],
+        retained: vec![],
+    })
 }
 
 fn radial(
@@ -1001,16 +1127,36 @@ pub fn align_pin1_silk_mark(fp: &mut FootprintDefinition) {
 }
 
 pub(crate) fn th_pad(number: &str, x: f64, y: f64, size: f64, drill: f64) -> FootprintPad {
+    th_pad_sized(number, x, y, size, size, drill, drill)
+}
+
+/// Build a through-hole pad with independent copper size and round or slot drill.
+pub(crate) fn th_pad_sized(
+    number: &str,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+    drill_w: f64,
+    drill_h: f64,
+) -> FootprintPad {
+    let pad_w = width.max(drill_w);
+    let pad_h = height.max(drill_h);
+    let (dw, dh) = if drill_h > drill_w + 1e-9 {
+        (drill_w, drill_h)
+    } else {
+        (drill_w, drill_w)
+    };
     FootprintPad {
         number: number.to_owned(),
         pad_type: "thru_hole".into(),
         shape: "circle".into(),
         position: Point::new(x, y),
         rotation: 0.0,
-        size: Point::new(size, size),
+        size: Point::new(pad_w, pad_h),
         layers: vec!["*.Cu".into(), "*.Mask".into()],
         drill: Some(Drill {
-            size: Point::new(drill, drill),
+            size: Point::new(dw, dh),
             offset: Point::default(),
         }),
         roundrect_ratio: None,
