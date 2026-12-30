@@ -185,7 +185,7 @@ fn space_is_filled(a: &Copper, b: &Copper, min: f64, fillers: &[&Copper]) -> boo
     joined
 }
 
-/// True when copper covers the straight way from `p` towards `nearest` for `to_surface`.
+/// True when copper covers the straight segment from `p` to the facing surface on `other`.
 ///
 /// # Rules
 /// - Several pieces may cover it together, the two measured ones included.
@@ -197,11 +197,15 @@ fn crossing_is_copper(
     other: &Copper,
     fillers: &[&Copper],
 ) -> bool {
+    if to_surface <= TOLERANCE {
+        return true;
+    }
     let distance = p.distance(nearest);
     if distance <= TOLERANCE {
         return true;
     }
-    let end = lerp(p, nearest, (to_surface / distance).clamp(0.0, 1.0));
+    let along = ((distance - to_surface) / distance).clamp(0.0, 1.0);
+    let end = lerp(p, nearest, along);
     (0..=CROSSING_STEPS).all(|i| {
         let q = lerp(p, end, i as f64 / CROSSING_STEPS as f64);
         on_copper(walked, q) || on_copper(other, q) || fillers.iter().any(|f| on_copper(f, q))
