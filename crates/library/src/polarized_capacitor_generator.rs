@@ -223,10 +223,17 @@ fn normalize_voltage_rating(text: &str) -> Result<String, String> {
 }
 
 fn voltage_slug(text: &str) -> Result<String, String> {
-    let slug: String = text
+    let mut slug: String = text
         .chars()
         .filter(|c| c.is_ascii_alphanumeric() || *c == '.')
         .collect();
+    if slug
+        .chars()
+        .last()
+        .is_some_and(|c| c.eq_ignore_ascii_case(&'v'))
+    {
+        slug.pop();
+    }
     if slug.is_empty() {
         return Err("voltage rating must include a number".into());
     }
@@ -497,6 +504,17 @@ mod tests {
     #[test]
     fn an_unknown_pinout_is_refused() {
         assert!(generate_electrolytic(1e-6, "16 V", "P2.5", "missing").is_err());
+    }
+
+    #[test]
+    fn a_sixteen_volt_part_name_has_one_v_suffix() -> Result<(), String> {
+        let part = generate_electrolytic(10e-6, "16 V", "P2.5", POLAR_CAP_PINOUTS[0].id)?;
+        assert!(part.generic_name.contains("16V"), "{}", part.generic_name);
+        assert!(!part.generic_name.contains("16VV"), "{}", part.generic_name);
+        let tant = generate_tantalum(2.2e-6, "16 V", "A", POLAR_CAP_PINOUTS[0].id)?;
+        assert!(tant.generic_name.contains("16V"), "{}", tant.generic_name);
+        assert!(!tant.generic_name.contains("16VV"), "{}", tant.generic_name);
+        Ok(())
     }
 
     #[test]
