@@ -664,7 +664,8 @@ fn audit_walk_stops_when_library_sources_wait_times_out_on_library_sources() -> 
 }
 
 #[test]
-fn audit_walk_stops_when_library_read_wait_times_out_on_library_collections() -> Result<(), String> {
+fn audit_walk_stops_when_library_read_wait_times_out_on_library_collections() -> Result<(), String>
+{
     let ctx = walk_ctx();
     let mut app = sample_app(Some("project-library"));
     app.library.sources = Some(json!({"sources": []}));

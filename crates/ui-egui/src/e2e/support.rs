@@ -56,7 +56,10 @@ fn worker_answer_limit() -> std::time::Duration {
 }
 
 /// Runs `run` with a shorter library-worker wait so audit tests can time out without waiting minutes.
-pub(crate) fn with_worker_answer_limit<R>(limit: std::time::Duration, run: impl FnOnce() -> R) -> R {
+pub(crate) fn with_worker_answer_limit<R>(
+    limit: std::time::Duration,
+    run: impl FnOnce() -> R,
+) -> R {
     WORKER_ANSWER_LIMIT_OVERRIDE.with(|o| {
         o.set(Some(limit));
         let out = run();
