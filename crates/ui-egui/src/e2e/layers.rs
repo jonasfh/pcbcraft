@@ -81,6 +81,33 @@ fn a_newcomer_finds_anything_through_one_tree() -> Result<(), String> {
     Ok(())
 }
 
+/// Visible Layout tree row keys for the current view state.
+fn layout_tree_row_keys(app: &App) -> Vec<String> {
+    let hidden: Vec<String> = vec![];
+    let rel = crate::selection::relations(&app.project, &app.subject);
+    let mut view = app.tree.clone();
+    let stale = view.stale_ids(&app.project, app.revision);
+    let env = layers_tree::Env {
+        project: &app.project,
+        tab: layers_tree::TreeTab::Layout,
+        colours: app.colours(),
+        hidden: &hidden,
+        focus: None,
+        selected: app.selected,
+        subject: Some(&app.subject),
+        relations: Some(&rel),
+        target: app.current_target(),
+        revision: app.revision,
+        parts_selected: 0,
+        show_empty: false,
+        stale: Some(&stale),
+    };
+    layers_tree::rows(&env, &mut view)
+        .iter()
+        .map(|r| r.key.clone())
+        .collect()
+}
+
 /// Reach a tree row with the keyboard cursor and settle focus.
 fn focus_tree_row(ctx: &egui::Context, app: &mut App, key: &str) {
     app.tree.focus_row(key);
@@ -147,18 +174,26 @@ fn a_newcomer_walks_the_whole_tree_with_the_keyboard_alone() -> Result<(), Strin
         "Home jumps to the first row: {}",
         app.message
     );
+    let rows = layout_tree_row_keys(&app);
+    let last = rows.last().ok_or("the layout tree has rows")?;
     key(&ctx, &mut app, egui::Key::End);
-    assert!(
-        app.tree.cursor.is_some(),
-        "End leaves a row focused: {}",
+    assert_eq!(
+        app.tree.cursor.as_deref(),
+        Some(last.as_str()),
+        "End jumps to the last row: {}",
         app.message
     );
     key(&ctx, &mut app, egui::Key::Home);
-    for _ in 0..5 {
+    let rows = layout_tree_row_keys(&app);
+    for step in 1..=5 {
         key(&ctx, &mut app, egui::Key::ArrowDown);
-        assert!(
-            app.tree.cursor.is_some(),
-            "arrow down never drops focus: {}",
+        let want = rows
+            .get(step)
+            .ok_or_else(|| format!("only {} rows to walk down", rows.len()))?;
+        assert_eq!(
+            app.tree.cursor.as_deref(),
+            Some(want.as_str()),
+            "arrow down visits row {step}: {}",
             app.message
         );
     }
@@ -193,16 +228,24 @@ fn a_newcomer_walks_the_whole_tree_with_the_keyboard_alone() -> Result<(), Strin
         app.message
     );
     press_on(&ctx, &mut app, "components", egui::Key::ArrowRight);
+    assert!(
+        app.tree.expanded.contains("components"),
+        "Right on a collapsed group opens it: {}",
+        app.message
+    );
     assert_eq!(
         app.tree.cursor.as_deref(),
         Some("components"),
         "Right on a collapsed group stays on the row: {}",
         app.message
     );
-    key(&ctx, &mut app, egui::Key::End);
-    assert!(
-        app.tree.cursor.is_some(),
-        "End still leaves a row focused after expand and collapse: {}",
+    let rows = layout_tree_row_keys(&app);
+    let last = rows.last().ok_or("the layout tree has rows")?;
+    press_on(&ctx, &mut app, "components", egui::Key::End);
+    assert_eq!(
+        app.tree.cursor.as_deref(),
+        Some(last.as_str()),
+        "End still jumps to the last row after expand and collapse: {}",
         app.message
     );
     Ok(())
