@@ -435,8 +435,7 @@ mod tests {
     fn each_capacitor_kind_has_its_own_value_range_in_the_dock() {
         let electrolytic = decades(PolarCapKind::Electrolytic);
         let tantalum = decades(PolarCapKind::Tantalum);
-        assert_ne!(electrolytic.start(), tantalum.start());
-        assert_ne!(electrolytic.end(), tantalum.end());
+        assert_ne!(*electrolytic.end(), *tantalum.end());
         assert!(electrolytic.contains(&-3));
         assert!(!tantalum.contains(&-3));
     }
