@@ -3184,10 +3184,12 @@ impl App {
                         self.selected_unit = 1;
                     }
                     self.selected = Some(id);
-                    self.attach_pending_source(id);
                 }
                 self.refresh();
                 self.adopt_active_layer(&known);
+                if let Some(id) = last_component {
+                    self.attach_pending_source(id);
+                }
                 true
             }
             Err(e) => {
@@ -10112,6 +10114,80 @@ mod tests {
             "the batch still adds the part"
         );
         Ok(())
+    }
+
+    fn pending_source_fixture() -> pcbcraft_library::sources::PartResult {
+        pcbcraft_library::sources::PartResult {
+            source: "fixture".into(),
+            mpn: "TEST-MPN-2489".into(),
+            manufacturer: "Fixture Maker".into(),
+            description: String::new(),
+            kind: String::new(),
+            distributor: String::new(),
+            sku: String::new(),
+            stock: 0,
+            price_breaks: vec![],
+            lifecycle: String::new(),
+            datasheet_url: String::new(),
+            product_url: String::new(),
+            retrieved_at: 0,
+            package: String::new(),
+        }
+    }
+
+    fn pending_source_survives_run_together(bottom_layer: bool) -> Result<(), String> {
+        let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+        let mut app = App::create(shared, Preferences::default(), None, None);
+        app.refresh();
+        app.tool_call("sample_design", json!({}));
+        app.tab = Tab::Pcb;
+        if bottom_layer {
+            app.route_layer = app.project.bottom_layer();
+            assert!(
+                app.route_on_bottom(),
+                "the bottom copper layer should be active for routing"
+            );
+        }
+        app.tool = Tool::Place("resistor".into());
+        app.pending_source = Some(pending_source_fixture());
+        let ok = app.run_together(&[pcbcraft_engine::Command {
+            command: "component.add".into(),
+            params: json!({"kind":"resistor","position":{"x":15.0,"y":15.0}}),
+        }]);
+        assert!(ok, "the batch add should commit: {}", app.message);
+        let id = app
+            .selected
+            .ok_or("component.add should leave the new part selected")?;
+        let sourcing = app
+            .project
+            .component(id)
+            .map(|c| c.sourcing.clone())
+            .ok_or("the new component should be in the project")?;
+        assert_eq!(
+            sourcing.manufacturer, "Fixture Maker",
+            "the maker should survive refresh before attach: {}",
+            app.message
+        );
+        assert_eq!(
+            sourcing.mpn, "TEST-MPN-2489",
+            "the part number should survive refresh before attach: {}",
+            app.message
+        );
+        assert!(
+            app.pending_source.is_none(),
+            "a successful attach clears the pending source"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn pending_source_survives_run_together_after_refresh_with_place_tool() -> Result<(), String> {
+        pending_source_survives_run_together(false)
+    }
+
+    #[test]
+    fn pending_source_survives_run_together_with_bottom_layer_active() -> Result<(), String> {
+        pending_source_survives_run_together(true)
     }
 
     #[test]
