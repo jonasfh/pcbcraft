@@ -5,6 +5,7 @@
 //! - `ci.yml` ends with one aggregating job named `CI result`.
 //! - Tagged releases are created with `gh release create --draft`; nightly packages reuse `build-dist.yml`.
 //! - `ci/standalone-test-packages.txt` lists the same names as [`crate::ci_select::STANDALONE_TEST_PACKAGES`].
+//! - The Changes job enables Rust stages for [`crate::ci_select::GUIDE_TEST_PREFIXES`] the same way selection sets [`crate::ci_select::Plan::guide`].
 //! - When CI installs Clippy and `docs/ci.md` mentions it, `rust-toolchain.toml` must list `clippy`; comment lines do not count.
 //!
 //! # Dependencies
@@ -56,6 +57,7 @@ pub fn check(root: &Path) -> Result<(), String> {
     local_toolchain_lists_clippy(root)?;
     local_toolchain_lists_rustfmt(root)?;
     standalone_test_packages_file(root)?;
+    guide_test_paths_in_changes(&ci_yml)?;
 
     println!(
         "ci-contract: gate, nightly packages, screenshots, draft release and local toolchain match docs"
@@ -89,6 +91,30 @@ fn standalone_test_packages_file(root: &Path) -> Result<(), String> {
             "{STANDALONE_PACKAGES_FILE} ({from_file:?}) must match ci_select::STANDALONE_TEST_PACKAGES ({from_rust:?})"
         ))
     }
+}
+
+/// The workflow must treat guide and shot paths like `Plan::guide`, not as documentation-only.
+fn guide_test_paths_in_changes(ci_yml: &str) -> Result<(), String> {
+    let needle = "^docs/(guide|shots)/";
+    if !ci_yml.contains(needle) {
+        let prefixes: Vec<&str> = crate::ci_select::GUIDE_TEST_PREFIXES.to_vec();
+        return Err(format!(
+            "{GATE_WORKFLOW} must enable Rust stages for paths under {}",
+            prefixes.join(" or ")
+        ));
+    }
+    for prefix in crate::ci_select::GUIDE_TEST_PREFIXES {
+        let segment = prefix
+            .strip_prefix("docs/")
+            .and_then(|rest| rest.strip_suffix('/'))
+            .ok_or_else(|| format!("unexpected guide prefix: {prefix}"))?;
+        if !ci_yml.contains(segment) {
+            return Err(format!(
+                "{GATE_WORKFLOW} must mention `{segment}` so {prefix} changes run the guide tests"
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn gate_job(ci_yml: &str) -> Result<(), String> {
@@ -264,7 +290,7 @@ fn components_array_lists_component(array_text: &str, component: &str) -> bool {
                 .trim_start_matches('[')
                 .trim_end_matches(']')
                 .trim()
-                .trim_matches('"');
+                .trim_matches(&['"', '\''][..]);
             if token == component {
                 return true;
             }
@@ -361,6 +387,12 @@ mod tests {
     }
 
     #[test]
+    fn changes_must_enable_rust_for_guide_test_paths() -> Result<(), String> {
+        let root = fixture_root();
+        guide_test_paths_in_changes(&read(&root, GATE_WORKFLOW)?)
+    }
+
+    #[test]
     fn gate_job_requires_result_name() -> Result<(), String> {
         let Err(err) = gate_job("jobs:\n  done:\n    name: Finished\n") else {
             return Err("expected a refusal".into());
@@ -422,8 +454,26 @@ mod tests {
     }
 
     #[test]
-    fn parses_clippy_in_a_one_line_components_array_literal() {
+    fn single_quoted_clippy_component_is_accepted() {
+        assert!(components_array_lists_clippy("['clippy']"));
+    }
+
+    #[test]
+    fn double_quoted_clippy_component_is_still_accepted() {
         assert!(components_array_lists_clippy("[\"clippy\"]"));
+    }
+
+    #[test]
+    fn commented_out_clippy_component_is_still_refused() {
+        assert!(!components_array_lists_clippy(
+            "[\n  \"rustfmt\",\n  # \"clippy\",\n]"
+        ));
+    }
+
+    #[test]
+    fn accepts_single_quoted_components_including_clippy() {
+        let text = "[toolchain]\nchannel = \"1.99.1\"\ncomponents = ['clippy']\n";
+        assert!(toolchain_text_lists_clippy(text));
     }
 
     #[test]
@@ -452,7 +502,9 @@ mod tests {
         let with = "[toolchain]\nchannel = \"1.99.1\"\ncomponents = [\"rustfmt\"]\n";
         let without = "[toolchain]\nchannel = \"1.99.1\"\ncomponents = [\"clippy\"]\n";
         let commented = "[toolchain]\nchannel = \"1.99.1\"\n# components = [\"rustfmt\"]\n";
+        let single_quoted = "[toolchain]\nchannel = \"1.99.1\"\ncomponents = ['rustfmt']\n";
         assert!(toolchain_text_lists_component(with, "rustfmt"));
+        assert!(toolchain_text_lists_component(single_quoted, "rustfmt"));
         assert!(!toolchain_text_lists_component(without, "rustfmt"));
         assert!(!toolchain_text_lists_component(commented, "rustfmt"));
     }

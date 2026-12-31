@@ -2,6 +2,7 @@
 //!
 //! # Rules
 //! - The header is `time (s)` then `name (unit)` per waveform; one row per sample.
+//! - A unit ` (` sequence is written as word-joiner plus `(`; names are not encoded.
 //! - All waveforms of a file share one time axis; a writer refuses a set that does not.
 //! - Numbers have 10 significant digits in exponent form (`1.000000000e-3`) with a dot.
 //!   A write then read round trip keeps each sample within 1e-9 relative of the original.
@@ -94,7 +95,10 @@ pub fn read_wave_csv(text: &str) -> Result<WaveSet, String> {
     Ok(set)
 }
 
+const UNIT_SPACE_OPEN: &str = "\u{2060}(";
+
 fn wave_header_label(name: &str, unit: &str) -> String {
+    let unit = unit.replace(" (", UNIT_SPACE_OPEN);
     format!("{name} ({unit})")
 }
 
@@ -114,8 +118,8 @@ fn parse_wave_header(cell: &str) -> Result<(String, String), String> {
         return Err(format!("column {cell} is not name (unit)"));
     }
     let name = cell[..open].to_string();
-    let unit = cell[open + 2..cell.len() - 1].to_string();
-    if name.is_empty() || unit.is_empty() {
+    let unit = cell[open + 2..cell.len() - 1].replace(UNIT_SPACE_OPEN, " (");
+    if name.is_empty() {
         return Err(format!("column {cell} is not name (unit)"));
     }
     Ok((name, unit))
@@ -160,7 +164,42 @@ fn format_sample(value: f64) -> Result<String, String> {
         return Err("could not format a sample".to_string());
     };
     let exp = exp.trim_start_matches('+');
-    Ok(format!("{mantissa}e{exp}"))
+    let mut text = format!("{mantissa}e{exp}");
+    if parse_sample(&text).is_err() {
+        let Some(adjusted) = nudge_mantissa_toward_zero(mantissa) else {
+            return Err("could not format a sample".to_string());
+        };
+        text = format!("{adjusted}e{exp}");
+        if parse_sample(&text).is_err() {
+            return Err("could not format a sample".to_string());
+        }
+    }
+    Ok(text)
+}
+
+/// Steps the significand one digit toward zero so text near `f64::MAX` stays finite when parsed.
+fn nudge_mantissa_toward_zero(mantissa: &str) -> Option<String> {
+    let negative = mantissa.starts_with('-');
+    let unsigned = mantissa.strip_prefix('-').unwrap_or(mantissa);
+    let mut digits: Vec<char> = unsigned.chars().collect();
+    for index in (0..digits.len()).rev() {
+        let ch = digits[index];
+        if ch == '.' || !ch.is_ascii_digit() {
+            continue;
+        }
+        let digit = ch as u8 - b'0';
+        if digit > 0 {
+            digits[index] = char::from(b'0' + digit - 1);
+            break;
+        }
+        digits[index] = '9';
+    }
+    let adjusted: String = digits.into_iter().collect();
+    Some(if negative {
+        format!("-{adjusted}")
+    } else {
+        adjusted
+    })
 }
 
 fn parse_sample(text: &str) -> Result<f64, String> {

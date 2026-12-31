@@ -485,9 +485,9 @@ pub fn atomic_write(_path: &Path, _bytes: &[u8]) -> Result<(), String> {
 }
 /// Save a project to a JSON file at the given path.
 ///
-/// When `previous_path` names another file and the new path sits in a different folder, the
-/// `companion-cad` tree beside the old design is copied beside the new one so folder-relative
-/// companion model paths keep working.
+/// When `previous_path` names another file and the new path sits in a different folder, each
+/// referenced companion model file and its STEP sidecars are copied beside the new design so
+/// folder-relative companion model paths keep working.
 /// # Rules
 /// - Validates the project before saving
 /// - Uses atomic write to prevent corruption
@@ -864,8 +864,9 @@ pub fn archive_project(bytes: &[u8]) -> Result<Project, String> {
     }
     let design = design.ok_or_else(|| "archive holds no design.json".to_string())?;
     let text = std::str::from_utf8(design).map_err(|_| "design.json is not UTF-8".to_string())?;
-    let project =
+    let mut project =
         migrate::parse_project(text).map_err(|e| format!("design.json is invalid: {e}"))?;
+    project.prune_variant_component_refs();
     project
         .validate()
         .map_err(|e| format!("archived design is invalid: {e}"))?;
@@ -1903,6 +1904,7 @@ pub fn hpgl_plot(p: &Project, view: &str) -> Result<String, String> {
 /// dependency.
 pub fn odb_package(p: &Project) -> Result<Vec<u8>, String> {
     p.validate()?;
+    fab_layers::ensure_odb_features_stems_distinct(p)?;
     const MAX_FEATURES: usize = 100_000;
     const MAX_SYMBOLS: usize = 256;
     const MAX_COMPONENTS: usize = 5_000;
@@ -2048,7 +2050,14 @@ pub fn odb_package(p: &Project) -> Result<Vec<u8>, String> {
     let copper_layers = p.copper_layers();
     let mut copper_feats: BTreeMap<String, Feat> = BTreeMap::new();
     for layer in &copper_layers {
-        copper_feats.insert(fab_layers::odb_features_key(p, *layer), Feat::new());
+        let key = fab_layers::odb_features_key(p, *layer);
+        let layer_name = p.layer_name(*layer);
+        if copper_feats.contains_key(&key) {
+            return Err(format!(
+                "odb export cannot map copper layer \"{layer_name}\" to features/{key}: another layer already uses that key"
+            ));
+        }
+        copper_feats.insert(key, Feat::new());
     }
     fn copper_feat<'a>(
         copper_feats: &'a mut BTreeMap<String, Feat>,
@@ -4812,6 +4821,8 @@ fn gerber_files_core(
     for (name, text) in assembly_profiles::gerber_component_layers(p, None)? {
         files.insert(name, text);
     }
+    let stack_masks = gerber_fidelity::mask_stack_gerber_files_at(p, creation)?;
+    let skip_fab_masks = gerber_fidelity::fab_soldermask_keys_superseded_by_stack(p);
     let extras = fab_export::gerber_files_at(p, creation)?;
     for key in [
         "pcb-F.Mask.gbr",
@@ -4822,6 +4833,9 @@ fn gerber_files_core(
         "pcb-NPTH.drl",
         "pcb-Rout.drl",
     ] {
+        if skip_fab_masks.contains(&key) {
+            continue;
+        }
         if let Some(text) = extras.get(key) {
             files.insert(key.to_string(), text.clone());
         }
@@ -4837,7 +4851,7 @@ fn gerber_files_core(
     if !files.contains_key("pcb-Plated.drl") {
         files.insert("pcb-Plated.drl".into(), plated_drill);
     }
-    for (name, text) in gerber_fidelity::mask_stack_gerber_files_at(p, creation)? {
+    for (name, text) in stack_masks {
         files.insert(name, text);
     }
     if gerber_fidelity::board_needs_viafill(p) {
@@ -5214,15 +5228,7 @@ pub fn bom_rows_grouped(
         let mpn = c.bom_value("MPN");
         let distributor_pn = c.bom_value("Distributor PN");
         let property_values: Vec<String> = keys.iter().map(|key| c.bom_value(key)).collect();
-        let is_dnp = variant.is_some_and(|v| v.dnp.contains(&c.id))
-            || c.fields.iter().any(|f| {
-                let name = f.key.to_lowercase();
-                (name == "dnp" || name == "exclude from bom")
-                    && matches!(
-                        f.value.trim().to_lowercase().as_str(),
-                        "yes" | "y" | "true" | "x" | "dnp" | "1"
-                    )
-            });
+        let is_dnp = variant.is_some_and(|v| v.dnp.contains(&c.id)) || c.field_marks_left_off();
         let apart = if group {
             if is_dnp {
                 variant
@@ -6339,7 +6345,10 @@ pub fn stackup_text(p: &Project) -> Result<String, String> {
             let label = fab_layers::copper_fabrication_label(p, layer);
             let name = p.layer_name(layer);
             let function = fab_layers::copper_gerber_file_function(p, layer);
-            out.push_str(&format!("{position},{label},{name},{function}\n"));
+            out.push_str(&format!(
+                "{position},{label},{name},{}\n",
+                csv_cell(&function)
+            ));
         }
     }
     if let Some(m) = &p.board.machining {
@@ -11539,6 +11548,120 @@ mod tests {
             in1.contains(".Line 0.250000"),
             "the inner plane track is written in the in1_cu feature file"
         );
+        for other in ["f_cu", "in2_cu", "b_cu"] {
+            let text = String::from_utf8(
+                stored_zip_entry(&package, &format!("{prefix}/features/{other}"))
+                    .map_err(|e| e.to_string())?,
+            )
+            .map_err(|_| format!("{other} features are not UTF-8"))?;
+            assert!(
+                !text.contains(".Line 0.250000"),
+                "the inner plane track must only appear in the in1_cu feature file, not {other}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn three_copper_layers_with_slash_in_layer_name_odb_export_single_features_tree()
+    -> Result<(), String> {
+        let mut project = Project::default();
+        project.board.layer_records = vec![
+            pcbcraft_doc::LayerRecord {
+                name: "F.Cu".into(),
+                kind: "copper".into(),
+                ..Default::default()
+            },
+            pcbcraft_doc::LayerRecord {
+                name: "GND/PWR".into(),
+                kind: "copper".into(),
+                ..Default::default()
+            },
+            pcbcraft_doc::LayerRecord {
+                name: "B.Cu".into(),
+                kind: "copper".into(),
+                ..Default::default()
+            },
+        ];
+        project.nets.push(pcbcraft_doc::Net {
+            id: 1,
+            name: "NET1".into(),
+            ..Default::default()
+        });
+        project.board.tracks.push(pcbcraft_doc::Track {
+            id: 100,
+            net: 1,
+            start: Point::new(0.0, 0.0),
+            end: Point::new(5.0, 0.0),
+            width: 0.25,
+            layer: pcbcraft_doc::Layer::from_index(1)?,
+            arc: None,
+            preserved: Default::default(),
+        });
+        project.validate()?;
+        let package = odb_package(&project)?;
+        validate_odb_package(&package)?;
+        let names = stored_zip_entry_names(&package)?;
+        let prefix = names[0]
+            .split('/')
+            .next()
+            .filter(|s| !s.is_empty())
+            .ok_or("ODB package has no job folder")?;
+        assert!(
+            names
+                .iter()
+                .any(|n| n == &format!("{prefix}/features/gnd_pwr")),
+            "inner slash layer must land in one features file, not a nested folder"
+        );
+        assert!(
+            !names.iter().any(|n| n.contains("/features/gnd/pwr")),
+            "slash in the layer name must not create nested feature folders"
+        );
+        let matrix_path = format!("{prefix}/matrix/matrix");
+        let matrix =
+            String::from_utf8(stored_zip_entry(&package, &matrix_path).map_err(|e| e.to_string())?)
+                .map_err(|_| "matrix file is not UTF-8".to_string())?;
+        assert!(
+            matrix.contains(".Layer gnd_pwr GP") || matrix.contains(".Layer gnd_pwr SG"),
+            "matrix row must use the same key as the features file"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn odb_export_refuses_two_copper_layers_that_share_a_features_key_after_rewrite()
+    -> Result<(), String> {
+        let mut project = Project::default();
+        project.board.layer_records = vec![
+            pcbcraft_doc::LayerRecord {
+                name: "F.Cu".into(),
+                kind: "copper".into(),
+                ..Default::default()
+            },
+            pcbcraft_doc::LayerRecord {
+                name: "a/b".into(),
+                kind: "copper".into(),
+                ..Default::default()
+            },
+            pcbcraft_doc::LayerRecord {
+                name: "a b".into(),
+                kind: "copper".into(),
+                ..Default::default()
+            },
+            pcbcraft_doc::LayerRecord {
+                name: "B.Cu".into(),
+                kind: "copper".into(),
+                ..Default::default()
+            },
+        ];
+        project.validate()?;
+        let err = odb_package(&project)
+            .err()
+            .ok_or("two rewritten layer names must not share one features key")?;
+        assert!(
+            err.contains("a b") || err.contains("a/b"),
+            "refusal must name the layer: {err}"
+        );
         Ok(())
     }
 
@@ -11593,8 +11716,8 @@ mod tests {
         let project = four_layer_sig_gnd_fixture()?;
         let stackup = stackup_text(&project)?;
         assert!(stackup.contains("POSITION,LABEL,NAME,GERBER_FUNCTION"));
-        assert!(stackup.contains("2,Inner 1,In1.Cu,Copper,L2,Inr,Plane"));
-        assert!(stackup.contains("4,Bottom,B.Cu,Copper,L4,Bot"));
+        assert!(stackup.contains("2,Inner 1,In1.Cu,\"Copper,L2,Inr,Plane\""));
+        assert!(stackup.contains("4,Bottom,B.Cu,\"Copper,L4,Bot\""));
         Ok(())
     }
 
