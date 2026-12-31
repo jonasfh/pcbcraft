@@ -100,8 +100,9 @@ fn default_notice(a: &ArchiveParams, what: &str) -> Result<String, Error> {
 }
 
 fn notice(a: &ArchiveParams, what: &str) -> Result<String, Error> {
-    if let Some(typed) = a.notice.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
-        if typed.len() > 1024 {
+    if let Some(raw) = a.notice.as_deref() {
+        let typed = raw.trim();
+        if typed.is_empty() || typed.len() > 1024 {
             return Err(invalid("notice must be 1 to 1024 bytes"));
         }
         if a.service.is_some() {
