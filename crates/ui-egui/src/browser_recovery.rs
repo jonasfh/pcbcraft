@@ -136,8 +136,8 @@ pub(crate) fn note_recovery_store_outcome(app: &mut App, outcome: RecoveryStoreO
 /// - Never panic; fall back to the sample board, then to an empty session.
 ///
 /// # Dependencies
-/// - `recovery_project_from_storage`
-/// - `demo_session`
+/// - crates/ui-egui/src/browser_recovery.rs (`recovery_project_from_storage`)
+/// - crates/ui-egui/src/browser_recovery.rs (`demo_session`)
 ///
 /// # Do not
 /// - Read files from disk; the browser has none.
@@ -407,6 +407,13 @@ mod tests {
                 .iter()
                 .any(|c| (c.position.x - 40.0).abs() < 0.01),
             "recovery storage should not bring the discarded design back"
+        );
+        let opened = opening_session(Some(&storage));
+        assert!(
+            opened.project.components.iter().any(|c| {
+                (c.position.x - 12.0).abs() < 0.01 && (c.position.y - 34.0).abs() < 0.01
+            }),
+            "opening_session should install the post-discard edit like the web entry point"
         );
         Ok(())
     }

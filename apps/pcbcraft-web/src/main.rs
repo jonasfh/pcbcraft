@@ -267,10 +267,10 @@ fn pcbcraft_io_limit() -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use pcbcraft_engine::Session;
     use std::collections::BTreeMap;
 
+    #[derive(Default)]
     struct MapStorage(BTreeMap<String, String>);
 
     impl eframe::Storage for MapStorage {
@@ -340,28 +340,28 @@ mod tests {
         assert!(!session.project.nets.is_empty(), "the demo board has nets");
     }
 
-    /// A stored edit after Discard reloads through `opening_session`.
+    /// A recovery blob written after Discard reloads through `opening_session`.
     #[test]
     fn after_discard_opening_session_restores_the_post_discard_edit() -> Result<(), String> {
-        let demo = Session::sample().unwrap_or_default();
-        let shared = pcbcraft_mcp::shared(demo);
-        let mut app = pcbcraft_ui_egui::App::create(
-            shared,
-            pcbcraft_ui_egui::Preferences::default(),
-            None,
-            None,
-        );
-        app.browser = true;
-        app.refresh();
-        app.tool_call(
-            "component.add",
-            serde_json::json!({"kind":"resistor","position":{"x":12,"y":34}}),
-        );
-        let mut storage = MapStorage::default();
-        eframe::App::save(&mut app, &mut storage);
-        let session = opening_session(Some(&storage));
+        let shared = pcbcraft_mcp::shared(Session::sample().unwrap_or_default());
+        let mut session = shared.lock().map_err(|_| "lock session".to_string())?;
         assert!(
             session
+                .execute(
+                    "component.add",
+                    serde_json::json!({"kind":"resistor","position":{"x":12,"y":34}}),
+                    None,
+                )
+                .is_ok(),
+            "add part"
+        );
+        let recovery = serde_json::to_string(&session.project)
+            .map_err(|e| format!("serialize recovery: {e}"))?;
+        drop(session);
+        let storage = MapStorage(BTreeMap::from([("recovery".into(), recovery)]));
+        let opened = opening_session(Some(&storage));
+        assert!(
+            opened
                 .project
                 .components
                 .iter()

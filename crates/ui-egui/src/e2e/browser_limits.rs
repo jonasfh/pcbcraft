@@ -556,7 +556,7 @@ fn a_newcomer_sees_no_recovery_banner_after_discard_and_reload() -> Result<(), S
         recovery_project_from_storage(&storage).is_none(),
         "storage should be empty after Discard and save"
     );
-    let after = app_after_reload(&storage)?;
+    let mut after = app_after_reload(&storage)?;
     assert!(
         !after.browser_recovery_banner,
         "a reload after Discard must not turn the banner on"
