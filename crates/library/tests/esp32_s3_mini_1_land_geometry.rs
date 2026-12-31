@@ -1,11 +1,12 @@
 //! ESP32-S3-MINI-1 body offset, exposed pad and antenna keep-out vs Figure 11-1 page 45.
 mod esp32_pin_consts;
 
-use esp32_pin_consts::{
-    MINI_BODY_BOTTOM_Y_MM, MINI_BODY_TOP_Y_MM, MINI_KEEPOUT_X_MAX_MM, MINI_KEEPOUT_X_MIN_MM,
-    MINI_KEEPOUT_Y_MAX_MM, MINI_KEEPOUT_Y_MIN_MM, MINI_LAND_DRAWING, WROOM_EXPOSED_LENGTH_MM,
-    WROOM_EXPOSED_WIDTH_MM,
+use esp32_pin_consts::mini::{
+    MINI_ANTENNA_ZONE_MM, MINI_BODY_BOTTOM_Y_MM, MINI_BODY_LENGTH_MM, MINI_BODY_OFFSET_Y_MM,
+    MINI_BODY_TOP_Y_MM, MINI_BODY_WIDTH_MM, MINI_KEEPOUT_X_MAX_MM, MINI_KEEPOUT_X_MIN_MM,
+    MINI_KEEPOUT_Y_MAX_MM, MINI_KEEPOUT_Y_MIN_MM, MINI_LAND_DRAWING,
 };
+use esp32_pin_consts::wroom::{WROOM_EXPOSED_LENGTH_MM, WROOM_EXPOSED_WIDTH_MM};
 use pcbcraft_geom::Point;
 use pcbcraft_library::{Graphic, generate_builtin_part, parse_part_file};
 
@@ -55,6 +56,30 @@ fn antenna_keepout(
         }
     }
     Err("footprint is missing the antenna keep-out rectangle".into())
+}
+
+#[test]
+fn mini_1_part_file_geometry_matches_the_land_pattern_figure() -> Result<(), String> {
+    let file = parse_part_file(FIXTURE)?;
+    let pkg = file
+        .package
+        .iter()
+        .find(|pkg| pkg.id == "module")
+        .ok_or("missing module package")?;
+    assert_eq!(pkg.drawing, MINI_LAND_DRAWING);
+    assert_eq!(pkg.body_length_mm, MINI_BODY_LENGTH_MM);
+    assert_eq!(pkg.body_width_mm, MINI_BODY_WIDTH_MM);
+    assert_eq!(pkg.body_offset_y_mm, MINI_BODY_OFFSET_Y_MM);
+    let ko = pkg
+        .antenna_keepout
+        .as_ref()
+        .ok_or("part file must cite antenna keep-out")?;
+    assert_eq!(ko.drawing, MINI_LAND_DRAWING);
+    assert!(
+        (MINI_KEEPOUT_Y_MAX_MM - MINI_KEEPOUT_Y_MIN_MM - MINI_ANTENNA_ZONE_MM).abs() < 1e-6,
+        "antenna zone depth should match the figure"
+    );
+    Ok(())
 }
 
 #[test]
@@ -138,6 +163,9 @@ fn mini_1_body_outline_lines_up_with_the_keepout_and_offset() -> Result<(), Stri
     let (ko_min, ko_max) = antenna_keepout(&part.footprint)?;
     if (ko_min.y - top).abs() > EPS {
         return Err("keep-out top should meet the shifted body outline".into());
+    }
+    if (ko_max.y - MINI_KEEPOUT_Y_MAX_MM).abs() > EPS {
+        return Err("keep-out bottom should match the land-pattern figure".into());
     }
     Ok(())
 }

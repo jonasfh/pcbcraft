@@ -1,11 +1,13 @@
 //! Pin tables and pad layouts of the built-in Espressif parts, typed from the datasheets.
 mod esp32_pin_consts;
 
-use esp32_pin_consts::{
+use esp32_pin_consts::pin_names::{
     ESP32_C3_QFN32, ESP32_QFN48_5MM, ESP32_QFN48_6MM, ESP32_S3_QFN56, ESP32_S3_WROOM_1_MODULE,
-    WROOM_ANTENNA_ZONE_MM, WROOM_BODY_OFFSET_Y_MM, WROOM_EXPOSED_LENGTH_MM, WROOM_EXPOSED_WIDTH_MM,
-    WROOM_KEEPOUT_X_MAX_MM, WROOM_KEEPOUT_X_MIN_MM, WROOM_KEEPOUT_Y_MAX_MM, WROOM_KEEPOUT_Y_MIN_MM,
-    WROOM_LAND_DRAWING,
+};
+use esp32_pin_consts::wroom::{
+    WROOM_ANTENNA_ZONE_MM, WROOM_BODY_LENGTH_MM, WROOM_BODY_OFFSET_Y_MM, WROOM_BODY_WIDTH_MM,
+    WROOM_EXPOSED_LENGTH_MM, WROOM_EXPOSED_WIDTH_MM, WROOM_KEEPOUT_X_MAX_MM,
+    WROOM_KEEPOUT_X_MIN_MM, WROOM_KEEPOUT_Y_MAX_MM, WROOM_KEEPOUT_Y_MIN_MM, WROOM_LAND_DRAWING,
 };
 use pcbcraft_geom::Point;
 use pcbcraft_library::{
@@ -216,6 +218,8 @@ fn a_body_offset_on_a_centred_package_is_refused() -> Result<(), String> {
 fn wroom_1_part_file_geometry_matches_the_land_pattern_figure() -> Result<(), String> {
     let pkg = wroom_module_package()?;
     assert_eq!(pkg.drawing, WROOM_LAND_DRAWING);
+    assert_eq!(pkg.body_length_mm, WROOM_BODY_LENGTH_MM);
+    assert_eq!(pkg.body_width_mm, WROOM_BODY_WIDTH_MM);
     assert_eq!(pkg.body_offset_y_mm, WROOM_BODY_OFFSET_Y_MM);
     let ko = pkg
         .antenna_keepout
