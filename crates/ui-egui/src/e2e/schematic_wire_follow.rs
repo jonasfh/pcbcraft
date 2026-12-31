@@ -526,11 +526,52 @@ fn a_newcomer_group_move_slides_wired_parts_together_when_a_refused_part_sits_in
         .last()
         .ok_or("the wire should be placed")?
         .id;
+    app.run(
+        "label.place",
+        json!({"kind": "junction", "net": net, "position": elbow}),
+    );
     let (stuck, _) = resistor(&mut app, 0.0, 40.0)?;
     app.run(
         "component.move",
         json!({"id": stuck, "position": {"x": 99_999.0, "y": 40.0}}),
     );
+    let pos_a = app.project.component(a).ok_or("part a")?.position;
+    let pos_b = app.project.component(b).ok_or("part b")?.position;
+    let dx = to.x - elbow.x;
+    assert!(
+        dx > 1.0,
+        "the elbow should sit before the far pin so a lone slide would leave the junction off the wire: elbow={elbow:?} to={to:?}"
+    );
+    let Ok(session) = app.session.lock() else {
+        return Err("the engine session should be available".into());
+    };
+    let move_a = pcbcraft_engine::Command {
+        command: "component.move".into(),
+        params: json!({"id": a, "position": {"x": pos_a.x + dx, "y": pos_a.y}}),
+    };
+    let move_b = pcbcraft_engine::Command {
+        command: "component.move".into(),
+        params: json!({"id": b, "position": {"x": pos_b.x + dx, "y": pos_b.y}}),
+    };
+    let move_stuck = pcbcraft_engine::Command {
+        command: "component.move".into(),
+        params: json!({"id": stuck, "position": {"x": 99_999.0 + dx, "y": 40.0}}),
+    };
+    assert!(
+        session.preview(&[move_a.clone()]).is_err() || session.preview(&[move_b.clone()]).is_err(),
+        "at least one wired part should refuse a lone preview before the pair slides"
+    );
+    assert!(
+        session
+            .preview(&[move_a.clone(), move_b.clone(), move_stuck.clone()])
+            .is_err(),
+        "the batch should refuse while the over-limit part and the junction cannot settle"
+    );
+    assert!(
+        session.preview(&[move_a.clone(), move_b.clone()]).is_ok(),
+        "both wired parts should preflight together"
+    );
+    drop(session);
     let at = |app: &App, id: Id| -> Result<Point, String> {
         Ok(app.project.component(id).ok_or("part")?.position)
     };
@@ -545,15 +586,15 @@ fn a_newcomer_group_move_slides_wired_parts_together_when_a_refused_part_sits_in
         .map(|w| w.points.clone())
         .ok_or("the wire should remain")?;
     app.set_selection(vec![stuck, a, b]);
-    app.move_selection(10.0, 0.0);
+    app.move_selection(dx, 0.0);
     assert!(
         (at(&app, stuck)?.x - stuck_before.x).abs() < 1e-6,
         "the refused part should stay put: {}",
         app.message
     );
     assert!(
-        (at(&app, a)?.x - a_before.x - 10.0).abs() < 1e-6
-            && (at(&app, b)?.x - b_before.x - 10.0).abs() < 1e-6,
+        (at(&app, a)?.x - a_before.x - dx).abs() < 1e-6
+            && (at(&app, b)?.x - b_before.x - dx).abs() < 1e-6,
         "the wired pair should slide together: {}",
         app.message
     );
@@ -566,7 +607,7 @@ fn a_newcomer_group_move_slides_wired_parts_together_when_a_refused_part_sits_in
         .ok_or("the wire should remain")?;
     let shifted: Vec<Point> = wire_before
         .iter()
-        .map(|q| Point::new(q.x + 10.0, q.y))
+        .map(|q| Point::new(q.x + dx, q.y))
         .collect();
     assert_eq!(
         wire_after, shifted,
