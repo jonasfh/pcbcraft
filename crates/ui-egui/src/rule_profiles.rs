@@ -196,7 +196,7 @@ impl App {
             .map(|session| {
                 pcbcraft_engine::profiles::profile_list(&session.project, &session.config)
             })
-            .unwrap_or_else(|_| json!({"profiles": []}));
+            .unwrap_or_else(|_| json!({"profiles": [], "skipped": []}));
         for profile in rows(&list, "profiles") {
             let name = text(profile, "name");
             if button::secondary_button(
@@ -212,6 +212,24 @@ impl App {
                 self.preview_profile(json!({"id": text(profile, "id")}));
             }
             ui.label(crate::fonts::caption(text(profile, "summary")).color(self.muted()));
+        }
+        let skipped = rows(&list, "skipped");
+        if !skipped.is_empty() {
+            ui.add_space(4.0);
+            ui.label(
+                crate::fonts::caption(t!("rules.profile.skipped.heading")).color(self.muted()),
+            )
+            .on_hover_text(t!("rules.profile.skipped.heading.tip"));
+            for line in skipped {
+                let Some(line) = line.as_str() else {
+                    continue;
+                };
+                let (name, reason) = line.split_once(": ").unwrap_or((line, ""));
+                ui.colored_label(
+                    ui.visuals().warn_fg_color,
+                    t!("rules.profile.skipped.row", name = name, reason = reason),
+                );
+            }
         }
     }
 
