@@ -344,14 +344,21 @@ pub(crate) enum Card {
 }
 
 impl Card {
-    /// A stable name for favourites and caches.
+    /// A stable name for favourites and caches. Distributor rows use the seller number so
+    /// packaging variations with the same maker part number stay distinct.
     pub(crate) fn key(&self) -> String {
         match self {
             Card::BuiltIn(kind, _) => format!("built-in/{kind}"),
             Card::Project(d) => format!("project/{}", d.name),
             Card::Record(id) => format!("part-record/{id}"),
             Card::Installed(i) => format!("installed/{}/{}", i.path, i.name),
-            Card::Online(p, _) => format!("online/{}/{}", p.source, p.mpn),
+            Card::Online(p, _) => {
+                if p.sku.is_empty() {
+                    format!("online/{}/{}", p.source, p.mpn)
+                } else {
+                    format!("online/{}/{}", p.source, p.sku)
+                }
+            }
         }
     }
 
@@ -2228,7 +2235,7 @@ impl App {
                 } else if p.distributor.is_empty() && p.price_breaks.is_empty() {
                     p.sku.clone()
                 } else {
-                    sources::stock_line(p)
+                    sources::distributor_row_line(p)
                 };
                 if let (Some(_), Some((_, Some(fp)))) = (alone, def) {
                     meta = format!(

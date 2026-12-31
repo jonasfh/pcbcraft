@@ -3,6 +3,6 @@ type: fix
 area: library
 issues: [2058]
 user_visible: true
-docs: [crates/library/src/digikey.rs]
-summary: Digi-Key search lists one row per part number so the placed part keeps the number you picked.
+docs: [crates/library/src/digikey.rs, crates/ui-egui/src/library_dock.rs, crates/ui-egui/src/sources.rs]
+summary: Digi-Key search rows stay separate in the library and on the board so the number you pick is kept.
 ---
