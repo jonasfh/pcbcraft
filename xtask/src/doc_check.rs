@@ -36,6 +36,8 @@ const DOCS_README_MD: &str = "docs/README.md";
 const SOURCES_RS: &str = "crates/library/src/sources.rs";
 const BACKEND_RS: &str = "crates/assistant/src/backend.rs";
 const SHEET_TEXT_TOOL_RS: &str = "crates/ui-egui/src/sheet_text_tool.rs";
+const SHOT_CATALOG_RS: &str = "crates/ui-egui/src/shots/catalog.rs";
+const E2E_SESSION_RS: &str = "crates/ui-egui/src/e2e_session.rs";
 const ROOT_DOC_LINK_FILES: [&str; 3] = ["CONTRIBUTING.md", "README.md", "AGENTS.md"];
 
 /// A run of consecutive `///` or `//!` lines, prefix removed.
@@ -1016,6 +1018,41 @@ pub fn check_doc_standard_markdown(
     errors
 }
 
+/// The shot catalog file header must list `e2e_session.rs` when `app_for` calls `private_config`.
+fn check_shot_catalog_e2e_session_dependency(rel: &str, text: &str) -> Vec<String> {
+    if rel != SHOT_CATALOG_RS {
+        return Vec::new();
+    }
+    if !text.contains("crate::e2e_session::") {
+        return Vec::new();
+    }
+    let blocks = parse_blocks(text);
+    let deps_section = blocks.iter().find_map(|block| {
+        sections(block)
+            .into_iter()
+            .find(|s| s.name == "Dependencies")
+    });
+    let deps_text: String = deps_section
+        .as_ref()
+        .map(|s| {
+            s.items
+                .iter()
+                .map(|(_, t)| t.as_str())
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+        .unwrap_or_default();
+    let line_no = deps_section
+        .and_then(|s| s.items.first().map(|(n, _)| *n))
+        .unwrap_or(1);
+    if deps_text.contains(E2E_SESSION_RS) {
+        return Vec::new();
+    }
+    vec![format!(
+        "docs-check: {rel}:{line_no}: file header # Dependencies must list {E2E_SESSION_RS} (`private_config`)"
+    )]
+}
+
 /// The `submit_sheet_text` dependency note must name `graphic.add` and the one-point text rule.
 fn check_sheet_text_tool_submit_note(rel: &str, text: &str) -> Vec<String> {
     if rel != SHEET_TEXT_TOOL_RS {
@@ -1095,6 +1132,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     for (rel, text) in &files {
         let blocks = parse_blocks(text);
         errors.extend(check_paths(rel, &blocks, &exists));
+        errors.extend(check_shot_catalog_e2e_session_dependency(rel, text));
         errors.extend(check_sheet_text_tool_submit_note(rel, text));
         for warning in long_block_warnings(rel, &blocks) {
             eprintln!("{warning}");
@@ -1914,6 +1952,28 @@ mod tests {
         );
         assert_eq!(bad.len(), 1);
         assert!(bad[0].contains("crates/a/src/missing.rs"));
+    }
+
+    #[test]
+    fn a_newcomer_sees_e2e_session_in_the_shot_catalog_header() -> Result<(), String> {
+        let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
+        let text = std::fs::read_to_string(root.join(SHOT_CATALOG_RS))
+            .map_err(|e| format!("{SHOT_CATALOG_RS}: {e}"))?;
+        let bad = check_shot_catalog_e2e_session_dependency(SHOT_CATALOG_RS, &text);
+        if bad.is_empty() {
+            Ok(())
+        } else {
+            Err(bad.join("\n"))
+        }
+    }
+
+    #[test]
+    fn a_newcomer_is_told_when_the_shot_catalog_header_omits_e2e_session() {
+        let body = "|//! Headless renders.\n|//!\n|//! # Dependencies\n|//! - crates/ui-egui/src/shots/mod.rs\n\
+            |fn app_for() { let _ = crate::e2e_session::private_config(\"x\"); }\n";
+        let bad = check_shot_catalog_e2e_session_dependency(SHOT_CATALOG_RS, &fx(body));
+        assert_eq!(bad.len(), 1);
+        assert!(bad[0].contains(E2E_SESSION_RS));
     }
 
     #[test]
