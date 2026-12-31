@@ -643,7 +643,7 @@ fn box_body_left_out_note(code: &str, reason: BoxBodyOmission) -> String {
 }
 
 /// Says why no box body is produced, when the land pattern is still complete.
-fn box_body_omission(package: Node<'_, '_>, _mm: f64) -> Option<BoxBodyOmission> {
+fn box_body_omission(package: Node<'_, '_>, mm: f64) -> Option<BoxBodyOmission> {
     if box_body(package, mm).is_some() {
         return None;
     }
