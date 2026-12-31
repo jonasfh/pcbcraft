@@ -935,9 +935,24 @@ fn pour_gap(outline: &[Point], pour: &Copper, other: &Copper) -> f64 {
     let on_copper =
         |p: Point| in_ring(p, outline) && !pour.cutouts.iter().any(|hole| in_ring(p, hole));
     let rings = || std::iter::once(outline).chain(pour.cutouts.iter().map(Vec::as_slice));
-    // The smallest distance from any pour edge to the segment `a` to `b`.
+    // Copper that starts inside a knockout can only meet the pour at the edge of
+    // that knockout, so the other rings need no measuring. Copper that reaches
+    // out of the knockout crosses that same edge.
+    let first = match &other.outline {
+        Some(points) => points.first().copied(),
+        None => Some(other.start),
+    };
+    let around = first
+        .and_then(|p| pour.cutouts.iter().find(|hole| in_ring(p, hole)))
+        .map(Vec::as_slice);
+    let near = || {
+        around
+            .into_iter()
+            .chain(rings().filter(move |_| around.is_none()))
+    };
+    // The smallest distance from any of those edges to the segment `a` to `b`.
     let nearest = |a: Point, b: Point, best: f64| {
-        rings().flat_map(ring_edges).fold(best, |best, (c, d)| {
+        near().flat_map(ring_edges).fold(best, |best, (c, d)| {
             // An edge whose box is already further off than the best cannot win.
             let apart = (c.x.min(d.x) - a.x.max(b.x))
                 .max(a.x.min(b.x) - c.x.max(d.x))
@@ -955,7 +970,7 @@ fn pour_gap(outline: &[Point], pour: &Copper, other: &Copper) -> f64 {
             (other.start.x + other.end.x) / 2.0,
             (other.start.y + other.end.y) / 2.0,
         );
-        let met = [other.start, middle, other.end].into_iter().any(on_copper);
+        let met = around.is_none() && [other.start, middle, other.end].into_iter().any(on_copper);
         let centre = if met {
             0.0
         } else {
@@ -966,7 +981,7 @@ fn pour_gap(outline: &[Point], pour: &Copper, other: &Copper) -> f64 {
     let errors = pour.outline_error + other.outline_error;
     let on_other =
         |p: Point| in_ring(p, points) && !other.cutouts.iter().any(|hole| in_ring(p, hole));
-    if points.iter().any(|p| on_copper(*p)) || rings().flatten().any(|p| on_other(*p)) {
+    if points.iter().any(|p| on_copper(*p)) || near().flatten().any(|p| on_other(*p)) {
         return -errors;
     }
     let others = std::iter::once(points.as_slice()).chain(other.cutouts.iter().map(Vec::as_slice));
