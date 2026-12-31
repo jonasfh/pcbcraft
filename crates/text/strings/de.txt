@@ -3518,7 +3518,6 @@ props.side_top.tip = Das Bauteil auf die Oberseite der Platine legen.
 props.side_bottom.tip = Das Bauteil auf die Unterseite der Platine legen.
 props.pins = Pins
 props.pins.tip = Jeder Pin und das Netz, an das er angeschlossen ist.
-props.pin_net.tip = Das Netz, an das dieser Pin angeschlossen ist.
 props.pin_unassigned = nicht zugewiesen
 props.mcu_pins = Pin-Funktionen
 props.mcu_pins.tip = Jeder Pin, die im Firmware-Design gewählte Funktion, das Netz im Schaltplan und ob die Zuordnung gültig ist.
