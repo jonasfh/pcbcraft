@@ -255,11 +255,7 @@ fn a_newcomer_swaps_a_header_pin_pad_map_in_the_picker_and_places_it() -> Result
         .ok_or("the strip has a fourth pad label")?
         .as_str();
     pick_pad_for_pin(&ctx, &mut app, "1", pad_for_pin_one)?;
-    let made = app
-        .dock
-        .header
-        .make(HeaderConnectorKind::PinHeader)
-        .map_err(|e| e)?;
+    let made = app.dock.header.make(HeaderConnectorKind::PinHeader)?;
     assert!(
         made.name.contains("-m"),
         "remapping a pin to pad should change the generic name"
