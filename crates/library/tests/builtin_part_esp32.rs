@@ -6,8 +6,8 @@ use esp32_pin_consts::{
 };
 use pcbcraft_geom::Point;
 use pcbcraft_library::{
-    GeneratedBuiltinPart, Graphic, auto_fill, check_footprint, generate_builtin_part, load_builtin,
-    parse_part_file, validate_pin_pad_map,
+    GeneratedBuiltinPart, Graphic, PinKind, auto_fill, check_footprint, generate_builtin_part,
+    load_builtin, parse_part_file, validate_pin_pad_map,
 };
 
 fn make(id: &str, package: &str) -> Result<GeneratedBuiltinPart, String> {
@@ -42,6 +42,52 @@ fn esp32_c3_pins_carry_the_datasheet_names() -> Result<(), String> {
 #[test]
 fn esp32_s3_pins_carry_the_datasheet_names() -> Result<(), String> {
     assert_pinout("esp32-s3", "qfn56", ESP32_S3_QFN56)
+}
+
+fn enable_pin_name(name: &str) -> bool {
+    matches!(name, "CHIP_PU" | "CHIP_EN" | "EN")
+}
+
+/// Chip enable and power-up pins are inputs so checks can flag the wrong driver.
+#[test]
+fn esp32_enable_pins_are_inputs() -> Result<(), String> {
+    const PACKAGES: &[(&str, &str)] = &[
+        ("esp32", "qfn48_5mm"),
+        ("esp32", "qfn48_6mm"),
+        ("esp32-c3", "qfn32"),
+        ("esp32-s3", "qfn56"),
+        ("esp32-s3-wroom-1", "module"),
+    ];
+    for (id, package) in PACKAGES {
+        let file = load_builtin(id)?;
+        for variant in &file.package {
+            if variant.id != *package {
+                continue;
+            }
+            for pin in &variant.pin {
+                if enable_pin_name(pin.name.as_str()) {
+                    assert_eq!(
+                        pin.kind,
+                        PinKind::Input,
+                        "{id} {package} pin {} in the part file",
+                        pin.name
+                    );
+                }
+            }
+        }
+        let part = make(id, package)?;
+        for pin in &part.symbol.pins {
+            if enable_pin_name(pin.name.as_str()) {
+                assert_eq!(
+                    pin.electrical_type.as_str(),
+                    "input",
+                    "{id} {package} generated pin {}",
+                    pin.name
+                );
+            }
+        }
+    }
+    Ok(())
 }
 
 #[test]
