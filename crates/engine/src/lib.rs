@@ -3957,6 +3957,19 @@ fn parse<T: serde::de::DeserializeOwned>(v: &Value) -> Result<T, Error> {
     serde_json::from_value(v.clone()).map_err(|e| Error::Invalid(e.to_string()))
 }
 
+/// Parse command parameters from a JSON object text before they are held as a [`Value`].
+///
+/// # Rules
+/// - For `part.place`, duplicate keys inside `parameters` are refused while the text is parsed.
+/// - Call this on raw parameter text, then pass the returned [`Value`] to [`Session::execute`].
+pub fn command_params_from_json(command: &str, text: &str) -> Result<Value, Error> {
+    if command == "part.place" {
+        let params = authoring::place_part_params_from_json(text)?;
+        return serde_json::to_value(params).map_err(|e| Error::Invalid(e.to_string()));
+    }
+    serde_json::from_str(text).map_err(|e| Error::Invalid(e.to_string()))
+}
+
 /// Split a help query into lowercase tokens for matching.
 ///
 /// # Rules

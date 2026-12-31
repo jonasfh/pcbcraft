@@ -122,6 +122,7 @@ struct ImportPartParams {
     footprint: Option<FootprintDefinition>,
     notice: Option<String>,
 }
+
 /// Deserialize the `parameters` map for `part.place`, refusing a repeated key.
 fn deserialize_placed_part_parameters<'de, D>(
     deserializer: D,
@@ -170,6 +171,14 @@ struct PlacePartParams {
     parameters: std::collections::BTreeMap<String, String>,
     /// The schematic page the part goes on; Main when absent.
     sheet: Option<Id>,
+}
+
+/// Parse `part.place` parameters from a JSON object text before they are held as a [`Value`].
+///
+/// # Rules
+/// - Refuses duplicate keys inside `parameters` while the text is still parsed.
+pub(super) fn place_part_params_from_json(text: &str) -> Result<PlacePartParams, Error> {
+    serde_json::from_str(text).map_err(|e| Error::Invalid(e.to_string()))
 }
 
 /// Parameters of `library.symbol.upsert`: create or replace one project-library symbol.
@@ -4600,7 +4609,6 @@ fn validate_placed_part_parameters(
             "at most 32 parameters can come with a placed part".into(),
         ));
     }
-    let mut keys = std::collections::BTreeSet::new();
     for (key, value) in parameters {
         if key.is_empty() || key.len() > 64 {
             return Err(Error::Invalid(
@@ -4611,9 +4619,6 @@ fn validate_placed_part_parameters(
             return Err(Error::Invalid(
                 "each part parameter value must be at most 256 bytes".into(),
             ));
-        }
-        if !keys.insert(key.as_str()) {
-            return Err(Error::Invalid("part parameter keys must be unique".into()));
         }
     }
     Ok(())
@@ -5149,22 +5154,3 @@ fn open_companion_project(path: &str) -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(test)]
-mod part_place_parameter_limits {
-    use super::PlacePartParams;
-
-    #[test]
-    fn repeated_parameter_keys_are_refused() -> Result<(), String> {
-        let err = match serde_json::from_str::<PlacePartParams>(
-            r#"{"target":"schematic","position":{"x":10,"y":10},"kind":"resistor","parameters":{"dup":"1","dup":"2"}}"#,
-        ) {
-            Ok(_) => return Err("expected duplicate parameter keys to be refused".into()),
-            Err(e) => e.to_string(),
-        };
-        assert!(
-            err.contains("part parameter keys must be unique"),
-            "unexpected error: {err}"
-        );
-        Ok(())
-    }
-}

@@ -1,6 +1,6 @@
 //! `part.place` refuses out-of-range parameter maps before it edits the design.
 
-use pcbcraft_engine::Session;
+use pcbcraft_engine::{Session, command_params_from_json};
 use serde_json::{Value, json};
 
 fn place_with_parameters(parameters: Value) -> Result<Value, String> {
@@ -83,4 +83,20 @@ fn a_parameter_value_longer_than_256_bytes_is_refused() -> Result<(), String> {
         "unexpected error: {err}"
     );
     Ok(())
+}
+
+#[test]
+fn repeated_parameter_keys_are_refused() -> Result<(), String> {
+    let text = r#"{"target":"schematic","position":{"x":10.0,"y":10.0},"kind":"resistor","parameters":{"dup":"1","dup":"2"}}"#;
+    match command_params_from_json("part.place", text) {
+        Ok(_) => Err("expected duplicate parameter keys to be refused".into()),
+        Err(e) => {
+            let err = e.to_string();
+            assert!(
+                err.contains("part parameter keys must be unique"),
+                "unexpected error: {err}"
+            );
+            Ok(())
+        }
+    }
 }
