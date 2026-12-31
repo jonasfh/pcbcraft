@@ -35,7 +35,15 @@ fn flashes_at(text: &str, x_microns: i64, y_microns: i64) -> bool {
     })
 }
 
-fn via_fixture(pad_removal: bool) -> Result<Project, String> {
+fn via_fixture_bottom(pad_removal: bool) -> Result<Project, String> {
+    via_fixture(BackDrillFrom::Bottom, pad_removal)
+}
+
+fn via_fixture_top(pad_removal: bool) -> Result<Project, String> {
+    via_fixture(BackDrillFrom::Top, pad_removal)
+}
+
+fn via_fixture(from: BackDrillFrom, pad_removal: bool) -> Result<Project, String> {
     let mut p = board(6);
     p.board.rules = Some(FabRules {
         remove_unused_inner_pads: Some(pad_removal),
@@ -62,7 +70,7 @@ fn via_fixture(pad_removal: bool) -> Result<Project, String> {
         covering: None,
         covering_bottom: None,
         backdrill: Some(BackDrill {
-            from: BackDrillFrom::Bottom,
+            from,
             must_not_cut: Layer::from_index(2)?,
             max_stub: 0.5,
             diameter: 0.5,
@@ -84,59 +92,87 @@ fn via_fixture(pad_removal: bool) -> Result<Project, String> {
     Ok(p)
 }
 
-#[test]
-fn export_omits_full_via_land_on_back_drilled_layer() -> T {
-    let p = via_fixture(false)?;
-    let drilled = Layer::from_index(4)?;
-    let top = Layer::from_index(0)?;
-    let x = coord_mm(p.board.vias[0].position.x);
-    let y = coord_mm(p.board.vias[0].position.y);
-    let back_text = pcbcraft_io::gerber_copper(&p, drilled)?;
+fn assert_no_land_on_drilled_layers(
+    p: &Project,
+    via: &Via,
+    drilled_layers: &[u8],
+    conducting_layer: u8,
+    pad_removal: bool,
+) -> Result<(), String> {
+    let x = coord_mm(via.position.x);
+    let y = coord_mm(via.position.y);
+    for index in drilled_layers {
+        let layer = Layer::from_index(*index)?;
+        let copper = pcbcraft_io::gerber_copper(p, layer)?;
+        assert!(
+            !flashes_at(&copper, x, y),
+            "gerber_copper must not flash a via land on back-drilled layer {index} (pad removal {pad_removal})"
+        );
+    }
+    let keep = Layer::from_index(conducting_layer)?;
+    let keep_copper = pcbcraft_io::gerber_copper(p, keep)?;
     assert!(
-        !flashes_at(&back_text, x, y),
-        "Gerber must not flash a via land on a back-drilled layer"
-    );
-    let top_text = pcbcraft_io::gerber_copper(&p, top)?;
-    assert!(
-        flashes_at(&top_text, x, y),
-        "Gerber should still flash the via on a conducting layer"
+        flashes_at(&keep_copper, x, y),
+        "gerber_copper should still flash the via on conducting layer {conducting_layer} (pad removal {pad_removal})"
     );
     Ok(())
 }
 
 #[test]
-fn fab_package_omits_via_land_on_back_drilled_layer() -> T {
+fn export_omits_full_via_land_on_back_drilled_layers() -> T {
     for pad_removal in [false, true] {
-        let p = via_fixture(pad_removal)?;
+        let p = via_fixture_bottom(pad_removal)?;
         let via = &p.board.vias[0];
-        let drilled = Layer::from_index(4)?;
-        let top = Layer::from_index(0)?;
-        let x = coord_mm(via.position.x);
-        let y = coord_mm(via.position.y);
-        let files = pcbcraft_io::gerber_files(&p)?;
-        let drilled_key = fab_copper_file_key(&p, drilled)?;
-        let drilled_text = files
-            .get(&drilled_key)
-            .ok_or_else(|| format!("missing fabrication copper {drilled_key}"))?;
-        assert!(
-            !flashes_at(drilled_text, x, y),
-            "fab package must not flash a via land on a back-drilled layer (pad removal {pad_removal})"
-        );
-        let top_key = fab_copper_file_key(&p, top)?;
-        let top_text = files
-            .get(&top_key)
-            .ok_or_else(|| format!("missing fabrication copper {top_key}"))?;
-        assert!(
-            flashes_at(top_text, x, y),
-            "fab package should still flash the via on a conducting layer (pad removal {pad_removal})"
-        );
+        // Bottom entry at layer 5; inner drilled layer 4.
+        assert_no_land_on_drilled_layers(&p, via, &[4, 5], 0, pad_removal)?;
+
+        let p_top = via_fixture_top(pad_removal)?;
+        let via_top = &p_top.board.vias[0];
+        // Top entry at layer 0; inner drilled layer 1.
+        assert_no_land_on_drilled_layers(&p_top, via_top, &[0, 1], 2, pad_removal)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn fab_package_omits_via_land_on_back_drilled_layers() -> T {
+    for pad_removal in [false, true] {
+        for (fixture, drilled, conducting) in [
+            (via_fixture_bottom(pad_removal)?, vec![4u8, 5], 0u8),
+            (via_fixture_top(pad_removal)?, vec![0, 1], 2u8),
+        ] {
+            let via = &fixture.board.vias[0];
+            let x = coord_mm(via.position.x);
+            let y = coord_mm(via.position.y);
+            let files = pcbcraft_io::gerber_files(&fixture)?;
+            for index in drilled {
+                let layer = Layer::from_index(index)?;
+                let key = fab_copper_file_key(&fixture, layer)?;
+                let text = files
+                    .get(&key)
+                    .ok_or_else(|| format!("missing fabrication copper {key}"))?;
+                assert!(
+                    !flashes_at(text, x, y),
+                    "fab package must not flash a via land on back-drilled layer {index} (pad removal {pad_removal})"
+                );
+            }
+            let keep = Layer::from_index(conducting)?;
+            let keep_key = fab_copper_file_key(&fixture, keep)?;
+            let keep_text = files
+                .get(&keep_key)
+                .ok_or_else(|| format!("missing fabrication copper {keep_key}"))?;
+            assert!(
+                flashes_at(keep_text, x, y),
+                "fab package should still flash the via on conducting layer {conducting} (pad removal {pad_removal})"
+            );
+        }
     }
     Ok(())
 }
 
 #[test]
 fn rules_pour_and_export_agree_on_via_land_layers() -> T {
-    let p = via_fixture(false)?;
+    let p = via_fixture_bottom(false)?;
     let via = &p.board.vias[0];
     for layer in p.copper_layers() {
         let export = pcbcraft_io::gerber_copper(&p, layer)?;
@@ -151,8 +187,7 @@ fn rules_pour_and_export_agree_on_via_land_layers() -> T {
             "pour obstacle list disagrees with conducting layers on layer {}",
             layer.index()
         );
-        let fab_land = p.via_fab_land_layers(via).contains(&layer);
-        if fab_land
+        if conducts
             && p.remove_unused_inner_pads_enabled()
             && !p.copper_layer_is_end(layer)
             && !pcbcraft_doc::fill::plated_item_connected_on_layer(
@@ -172,8 +207,8 @@ fn rules_pour_and_export_agree_on_via_land_layers() -> T {
         } else {
             assert_eq!(
                 flashes,
-                fab_land,
-                "Gerber export disagrees with fabrication land layers on layer {}",
+                conducts,
+                "Gerber export disagrees with conducting layers on layer {}",
                 layer.index()
             );
         }

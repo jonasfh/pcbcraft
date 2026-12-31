@@ -2183,7 +2183,7 @@ pub fn odb_package(p: &Project) -> Result<Vec<u8>, String> {
     for v in &p.board.vias {
         let name = symbol(format!("C{}", um(v.diameter)), v.diameter, v.diameter, true)?;
         for layer in p.via_span_layers(v) {
-            if !p.via_fab_land_layers(v).contains(&layer) {
+            if !p.via_conducting_layers(v).contains(&layer) {
                 continue;
             }
             if p.remove_unused_inner_pads_enabled()
@@ -4687,7 +4687,7 @@ fn gerber_files_core(
         let d = (v.diameter * 1_000.0).round() as u64;
         let ap = Ap::Via(d.max(1));
         for layer in p.via_span_layers(v) {
-            if !p.via_fab_land_layers(v).contains(&layer) {
+            if !p.via_conducting_layers(v).contains(&layer) {
                 continue;
             }
             if p.remove_unused_inner_pads_enabled()
