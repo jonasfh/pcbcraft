@@ -3,7 +3,7 @@
 const SCHEMATIC_SIM: &str = include_str!("../src/schematic_sim.rs");
 const SIM_DC: &str = include_str!("../../engine/src/sim.rs");
 
-fn rules_section(src: &str, label: &str) -> Result<&str, String> {
+fn rules_section<'a>(src: &'a str, label: &'a str) -> Result<&'a str, String> {
     let start = src
         .find("# Rules")
         .ok_or_else(|| format!("{label} has no Rules section"))?;
