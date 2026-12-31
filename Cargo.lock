@@ -3927,6 +3927,7 @@ checksum = "57c0d7b74b563b49d38dae00a0c37d4d6de9b432382b2892f0574ddcae73fd0a"
 name = "pcbcraft"
 version = "0.1.0"
 dependencies = [
+ "arboard",
  "collabcraft-share",
  "craft-cloud-client",
  "eframe",
@@ -3951,6 +3952,7 @@ dependencies = [
 name = "pcbcraft-assistant"
 version = "0.1.0"
 dependencies = [
+ "image",
  "nix",
  "pcbcraft-clock",
  "pcbcraft-engine",
@@ -4054,7 +4056,6 @@ name = "pcbcraft-io"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
- "gerber_parser",
  "gltf",
  "image",
  "ipc2581",
@@ -4082,6 +4083,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "pcbcraft-io-gerber-checks"
+version = "0.1.0"
+dependencies = [
+ "gerber_parser",
+ "pcbcraft-doc",
+ "pcbcraft-engine",
+ "pcbcraft-geom",
+ "pcbcraft-io",
+ "pcbcraft-library",
+ "pcbcraft-testkit",
+ "serde_json",
+]
+
+[[package]]
 name = "pcbcraft-library"
 version = "0.1.0"
 dependencies = [
@@ -4094,6 +4109,7 @@ dependencies = [
  "pcbcraft-datasheet",
  "pcbcraft-geom",
  "pcbcraft-platform",
+ "roxmltree",
  "serde",
  "serde_json",
  "sha1",
@@ -4118,6 +4134,8 @@ dependencies = [
  "pcbcraft-library",
  "serde_json",
  "tempfile",
+ "thiserror 2.0.24",
+ "toml_edit 0.22.27",
 ]
 
 [[package]]
@@ -4255,6 +4273,7 @@ dependencies = [
  "rayon",
  "serde",
  "serde_json",
+ "sha2",
  "skrifa 0.44.0",
  "tempfile",
  "toml 0.8.23",
