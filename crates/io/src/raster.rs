@@ -1201,7 +1201,15 @@ mod tests {
                     hit = Some(fill);
                 }
             } else if line.starts_with("<rect width=") {
-                hit = svg_line_fill(line);
+                let Some(rw) = svg_attr_f64(line, "width") else {
+                    continue;
+                };
+                let Some(rh) = svg_attr_f64(line, "height") else {
+                    continue;
+                };
+                if (0.0..=rw).contains(&at.x) && (0.0..=rh).contains(&at.y) {
+                    hit = svg_line_fill(line);
+                }
             }
         }
         hit
@@ -1573,14 +1581,16 @@ mod tests {
             Some("black"),
             "inverted export uses dark paper in the background rect"
         );
-        let pad = board_point_in_svg_mm(&p, &opts, Point::new(15.0, -15.0));
+        let fp = &p.board.footprints[0];
+        let pad_board = fp.pad_world_position(&fp.pads[0]);
+        let pad = board_point_in_svg_mm(&p, &opts, pad_board);
         assert_eq!(
             svg_fill_at_point(&svg, pad.x, pad.y).as_deref(),
             Some("white"),
             "inverted export draws the pad in clear ink"
         );
         assert!(
-            pixel_at_board(&img, &p, &opts, Point::new(15.0, -15.0)) >= 128,
+            pixel_at_board(&img, &p, &opts, pad_board) >= 128,
             "PNG leaves the pad as the only clear area"
         );
         Ok(())
