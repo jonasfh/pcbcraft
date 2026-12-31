@@ -4,6 +4,7 @@
 //! # Rules
 //! - The golden file is rewritten only with `STATUS_BLESS=1`; review the diff before committing it.
 use super::*;
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 fn dir() -> PathBuf {
@@ -205,6 +206,23 @@ fn blocked_by_follows_the_depends_lines() {
 }
 
 #[test]
+fn named_platforms_override_defaults_only() -> Result<(), String> {
+    let snap = snapshot();
+    let tests = scan_tests(&dir().join("repo"));
+    let yaml = "- area: layout\n  name: Partial platforms\n  status: desktop\n  maturity: alpha\n  issues: []\n  evidence: []\n  platforms: [desktop:tier-2]\n";
+    let doc = generate(&snap, yaml, "", &tests, false)?;
+    let platforms = &feature(&doc, "Partial platforms")["platforms"];
+    assert_eq!(platforms["desktop"], "tier-2");
+    assert_eq!(platforms["browser"], "tier-3");
+    let yaml_browser = "- area: layout\n  name: Browser partial\n  status: browser\n  maturity: alpha\n  issues: []\n  evidence: []\n  platforms: [browser:tier-3]\n";
+    let doc2 = generate(&snap, yaml_browser, "", &tests, false)?;
+    let platforms2 = &feature(&doc2, "Browser partial")["platforms"];
+    assert_eq!(platforms2["desktop"], "tier-1");
+    assert_eq!(platforms2["browser"], "tier-3");
+    Ok(())
+}
+
+#[test]
 fn golden_for_the_recorded_snapshot() {
     let got = render(&make(&snapshot())).unwrap_or_default();
     let path = dir().join("golden.json");
@@ -216,6 +234,22 @@ fn golden_for_the_recorded_snapshot() {
         load("golden.json"),
         "rerun with STATUS_BLESS=1 and review the diff"
     );
+}
+
+#[test]
+fn available_status_defaults_differ_from_desktop_only() {
+    let doc = make(&snapshot());
+    for f in doc["features"].as_array().into_iter().flatten() {
+        let status = f["listed_status"].as_str().unwrap_or("");
+        let platforms = &f["platforms"];
+        if status == "available" {
+            assert_eq!(platforms["desktop"], "tier-1");
+            assert_eq!(platforms["browser"], "tier-2");
+        }
+        if status == "desktop" {
+            assert_eq!(platforms["browser"], "tier-3");
+        }
+    }
 }
 
 #[test]
@@ -279,6 +313,52 @@ fn issues_line_beats_subject_number() {
     let doc = make(&snap);
     assert_eq!(issue(&doc, 625)["merges"].as_array().map(Vec::len), Some(1));
     assert_eq!(issue(&doc, 624)["merges"], json!([]));
+}
+
+#[test]
+fn a_current_number_that_is_also_an_old_number_resolves_to_the_current_issue() {
+    let mut snap = snapshot();
+    if let Some(list) = snap["issues"].as_array_mut() {
+        list.push(json!({
+            "number": 782,
+            "title": "Overlap case: current fork number",
+            "url": "https://github.com/wdunn001/pcbcraft/issues/782",
+            "state": "open",
+            "tags_line": "**Tags:** `status:open` `ready`",
+            "migrated_from": null,
+            "depends_line": ""
+        }));
+    }
+    if let Some(list) = snap["pulls"].as_array_mut() {
+        list.push(json!({
+            "number": 99,
+            "title": "Work for current #782",
+            "url": "https://github.com/wdunn001/pcbcraft/pull/99",
+            "merged_at": "2026-12-30T12:00:00Z",
+            "merge_sha": "189779d7fdc173d3f1a089b67af5537408f11fe8",
+            "issues_line": "Issues: #782"
+        }));
+    }
+    if let Some(runs) = snap["runs"].as_array_mut() {
+        runs.insert(
+            0,
+            json!({
+                "conclusion": "success",
+                "created_at": "2026-12-30T13:00:00Z",
+                "head_sha": "189779d7fdc173d3f1a089b67af5537408f11fe8",
+                "url": "https://github.com/wdunn001/pcbcraft/actions/runs/90000000001"
+            }),
+        );
+    }
+    let doc = make(&snap);
+    assert!(
+        issue(&doc, 625)["merges"]
+            .as_array()
+            .is_some_and(|m| !m.is_empty()),
+        "pre-move pull 58 still credits fork #625"
+    );
+    assert_eq!(issue(&doc, 782)["merges"].as_array().map(Vec::len), Some(1));
+    assert_eq!(issue(&doc, 782)["state"], "built");
 }
 
 #[test]
@@ -1058,6 +1138,22 @@ fn beta_needs_owner_tested() {
     assert!(check_doc(yaml, &doc).is_err_and(|err| {
         err.contains("feature `beta-item` is beta but issue #642 is not owner-tested")
     }));
+}
+
+#[test]
+fn listed_issue_numbers_combines_explicit_issues_and_issue_evidence() {
+    let entry = FeatureEntry {
+        id: String::new(),
+        area: "test".into(),
+        name: "Demo".into(),
+        status: "browser".into(),
+        maturity: String::new(),
+        claim: String::new(),
+        evidence: vec!["command:layer.record".into(), "issue:#100".into()],
+        issues: vec![642],
+        platforms: BTreeMap::new(),
+    };
+    assert_eq!(listed_issue_numbers(&entry), vec![642, 100]);
 }
 
 #[test]
