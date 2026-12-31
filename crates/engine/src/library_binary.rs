@@ -269,8 +269,11 @@ mod tests {
             None,
         )
         .map_err(|e| e.to_string())?;
-        s.undo().map_err(|e| e.to_string())?;
+        for _ in 0..4 {
+            s.undo().map_err(|e| e.to_string())?;
+        }
         assert!(s.project.library.symbols.is_empty());
+        assert!(s.project.library.footprints.is_empty());
         let out = s
             .execute("library.import_part_model", json!({"text": OLD}), None)
             .map_err(|e| e.to_string())?;
