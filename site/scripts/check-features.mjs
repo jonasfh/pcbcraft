@@ -4,8 +4,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { parseFeatures } from '../src/lib/features-core.js';
-import { badgeLabelsForFeature } from '../src/lib/status-core.js';
+import { featureId, parseFeatures } from '../src/lib/features-core.js';
+import { badgeLabelsForFeature, featureForStatusBadge, loadStatusData } from '../src/lib/status-core.js';
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
 const yaml = readFileSync(here('../src/data/features.yaml'), 'utf8');
@@ -118,6 +118,15 @@ test('net_class_decoupling_limit_doc_matches_the_field', () => {
   assert.ok(
     !text.includes('follow the project default shown beside the field'),
     'page-layouts should not say the project default stays beside the field after a class limit is set',
+  );
+});
+
+test('an_unknown_feature_id_fails_the_build', () => {
+  const listed = new Set(parseFeatures(yaml, opts).map(featureId));
+  const data = loadStatusData();
+  assert.throws(
+    () => featureForStatusBadge(data, 'not-a-real-feature-id', listed),
+    /unknown feature id/,
   );
 });
 
