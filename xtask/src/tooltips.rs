@@ -513,24 +513,20 @@ fn looks_like_code_segment(segment: &str) -> bool {
 
 /// True when a backtick segment is a bare file name (`lib.rs`), not a path or catalog key.
 fn looks_like_bare_filename(segment: &str) -> bool {
+    use crate::doc_check::repo_file_extension;
+
     if segment.contains('/') || segment.contains('\\') || looks_like_code_segment(segment) {
         return false;
     }
-    let dot_count = segment.chars().filter(|&c| c == '.').count();
-    if dot_count != 1 {
+    if segment.chars().filter(|&c| c == '.').count() != 1 {
         return false;
     }
-    let Some((stem, ext)) = segment.split_once('.') else {
-        return false;
-    };
-    if stem.is_empty() || ext.is_empty() {
-        return false;
-    }
-    ext.chars().all(|c| c.is_ascii_alphanumeric())
-        && (1..=8).contains(&ext.len())
-        && stem
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    let path = Path::new(segment);
+    path.file_stem().is_some_and(|s| !s.is_empty())
+        && path
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(repo_file_extension)
 }
 
 /// True when a backtick segment from the doc is a catalog key, not a file path.
@@ -842,6 +838,25 @@ mod tests {
             ]
         );
         assert_eq!(doc_example_catalog_keys(doc), Vec::<String>::new());
+    }
+
+    #[test]
+    fn two_part_catalog_keys_with_one_dot_are_still_checked() {
+        assert!(is_catalog_key("app.home"));
+        assert!(!is_mistyped_catalog_key("app.home"));
+        let doc = "## Examples\n\n**Home** (`app.home`)\n\n## Checklist\n";
+        assert_eq!(doc_example_catalog_keys(doc), vec!["app.home".to_string()]);
+    }
+
+    #[test]
+    fn single_dot_key_with_uppercase_is_still_reported_as_mistyped() {
+        assert!(is_mistyped_catalog_key("Menu.File"));
+        assert!(!is_catalog_key("Menu.File"));
+        let doc = "## Examples\n\n**File** (`Menu.File`)\n\n## Checklist\n";
+        assert_eq!(
+            doc_mistyped_catalog_keys(doc),
+            vec!["Menu.File".to_string()]
+        );
     }
 
     #[test]

@@ -154,10 +154,10 @@ fn item_path(item: &str) -> String {
 }
 
 /// True when `ext` is a normal repo file suffix, not an engine command segment like `add`.
-fn repo_file_extension(ext: &str) -> bool {
+pub(crate) fn repo_file_extension(ext: &str) -> bool {
     matches!(
         ext,
-        "rs" | "md" | "toml" | "json" | "yaml" | "yml" | "lock" | "svg" | "html"
+        "rs" | "md" | "toml" | "json" | "yaml" | "yml" | "lock" | "svg" | "html" | "txt"
     )
 }
 
