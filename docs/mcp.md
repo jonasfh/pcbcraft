@@ -192,6 +192,10 @@ filter (`categories`, `packages`, `value_min`, `value_max`, `voltage_min`,
 numeric filter. Results are grouped by source in each source's own order and are
 not ranked across sources. Optional `listings` carries already loaded
 distributor pages to filter with the same rules. It is read-only.
+Embedded cited parts (`source_id` `builtin-part`) include `symbol`, `footprint` and
+`package_key` for the default package. Call `library.builtin.generate` with that
+row (or with `part_id` and optional `package_id`), then `part.place` with the
+returned symbol and footprint objects.
 
 `library.catalog` discovers host folders and returns `configurable_connectors` (the embedded Samtec series catalog; see docs/samtec-library.md). `library.search` accepts `path`, `kind`
 (`symbol` or `footprint`), optional `query`, and `limit` (1–100). A symbol path is
@@ -330,7 +334,7 @@ Probes are stored with the design, and a probe whose net or pin is deleted is dr
 The readings are DC only and follow the limits of `sim.dc`: R, V, I, C and L parts with a
 `sim.model` field (L is a short at DC in the netlist; C is open at DC and is omitted from it), and a net named GND or 0 for ground. A modelled part has pins 1 and 2, or
 names two of its pins in a `sim.pins` field, plus first: `2,1` on a connector makes it a source
-with pin 2 positive. The showcase sample uses this for its connector, regulator and load switch;
+with pin 2 positive. `sim.dc` refuses an inductor with both pins on one net, and parallel inductors or ferrites modelled as `L` as a DC loop. The showcase sample uses this for its connector, regulator and load switch;
 its rail voltages are the values set on those sources, not a model of the regulator.
 
 A probe can also say what it should read, which turns it into a behaviour test. The expected range
