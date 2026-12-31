@@ -690,7 +690,7 @@ fn a_newcomer_leaving_the_project_default_decoupling_field_does_not_set_a_class_
         .ok_or("the Supply class is open")?
         .id;
     assert!(
-        app.project.decoupling.class_max_mm.get(&class_id).is_none(),
+        !app.project.decoupling.class_max_mm.contains_key(&class_id),
         "the class starts without its own decoupling limit"
     );
     let before = app.revision;
@@ -704,7 +704,7 @@ fn a_newcomer_leaving_the_project_default_decoupling_field_does_not_set_a_class_
         app.message
     );
     assert!(
-        app.project.decoupling.class_max_mm.get(&class_id).is_none(),
+        !app.project.decoupling.class_max_mm.contains_key(&class_id),
         "the class still follows the project default: {}",
         app.message
     );
