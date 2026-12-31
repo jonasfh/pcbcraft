@@ -98,7 +98,7 @@ baseline!(fan_baseline, "fan", 32, 32, 0, 10074);
 baseline!(area_array_baseline, "area-array", 46, 64, 0, 12813);
 baseline!(random_baseline, "random", 23, 60, 0, 10208);
 baseline!(obstacles_baseline, "obstacles", 20, 20, 0, 14689);
-baseline!(showcase_baseline, "showcase", 94, 136, 0, 9362);
+baseline!(showcase_baseline, "showcase", 94, 136, 0, 9359);
 
 #[test]
 fn two_runs_on_one_board_give_identical_copper() -> Result<(), String> {

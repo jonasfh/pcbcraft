@@ -86,6 +86,18 @@ findings. Open it from the Start page (**Showcase board**). Regenerate it with
 `cargo xtask showcase`; `examples/showcase-with-findings.pcbcraft` is the same
 design with one error and two warnings, for reading the Findings sheet.
 
+The showcase board opens set up for the analyses and the factory:
+
+- Six voltage probes with expected ranges, and load currents for the DC solution.
+- A USB net class and differential pair with a 90 ohm target over the ground
+  plane, a gap between the power and USB classes, and one custom check.
+- Fabrication limits, and a stackup with the thickness and permittivity of each
+  dielectric.
+- Fabrication, assembly and document output jobs, and a 2 by 2 panel.
+
+No placement machine is saved in it, since the machine belongs to a shop. Part
+numbers are left empty in the parts list.
+
 ## What the checks cover
 
 Design checks run after every edit. Open the Findings sheet from View or the status counts to read what they found, grouped by check.
