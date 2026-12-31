@@ -1348,6 +1348,11 @@ mod tests {
             position: Point::new(30.0, 30.0),
             diameter: 1.0,
             drill: 0.5,
+            from_layer: None,
+            to_layer: None,
+            covering: None,
+            covering_bottom: None,
+            backdrill: None,
             preserved: pcbcraft_doc::PreservedSource::default(),
         });
         p.validate()?;
