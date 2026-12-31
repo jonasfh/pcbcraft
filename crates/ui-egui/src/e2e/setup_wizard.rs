@@ -87,7 +87,7 @@ fn a_newcomer_finishes_the_wizard_with_one_hundred_mm_track_width_from_the_board
 }
 
 #[test]
-fn a_newcomer_cannot_advance_the_wizard_with_clearance_outside_the_engine_range()
+fn a_newcomer_sees_clearance_clamped_to_the_engine_minimum_when_typing_below_it()
 -> Result<(), String> {
     let mut app = fresh();
     let ctx = egui::Context::default();
@@ -95,18 +95,21 @@ fn a_newcomer_cannot_advance_the_wizard_with_clearance_outside_the_engine_range(
     open_wizard_from_settings(&ctx, &mut app)?;
     wizard_to_defaults(&ctx, &mut app)?;
     type_into(&ctx, &mut app, "spinbutton:Clearance", "0.0005")?;
-    authoring::tests::tap(&ctx, &mut app, "Next")?;
-    settled(&ctx, &mut app);
     assert!(
-        app.message.contains("0.001") && app.message.contains("100"),
-        "clearance below the engine minimum should be refused: {}",
+        paints_text(&ctx, &mut app, "0.001")?,
+        "clearance below 0.001 mm should clamp to the field minimum"
+    );
+    wizard_next(&ctx, &mut app)?;
+    assert!(
+        paints_text(&ctx, &mut app, "Starter net classes")?,
+        "Next should advance after the clearance field clamps: {}",
         app.message
     );
     Ok(())
 }
 
 #[test]
-fn a_newcomer_cannot_advance_the_wizard_with_track_width_outside_the_engine_range()
+fn a_newcomer_sees_track_width_clamped_to_the_engine_maximum_when_typing_above_it()
 -> Result<(), String> {
     let mut app = fresh();
     let ctx = egui::Context::default();
@@ -114,11 +117,14 @@ fn a_newcomer_cannot_advance_the_wizard_with_track_width_outside_the_engine_rang
     open_wizard_from_settings(&ctx, &mut app)?;
     wizard_to_defaults(&ctx, &mut app)?;
     type_into(&ctx, &mut app, "spinbutton:Track width", "100.5")?;
-    authoring::tests::tap(&ctx, &mut app, "Next")?;
-    settled(&ctx, &mut app);
     assert!(
-        app.message.contains("0.001") && app.message.contains("100"),
-        "track width above the engine maximum should be refused: {}",
+        paints_text(&ctx, &mut app, "100.000")?,
+        "track width above 100 mm should clamp to the field maximum"
+    );
+    wizard_next(&ctx, &mut app)?;
+    assert!(
+        paints_text(&ctx, &mut app, "Starter net classes")?,
+        "Next should advance after the track width field clamps: {}",
         app.message
     );
     Ok(())
