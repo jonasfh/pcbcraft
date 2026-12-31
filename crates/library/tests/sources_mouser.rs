@@ -55,7 +55,7 @@ fn mouser_search_parses_a_recorded_response() -> Result<(), pcbcraft_library::so
     let http = Arc::new(RecordedHttp::new(vec![(
         HttpRequest {
             method: "POST".into(),
-            url: url.into(),
+            url,
             headers: Default::default(),
             body: Vec::new(),
         },
