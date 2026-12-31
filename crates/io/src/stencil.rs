@@ -24,7 +24,8 @@ pub struct StencilOptions {
     pub thickness_mm: f64,
     #[serde(default = "default_true")]
     pub cut_file: bool,
-    /// Relative name for each cut SVG; `{side}` is `top` or `bottom`.
+    /// Relative name for each cut SVG; `{side}` is `top` or `bottom`. No path
+    /// separators, no outer spaces, and not `.` or `..`.
     #[serde(default = "default_cut_file_name")]
     pub cut_file_name: String,
 }
@@ -77,6 +78,22 @@ pub fn validate_stencil_kerf_mm(kerf_mm: f64) -> Result<(), String> {
     Ok(())
 }
 
+fn validated_stencil_cut_file_name(raw: &str) -> Result<&str, String> {
+    if raw != raw.trim() {
+        return Err("stencil cut file name must not have leading or trailing spaces".into());
+    }
+    if raw.is_empty() {
+        return Err("stencil cut file name must not be empty".into());
+    }
+    if raw == "." || raw == ".." {
+        return Err("stencil cut file name must not be . or ..".into());
+    }
+    if raw.contains('/') || raw.contains('\\') {
+        return Err("stencil cut file name must be a single file name".into());
+    }
+    Ok(raw)
+}
+
 pub fn validate_stencil_options(o: &StencilOptions) -> Result<(), String> {
     validate_stencil_kerf_mm(o.kerf_mm)?;
     if !(0.0..=50.0).contains(&o.reduction_pct) || !o.reduction_pct.is_finite() {
@@ -85,13 +102,7 @@ pub fn validate_stencil_options(o: &StencilOptions) -> Result<(), String> {
     if !(0.02..=0.5).contains(&o.thickness_mm) || !o.thickness_mm.is_finite() {
         return Err("stencil thickness must be 0.02 to 0.5 mm".into());
     }
-    let name = o.cut_file_name.trim();
-    if name.is_empty() {
-        return Err("stencil cut file name must not be empty".into());
-    }
-    if name.contains('/') || name.contains('\\') {
-        return Err("stencil cut file name must be a single file name".into());
-    }
+    let name = validated_stencil_cut_file_name(&o.cut_file_name)?;
     for layer in [Layer::Front, Layer::Back] {
         let resolved = stencil_cut_relative_name(name, layer);
         if stencil_cut_resolved_name_collides_with_package_file(&resolved) {
@@ -463,7 +474,8 @@ pub fn stencil_cut_files(
         if rings.is_empty() {
             continue;
         }
-        let name = stencil_cut_relative_name(&options.cut_file_name, layer);
+        let pattern = validated_stencil_cut_file_name(&options.cut_file_name)?;
+        let name = stencil_cut_relative_name(pattern, layer);
         if out.iter().any(|f| f.name == name) {
             return Err(format!(
                 "stencil cut file name {name} is shared by more than one side; put {{side}} in the name"
@@ -774,6 +786,24 @@ mod stencil_tests {
             .ok_or("bottom side cut")?;
         assert_eq!(top.name, "stencil-cut-top.svg");
         assert_eq!(bottom.name, "stencil-cut-bottom.svg");
+        Ok(())
+    }
+
+    #[test]
+    fn stencil_cut_file_name_refuses_parent_segment_and_outer_spaces() -> Result<(), String> {
+        let base = StencilOptions::default();
+        for bad in ["..", ".", " stencil.svg", "stencil.svg "] {
+            let opts = StencilOptions {
+                cut_file_name: bad.into(),
+                ..base.clone()
+            };
+            let refused = validate_stencil_options(&opts);
+            if !refused.is_err() {
+                return Err(format!(
+                    "cut_file_name {bad:?} must be refused, got {refused:?}"
+                ));
+            }
+        }
         Ok(())
     }
 
