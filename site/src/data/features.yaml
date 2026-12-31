@@ -672,7 +672,7 @@
   evidence: [test:a_newcomer_changes_a_tool_key_and_a_modifier]
 - area: access
   name: Guided tours
-  summary: Start a tour from the Help menu. A card can spotlight a step target, works from the keyboard and can be skipped and resumed.
+  summary: Start a tour from the Help menu. A card can highlight the control it describes, works from the keyboard and can be skipped and resumed.
   status: available
   issues: []
   evidence: [test:a_newcomer_opens_help_tours_and_sees_every_tour_listed, test:a_newcomer_follows_a_tour_card_with_a_spotlight_and_leaves_it_with_skip, test:a_newcomer_steps_through_a_tour_by_keyboard_only, test:a_newcomer_skips_a_tour_and_resumes_it_from_help]
