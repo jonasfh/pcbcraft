@@ -35,6 +35,7 @@ const README_MD: &str = "README.md";
 const DOCS_README_MD: &str = "docs/README.md";
 const SOURCES_RS: &str = "crates/library/src/sources.rs";
 const BACKEND_RS: &str = "crates/assistant/src/backend.rs";
+const SHEET_TEXT_TOOL_RS: &str = "crates/ui-egui/src/sheet_text_tool.rs";
 const ROOT_DOC_LINK_FILES: [&str; 3] = ["CONTRIBUTING.md", "README.md", "AGENTS.md"];
 
 /// A run of consecutive `///` or `//!` lines, prefix removed.
@@ -983,6 +984,55 @@ pub fn check_doc_standard_markdown(
     errors
 }
 
+/// The `submit_sheet_text` dependency note must name `graphic.add` and the one-point text rule.
+fn check_sheet_text_tool_submit_note(rel: &str, text: &str) -> Vec<String> {
+    if rel != SHEET_TEXT_TOOL_RS {
+        return Vec::new();
+    }
+    let source_lines: Vec<&str> = text.lines().collect();
+    for block in parse_blocks(text) {
+        let idx = block.after_line.saturating_sub(1);
+        let Some(line) = source_lines.get(idx) else {
+            continue;
+        };
+        if !line.contains("fn submit_sheet_text") {
+            continue;
+        }
+        let deps_section = sections(&block)
+            .into_iter()
+            .find(|s| s.name == "Dependencies");
+        let deps_text: String = deps_section
+            .as_ref()
+            .map(|s| {
+                s.items
+                    .iter()
+                    .map(|(_, t)| t.as_str())
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })
+            .unwrap_or_default();
+        let line_no = deps_section
+            .and_then(|s| s.items.first().map(|(n, _)| *n))
+            .unwrap_or(block.start);
+        let prefix = format!("docs-check: {rel}:{line_no}:");
+        let mut errors = Vec::new();
+        if !deps_text.contains("graphic.add") {
+            errors.push(format!(
+                "{prefix} submit_sheet_text dependency note must name `graphic.add`"
+            ));
+        }
+        if !deps_text.contains("one point") {
+            errors.push(format!(
+                "{prefix} submit_sheet_text dependency note must say a text graphic has one point"
+            ));
+        }
+        return errors;
+    }
+    vec![format!(
+        "docs-check: {rel}: submit_sheet_text doc block not found"
+    )]
+}
+
 /// Entry point: runs the six checks; `--static` skips (5), `--write-ratchet` rewrites the counts.
 pub fn run(args: &[String]) -> Result<(), String> {
     let root = crate::root()?;
@@ -1013,6 +1063,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     for (rel, text) in &files {
         let blocks = parse_blocks(text);
         errors.extend(check_paths(rel, &blocks, &exists));
+        errors.extend(check_sheet_text_tool_submit_note(rel, text));
         for warning in long_block_warnings(rel, &blocks) {
             eprintln!("{warning}");
         }
@@ -1657,6 +1708,29 @@ mod tests {
         );
         assert_eq!(bad.len(), 1);
         assert!(bad[0].contains("crates/a/src/missing.rs"));
+    }
+
+    #[test]
+    fn a_newcomer_sees_graphic_add_and_one_point_in_the_sheet_text_tool_note() -> Result<(), String>
+    {
+        let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
+        let text = std::fs::read_to_string(root.join(SHEET_TEXT_TOOL_RS))
+            .map_err(|e| format!("{SHEET_TEXT_TOOL_RS}: {e}"))?;
+        let bad = check_sheet_text_tool_submit_note(SHEET_TEXT_TOOL_RS, &text);
+        if bad.is_empty() {
+            Ok(())
+        } else {
+            Err(bad.join("\n"))
+        }
+    }
+
+    #[test]
+    fn a_newcomer_is_told_when_the_sheet_text_dependency_note_is_incomplete() {
+        let body = "|/// Place the typed note at the stored spot.\n|///\n|/// # Dependencies\n\
+            |/// - crates/engine/src/lib.rs\n|pub(crate) fn submit_sheet_text() {}";
+        let bad = check_sheet_text_tool_submit_note(SHEET_TEXT_TOOL_RS, &fx(body));
+        assert_eq!(bad.len(), 2);
+        assert!(bad.iter().all(|m| m.contains("submit_sheet_text")));
     }
 
     #[test]
