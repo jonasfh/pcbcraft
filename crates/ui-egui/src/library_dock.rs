@@ -1990,7 +1990,8 @@ impl App {
                 self.dock_toggle_favourite(key);
             }
         }
-        if !over_star && response.clicked() {
+        let pointer_click = ui.input(|i| i.pointer.any_pressed());
+        if response.clicked() && (!over_star || !pointer_click) {
             self.dock.reveal = if open { 0 } else { REVEAL_FRAMES };
             match entry {
                 Entry::Series(row) => self.dock_series_toggle(&row.id),
