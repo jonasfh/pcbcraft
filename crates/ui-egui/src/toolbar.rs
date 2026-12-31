@@ -778,7 +778,7 @@ impl App {
     ///   plain sentence and changes nothing.
     ///
     /// # Dependencies
-    /// - crates/engine/src/layout.rs for `layout.place_polish`
+    /// - crates/engine/src/layout.rs
     fn arrange_parts(&mut self) {
         let result = self.run_and_keep("layout.place_polish", json!({}));
         if let Some(text) = result.get("message").and_then(Value::as_str) {
@@ -794,7 +794,7 @@ impl App {
     /// - One engine command, one undo step.
     ///
     /// # Dependencies
-    /// - crates/engine/src/route_auto.rs for `route.improve`
+    /// - crates/engine/src/route_auto.rs
     fn shorten_selected_routes(&mut self) {
         let tracks: Vec<Id> = self
             .selection()

@@ -387,7 +387,7 @@ fn report(p: &Project, scope: &Scope) -> Result<Value, Error> {
 /// - Refuses if the footprint is locked.
 ///
 /// # Dependencies
-/// - crates/engine/src/lib.rs for revision checking.
+/// - crates/engine/src/lib.rs for revision checking
 ///
 /// # Do not
 /// - Change rotation or any other footprint property.

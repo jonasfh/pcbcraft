@@ -59,7 +59,7 @@ pub fn command_is_read_only(id: &str) -> bool {
 /// - Regenerating at any revision clears it while the bytes are unchanged.
 ///
 /// # Dependencies
-/// - `crates/io/src/generate.rs` (`generate`, `output_hash`).
+/// - `crates/io/src/generate.rs` (`generate`, `output_hash`)
 ///
 /// # Do not
 /// - Compare revisions alone; that flags edits that change nothing.
@@ -80,7 +80,7 @@ pub fn artifact_is_stale(p: &Project, artifact: &Artifact) -> Result<bool, Error
 /// - A generate failure surfaces as an error rather than a silent skip.
 ///
 /// # Dependencies
-/// - `crates/engine/src/artifacts.rs` for `artifact_is_stale` in this file.
+/// - `crates/engine/src/artifacts.rs` for `artifact_is_stale` in this file
 ///
 /// # Do not
 /// - Mutate the project.
@@ -194,7 +194,7 @@ pub fn export_artifact_record(
 /// - The stored hash and the live check both come from here, so they always agree.
 ///
 /// # Dependencies
-/// - `crates/io/src/generate.rs` (`generate`, `output_hash`).
+/// - `crates/io/src/generate.rs` (`generate`, `output_hash`)
 /// - `crates/io/src/gerber_job.rs` `with_fixed_clock`.
 ///
 /// # Do not

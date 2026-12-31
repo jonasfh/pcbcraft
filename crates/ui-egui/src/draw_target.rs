@@ -103,7 +103,7 @@ impl App {
     /// The target with its copper layer read from `route_layer`.
     ///
     /// # Dependencies
-    /// - `crates/ui-egui/src/lib.rs` `App::route_layer` is the copper layer.
+    /// - `crates/ui-egui/src/lib.rs` `App::route_layer` is the copper layer
     pub(crate) fn current_target(&self) -> Target {
         match self.target {
             Target::Copper(_) => Target::Copper(self.route_layer),
@@ -347,11 +347,7 @@ impl App {
     ///   draws nothing.
     ///
     /// # Dependencies
-    /// - `crates/engine/src/lib.rs` for `track.add`
-    /// - `crates/engine/src/lib.rs` for `zone.place`
-    /// - `crates/engine/src/lib.rs` for `graphic.add`
-    /// - `crates/engine/src/lib.rs` for `text.place`
-    /// - `crates/engine/src/lib.rs` for `board.set_outline`
+    /// - `crates/engine/src/lib.rs`
     ///
     /// # Do not
     /// - Edit `self.project` here.

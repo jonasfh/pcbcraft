@@ -302,7 +302,7 @@ fn main() -> eframe::Result {
 /// - Never raises a limit; capable adapters get exactly eframe's stock request.
 ///
 /// # Dependencies
-/// - apps/pcbcraft/src/main.rs builds the eframe `WgpuConfiguration` from adapter limits.
+/// - apps/pcbcraft/src/main.rs builds the eframe `WgpuConfiguration` from adapter limits
 ///
 /// # Do not
 /// - Hard-code limits here; they must come from the adapter.

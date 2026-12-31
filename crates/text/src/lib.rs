@@ -449,7 +449,7 @@ pub fn plural_category(tag: &str, count: u64) -> Category {
 /// `.one` or `.other` in the test.
 ///
 /// # Dependencies
-/// - `crates/text/strings/en.json` supplies the one and other plural suffix keys.
+/// - `crates/text/strings/en.json` supplies the one and other plural suffix keys
 pub fn plural_format(catalog: &Catalog, base: &str, count: u64, args: &[(&str, &str)]) -> String {
     let suffix = plural_category(catalog.number_tag(), count).suffix();
     let key = format!("{base}.{suffix}");

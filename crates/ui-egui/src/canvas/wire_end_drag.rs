@@ -12,9 +12,10 @@
 //! - The release must be within the pin pick radius or over a wire segment.
 //!
 //! # Dependencies
-//! - `crates/ui-egui/src/canvas/gestures.rs` calls it from press_end.
-//! - `crates/ui-egui/src/canvas.rs` provides pick_pin.
-//! - `crates/engine/src/wire_reconnect.rs` implements wire.reconnect_end.
+//! - `crates/ui-egui/src/canvas/gestures.rs` calls it from press_end
+//! - `crates/ui-egui/src/canvas.rs` provides pick_pin
+//! - crates/engine/src/wire_reconnect.rs
+//! - `wire.reconnect_end.`
 //!
 //! # Do not
 //! - Call this on inner vertices; they keep today's MoveSegment behaviour.
@@ -36,8 +37,9 @@ impl App {
     /// - Does nothing if no pin or wire is under the release point.
     ///
     /// # Dependencies
-    /// - `crates/ui-egui/src/canvas.rs` pick_pin for the release location.
-    /// - `crates/engine/src/wire_reconnect.rs` for wire.reconnect_end.
+    /// - `crates/ui-egui/src/canvas.rs` pick_pin for the release location
+    /// - crates/engine/src/wire_reconnect.rs
+    /// - `wire.reconnect_end.`
     pub(crate) fn finish_wire_end_drag(&mut self, wire: Id, index: usize, at: Point) {
         let view = self.sheet_view();
         let wire_obj = match view.drawn_wires.iter().find(|w| w.id == wire) {

@@ -20,7 +20,8 @@
 //! - crates/rules/src/si_codes.rs
 //! - crates/ui-egui/src/finding_set.rs (`Row`)
 //! - crates/rules/src/impedance_reading.rs
-//! - crates/engine command `impedance.apply_width`
+//! - crates/engine
+//! - `impedance.apply_width`
 //! - crates/ui-egui/src/impedance_panel.rs (tune length)
 //!
 //! # Do not

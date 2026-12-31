@@ -5,7 +5,7 @@
 //! change, so the return path check matches how I stitch my boards."
 //!
 //! # Dependencies
-//! - crates/engine/src/lib.rs for `rules.stitch_distance_mm`
+//! - crates/engine/src/lib.rs
 //! - crates/rules/src/return_path.rs (reads the setting)
 //!
 //! # Do not

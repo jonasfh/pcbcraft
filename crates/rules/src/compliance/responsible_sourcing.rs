@@ -10,7 +10,7 @@
 //! # Dependencies
 //! - crates/rules/data/compliance/rulesets/responsible_sourcing.toml
 //! - crates/rules/data/compliance/lists/prop65_chemicals_fixture.toml
-//! - crates/doc/src/compliance.rs for declaration data types.
+//! - crates/doc/src/compliance.rs for declaration data types
 
 use super::{
     ComplianceFinding, ComplianceRuleSpec, declaration_of, is_unknown, load_failure,

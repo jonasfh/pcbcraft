@@ -8,7 +8,7 @@
 //!
 //! # Dependencies
 //! - crates/engine/src/dry_run.rs (`Session::dry_run`)
-//! - crates/ui-egui/src/workspace.rs draws it next to the view controls.
+//! - crates/ui-egui/src/workspace.rs draws it next to the view controls
 //!
 //! # Do not
 //! - Run the dry run every frame; it clones the project.

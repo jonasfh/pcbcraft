@@ -50,8 +50,8 @@ pub(crate) struct CanvasColours {
 /// - `accent` is already adjusted to read on `panel`, `surface` and `hover`.
 ///
 /// # Dependencies
-/// - `crates/ui-egui/src/contrast.rs` reads all fields.
-/// - `crates/ui-egui/src/lib.rs` `App::style` applies them.
+/// - `crates/ui-egui/src/contrast.rs` reads all fields
+/// - `crates/ui-egui/src/lib.rs` `App::style` applies them
 ///
 /// # Do not
 /// - Build one by hand outside `palette` and tests.
@@ -173,8 +173,8 @@ fn build(dark: bool, accent: [u8; 3]) -> ThemeColours {
 /// - Pure and constant-time.
 ///
 /// # Dependencies
-/// - `crates/ui-egui/src/canvas.rs` painters.
-/// - `crates/ui-egui/src/contrast.rs` tests.
+/// - `crates/ui-egui/src/canvas.rs` painters
+/// - `crates/ui-egui/src/contrast.rs` tests
 ///
 /// # Do not
 /// - Read preferences here.
@@ -234,8 +234,8 @@ pub(crate) const INNER_COPPER_LIGHT: [Color32; 4] = [
 /// - Inner indices cycle through [`INNER_COPPER_DARK`] or [`INNER_COPPER_LIGHT`].
 ///
 /// # Dependencies
-/// - `crates/ui-egui/src/board_visibility.rs` `copper_layer_base`, for the track, zone and pad painters.
-/// - `crates/ui-egui/src/canvas/layer_shapes.rs` outline colours.
+/// - `crates/ui-egui/src/board_visibility.rs` `copper_layer_base`, for the track, zone and pad painters
+/// - `crates/ui-egui/src/canvas/layer_shapes.rs` outline colours
 ///
 /// # Do not
 /// - Build a colour by hand in `canvas.rs`; call this.
@@ -266,7 +266,7 @@ pub(crate) fn copper_layer_colour(dark: bool, index: u8, last_index: u8) -> Colo
 ///   `colours`; nothing is left at the egui default that carries meaning.
 ///
 /// # Dependencies
-/// - `crates/ui-egui/src/lib.rs` `App::style` applies the result; craft-ui `WidgetPalette` fills the widgets.
+/// - `crates/ui-egui/src/lib.rs` `App::style` applies the result; craft-ui `WidgetPalette` fills the widgets
 ///
 /// # Do not
 /// - Touch spacing here; `App::style` owns that.

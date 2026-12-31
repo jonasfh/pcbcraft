@@ -203,8 +203,10 @@ pub use wrl::{read_wrl_file, read_wrl_mesh};
 /// - Pin positions are in y-down millimetres.
 ///
 /// # Dependencies
-/// - `crates/library/src/reader.rs` parses this from .kicad_sym files.
-/// - `crates/library/src/symbol_check.rs` validates this struct.
+/// - crates/library/src/reader.rs
+/// - `.kicad_sym`
+/// - `files.`
+/// - `crates/library/src/symbol_check.rs` validates this struct
 ///
 /// # Do not
 /// - Add render-specific fields; this crate is a bounded reader.
@@ -249,8 +251,10 @@ pub struct SymbolDefinition {
 /// - `graphical_style` must be one of `PIN_GRAPHICAL_STYLES` or "line".
 ///
 /// # Dependencies
-/// - `crates/library/src/reader.rs` parses pins from .kicad_sym files.
-/// - `crates/library/src/symbol_check.rs` validates pin placement.
+/// - crates/library/src/reader.rs
+/// - `.kicad_sym`
+/// - `files.`
+/// - `crates/library/src/symbol_check.rs` validates pin placement
 ///
 /// # Do not
 /// - Use `position` for rendering; convert to screen coordinates first.
@@ -388,7 +392,7 @@ impl SymbolPin {
     /// - Returns empty for non-inverted and non-clock pins.
     ///
     /// # Dependencies
-    /// - crates/library/src/lib.rs `decoration_bubbles_draw()` for the implementation.
+    /// - crates/library/src/lib.rs `decoration_bubbles_draw()` for the implementation
     ///
     /// # Do not
     /// - Use for rendering; this is a geometry query.
@@ -402,7 +406,7 @@ impl SymbolPin {
     /// - Returns empty for non-inverted and non-clock pins.
     ///
     /// # Dependencies
-    /// - crates/library/src/lib.rs `decoration_bubbles()` for the visible-only variant.
+    /// - crates/library/src/lib.rs `decoration_bubbles()` for the visible-only variant
     ///
     /// # Do not
     /// - Use for rendering; this is a geometry query.
@@ -426,7 +430,7 @@ impl SymbolPin {
     /// - Paths are in y-down millimetres.
     ///
     /// # Dependencies
-    /// - crates/library/src/lib.rs `decoration_paths_draw()` for the implementation.
+    /// - crates/library/src/lib.rs `decoration_paths_draw()` for the implementation
     ///
     /// # Do not
     /// - Use for rendering; this is a geometry query.
@@ -441,7 +445,7 @@ impl SymbolPin {
     /// - Paths are in y-down millimetres.
     ///
     /// # Dependencies
-    /// - crates/library/src/lib.rs `decoration_paths()` for the visible-only variant.
+    /// - crates/library/src/lib.rs `decoration_paths()` for the visible-only variant
     ///
     /// # Do not
     /// - Use for rendering; this is a geometry query.
@@ -480,8 +484,8 @@ impl SymbolPin {
 /// - `body_style` indexes the alternate body within that unit.
 ///
 /// # Dependencies
-/// - `crates/library/src/reader.rs` parses unit graphics.
-/// - `crates/library/src/symbol_check.rs` validates unit indexing.
+/// - `crates/library/src/reader.rs` parses unit graphics
+/// - `crates/library/src/symbol_check.rs` validates unit indexing
 ///
 /// # Do not
 /// - Treat `body_style` as a pin body style; those are separate.
@@ -503,8 +507,8 @@ pub struct UnitGraphic {
 /// - `fill` is one of "none", "default", "solid", "hatched".
 ///
 /// # Dependencies
-/// - `crates/library/src/reader.rs` parses graphics.
-/// - `crates/library/src/symbol_check.rs` validates graphic bounds.
+/// - `crates/library/src/reader.rs` parses graphics
+/// - `crates/library/src/symbol_check.rs` validates graphic bounds
 ///
 /// # Do not
 /// - Add render-specific primitives; this crate is a bounded reader.
@@ -594,7 +598,7 @@ pub enum Graphic {
 /// - `pins` lists (reference, pin_number) pairs for each pin on the net.
 ///
 /// # Dependencies
-/// - `crates/library/src/reader.rs` parses session nets.
+/// - `crates/library/src/reader.rs` parses session nets
 ///
 /// # Do not
 /// - Assume pin order is meaningful; nets are unordered.
@@ -613,7 +617,7 @@ pub struct SessionNet {
 /// - Wires carry at least two points; vias carry a padstack name and one position.
 ///
 /// # Dependencies
-/// - `crates/library/src/reader.rs` parses session routes.
+/// - `crates/library/src/reader.rs` parses session routes
 ///
 /// # Do not
 /// - Treat this as a complete session file; only routes are read.
@@ -656,8 +660,10 @@ pub struct SessionRouteVia {
 /// - All coordinates are in y-down millimetres.
 ///
 /// # Dependencies
-/// - `crates/library/src/reader.rs` parses this from .kicad_mod files.
-/// - `crates/library/src/footprint_check.rs` validates this struct.
+/// - crates/library/src/reader.rs
+/// - `.kicad_mod`
+/// - `files.`
+/// - `crates/library/src/footprint_check.rs` validates this struct
 ///
 /// # Do not
 /// - Add render-specific fields; this crate is a bounded reader.
@@ -707,7 +713,7 @@ pub struct FootprintDefinition {
 /// - The outline is centred on the footprint origin in the board plane.
 ///
 /// # Dependencies
-/// - crates/engine/src/authoring.rs stores this on a project-library footprint.
+/// - crates/engine/src/authoring.rs stores this on a project-library footprint
 /// - crates/io/src/part_bodies.rs reads it when building meshes beside STEP bodies
 ///
 /// # Do not
@@ -742,8 +748,8 @@ impl FootprintBoxBody {
 /// - `keepouts` are the areas the footprint carries, such as under an antenna.
 ///
 /// # Dependencies
-/// - `crates/library/src/reader.rs` parses footprint rules.
-/// - `crates/library/src/footprint_check.rs` applies these overrides.
+/// - `crates/library/src/reader.rs` parses footprint rules
+/// - `crates/library/src/footprint_check.rs` applies these overrides
 ///
 /// # Do not
 /// - Use negative clearance values; that would invert the check.
@@ -775,8 +781,8 @@ pub const MAX_KEEPOUT_VERTICES: usize = 1024;
 /// - A true flag forbids that kind of object inside the outline.
 ///
 /// # Dependencies
-/// - `crates/library/src/reader.rs` parses it.
-/// - `crates/doc/src/keepout.rs` places it on the board.
+/// - `crates/library/src/reader.rs` parses it
+/// - `crates/doc/src/keepout.rs` places it on the board
 ///
 /// # Do not
 /// - Store board coordinates here; the area moves with its part.
@@ -810,7 +816,7 @@ pub struct FootprintKeepout {
 /// - Transform fields are in the source file's coordinate frame.
 ///
 /// # Dependencies
-/// - `crates/library/src/reader.rs` parses model references.
+/// - `crates/library/src/reader.rs` parses model references
 ///
 /// # Do not
 /// - Assume the model file exists; this is a reference only.
@@ -852,8 +858,10 @@ fn unit_scale() -> [f64; 3] {
 /// - `polygon` is only populated for `custom` pads.
 ///
 /// # Dependencies
-/// - `crates/library/src/reader.rs` parses pads from .kicad_mod files.
-/// - `crates/library/src/footprint_pad_outline.rs` computes pad outlines.
+/// - crates/library/src/reader.rs
+/// - `.kicad_mod`
+/// - `files.`
+/// - `crates/library/src/footprint_pad_outline.rs` computes pad outlines
 ///
 /// # Do not
 /// - Use `position` for rendering; convert to screen coordinates first.
@@ -895,7 +903,7 @@ pub struct FootprintPad {
 /// - Values above this are rejected during footprint parsing.
 ///
 /// # Dependencies
-/// - `crates/library/src/footprint_pad_outline.rs` enforces this limit.
+/// - `crates/library/src/footprint_pad_outline.rs` enforces this limit
 ///
 /// # Do not
 /// - Change this without updating the footprint parser's validation.
@@ -908,7 +916,7 @@ pub const MAX_PAD_POLYGON_VERTICES: usize = 256;
 /// - `any()` returns true if at least one corner is chamfered.
 ///
 /// # Dependencies
-/// - `crates/library/src/footprint_pad_outline.rs` uses this to compute outlines.
+/// - `crates/library/src/footprint_pad_outline.rs` uses this to compute outlines
 ///
 /// # Do not
 /// - Change the field names; they map to the source file's corner flags.
@@ -955,7 +963,7 @@ pub struct PadChamfer {
 ///
 /// # Dependencies
 /// - crates/library/src/lib.rs `FootprintPad::shape_kind`
-/// - crates/library/src/footprint_pad_outline.rs uses the classified shape for outlines.
+/// - crates/library/src/footprint_pad_outline.rs uses the classified shape for outlines
 ///
 /// # Do not
 /// - Re-emit the source from this enum alone; use the pad's `shape` string on export.
@@ -984,7 +992,7 @@ impl FootprintPad {
     /// - Returns `PadShape::Custom` only if `polygon` is non-empty.
     ///
     /// # Dependencies
-    /// - crates/library/src/lib.rs `PadShape` enum for the return type.
+    /// - crates/library/src/lib.rs `PadShape` enum for the return type
     ///
     /// # Do not
     /// - Use for rendering; this is a classification query.
@@ -1011,8 +1019,8 @@ impl FootprintPad {
 /// - `offset` is relative to the pad centre in y-down millimetres.
 ///
 /// # Dependencies
-/// - `crates/library/src/reader.rs` parses drill specs.
-/// - `crates/library/src/footprint_check.rs` validates drill sizes.
+/// - `crates/library/src/reader.rs` parses drill specs
+/// - `crates/library/src/footprint_check.rs` validates drill sizes
 ///
 /// # Do not
 /// - Treat `size` as radius; it is diameter.

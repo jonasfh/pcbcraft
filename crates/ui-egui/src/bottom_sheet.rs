@@ -730,7 +730,7 @@ impl App {
     /// - Hide and Mute need an object to act on; without one they are disabled and say why.
     ///
     /// # Dependencies
-    /// - crates/ui-egui/src/ui_kit/menu.rs (`Menu`, `Item`).
+    /// - crates/ui-egui/src/ui_kit/menu.rs (`Menu`, `Item`)
     ///
     /// # Do not
     /// - Run the command here; `sheet_row` runs the returned [`FindingAct`].

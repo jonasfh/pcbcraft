@@ -2404,7 +2404,7 @@ fn reachable_names() -> Result<Vec<String>, String> {
 /// - Every name is plain language, judged by the detector the catalog gate uses.
 ///
 /// # Dependencies
-/// - crates/ui-egui/src/e2e/accessible-name-exemptions.txt is the list kept empty.
+/// - crates/ui-egui/src/e2e/accessible-name-exemptions.txt is the list kept empty
 /// - crates/ui-egui/src/ui_kit/gates.rs supplies `developer_wording`.
 ///
 /// # Do not

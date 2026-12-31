@@ -150,7 +150,7 @@ impl App {
     /// click or a drag box may pick it up.
     ///
     /// # Dependencies
-    /// - `crates/ui-egui/src/layers_tree.rs` `is_locked` decides what a lock covers.
+    /// - `crates/ui-egui/src/layers_tree.rs` `is_locked` decides what a lock covers
     pub(super) fn id_allowed(&self, id: Id) -> bool {
         !crate::layers_tree::is_locked(&self.project, &self.tree.locked, id)
     }

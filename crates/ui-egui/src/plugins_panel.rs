@@ -5,9 +5,9 @@
 //! - Export stays disabled until the chosen plugin is approved at its current hash.
 //!
 //! # Dependencies
-//! - crates/engine/src/plugins.rs for `plugins.list`
-//! - crates/engine/src/plugins.rs for `plugins.approve`
-//! - crates/engine/src/plugins.rs for `plugins.export`
+//! - crates/engine/src/plugins.rs
+//! - crates/engine/src/plugins.rs
+//! - crates/engine/src/plugins.rs
 //! - crates/ui-egui/src/workspace.rs (Manufacture left aside)
 //!
 //! # Do not

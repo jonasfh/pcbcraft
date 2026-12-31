@@ -10,8 +10,8 @@
 //! pad given to two pins shows up as a problem until one of them is moved.
 //!
 //! # Dependencies
-//! - crates/engine/src/authoring.rs for `library.pin_pad_assign`
-//! - crates/engine/src/authoring.rs for `library.pin_pad_role`
+//! - crates/engine/src/authoring.rs
+//! - crates/engine/src/authoring.rs
 //! - crates/library/src/pin_pad_map.rs (`PinPadMap`, `validate_pin_pad_map`)
 //!
 //! # Do not

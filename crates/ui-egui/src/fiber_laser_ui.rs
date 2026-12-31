@@ -9,9 +9,10 @@
 //!
 //! # Dependencies
 //! - crates/io/src/fiber_laser.rs (`fiber_laser_package`)
-//! - crates/engine/src/lib.rs for `laser_job.package`
-//! - crates/engine/src/lib.rs for `machine.install`
-//! - crates/engine/src/lib.rs for `machine.set`
+//! - crates/engine/src/lib.rs
+//! - `laser_job.package`
+//! - `machine.install`
+//! - `machine.set`
 //!
 //! # Do not
 //! - Talk to a machine from here.

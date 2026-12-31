@@ -205,7 +205,7 @@ pub fn march_offset(age: f64, reduced_motion: bool) -> f32 {
 ///   2 ms per frame (checked by `overlay_stays_inside_the_frame_budget`).
 ///
 /// # Dependencies
-/// - `crates/ui-egui/src/motion.rs` for the reduced-motion preference.
+/// - `crates/ui-egui/src/motion.rs` for the reduced-motion preference
 ///
 /// # Do not
 /// - Call it for objects [`affordance_for`] rejected.

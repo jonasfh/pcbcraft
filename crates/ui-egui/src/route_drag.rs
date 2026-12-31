@@ -190,8 +190,7 @@ impl App {
     ///
     /// # Dependencies
     /// - `crates/ui-egui/src/canvas.rs` `pair_mates`
-    /// - `crates/engine/src/lib.rs` for `track.route`
-    /// - `crates/engine/src/lib.rs` for `track.route_pair`
+    /// - `crates/engine/src/lib.rs`
     ///
     /// # Do not
     /// - Pick the mode here from anything but `route_mode`.

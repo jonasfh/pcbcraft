@@ -21,7 +21,7 @@ impl App {
     ///
     /// # Dependencies
     /// - crates/engine/src/backdrill.rs `via.set_backdrill`.
-    /// - crates/doc/src/backdrill.rs (`BackDrill`, `Project::backdrill_stub`).
+    /// - crates/doc/src/backdrill.rs (`BackDrill`, `Project::backdrill_stub`)
     ///
     /// # Do not
     /// - Edit the model directly; run the command.

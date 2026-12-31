@@ -146,7 +146,7 @@ fn nibble(value: u8) -> char {
 /// - Unknown keys or invalid values are refused.
 ///
 /// # Dependencies
-/// - `crates/io/src/lib.rs` (`bom_csv`, `bom_artifact_csv_grouped`, `bom_xlsx_grouped`).
+/// - `crates/io/src/lib.rs` (`bom_csv`, `bom_artifact_csv_grouped`, `bom_xlsx_grouped`)
 ///
 /// # Do not
 /// - Ignore unknown settings; refuse them loudly.

@@ -118,7 +118,7 @@ pub fn tool_lines(bindings: &Bindings, tool: ToolKind, platform: Platform) -> St
 /// - Adds one short line; the base text stays first.
 ///
 /// # Dependencies
-/// - `crates/ui-egui/src/lib.rs` tool strip buttons.
+/// - `crates/ui-egui/src/lib.rs` tool strip buttons
 pub fn tip(
     base: String,
     tool: ToolKind,
@@ -150,7 +150,7 @@ pub fn tip(
 /// - Only click bindings; the action starts with a capital letter.
 ///
 /// # Dependencies
-/// - crates/ui-egui/src/ui_kit/menu.rs (`Menu::footer`).
+/// - crates/ui-egui/src/ui_kit/menu.rs (`Menu::footer`)
 pub fn menu_rows(bindings: &Bindings, tool: ToolKind, platform: Platform) -> Vec<(String, String)> {
     tm::tool_bindings(tool)
         .0
