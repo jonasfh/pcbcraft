@@ -1903,6 +1903,7 @@ pub fn hpgl_plot(p: &Project, view: &str) -> Result<String, String> {
 /// dependency.
 pub fn odb_package(p: &Project) -> Result<Vec<u8>, String> {
     p.validate()?;
+    fab_layers::odb_check_copper_feature_keys(p)?;
     const MAX_FEATURES: usize = 100_000;
     const MAX_SYMBOLS: usize = 256;
     const MAX_COMPONENTS: usize = 5_000;
@@ -11422,6 +11423,18 @@ mod tests {
         Ok(())
     }
 
+    fn four_layer_with_inner_layer_name(name: &str) -> Result<Project, String> {
+        let mut project = four_layer_sig_gnd_fixture()?;
+        for rec in &mut project.board.layer_records {
+            if rec.name == "In2.Cu" {
+                rec.name = name.into();
+                break;
+            }
+        }
+        project.validate()?;
+        Ok(project)
+    }
+
     fn four_layer_sig_gnd_fixture() -> Result<Project, String> {
         let mut project = Project::default();
         project.board.layer_records = vec![
@@ -11539,6 +11552,45 @@ mod tests {
             in1.contains(".Line 0.250000"),
             "the inner plane track is written in the in1_cu feature file"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn copper_layer_named_misc_exports_or_is_refused_with_reserved_name_message()
+    -> Result<(), String> {
+        let project = four_layer_with_inner_layer_name("misc")?;
+        let err = match odb_package(&project) {
+            Err(message) => message,
+            Ok(_) => return Err("misc copper must not share the outline feature path".into()),
+        };
+        assert!(
+            err.contains("misc") && err.contains("reserved for board outline and cutouts"),
+            "the refusal names the layer and the reserved outline slot: {err}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn copper_layer_named_misc_in_uppercase_exports_or_is_refused_with_reserved_name_message()
+    -> Result<(), String> {
+        let project = four_layer_with_inner_layer_name("MISC")?;
+        let err = match odb_package(&project) {
+            Err(message) => message,
+            Ok(_) => return Err("MISC copper must not share the outline feature path".into()),
+        };
+        assert!(
+            err.contains("MISC") && err.contains("reserved for board outline and cutouts"),
+            "the refusal names the layer and the reserved outline slot: {err}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn odb_export_with_misc_copper_passes_validate_odb_package_when_export_succeeds()
+    -> Result<(), String> {
+        let project = four_layer_sig_gnd_fixture()?;
+        let package = odb_package(&project)?;
+        validate_odb_package(&package)?;
         Ok(())
     }
 

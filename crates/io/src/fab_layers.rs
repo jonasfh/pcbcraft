@@ -115,6 +115,26 @@ pub fn odb_layer_suffix(p: &Project, layer: Layer) -> &'static str {
     }
 }
 
+/// Relative path under `features/` for board outline and cutouts in ODB++ export.
+pub const ODB_OUTLINE_FEATURES_KEY: &str = "misc";
+
+/// Refuses ODB export when a copper layer key would collide with [`ODB_OUTLINE_FEATURES_KEY`].
+pub fn odb_check_copper_feature_keys(p: &Project) -> Result<(), String> {
+    if p.copper_layer_count() <= 2 {
+        return Ok(());
+    }
+    for layer in p.copper_layers() {
+        let key = odb_features_key(p, layer);
+        if key == ODB_OUTLINE_FEATURES_KEY {
+            let name = p.layer_name(layer);
+            return Err(format!(
+                "ODB export cannot use copper layer \"{name}\": that name is reserved for board outline and cutouts"
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// Relative path under `features/` for one copper layer tree.
 pub fn odb_features_key(p: &Project, layer: Layer) -> String {
     if p.copper_layer_count() <= 2 && layer.index() == 0 {
@@ -222,6 +242,39 @@ mod tests {
         project.set_copper_layer_plane_role(inner, "ground")?;
         project.validate()?;
         assert_eq!(odb_layer_suffix(&project, inner), "GP");
+        Ok(())
+    }
+
+    #[test]
+    fn odb_check_copper_feature_keys_refuses_misc_on_stacks_with_more_than_two_layers()
+    -> Result<(), String> {
+        let mut project = Project::default();
+        project.board.layer_records = vec![
+            pcbcraft_doc::LayerRecord {
+                name: "F.Cu".into(),
+                kind: "copper".into(),
+                ..Default::default()
+            },
+            pcbcraft_doc::LayerRecord {
+                name: "misc".into(),
+                kind: "copper".into(),
+                ..Default::default()
+            },
+            pcbcraft_doc::LayerRecord {
+                name: "B.Cu".into(),
+                kind: "copper".into(),
+                ..Default::default()
+            },
+        ];
+        project.validate()?;
+        let err = match odb_check_copper_feature_keys(&project) {
+            Err(message) => message,
+            Ok(()) => return Err("misc inner copper should be refused".into()),
+        };
+        assert!(
+            err.contains("misc") && err.contains("reserved for board outline and cutouts"),
+            "error should name the layer: {err}"
+        );
         Ok(())
     }
 
