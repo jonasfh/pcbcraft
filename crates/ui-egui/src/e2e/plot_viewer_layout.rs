@@ -276,8 +276,8 @@ fn a_newcomer_sees_a_larger_plot_on_a_large_window() -> Result<(), String> {
         canvas.width()
     );
     assert!(
-        canvas.width() <= OLD_CANVAS_MAX_WIDTH,
-        "the plot canvas should stay within the side-by-side width cap: width {}",
+        canvas.width() > OLD_CANVAS_MAX_WIDTH,
+        "the plot canvas should grow past the old width cap on a large window: width {}",
         canvas.width()
     );
     assert!(

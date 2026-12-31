@@ -33,8 +33,6 @@ const APERTURE_LIST_MIN: f32 = 130.0;
 const CANVAS_MIN_HEIGHT: f32 = 180.0;
 /// Below this panel width the layer list, canvas and aperture list stack vertically.
 const LOADED_STACK_BELOW: f32 = 520.0;
-/// Maximum canvas width in the side-by-side loaded layout.
-const CANVAS_MAX_WIDTH: f32 = 560.0;
 
 /// Returns the stable egui id for the loaded-package area, as wide as the panel content.
 fn plot_panel_id() -> egui::Id {
@@ -66,6 +64,18 @@ fn aperture_column_reserve_x(ui: &egui::Ui) -> f32 {
 /// Width for the path field from the space left on the load row.
 fn path_field_desired_width(available: f32) -> f32 {
     available.clamp(80.0, PATH_FIELD_MAX)
+}
+
+/// Width for the plot canvas on a side-by-side row after reserving the aperture column.
+fn side_by_side_canvas_width(row_left: f32, aperture_reserve: f32) -> f32 {
+    (row_left - aperture_reserve).max(SIDE_LIST_MAX)
+}
+
+/// Height for the plot canvas from the space left in the visible viewport.
+fn loaded_canvas_height(ui: &egui::Ui) -> f32 {
+    let bottom = ui.ctx().content_rect().max.y;
+    let top = ui.cursor().top();
+    (bottom - top).max(CANVAS_MIN_HEIGHT)
 }
 
 /// Camera for the plot canvas: a world centre in millimetres and a zoom.
@@ -396,7 +406,7 @@ pub fn ui(
 
     let panel_w = ui.available_width();
     let stack = panel_w < LOADED_STACK_BELOW;
-    let canvas_h = ui.available_height().max(CANVAS_MIN_HEIGHT);
+    let canvas_h = loaded_canvas_height(ui);
     let panel_rect = Rect::from_min_size(
         ui.available_rect_before_wrap().min,
         egui::vec2(panel_w, canvas_h),
@@ -417,8 +427,7 @@ pub fn ui(
             // In a wrapping row `available_width` is the width of a whole new row, not what is
             // left beside the layers column.
             let row_left = ui.available_size_before_wrap().x;
-            let canvas_w =
-                (row_left - aperture_column_reserve_x(ui)).clamp(SIDE_LIST_MAX, CANVAS_MAX_WIDTH);
+            let canvas_w = side_by_side_canvas_width(row_left, aperture_column_reserve_x(ui));
             canvas_block(ui, state, &package, &theme, canvas_w, canvas_h);
             ui.separator();
             apertures_column(ui, state, &package, catalog, theme.muted);
@@ -670,7 +679,17 @@ fn paint_canvas(
 
 #[cfg(test)]
 mod tests {
-    use super::path_field_desired_width;
+    use super::{APERTURE_LIST_MIN, path_field_desired_width, side_by_side_canvas_width};
+
+    #[test]
+    fn side_by_side_canvas_width_grows_past_the_old_five_hundred_sixty_cap() {
+        let reserve = APERTURE_LIST_MIN + 40.0;
+        let wide_row = 1000.0;
+        assert!(
+            side_by_side_canvas_width(wide_row, reserve) > 560.0,
+            "a wide row should let the canvas use the space after the side columns"
+        );
+    }
 
     #[test]
     fn the_path_field_width_stays_capped_at_two_hundred_twenty_points() {
