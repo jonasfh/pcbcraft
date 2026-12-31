@@ -340,7 +340,7 @@ The app keeps a note of the source with the project library.
 | --- | --- | --- |
 | Component Search Engine (SamacSys) | Search link, archive import | [Supplyframe's terms](https://intelligence.supplyframe.com/terms/) forbid automated agents and data mining. No public interface is documented. |
 | SnapMagic | Search link, archive import | [The terms](https://www.snapeda.com/about/terms) forbid automated means. Its interface is granted on request only. |
-| Ultra Librarian | Search link, archive import | Downloads need a registered account under its end user agreement. No public interface is documented. |
+| Ultra Librarian | Search link, archive import | [Registration](https://app.ultralibrarian.com/Account/Register) shows the end user agreement; downloads need an account. No public interface is documented. |
 | LCSC and EasyEDA | Search link only | [EasyEDA's terms](https://easyeda.com/legal) forbid automated downloading. The documented LCSC interface has no drawings. No archive in a form the app reads is offered. |
 
 The import reads current text symbol files, footprint files and STEP models from any folder of the archive.
