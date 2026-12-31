@@ -176,12 +176,12 @@ fn set_library_aside_width(ctx: &egui::Context, width: f32) {
     ctx.data_mut(|d| d.insert_persisted(egui::Id::new("left-aside-library"), saved));
 }
 
-/// Source line long enough to use the full text band beside the thumbnail at 320px aside.
 /// Manufacturer long enough to wrap on a narrow library card text band.
 fn long_part_record_manufacturer() -> &'static str {
     "Acme Semiconductor International with a long trading name"
 }
 
+/// Source line long enough to use the full text band beside the thumbnail at 320px aside.
 fn long_part_record_source_line() -> String {
     format!(
         "{} · {}",
