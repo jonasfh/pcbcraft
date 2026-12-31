@@ -148,6 +148,15 @@ impl Project {
         all.into_iter().filter(|l| !gone.contains(l)).collect()
     }
 
+    /// True when unused-inner-pad removal must not drop this via land. The
+    /// must-not-cut layer always keeps a land in fabrication copper.
+    pub fn via_keep_land_with_unused_inner_pad_removal(&self, via: &Via, layer: Layer) -> bool {
+        let Some(spec) = self.effective_backdrill(via) else {
+            return false;
+        };
+        spec.must_not_cut == layer
+    }
+
     /// The stub a back-drill leaves, in millimetres.
     pub fn backdrill_stub(&self, via: &Via, spec: &BackDrill) -> Option<f64> {
         let gone = self.backdrilled_layers(via, spec);

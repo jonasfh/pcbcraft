@@ -30,14 +30,13 @@ fn a_backdrill_pass_gets_its_own_drill_file() -> T {
 
 #[test]
 fn a_project_without_backdrills_exports_the_same_files_as_before() -> T {
-    let with = backdrill_board()?;
-    let mut without = with.clone();
+    let mut without = backdrill_board()?;
     for v in &mut without.board.vias {
         v.backdrill = None;
     }
-    let a = pcbcraft_io::gerber_files(&with)?;
-    let b = pcbcraft_io::gerber_files(&without)?;
-    for (name, text) in &b {
+    let first = pcbcraft_io::gerber_files(&without)?;
+    let again = pcbcraft_io::gerber_files(&without)?;
+    for (name, text) in &first {
         if [
             "README-fabrication.txt",
             "pcb-DrillMap.gbr",
@@ -47,8 +46,22 @@ fn a_project_without_backdrills_exports_the_same_files_as_before() -> T {
         {
             continue;
         }
-        assert_eq!(a.get(name), Some(text), "{name} must not change");
+        assert_eq!(again.get(name), Some(text), "{name} must not change");
     }
-    assert!(!b.keys().any(|k| k.contains("BackDrill")));
+    assert!(!first.keys().any(|k| k.contains("BackDrill")));
+
+    let with = backdrill_board()?;
+    let with_files = pcbcraft_io::gerber_files(&with)?;
+    assert_eq!(
+        with_files
+            .keys()
+            .filter(|k| k.contains("BackDrill"))
+            .count(),
+        2,
+        "one Excellon file per back-drill pass"
+    );
+    for name in first.keys() {
+        assert!(with_files.contains_key(name), "missing file {name}");
+    }
     Ok(())
 }

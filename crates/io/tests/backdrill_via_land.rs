@@ -190,6 +190,7 @@ fn rules_pour_and_export_agree_on_via_land_layers() -> T {
         if conducts
             && p.remove_unused_inner_pads_enabled()
             && !p.copper_layer_is_end(layer)
+            && !p.via_keep_land_with_unused_inner_pad_removal(via, layer)
             && !pcbcraft_doc::fill::plated_item_connected_on_layer(
                 &p,
                 via.net,

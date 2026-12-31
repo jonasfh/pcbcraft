@@ -2188,6 +2188,7 @@ pub fn odb_package(p: &Project) -> Result<Vec<u8>, String> {
             }
             if p.remove_unused_inner_pads_enabled()
                 && !p.copper_layer_is_end(layer)
+                && !p.via_keep_land_with_unused_inner_pad_removal(v, layer)
                 && !pcbcraft_doc::fill::plated_item_connected_on_layer(
                     p,
                     v.net,
@@ -4692,6 +4693,7 @@ fn gerber_files_core(
             }
             if p.remove_unused_inner_pads_enabled()
                 && !p.copper_layer_is_end(layer)
+                && !p.via_keep_land_with_unused_inner_pad_removal(v, layer)
                 && !pcbcraft_doc::fill::plated_item_connected_on_layer(
                     p,
                     v.net,
