@@ -336,8 +336,6 @@ pub(super) struct ViewOutline<'a> {
 
 /// Outward rim width for the view-only gold edge, in board millimetres.
 const EDGE_RIM_MM: f64 = 0.35;
-/// Largest miter scale factor when `dot >= 0.5` in [`offset_vertices_outward`]; no separate cap applies.
-const EDGE_BAND_MITER_MAX_SCALE: f64 = 2.0;
 
 fn push_band_quad(part: &mut MeshPart, corners: [[f64; 3]; 4], outward_up: bool) {
     let base = part.positions.len() as u32;
@@ -1393,6 +1391,8 @@ fn blur(map: &mut [u8], w: usize, h: usize) {
 #[cfg(test)]
 mod mark_tests {
     use super::*;
+    /// Upper bound checked on miter offset scale in [`offset_vertices_outward`] tests.
+    const EDGE_BAND_MITER_MAX_SCALE: f64 = 2.0;
     use crate::board3d::View3d;
     use pcbcraft_doc::Project;
     use pcbcraft_io::{MeshLayers, board_mesh};
