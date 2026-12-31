@@ -28,12 +28,14 @@ fn read(root: &Path, rel: &str) -> Result<String, String> {
     std::fs::read_to_string(root.join(rel)).map_err(|e| format!("{rel}: {e}"))
 }
 
-/// Lowercases and collapses whitespace so retired phrase guards ignore case and line breaks.
+/// Lowercases and collapses separators so retired phrase guards ignore case, line breaks,
+/// blockquote markers, and hyphens written as word breaks.
 fn fold_for_retired_phrase(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut prev_space = false;
     for ch in text.chars() {
-        if ch.is_whitespace() {
+        let separator = ch.is_whitespace() || ch == '>' || ch == '-';
+        if separator {
             if !prev_space && !out.is_empty() {
                 out.push(' ');
                 prev_space = true;
@@ -302,5 +304,62 @@ mod tests {
                 "expected retired browser-when-APIs error, got {errs:?}"
             ))
         }
+    }
+
+    #[test]
+    fn a_retired_phrase_split_across_two_blockquote_lines_is_reported() -> Result<(), String> {
+        let sample = format!("{} > first release ships\n> native only", sample_adr_pins());
+        let errs = check_text(&sample);
+        if errs.iter().any(|e| e.contains("first-release-native-only")) {
+            Ok(())
+        } else {
+            Err(format!(
+                "expected retired first-release wording error, got {errs:?}"
+            ))
+        }
+    }
+
+    #[test]
+    fn a_retired_phrase_with_hyphen_instead_of_space_is_reported() -> Result<(), String> {
+        let sample = format!("{} first-release ships native only", sample_adr_pins());
+        let errs = check_text(&sample);
+        if errs.iter().any(|e| e.contains("first-release-native-only")) {
+            Ok(())
+        } else {
+            Err(format!(
+                "expected retired first-release wording error, got {errs:?}"
+            ))
+        }
+    }
+
+    #[test]
+    fn a_retired_phrase_broken_at_line_hyphen_is_reported() -> Result<(), String> {
+        let sample = format!("{} first-\nrelease ships native only", sample_adr_pins());
+        let errs = check_text(&sample);
+        if errs.iter().any(|e| e.contains("first-release-native-only")) {
+            Ok(())
+        } else {
+            Err(format!(
+                "expected retired first-release wording error, got {errs:?}"
+            ))
+        }
+    }
+
+    #[test]
+    fn the_current_decision_record_still_passes_retired_wording_check() -> Result<(), String> {
+        let root = crate::root()?;
+        let text = read(&root, ADR)?;
+        let folded = fold_for_retired_phrase(&text);
+        if folded.contains("first release ships native only") {
+            return Err(format!(
+                "decision record must not contain retired first-release wording, folded={folded:?}"
+            ));
+        }
+        if folded.contains("browser when apis land") {
+            return Err(format!(
+                "decision record must not contain retired browser-when-APIs wording, folded={folded:?}"
+            ));
+        }
+        Ok(())
     }
 }
