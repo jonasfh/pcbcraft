@@ -2758,7 +2758,8 @@ fn inspector(ui: &mut egui::Ui) {
     }
 
     #[test]
-    fn english_reset_tip_mentions_disconnected_assistants_stay_disconnected() -> Result<(), String> {
+    fn english_reset_tip_mentions_disconnected_assistants_stay_disconnected() -> Result<(), String>
+    {
         let tip = lookup("prefs.reset.tip", &[]);
         if !tip.to_ascii_lowercase().contains("disconnected") {
             return Err(format!(
