@@ -1,6 +1,8 @@
 //! `part.place` refuses out-of-range parameter maps before it edits the design.
 
-use pcbcraft_engine::{Session, command_params_from_json};
+use pcbcraft_engine::{
+    Session, command_params_from_json, refuse_duplicate_part_place_parameters_in_tools_call_line,
+};
 use serde_json::{Value, json};
 
 fn place_with_parameters(parameters: Value) -> Result<Value, String> {
@@ -88,13 +90,27 @@ fn a_parameter_value_longer_than_256_bytes_is_refused() -> Result<(), String> {
 #[test]
 fn repeated_parameter_keys_are_refused() -> Result<(), String> {
     let text = r#"{"target":"schematic","position":{"x":10.0,"y":10.0},"kind":"resistor","parameters":{"dup":"1","dup":"2"}}"#;
-    match command_params_from_json("part.place", text) {
-        Ok(_) => Err("expected duplicate parameter keys to be refused".into()),
+    let err = match command_params_from_json("part.place", text) {
+        Ok(params) => error_text(Session::default().execute("part.place", params, None))?,
+        Err(e) => e.to_string(),
+    };
+    assert!(
+        err.contains("part parameter keys must be unique"),
+        "unexpected error: {err}"
+    );
+    Ok(())
+}
+
+#[test]
+fn repeated_parameter_keys_are_refused_in_a_tools_call_line() -> Result<(), String> {
+    let line = r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"execute","arguments":{"command":"part.place","params":{"target":"schematic","position":{"x":10.0,"y":10.0},"kind":"resistor","parameters":{"dup":"1","dup":"2"}}}}}"#;
+    match refuse_duplicate_part_place_parameters_in_tools_call_line(line) {
+        Ok(_) => Err("expected tools/call line to be refused".into()),
         Err(e) => {
-            let err = e.to_string();
             assert!(
-                err.contains("part parameter keys must be unique"),
-                "unexpected error: {err}"
+                e.to_string().contains("part parameter keys must be unique"),
+                "unexpected error: {}",
+                e
             );
             Ok(())
         }

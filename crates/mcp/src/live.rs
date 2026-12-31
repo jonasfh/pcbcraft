@@ -228,9 +228,15 @@ fn answer_one(mut stream: &TcpStream, channel: &Channel) -> Result<(), String> {
     let Some(line) = read_message(&mut BufReader::new(stream))? else {
         return Ok(());
     };
-    let reply = match serde_json::from_str::<Value>(&line) {
-        Ok(request) => channel.handle(request),
-        Err(_) => Some(rpc_error(Value::Null, -32700, "parse error")),
+    let reply = if let Err(e) =
+        pcbcraft_engine::refuse_duplicate_part_place_parameters_in_tools_call_line(&line)
+    {
+        Some(rpc_error(Value::Null, -32602, &e.to_string()))
+    } else {
+        match serde_json::from_str::<Value>(&line) {
+            Ok(request) => channel.handle(request),
+            Err(_) => Some(rpc_error(Value::Null, -32700, "parse error")),
+        }
     };
     if let Some(reply) = reply {
         let mut text = reply.to_string();

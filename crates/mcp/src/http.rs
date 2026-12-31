@@ -536,6 +536,15 @@ fn dispatch(
     head: &Head,
     body: &[u8],
 ) -> Option<Reply> {
+    let text = std::str::from_utf8(body).unwrap_or("");
+    if let Err(e) = pcbcraft_engine::refuse_duplicate_part_place_parameters_in_tools_call_line(text)
+    {
+        return Some(reply(
+            400,
+            "Bad Request",
+            Some(rpc_error(Value::Null, -32602, &e.to_string())),
+        ));
+    }
     let message = match serde_json::from_slice::<Value>(body) {
         Err(_) => {
             return Some(reply(

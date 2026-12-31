@@ -131,9 +131,15 @@ pub fn start_gated_bridge(tx: Sender<ToolRequest>, token: String) -> Result<Gate
                 if let Ok(reader) = stream.try_clone() {
                     let mut reader = BufReader::new(reader);
                     if let Ok(Some(line)) = read_message(&mut reader) {
-                        let response = match serde_json::from_str::<Value>(&line) {
-                            Ok(request) => handle_gated(request, &expected, &tx),
-                            Err(_) => Some(rpc_error(Value::Null, -32700, "parse error")),
+                        let response = if let Err(e) =
+                            pcbcraft_engine::refuse_duplicate_part_place_parameters_in_tools_call_line(&line)
+                        {
+                            Some(rpc_error(Value::Null, -32602, &e.to_string()))
+                        } else {
+                            match serde_json::from_str::<Value>(&line) {
+                                Ok(request) => handle_gated(request, &expected, &tx),
+                                Err(_) => Some(rpc_error(Value::Null, -32700, "parse error")),
+                            }
                         };
                         if let Some(response) = response {
                             let _ = serde_json::to_writer(&mut stream, &response);

@@ -3970,6 +3970,96 @@ pub fn command_params_from_json(command: &str, text: &str) -> Result<Value, Erro
     serde_json::from_str(text).map_err(|e| Error::Invalid(e.to_string()))
 }
 
+/// Refuse duplicate `part.place` parameter keys in an MCP `tools/call` JSON body.
+///
+/// # Rules
+/// - Scans raw JSON text before a [`Value`] is built, so repeated keys inside `parameters` are visible.
+/// - Ignores text that does not mention `part.place`.
+pub fn refuse_duplicate_part_place_parameters_in_tools_call_line(
+    line: &str,
+) -> Result<(), Error> {
+    if !line.contains("part.place") {
+        return Ok(());
+    }
+    for cmd in part_place_command_markers(line) {
+        if let Some(params) = params_object_text_after(line, cmd) {
+            command_params_from_json("part.place", params)?;
+        }
+    }
+    Ok(())
+}
+
+/// Indexes of `"command":"part.place"` (spacing variants) in JSON text.
+fn part_place_command_markers(line: &str) -> Vec<usize> {
+    const PATTERNS: &[&str] = [r#""command":"part.place""#, r#""command": "part.place""#];
+    let mut at = 0usize;
+    let mut out = Vec::new();
+    while at < line.len() {
+        let mut next = line.len();
+        let mut matched = false;
+        for pattern in PATTERNS {
+            if let Some(pos) = line[at..].find(pattern) {
+                let abs = at + pos;
+                if abs < next {
+                    next = abs;
+                    matched = true;
+                }
+            }
+        }
+        if !matched {
+            break;
+        }
+        out.push(next);
+        at = next + 1;
+    }
+    out
+}
+
+/// The JSON object text for a `params` field after a `part.place` command marker.
+fn params_object_text_after(line: &str, from: usize) -> Option<&str> {
+    let rest = line.get(from..)?;
+    let key = rest.find("\"params\"")?;
+    let after_key = rest.get(key + 8..)?;
+    let colon = after_key.find(':')?;
+    let after_colon = after_key.get(colon + 1..)?.trim_start();
+    let brace = after_colon.find('{')?;
+    json_object_literal(after_colon, brace)
+}
+
+/// A `{`…`}` span with string and escape awareness.
+fn json_object_literal(text: &str, open: usize) -> Option<&str> {
+    if text.as_bytes().get(open) != Some(&b'{') {
+        return None;
+    }
+    let mut depth = 0i32;
+    let mut in_string = false;
+    let mut escape = false;
+    for (i, byte) in text.as_bytes().iter().enumerate().skip(open) {
+        if in_string {
+            if escape {
+                escape = false;
+            } else if *byte == b'\\' {
+                escape = true;
+            } else if *byte == b'"' {
+                in_string = false;
+            }
+            continue;
+        }
+        match *byte {
+            b'"' => in_string = true,
+            b'{' => depth += 1,
+            b'}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return text.get(open..=i);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
 /// Split a help query into lowercase tokens for matching.
 ///
 /// # Rules

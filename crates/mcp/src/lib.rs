@@ -1275,23 +1275,31 @@ pub(crate) fn serve_with(
 ) -> Result<(), String> {
     let mut initialized = false;
     while let Some(line) = read_message(reader)? {
-        let response = match serde_json::from_str::<Value>(&line) {
-            Ok(request) => {
-                let method = request.get("method").and_then(Value::as_str);
-                if !initialized && method.is_some_and(|m| m != "initialize" && m != "ping") {
-                    request
-                        .get("id")
-                        .map(|id| rpc_error(id.clone(), -32002, "initialize the MCP session first"))
-                } else {
-                    let initialize = method == Some("initialize");
-                    let response = answer(request);
-                    if initialize && response.as_ref().is_some_and(|r| r.get("result").is_some()) {
-                        initialized = true;
+        let response = if let Err(e) =
+            pcbcraft_engine::refuse_duplicate_part_place_parameters_in_tools_call_line(&line)
+        {
+            Some(rpc_error(Value::Null, -32602, &e.to_string()))
+        } else {
+            match serde_json::from_str::<Value>(&line) {
+                Ok(request) => {
+                    let method = request.get("method").and_then(Value::as_str);
+                    if !initialized && method.is_some_and(|m| m != "initialize" && m != "ping") {
+                        request.get("id").map(|id| {
+                            rpc_error(id.clone(), -32002, "initialize the MCP session first")
+                        })
+                    } else {
+                        let initialize = method == Some("initialize");
+                        let response = answer(request);
+                        if initialize
+                            && response.as_ref().is_some_and(|r| r.get("result").is_some())
+                        {
+                            initialized = true;
+                        }
+                        response
                     }
-                    response
                 }
+                Err(_) => Some(rpc_error(Value::Null, -32700, "parse error")),
             }
-            Err(_) => Some(rpc_error(Value::Null, -32700, "parse error")),
         };
         if let Some(response) = response {
             serde_json::to_writer(&mut *writer, &response).map_err(|e| e.to_string())?;
