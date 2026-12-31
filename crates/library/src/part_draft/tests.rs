@@ -401,7 +401,7 @@ fn unmatched_braces_near_limit_parse_time() -> Result<std::time::Duration, Strin
     let wanted = read(INA180)?;
     let mut draft = wanted.clone();
     let reply = "{".repeat(256 * 1024);
-    let start = std::time::Instant::now();
+    let start = pcbcraft_clock::instant_now();
     let result = take_reply(Topic::Pins, &reply, &[4], &mut draft);
     let elapsed = start.elapsed();
     if result != Err(ReplyError::NotAForm) {
