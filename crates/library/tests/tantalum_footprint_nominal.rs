@@ -16,6 +16,16 @@ fn tantalum_params(body_l: f64, body_w: f64) -> LandPatternParams {
     }
 }
 
+fn fab_height_hundredths(label: &str) -> Option<u32> {
+    let after_x = label.split('X').nth(1)?;
+    let digits: String = after_x.chars().take_while(|c| c.is_ascii_digit()).collect();
+    if digits.len() == 2 {
+        digits.parse().ok()
+    } else {
+        None
+    }
+}
+
 fn fab_ipc_name(def: &pcbcraft_library::FootprintDefinition) -> Option<&str> {
     def.graphics.iter().find_map(|g| {
         if let Graphic::Text { text, layer, .. } = g
@@ -63,13 +73,13 @@ fn assert_pad_nominal(
 
 #[test]
 fn every_tantalum_case_matches_ipc_nominal_pads_and_capc_text() -> Result<(), String> {
-    let refs: [(&str, f64, f64, f64, f64, f64); 4] = [
-        ("A", 3.2, 1.6, 1.35, 1.4, 1.35),
-        ("B", 3.5, 2.8, 1.5375, 1.325, 2.35),
-        ("C", 6.0, 3.2, 2.4625, 2.075, 2.35),
-        ("D", 7.3, 4.3, 3.1125, 2.075, 2.55),
+    let refs: [(&str, f64, f64, f64, f64, f64, u32); 4] = [
+        ("A", 3.2, 1.6, 1.35, 1.4, 1.35, 18),
+        ("B", 3.5, 2.8, 1.5375, 1.325, 2.35, 21),
+        ("C", 6.0, 3.2, 2.4625, 2.075, 2.35, 28),
+        ("D", 7.3, 4.3, 3.1125, 2.075, 2.55, 31),
     ];
-    for (case, body_l, body_w, cx, pl, pw) in refs {
+    for (case, body_l, body_w, cx, pl, pw, height_hundredths) in refs {
         let def = generate_footprint(
             "tantalum_molded",
             LandPatternDensity::Nominal,
@@ -83,6 +93,42 @@ fn every_tantalum_case_matches_ipc_nominal_pads_and_capc_text() -> Result<(), St
             "fab text should follow CAPC metric pattern"
         );
         assert!(!label.contains("RESC"), "fab text must not name a resistor");
+        assert!(
+            !label.contains("X70"),
+            "case {case} must not use the chip resistor height placeholder"
+        );
+        let height = fab_height_hundredths(label)
+            .ok_or_else(|| format!("case {case} fab text missing height field after X"))?;
+        if height != height_hundredths {
+            return Err(format!(
+                "case {case} height field expected {height_hundredths:02} got {height:02}"
+            ));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn each_tantalum_case_a_to_d_uses_its_own_height_in_fabrication_text() -> Result<(), String> {
+    let cases: [(f64, f64, u32); 4] = [
+        (3.2, 1.6, 18),
+        (3.5, 2.8, 21),
+        (6.0, 3.2, 28),
+        (7.3, 4.3, 31),
+    ];
+    for (body_l, body_w, height_hundredths) in cases {
+        let def = generate_footprint(
+            "tantalum_molded",
+            LandPatternDensity::Nominal,
+            &tantalum_params(body_l, body_w),
+        )?;
+        let label = fab_ipc_name(&def).ok_or("missing CAPC fab text")?;
+        let height = fab_height_hundredths(label).ok_or("missing height field in fab text")?;
+        if height != height_hundredths {
+            return Err(format!(
+                "body {body_l} x {body_w} expected height {height_hundredths:02} got {height:02}"
+            ));
+        }
     }
     Ok(())
 }
