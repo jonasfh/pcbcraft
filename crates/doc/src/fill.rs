@@ -80,6 +80,28 @@ enum Kind {
     Hole,
 }
 
+impl Item {
+    /// Pour clearance when this item is a via back-drill hole, else none.
+    fn backdrill_pour_clearance(
+        &self,
+        project: &Project,
+        zone_net: Id,
+        layer: Layer,
+    ) -> Option<f64> {
+        if self.kind != Kind::Hole {
+            return None;
+        }
+        let via = project.board.vias.iter().find(|via| via.id == self.id)?;
+        if project
+            .via_backdrill_hole_radius_on_layer(via, layer)
+            .is_none()
+        {
+            return None;
+        }
+        Some(project.backdrill_hole_pour_clearance(zone_net, via, self.at, layer))
+    }
+}
+
 /// Poured copper for every zone on the board, in zone order.
 pub fn zone_fills(project: &Project) -> Result<Vec<ZoneFill>, String> {
     project
@@ -164,8 +186,11 @@ fn pour(
         if item.net == zone.net && item.net != 0 {
             continue;
         }
-        let clearance =
-            project.required_clearance_at(zone.net, item.net, item.at, item.at, layer, layer);
+        let clearance = item
+            .backdrill_pour_clearance(project, zone.net, layer)
+            .unwrap_or_else(|| {
+                project.required_clearance_at(zone.net, item.net, item.at, item.at, layer, layer)
+            });
         let grown =
             poly::offset(std::slice::from_ref(&item.piece), clearance).ok_or_else(|| {
                 format!(
@@ -445,9 +470,13 @@ mod memo {
                 .chain(zone.cutouts.iter().flatten().copied()),
         );
         for item in items {
-            let clearance = project.required_clearance_at(
-                zone.net, item.net, item.at, item.at, zone.layer, zone.layer,
-            );
+            let clearance = item
+                .backdrill_pour_clearance(project, zone.net, zone.layer)
+                .unwrap_or_else(|| {
+                    project.required_clearance_at(
+                        zone.net, item.net, item.at, item.at, zone.layer, zone.layer,
+                    )
+                });
             let reach = clearance.max(settings.relief_gap).max(0.0) + 1.0;
             let near = match (zone_box, corners(item.piece.iter().flatten().copied())) {
                 (Some((zlo, zhi)), Some((ilo, ihi))) => {

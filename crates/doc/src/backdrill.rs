@@ -17,7 +17,7 @@
 //! - Store the stub or drilled layers.
 //! - Treat back-drilled layers as conducting; connectivity reads `Project::via_conducting_layers`.
 
-use crate::{Layer, Project, Via};
+use crate::{Id, Layer, Point, Project, Via};
 use serde::{Deserialize, Serialize};
 
 /// Largest back-drill diameter or stub the model accepts, in millimetres.
@@ -144,6 +144,49 @@ impl Project {
             return None;
         }
         Some(spec.diameter / 2.0)
+    }
+
+    /// Clearance a zone pour must leave around a via's back-drill hole on a drilled layer.
+    ///
+    /// # Rules
+    /// - Pour on the via's own net uses the net class clearance when the net is classified.
+    /// - Other nets use the usual netless pairing, including rule areas at the hole.
+    pub fn backdrill_hole_pour_clearance(
+        &self,
+        zone_net: Id,
+        via: &Via,
+        at: Point,
+        layer: Layer,
+    ) -> f64 {
+        let board = self.board.clearance;
+        let foreign = self.required_clearance_at(zone_net, 0, at, via.position, layer, layer);
+        if zone_net != via.net {
+            return foreign;
+        }
+        let class = self
+            .net_class(via.net)
+            .map(|c| c.clearance)
+            .unwrap_or(board)
+            .max(board);
+        class.max(foreign)
+    }
+
+    /// Clearance copper rules require from an item to a via's back-drill hole.
+    ///
+    /// # Rules
+    /// - Copper on the via's own net is checked against the board default only.
+    /// - Other nets use the usual netless pairing, including rule areas.
+    pub fn backdrill_hole_rule_clearance(
+        &self,
+        copper_net: Id,
+        via: &Via,
+        at_copper: Point,
+        layer: Layer,
+    ) -> f64 {
+        if copper_net == via.net {
+            return self.board.clearance;
+        }
+        self.required_clearance_at(copper_net, 0, at_copper, via.position, layer, layer)
     }
 
     /// Span layers a via conducts on once its back-drill is taken out.

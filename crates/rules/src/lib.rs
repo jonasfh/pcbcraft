@@ -2123,6 +2123,37 @@ fn panel_findings(project: &Project) -> Vec<Finding> {
     result
 }
 
+/// Required clearance between two copper items, including back-drill holes.
+fn copper_pair_clearance(project: &Project, a: &Copper, b: &Copper) -> f64 {
+    let mid = |c: &Copper| Point::new((c.start.x + c.end.x) / 2.0, (c.start.y + c.end.y) / 2.0);
+    let footprint_clearance = a.clearance.unwrap_or(0.0).max(b.clearance.unwrap_or(0.0));
+    let default = || {
+        project
+            .required_clearance_at(a.net, b.net, mid(a), mid(b), a.layer, b.layer)
+            .max(footprint_clearance)
+    };
+    let via_id = if a.net == 0 && a.hole.is_some() {
+        a.id
+    } else if b.net == 0 && b.hole.is_some() {
+        b.id
+    } else {
+        return default();
+    };
+    let other = if a.id == via_id { b } else { a };
+    let Some(via) = project.board.vias.iter().find(|v| v.id == via_id) else {
+        return default();
+    };
+    if project
+        .via_backdrill_hole_radius_on_layer(via, a.layer)
+        .is_none()
+    {
+        return default();
+    }
+    project
+        .backdrill_hole_rule_clearance(other.net, via, mid(other), a.layer)
+        .max(footprint_clearance)
+}
+
 /// Clearance, board edge and cutout findings for the copper in `items`. When
 /// `only` is set, just the findings that involve one of those object ids.
 fn copper_findings(
@@ -2149,13 +2180,7 @@ fn copper_findings(
                 continue;
             }
             if (a.net != b.net || a.net == 0) && a.layer == b.layer {
-                let mid = |c: &Copper| {
-                    Point::new((c.start.x + c.end.x) / 2.0, (c.start.y + c.end.y) / 2.0)
-                };
-                let required = project
-                    .required_clearance_at(a.net, b.net, mid(a), mid(b), a.layer, b.layer)
-                    .max(a.clearance.unwrap_or(0.0))
-                    .max(b.clearance.unwrap_or(0.0));
+                let required = copper_pair_clearance(project, a, b);
                 if segment_distance(a.start, a.end, b.start, b.end) - a.radius - b.radius > required
                 {
                     continue;
