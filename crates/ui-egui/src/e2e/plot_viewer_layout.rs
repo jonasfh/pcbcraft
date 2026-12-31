@@ -22,6 +22,8 @@ const REGRESSION_CANVAS_MAX: f32 = 320.0;
 /// Short enough that the Manufacture centre scrolls with a loaded plot package.
 const SCROLL_TEST: egui::Vec2 = egui::Vec2::new(900.0, 420.0);
 const SCROLL_MARKER_Y_TOL: f32 = 0.5;
+const SCROLL_SETTLE_STABLE_FRAMES: usize = 4;
+const SCROLL_SETTLE_MAX_FRAMES: usize = 120;
 const ZOOM_CHANGE_TOL: f32 = 0.01;
 
 /// Gerber without layer metadata so the viewer shows the filename guess hint.
@@ -150,6 +152,26 @@ fn settled_plot_scroll_test(ctx: &egui::Context, app: &mut App) -> Result<(), St
     Ok(())
 }
 
+/// Empty frames until the Manufacture scroll marker stops moving (egui smooth scroll).
+fn wait_plot_scroll_settled(ctx: &egui::Context, app: &mut App) -> Result<f32, String> {
+    let mut stable = 0_usize;
+    let mut last = plot_scroll_marker(&settled_at(ctx, app, SCROLL_TEST))?;
+    for _ in 0..SCROLL_SETTLE_MAX_FRAMES {
+        let out = frame_at(ctx, app, SCROLL_TEST, vec![], egui::Modifiers::NONE);
+        let next = plot_scroll_marker(&out)?;
+        if (next - last).abs() <= SCROLL_MARKER_Y_TOL {
+            stable += 1;
+            if stable >= SCROLL_SETTLE_STABLE_FRAMES {
+                return Ok(next);
+            }
+        } else {
+            stable = 0;
+            last = next;
+        }
+    }
+    Err("the plot viewer page scroll should settle after wheel input".to_string())
+}
+
 fn scroll_page_outside_canvas(
     ctx: &egui::Context,
     app: &mut App,
@@ -162,7 +184,7 @@ fn scroll_page_outside_canvas(
         let out = wheel_at(ctx, app, SCROLL_TEST, egui::pos2(lane_x, lane_y), -80.0);
         let next = plot_scroll_marker(&out)?;
         if (next - marker).abs() > SCROLL_MARKER_Y_TOL {
-            return Ok(next);
+            return wait_plot_scroll_settled(ctx, app);
         }
         marker = next;
     }
@@ -382,7 +404,8 @@ fn wheel_over_plot_canvas_zooms_without_scrolling_page() -> Result<(), String> {
         .test_canvas_rect()
         .ok_or_else(|| "the plot canvas should have a size".to_string())?;
     let outside_x = (canvas.min.x - 24.0).max(80.0);
-    let marker = scroll_page_outside_canvas(&ctx, &mut app, outside_x, 80)?;
+    scroll_page_outside_canvas(&ctx, &mut app, outside_x, 80)?;
+    let marker = wait_plot_scroll_settled(&ctx, &mut app)?;
     let canvas = app
         .plot_viewer
         .test_canvas_rect()
@@ -391,10 +414,10 @@ fn wheel_over_plot_canvas_zooms_without_scrolling_page() -> Result<(), String> {
     wheel_at(&ctx, &mut app, SCROLL_TEST, canvas.center(), 72.0);
     let zoom_after = app.plot_viewer.test_camera_zoom();
     assert!(
-        (zoom_after - zoom_before).abs() > ZOOM_CHANGE_TOL,
-        "the wheel over the canvas should change zoom: {zoom_before} to {zoom_after}"
+        zoom_after > zoom_before + ZOOM_CHANGE_TOL,
+        "the wheel over the canvas should zoom in: {zoom_before} to {zoom_after}"
     );
-    let marker_after = plot_scroll_marker(&settled_at(&ctx, &mut app, SCROLL_TEST))?;
+    let marker_after = wait_plot_scroll_settled(&ctx, &mut app)?;
     assert!(
         (marker_after - marker).abs() <= SCROLL_MARKER_Y_TOL,
         "wheel zoom should not move the page: label at {marker}, then {marker_after}"
