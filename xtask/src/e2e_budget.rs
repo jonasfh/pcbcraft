@@ -251,11 +251,12 @@ mod tests {
     #[test]
     fn a_missing_required_test_is_caught() -> Result<(), String> {
         let dir = std::env::temp_dir().join(format!("e2e-budget-{}", std::process::id()));
-        std::fs::create_dir_all(dir.join("e2e-shard-1"))?;
+        std::fs::create_dir_all(dir.join("e2e-shard-1")).map_err(|e| e.to_string())?;
         std::fs::write(
             dir.join("e2e-shard-1/junit.xml"),
             r#"<testcase name="other" classname="x" time="1"/>"#,
-        )?;
+        )
+        .map_err(|e| e.to_string())?;
         let plan = Plan::full("test");
         let err = match check_gate(&plan, &dir) {
             Ok(()) => return Err("expected the gate to fail on a missing slow test".into()),
