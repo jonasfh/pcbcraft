@@ -127,6 +127,19 @@ struct SymbolImportPlan {
     note: Option<String>,
 }
 
+fn footprint_same_content(stored: &FootprintDefinition, incoming: &FootprintDefinition) -> bool {
+    let mut normalized = incoming.clone();
+    normalized.name.clone_from(&stored.name);
+    stored == &normalized
+}
+
+fn symbol_same_content(stored: &SymbolDefinition, incoming: &SymbolDefinition) -> bool {
+    let mut normalized = incoming.clone();
+    normalized.name.clone_from(&stored.name);
+    normalized.value.clone_from(&stored.name);
+    stored == &normalized
+}
+
 fn plan_footprint_import(
     p: &Project,
     footprint: &FootprintDefinition,
@@ -148,6 +161,18 @@ fn plan_footprint_import(
             note: None,
         }),
         Some(_) => {
+            if let Some(existing) = p
+                .library
+                .footprints
+                .iter()
+                .find(|f| footprint_same_content(f, footprint))
+            {
+                return Ok(FootprintImportPlan {
+                    stored_name: existing.name.clone(),
+                    write: false,
+                    note: None,
+                });
+            }
             let stored_name = free_library_name(&footprint.name, |n| {
                 p.library.footprints.iter().any(|f| f.name == n)
             })?;
@@ -176,6 +201,18 @@ fn plan_symbol_import(p: &Project, symbol: &SymbolDefinition) -> Result<SymbolIm
             note: None,
         }),
         Some(_) => {
+            if let Some(existing) = p
+                .library
+                .symbols
+                .iter()
+                .find(|s| symbol_same_content(s, symbol))
+            {
+                return Ok(SymbolImportPlan {
+                    stored_name: existing.name.clone(),
+                    write: false,
+                    note: None,
+                });
+            }
             let stored_name = free_library_name(&symbol.name, |n| {
                 p.library.symbols.iter().any(|s| s.name == n)
             })?;
@@ -418,6 +455,68 @@ mod tests {
     fn importing_identical_part_model_again_does_not_create_second_copy() -> Result<(), String> {
         const FULL: &str = include_str!("../../library/tests/fixtures/part_model/current.xml");
         let mut s = Session::default();
+        s.execute("library.import_part_model", json!({"text": FULL}), None)
+            .map_err(|e| e.to_string())?;
+        let footprints = s.project.library.footprints.len();
+        let symbols = s.project.library.symbols.len();
+        let out = s
+            .execute("library.import_part_model", json!({"text": FULL}), None)
+            .map_err(|e| e.to_string())?;
+        assert_eq!(s.project.library.footprints.len(), footprints);
+        assert_eq!(s.project.library.symbols.len(), symbols);
+        assert_eq!(out["result"]["names"], json!([]));
+        Ok(())
+    }
+
+    #[test]
+    fn importing_identical_part_model_after_footprint_rename_does_not_add_rows()
+    -> Result<(), String> {
+        const FULL: &str = include_str!("../../library/tests/fixtures/part_model/current.xml");
+        let file = read_part_model(FULL).map_err(|e| e.to_string())?;
+        let mut decoy = file
+            .footprints
+            .first()
+            .ok_or("fixture part model has no footprint")?
+            .clone();
+        decoy
+            .pads
+            .get_mut(0)
+            .ok_or("fixture footprint has no pads")?
+            .position
+            .x = 999.0;
+        let mut s = Session::default();
+        s.project.library.footprints.push(decoy);
+        s.execute("library.import_part_model", json!({"text": FULL}), None)
+            .map_err(|e| e.to_string())?;
+        let footprints = s.project.library.footprints.len();
+        let symbols = s.project.library.symbols.len();
+        let out = s
+            .execute("library.import_part_model", json!({"text": FULL}), None)
+            .map_err(|e| e.to_string())?;
+        assert_eq!(s.project.library.footprints.len(), footprints);
+        assert_eq!(s.project.library.symbols.len(), symbols);
+        assert_eq!(out["result"]["names"], json!([]));
+        Ok(())
+    }
+
+    #[test]
+    fn importing_identical_part_model_after_symbol_rename_does_not_add_rows() -> Result<(), String>
+    {
+        const FULL: &str = include_str!("../../library/tests/fixtures/part_model/current.xml");
+        let file = read_part_model(FULL).map_err(|e| e.to_string())?;
+        let mut decoy = file
+            .symbols
+            .first()
+            .ok_or("fixture part model has no symbol")?
+            .clone();
+        decoy
+            .pins
+            .get_mut(0)
+            .ok_or("fixture symbol has no pins")?
+            .position
+            .x = 999.0;
+        let mut s = Session::default();
+        s.project.library.symbols.push(decoy);
         s.execute("library.import_part_model", json!({"text": FULL}), None)
             .map_err(|e| e.to_string())?;
         let footprints = s.project.library.footprints.len();
