@@ -1,14 +1,13 @@
 //! ESP32-S3-MINI-1 body offset, exposed pad and antenna keep-out vs Figure 11-1 page 45.
-mod esp32_pin_consts;
 
 #[path = "esp32_pin_consts/mini.rs"]
 mod mini;
 
-use esp32_pin_consts::wroom::{WROOM_EXPOSED_LENGTH_MM, WROOM_EXPOSED_WIDTH_MM};
 use mini::{
     MINI_ANTENNA_ZONE_MM, MINI_BODY_BOTTOM_Y_MM, MINI_BODY_LENGTH_MM, MINI_BODY_OFFSET_Y_MM,
-    MINI_BODY_TOP_Y_MM, MINI_BODY_WIDTH_MM, MINI_KEEPOUT_X_MAX_MM, MINI_KEEPOUT_X_MIN_MM,
-    MINI_KEEPOUT_Y_MAX_MM, MINI_KEEPOUT_Y_MIN_MM, MINI_LAND_DRAWING,
+    MINI_BODY_TOP_Y_MM, MINI_BODY_WIDTH_MM, MINI_EXPOSED_LENGTH_MM, MINI_EXPOSED_WIDTH_MM,
+    MINI_KEEPOUT_X_MAX_MM, MINI_KEEPOUT_X_MIN_MM, MINI_KEEPOUT_Y_MAX_MM, MINI_KEEPOUT_Y_MIN_MM,
+    MINI_LAND_DRAWING,
 };
 use pcbcraft_geom::Point;
 use pcbcraft_library::{Graphic, generate_builtin_part, parse_part_file};
@@ -52,10 +51,10 @@ fn antenna_keepout(
         if let Graphic::Rectangle {
             start, end, layer, ..
         } = graphic
+            && layer == "pcbcraft.courtyard"
+            && start.y < 0.0
         {
-            if layer == "pcbcraft.courtyard" && start.y < 0.0 {
-                return Ok((*start, *end));
-            }
+            return Ok((*start, *end));
         }
     }
     Err("footprint is missing the antenna keep-out rectangle".into())
@@ -97,10 +96,10 @@ fn mini_1_exposed_pad_sits_at_the_land_pattern_origin() -> Result<(), String> {
         .find(|pad| pad.number == "41")
         .ok_or("missing exposed pad")?;
     let close = |a: f64, b: f64| (a - b).abs() <= PAD_EPS;
-    if !close(pad.size.x, WROOM_EXPOSED_WIDTH_MM) || !close(pad.size.y, WROOM_EXPOSED_LENGTH_MM) {
+    if !close(pad.size.x, MINI_EXPOSED_WIDTH_MM) || !close(pad.size.y, MINI_EXPOSED_LENGTH_MM) {
         return Err(format!(
             "exposed pad size was ({}, {}), want ({}, {}) per {MINI_LAND_DRAWING}",
-            pad.size.x, pad.size.y, WROOM_EXPOSED_WIDTH_MM, WROOM_EXPOSED_LENGTH_MM
+            pad.size.x, pad.size.y, MINI_EXPOSED_WIDTH_MM, MINI_EXPOSED_LENGTH_MM
         ));
     }
     Ok(())

@@ -13,3 +13,5 @@ pub const MINI_KEEPOUT_Y_MIN_MM: f64 = -12.75;
 pub const MINI_KEEPOUT_Y_MAX_MM: f64 = -7.7;
 pub const MINI_BODY_TOP_Y_MM: f64 = MINI_KEEPOUT_Y_MIN_MM;
 pub const MINI_BODY_BOTTOM_Y_MM: f64 = 7.75;
+pub const MINI_EXPOSED_WIDTH_MM: f64 = 3.7;
+pub const MINI_EXPOSED_LENGTH_MM: f64 = 3.7;
