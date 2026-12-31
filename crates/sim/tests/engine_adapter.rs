@@ -364,6 +364,9 @@ fn every_bound_is_refused_through_the_adapter() -> Result<(), String> {
     let mut pulse = build(2, vec![v("V1", 1, 9.0), r("R1", 1, 0, 1000.0)])?;
     pulse.set_wave("V1", SourceWave::parse("pulse 0 3.3 0 10n 10n 500n 0")?)?;
     circuit_refusal(Dune.transient(&pulse, 2_000, 1_000_000).map(|_| ()), "V1")?;
+    let mut many_corners = build(2, vec![v("V1", 1, 1.0), r("R1", 1, 0, 1000.0)])?;
+    many_corners.set_wave("V1", SourceWave::parse("pulse 0 1 0 0 0 1p 2p")?)?;
+    circuit_refusal(Dune.transient(&many_corners, US, MS).map(|_| ()), "corners")?;
     Ok(())
 }
 
