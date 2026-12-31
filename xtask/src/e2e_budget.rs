@@ -9,29 +9,33 @@
 //! # Do not
 //! - Infer runtime from page counts or story filters alone.
 use crate::ci_select::{Plan, Stories};
+use crate::e2e::join_logs;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 const HOSTED_SLOW_PERIOD_SECS: u64 = 60;
 
-/// Full test names in the `ui-egui` integration test binary (JUnit `name` attribute).
+/// The page walks, by full test path: nextest writes that path as the JUnit `name`
+/// and matches it in `test(=...)` filters.
 const SLOW_WALK: &[&str] = &[
-    "e2e_audit_walk_tabs",
-    "e2e_audit_walk_analyze_scope",
-    "e2e_audit_walk_analyze_rest",
-    "e2e_audit_walk_library",
+    "e2e::audit::e2e_audit_walk_tabs",
+    "e2e::audit::e2e_audit_walk_analyze_scope",
+    "e2e::audit::e2e_audit_walk_analyze_rest",
+    "e2e::audit::e2e_audit_walk_library",
 ];
 
+/// The configuration folder proofs, by full test path.
 const SLOW_CONFIG_PROOF: &[&str] = &[
-    "the_ui_suite_leaves_the_real_configuration_folder_untouched_board3d",
-    "the_ui_suite_leaves_the_real_configuration_folder_untouched_files_settings",
-    "the_ui_suite_leaves_the_real_configuration_folder_untouched_datasheet_online_tours",
-    "the_library_stories_leave_the_real_configuration_folder_untouched",
+    "e2e::config_proof::the_ui_suite_leaves_the_real_configuration_folder_untouched_board3d",
+    "e2e::config_proof::the_ui_suite_leaves_the_real_configuration_folder_untouched_files_settings",
+    "e2e::config_proof::the_ui_suite_leaves_the_real_configuration_folder_untouched_datasheet_online_tours",
+    "e2e::config_proof::the_library_stories_leave_the_real_configuration_folder_untouched",
 ];
 
+/// The tests the split replaced, by full test path.
 const RETIRED_SLOW: &[&str] = &[
-    "e2e_audit_walk",
-    "the_ui_suite_leaves_the_real_configuration_folder_untouched",
+    "e2e::audit::e2e_audit_walk",
+    "tests::the_ui_suite_leaves_the_real_configuration_folder_untouched",
 ];
 
 struct SlowOverride {
@@ -93,11 +97,10 @@ fn profile_ci_overrides(text: &str) -> Vec<SlowOverride> {
 }
 
 fn slow_kill_secs(test: &str, overrides: &[SlowOverride]) -> Result<u64, String> {
-    let want = format!("test(=e2e::audit::{test})");
-    let want_proof = format!("test(=e2e::config_proof::{test})");
+    let want = format!("test(={test})");
     let entry = overrides
         .iter()
-        .find(|o| o.filter == want || o.filter == want_proof)
+        .find(|o| o.filter == want)
         .ok_or_else(|| format!("missing nextest ci override for slow test {test}"))?;
     Ok(u64::from(entry.terminate_after) * HOSTED_SLOW_PERIOD_SECS)
 }
@@ -123,35 +126,6 @@ fn attribute(attributes: &str, key: &str) -> Result<String, String> {
         .and_then(|(_, rest)| rest.split_once('"'))
         .map(|(value, _)| value.to_string())
         .ok_or_else(|| format!("a test case without {key}: {attributes}"))
-}
-
-fn junit_paths(shard_dir: &Path) -> Result<Vec<PathBuf>, String> {
-    let mut paths = Vec::new();
-    if !shard_dir.is_dir() {
-        return Ok(paths);
-    }
-    for entry in
-        std::fs::read_dir(shard_dir).map_err(|e| format!("{}: {e}", shard_dir.display()))?
-    {
-        let entry = entry.map_err(|e| e.to_string())?;
-        let junit = entry.path().join("junit.xml");
-        if junit.is_file() {
-            paths.push(junit);
-        }
-    }
-    paths.sort();
-    Ok(paths)
-}
-
-fn merged_times(paths: &[PathBuf]) -> Result<BTreeMap<String, f64>, String> {
-    let mut out = BTreeMap::new();
-    for path in paths {
-        let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-        for (name, secs) in testcase_times(&text)? {
-            out.insert(name, secs);
-        }
-    }
-    Ok(out)
 }
 
 fn required_slow_tests(plan: &Plan) -> Vec<&'static str> {
@@ -196,14 +170,15 @@ pub fn check_gate(plan: &Plan, shard_dir: &Path) -> Result<(), String> {
         }
     }
     let overrides = profile_ci_overrides(&nextest);
-    let paths = junit_paths(shard_dir)?;
-    if paths.is_empty() {
+    // One shard's artifact may be unpacked straight into the folder, several into subfolders.
+    let reports = join_logs(shard_dir, "junit.xml")?;
+    if reports.is_empty() {
         return Err(format!(
             "no JUnit reports under {}; the E2E shards must leave junit.xml with their logs",
             shard_dir.display()
         ));
     }
-    let times = merged_times(&paths)?;
+    let times = testcase_times(&reports)?;
     let mut problems = Vec::new();
     for test in required {
         let Some(&secs) = times.get(test) else {
@@ -230,40 +205,111 @@ pub fn check_gate(plan: &Plan, shard_dir: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ci_select::Plan;
+
+    /// Every slow test of a full run as nextest reports it, with a time inside its budget.
+    const WITHIN_BUDGET: [(&str, f64); 8] = [
+        ("e2e::audit::e2e_audit_walk_tabs", 85.0),
+        ("e2e::audit::e2e_audit_walk_analyze_scope", 85.0),
+        ("e2e::audit::e2e_audit_walk_analyze_rest", 85.0),
+        ("e2e::audit::e2e_audit_walk_library", 85.0),
+        (
+            "e2e::config_proof::the_ui_suite_leaves_the_real_configuration_folder_untouched_board3d",
+            115.0,
+        ),
+        (
+            "e2e::config_proof::the_ui_suite_leaves_the_real_configuration_folder_untouched_files_settings",
+            85.0,
+        ),
+        (
+            "e2e::config_proof::the_ui_suite_leaves_the_real_configuration_folder_untouched_datasheet_online_tours",
+            85.0,
+        ),
+        (
+            "e2e::config_proof::the_library_stories_leave_the_real_configuration_folder_untouched",
+            145.0,
+        ),
+    ];
+
+    /// Writes a report of `cases` to `folder`, laid out as nextest writes it.
+    fn write_report(folder: &Path, cases: &[(&str, f64)]) -> Result<(), String> {
+        std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
+        let mut text = String::from("<testsuites>\n  <testsuite name=\"pcbcraft-ui-egui\">\n");
+        for (name, secs) in cases {
+            text.push_str(&format!(
+                "    <testcase name=\"{name}\" classname=\"pcbcraft-ui-egui\" time=\"{secs:.3}\">\n    </testcase>\n"
+            ));
+        }
+        text.push_str("  </testsuite>\n</testsuites>\n");
+        std::fs::write(folder.join("junit.xml"), text).map_err(|e| e.to_string())
+    }
+
+    /// What the gate of a full run says about one shard that ran `cases`.
+    fn gate(cases: &[(&str, f64)]) -> Result<Result<(), String>, String> {
+        let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+        write_report(&dir.path().join("e2e-shard-1"), cases)?;
+        Ok(check_gate(&Plan::full("test"), dir.path()))
+    }
+
+    #[test]
+    fn slow_tests_within_half_their_caps_pass() -> Result<(), String> {
+        gate(&WITHIN_BUDGET)?
+    }
 
     #[test]
     fn a_slow_test_over_half_the_cap_fails() -> Result<(), String> {
-        let junit = r#"<testsuites>
-          <testcase name="e2e_audit_walk_tabs" classname="pcbcraft-ui-egui" time="95"/>
-        </testsuites>"#;
-        let overrides = vec![SlowOverride {
-            filter: "test(=e2e::audit::e2e_audit_walk_tabs)".into(),
-            terminate_after: 3,
-        }];
-        let kill = slow_kill_secs("e2e_audit_walk_tabs", &overrides)?;
-        let times = testcase_times(junit)?;
-        let secs = times["e2e_audit_walk_tabs"];
-        assert!(secs > (kill / 2) as f64);
+        for at in 0..WITHIN_BUDGET.len() {
+            let mut cases = WITHIN_BUDGET;
+            // Each time above is 5 s below its budget, so this is 5 s over it.
+            cases[at].1 += 10.0;
+            let name = cases[at].0;
+            let problems = gate(&cases)?.err().unwrap_or_default();
+            assert_eq!(problems.lines().count(), 1, "{name}: {problems}");
+            assert!(
+                problems.starts_with(&format!("{name} took ")),
+                "{name}: {problems}"
+            );
+        }
         Ok(())
     }
 
     #[test]
     fn a_missing_required_test_is_caught() -> Result<(), String> {
-        let dir = std::env::temp_dir().join(format!("e2e-budget-{}", std::process::id()));
-        std::fs::create_dir_all(dir.join("e2e-shard-1")).map_err(|e| e.to_string())?;
-        std::fs::write(
-            dir.join("e2e-shard-1/junit.xml"),
-            r#"<testcase name="other" classname="x" time="1"/>"#,
-        )
-        .map_err(|e| e.to_string())?;
+        for (missing, _) in WITHIN_BUDGET {
+            let cases: Vec<_> = WITHIN_BUDGET
+                .into_iter()
+                .filter(|(name, _)| *name != missing)
+                .collect();
+            let problems = gate(&cases)?.err().unwrap_or_default();
+            assert_eq!(problems.lines().count(), 1, "{missing}: {problems}");
+            assert!(
+                problems.starts_with(&format!("{missing} did not run")),
+                "{missing}: {problems}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn reports_are_found_in_shard_folders_and_at_the_top() -> Result<(), String> {
         let plan = Plan::full("test");
-        let err = match check_gate(&plan, &dir) {
-            Ok(()) => return Err("expected the gate to fail on a missing slow test".into()),
-            Err(msg) => msg,
-        };
-        assert!(err.contains("did not run"), "unexpected error: {err}");
-        let _ = std::fs::remove_dir_all(&dir);
+        let (first, second) = WITHIN_BUDGET.split_at(4);
+        let shards = tempfile::tempdir().map_err(|e| e.to_string())?;
+        write_report(&shards.path().join("e2e-shard-1"), first)?;
+        write_report(&shards.path().join("e2e-shard-2"), second)?;
+        check_gate(&plan, shards.path())?;
+
+        let top = tempfile::tempdir().map_err(|e| e.to_string())?;
+        write_report(top.path(), &WITHIN_BUDGET)?;
+        check_gate(&plan, top.path())
+    }
+
+    #[test]
+    fn a_run_without_reports_fails() -> Result<(), String> {
+        let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+        let problem = check_gate(&Plan::full("test"), dir.path())
+            .err()
+            .unwrap_or_default();
+        assert!(problem.starts_with("no JUnit reports"), "{problem}");
         Ok(())
     }
 }
