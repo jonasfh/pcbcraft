@@ -287,7 +287,7 @@ fn parse_variable_line(line: &str, expected_index: u32) -> Result<SpiceRawVariab
         .next()
         .ok_or("a variable line is empty".to_string())?
         .parse::<u32>()
-        .map_err(|_| "a variable index is not an integer".to_string())?;
+        .map_err(|_| format!("a variable index is not an integer: {line}"))?;
     if index != expected_index {
         return Err(format!(
             "variable index {expected_index} expected but read {index}"
@@ -295,7 +295,7 @@ fn parse_variable_line(line: &str, expected_index: u32) -> Result<SpiceRawVariab
     }
     let name = parts
         .next()
-        .ok_or("a variable line has no name".to_string())?
+        .ok_or_else(|| format!("a variable line has no name: {line}"))?
         .to_string();
     let kind = parts.next().unwrap_or("").to_string();
     Ok(SpiceRawVariable { index, name, kind })

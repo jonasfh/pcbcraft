@@ -265,6 +265,72 @@ fn a_second_binary_plot_is_ignored() -> Result<(), String> {
 }
 
 #[test]
+fn non_integer_variable_index_error_includes_the_offending_line() -> Result<(), String> {
+    let bad_line = "\tbad\tv(1)\tvoltage";
+    let text = format!(
+        "\
+Title: generated\n\
+Plotname: Transient Analysis\n\
+Flags: real forward\n\
+No. Variables: 2\n\
+No. Points: 1\n\
+Variables:\n\
+\t0\ttime\ttime\n\
+{bad_line}\n\
+Values:\n\
+0\t0.0\n\
+\t1.0\n"
+    );
+    let err = match read_spice_raw(text.as_bytes()) {
+        Err(e) => e,
+        Ok(_) => return Err("expected parse to fail for a non-integer variable index".into()),
+    };
+    if !err.contains(bad_line) {
+        return Err(format!(
+            "expected the bad variable line in the error, got: {err}"
+        ));
+    }
+    if !err.contains("a variable index is not an integer") {
+        return Err(format!(
+            "expected the index message in the error, got: {err}"
+        ));
+    }
+    Ok(())
+}
+
+#[test]
+fn variable_line_with_no_name_error_includes_the_offending_line() -> Result<(), String> {
+    let bad_line = "\t0";
+    let text = format!(
+        "\
+Title: generated\n\
+Plotname: Transient Analysis\n\
+Flags: real forward\n\
+No. Variables: 1\n\
+No. Points: 1\n\
+Variables:\n\
+{bad_line}\n\
+Values:\n\
+0\t0.0\n"
+    );
+    let err = match read_spice_raw(text.as_bytes()) {
+        Err(e) => e,
+        Ok(_) => return Err("expected parse to fail for a variable line with no name".into()),
+    };
+    if !err.contains(bad_line) {
+        return Err(format!(
+            "expected the bad variable line in the error, got: {err}"
+        ));
+    }
+    if !err.contains("a variable line has no name") {
+        return Err(format!(
+            "expected the no-name message in the error, got: {err}"
+        ));
+    }
+    Ok(())
+}
+
+#[test]
 fn a_binary_marker_inside_variables_names_the_bad_line() -> Result<(), String> {
     let text = "\
 Title: generated\n\
