@@ -224,7 +224,9 @@ fn bytes_eq_ascii_ci(bytes: &[u8], index: usize, word: &[u8]) -> bool {
         .all(|(left, right)| left.eq_ignore_ascii_case(right))
 }
 
-/// Removes `/* */` segments that sit outside quoted strings in one DATA record.
+/// Removes `/* */` segments outside quoted strings in one DATA record.
+///
+/// Each removed segment becomes one ASCII space so tokens on either side stay separate.
 fn strip_block_comments_outside_strings(record: &str) -> String {
     let bytes = record.as_bytes();
     let mut out = Vec::with_capacity(record.len());
@@ -250,6 +252,7 @@ fn strip_block_comments_outside_strings(record: &str) -> String {
             while index < bytes.len() {
                 if bytes[index] == b'*' && index + 1 < bytes.len() && bytes[index + 1] == b'/' {
                     index += 2;
+                    out.push(b' ');
                     break;
                 }
                 index += 1;
@@ -999,6 +1002,24 @@ mod tests {
             .map(|(_, body)| body.as_str())
             .ok_or("product missing")?;
         assert_eq!(product, "PRODUCT('n','n','',(#2))");
+        Ok(())
+    }
+
+    #[test]
+    fn block_comment_between_entity_refs_keeps_separator_space() -> Result<(), String> {
+        let exchange = parse_exchange(&minimal_exchange(
+            "#1=SHAPE_REPRESENTATION('',(#2/*between*/#3));\n#2=CARTESIAN_POINT('',(0,0,0));\n#3=DIRECTION('',(0,0,1));",
+        ))?;
+        let rep = exchange
+            .entities
+            .iter()
+            .find(|(id, _)| *id == 1)
+            .map(|(_, body)| body.as_str())
+            .ok_or("shape representation missing")?;
+        assert!(
+            rep.contains("(#2 #3)"),
+            "removing a block comment must not join entity refs: {rep}"
+        );
         Ok(())
     }
 
