@@ -6,6 +6,7 @@
 //! - Tagged releases are created with `gh release create --draft`; nightly packages reuse `build-dist.yml`.
 //! - `ci/standalone-test-packages.txt` lists the same names as [`crate::ci_select::STANDALONE_TEST_PACKAGES`].
 //! - When CI installs Clippy and `docs/ci.md` mentions it, `rust-toolchain.toml` must list `clippy`; comment lines do not count.
+//! - `docs/ci.md` must name `site/scripts/reshoot.sh` for the site screenshot flow.
 //!
 //! # Dependencies
 //! - ci/standalone-test-packages.txt
@@ -55,9 +56,10 @@ pub fn check(root: &Path) -> Result<(), String> {
     draft_tag_release(&release_yml)?;
     local_toolchain_lists_clippy(root)?;
     standalone_test_packages_file(root)?;
+    site_screenshot_doc(&ci_doc)?;
 
     println!(
-        "ci-contract: gate, nightly packages, screenshots, draft release and local toolchain match docs"
+        "ci-contract: gate, nightly packages, screenshots, draft release, site reshoot doc and local toolchain match docs"
     );
     Ok(())
 }
@@ -154,6 +156,18 @@ fn nightly_packages(nightly_yml: &str) -> Result<(), String> {
     } else {
         Err(format!(
             "{NIGHTLY_WORKFLOW} must call {DIST_WORKFLOW} for platform packages"
+        ))
+    }
+}
+
+/// The CI doc must describe the headless site reshoot script, not the old xvfb capture flow.
+fn site_screenshot_doc(ci_doc: &str) -> Result<(), String> {
+    const RESHOOT: &str = "site/scripts/reshoot.sh";
+    if ci_doc.contains(RESHOOT) {
+        Ok(())
+    } else {
+        Err(format!(
+            "{CI_DOC} must document the site screenshot flow (`{RESHOOT}`)"
         ))
     }
 }
@@ -412,6 +426,12 @@ mod tests {
     fn refuses_clippy_inside_comment_in_multiline_components_array() {
         let text = "[toolchain]\nchannel = \"1.99.1\"\ncomponents = [\n  \"rustfmt\",\n  # \"clippy\",\n]\n";
         assert!(!toolchain_text_lists_clippy(text));
+    }
+
+    #[test]
+    fn site_screenshot_doc_requires_reshoot_script() {
+        assert!(site_screenshot_doc("Run site/scripts/reshoot.sh after npm ci.\n").is_ok());
+        assert!(site_screenshot_doc("xvfb-run cargo xtask screenshots\n").is_err());
     }
 
     #[test]
