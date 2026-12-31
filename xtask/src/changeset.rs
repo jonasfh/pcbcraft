@@ -855,4 +855,36 @@ mod tests {
         }
         Ok(())
     }
+
+    const MAIN_GUIDE_REFRESH_SLUG: &str = "cur-fix-main-52618517694";
+    const MAIN_GUIDE_REFRESH_SUMMARY: &str = "Command and checks references cover interface rule profiles, assumptions, mounting hardware, layer connections, and fabrication limit parameters.";
+
+    #[test]
+    fn cur_issue_1781_main_guide_refresh_changeset_lists_both_reference_docs() -> Result<(), String>
+    {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let path = find_changeset_file(&root, MAIN_GUIDE_REFRESH_SLUG)?;
+        let text =
+            std::fs::read_to_string(&path).map_err(|e| format!("read {}: {e}", path.display()))?;
+        let c = parse(MAIN_GUIDE_REFRESH_SLUG, &text)
+            .map_err(|e| format!("parse main guide refresh changeset: {e}"))?;
+        let cmds = "docs/guide/en/reference/commands.md";
+        let checks = "docs/guide/en/reference/checks.md";
+        if c.docs != [cmds.into(), checks.into()] {
+            return Err(format!(
+                "expected docs [{cmds}, {checks}], got {:?}",
+                c.docs
+            ));
+        }
+        if c.summary != MAIN_GUIDE_REFRESH_SUMMARY {
+            return Err(format!(
+                "expected summary {MAIN_GUIDE_REFRESH_SUMMARY:?}, got {:?}",
+                c.summary
+            ));
+        }
+        if c.summary.to_ascii_lowercase().contains("again") {
+            return Err("main guide refresh summary must not say again (issue #1781)".into());
+        }
+        Ok(())
+    }
 }
