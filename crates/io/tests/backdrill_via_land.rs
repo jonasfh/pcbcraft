@@ -129,7 +129,7 @@ fn export_omits_full_via_land_on_back_drilled_layers() -> T {
         let p_top = via_fixture_top(pad_removal)?;
         let via_top = &p_top.board.vias[0];
         // Top entry at layer 0; inner drilled layer 1.
-        assert_no_land_on_drilled_layers(&p_top, via_top, &[0, 1], 2, pad_removal)?;
+        assert_no_land_on_drilled_layers(&p_top, via_top, &[0, 1], 5, pad_removal)?;
     }
     Ok(())
 }
@@ -139,7 +139,7 @@ fn fab_package_omits_via_land_on_back_drilled_layers() -> T {
     for pad_removal in [false, true] {
         for (fixture, drilled, conducting) in [
             (via_fixture_bottom(pad_removal)?, vec![4u8, 5], 0u8),
-            (via_fixture_top(pad_removal)?, vec![0, 1], 2u8),
+            (via_fixture_top(pad_removal)?, vec![0, 1], 5u8),
         ] {
             let via = &fixture.board.vias[0];
             let x = coord_mm(via.position.x);
@@ -170,47 +170,90 @@ fn fab_package_omits_via_land_on_back_drilled_layers() -> T {
     Ok(())
 }
 
+/// Whether the rule check sees the full via land on `layer`: a foreign track
+/// 0.65 mm from the via centre overlaps the 0.7 mm land, but clears both the
+/// bare barrel and the back-drill keep-out.
+fn rules_see_land(p: &Project, via: &Via, layer: Layer) -> Result<bool, String> {
+    let mut p = p.clone();
+    p.nets.push(Net {
+        id: 2,
+        name: "N2".into(),
+        ..Default::default()
+    });
+    let probe = 50;
+    let y = via.position.y + 0.65;
+    p.board.tracks.push(Track {
+        preserved: pcbcraft_doc::PreservedSource::default(),
+        id: probe,
+        net: 2,
+        start: Point::new(11.0, y),
+        end: Point::new(13.0, y),
+        width: 0.25,
+        layer,
+        arc: None,
+    });
+    p.validate()?;
+    Ok(pcbcraft_rules::drc(&p).iter().any(|f| {
+        f.code == "copper_short" && f.objects.contains(&via.id) && f.objects.contains(&probe)
+    }))
+}
+
 #[test]
 fn rules_pour_and_export_agree_on_via_land_layers() -> T {
-    let p = via_fixture_bottom(false)?;
-    let via = &p.board.vias[0];
-    for layer in p.copper_layers() {
-        let export = pcbcraft_io::gerber_copper(&p, layer)?;
+    // The must-not-cut layer is 2 and nothing connects on an inner layer, so
+    // pad removal leaves a land only on the outer layer that is not drilled.
+    for (from, pad_removal, conducting, lands) in [
+        (
+            BackDrillFrom::Bottom,
+            false,
+            vec![0u8, 1, 2],
+            vec![0u8, 1, 2],
+        ),
+        (BackDrillFrom::Bottom, true, vec![0, 1, 2], vec![0]),
+        (
+            BackDrillFrom::Top,
+            false,
+            vec![2, 3, 4, 5],
+            vec![2, 3, 4, 5],
+        ),
+        (BackDrillFrom::Top, true, vec![2, 3, 4, 5], vec![5]),
+    ] {
+        let p = via_fixture(from, pad_removal)?;
+        let via = &p.board.vias[0];
         let x = coord_mm(via.position.x);
         let y = coord_mm(via.position.y);
-        let flashes = flashes_at(&export, x, y);
-        let pour_sees = layer_obstacles(&p, layer)?.contains(&via.id);
-        let conducts = p.via_conducting_layers(via).contains(&layer);
-        assert_eq!(
-            pour_sees,
-            conducts,
-            "pour obstacle list disagrees with conducting layers on layer {}",
-            layer.index()
-        );
-        if conducts
-            && p.remove_unused_inner_pads_enabled()
-            && !p.copper_layer_is_end(layer)
-            && !p.via_keep_land_with_unused_inner_pad_removal(via, layer)
-            && !pcbcraft_doc::fill::plated_item_connected_on_layer(
-                &p,
-                via.net,
-                via.position,
-                via.diameter / 2.0,
-                layer,
-                pcbcraft_doc::fill::PlatedConnectKind::Via,
-            )
-        {
-            assert!(
-                !flashes,
-                "unused inner pad removal should skip the land on layer {}",
-                layer.index()
+        let files = pcbcraft_io::gerber_files(&p)?;
+        for layer in p.copper_layers() {
+            let index = layer.index();
+            let case = format!(
+                "layer {index}, drilled from the {}, pad removal {pad_removal}",
+                from.label()
             );
-        } else {
+            let land = lands.contains(&index);
             assert_eq!(
-                flashes,
-                conducts,
-                "Gerber export disagrees with conducting layers on layer {}",
-                layer.index()
+                flashes_at(&pcbcraft_io::gerber_copper(&p, layer)?, x, y),
+                land,
+                "the copper layer export carries the wrong via copper: {case}"
+            );
+            let key = fab_copper_file_key(&p, layer)?;
+            let packaged = files
+                .get(&key)
+                .ok_or_else(|| format!("missing fabrication copper {key}"))?;
+            assert_eq!(
+                flashes_at(packaged, x, y),
+                land,
+                "the fabrication package carries the wrong via copper: {case}"
+            );
+            assert_eq!(
+                rules_see_land(&p, via, layer)?,
+                land,
+                "the rule check disagrees with the exported via copper: {case}"
+            );
+            // The pour also clears the bare barrel where the land is left off.
+            assert_eq!(
+                layer_obstacles(&p, layer)?.contains(&via.id),
+                conducting.contains(&index),
+                "the pour clears the via on the wrong layers: {case}"
             );
         }
     }

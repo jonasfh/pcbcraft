@@ -16,7 +16,7 @@
 //! # Do not
 //! - Store the stub or drilled layers.
 //! - Treat back-drilled layers as conducting; connectivity reads `Project::via_conducting_layers`.
-//! - Fabrication copper export uses `via_conducting_layers`, not the full span.
+//! - Export via lands from the full span; fabrication copper reads `Project::via_conducting_layers`.
 
 use crate::{Layer, Project, Via};
 use serde::{Deserialize, Serialize};
@@ -146,15 +146,6 @@ impl Project {
         };
         let gone = self.backdrilled_layers(via, &spec);
         all.into_iter().filter(|l| !gone.contains(l)).collect()
-    }
-
-    /// True when unused-inner-pad removal must not drop this via land. The
-    /// must-not-cut layer always keeps a land in fabrication copper.
-    pub fn via_keep_land_with_unused_inner_pad_removal(&self, via: &Via, layer: Layer) -> bool {
-        let Some(spec) = self.effective_backdrill(via) else {
-            return false;
-        };
-        spec.must_not_cut == layer
     }
 
     /// The stub a back-drill leaves, in millimetres.
