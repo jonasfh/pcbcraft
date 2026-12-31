@@ -332,22 +332,36 @@ fn commit_decoupling_limit(
         )
         .on_hover_text(tip);
     name_field(&response, name);
+    let editing_key = key.with("editing");
+    if response.gained_focus() {
+        ui.data_mut(|d| d.insert_temp(editing_key, true));
+    }
     if crate::number_entry::edit_cancelled(ui, &response) {
-        ui.data_mut(|d| d.remove_temp::<f64>(key));
+        ui.data_mut(|d| {
+            d.remove_temp::<f64>(key);
+            d.remove_temp::<bool>(editing_key);
+        });
         return Some(DecouplingLimitCommit::Cancelled);
     }
     if response.changed() {
         ui.data_mut(|d| d.insert_temp(key, v));
     }
-    if (response.drag_stopped() || response.lost_focus())
-        && ui.data(|d| d.get_temp::<f64>(key)).is_some()
-    {
-        ui.data_mut(|d| d.remove_temp::<f64>(key));
-        return match decoupling_limit_after_commit(v, stored_mm) {
-            Ok(Some(committed)) => Some(DecouplingLimitCommit::Written(committed)),
-            Ok(None) => Some(DecouplingLimitCommit::Unchanged),
-            Err(why) => Some(DecouplingLimitCommit::Refused(why)),
-        };
+    if response.drag_stopped() || response.lost_focus() {
+        let had_draft = ui.data(|d| d.get_temp::<f64>(key)).is_some();
+        let was_editing = ui
+            .data(|d| d.get_temp::<bool>(editing_key))
+            .unwrap_or(false);
+        if had_draft || (was_editing && response.lost_focus()) {
+            ui.data_mut(|d| {
+                d.remove_temp::<f64>(key);
+                d.remove_temp::<bool>(editing_key);
+            });
+            return match decoupling_limit_after_commit(v, stored_mm) {
+                Ok(Some(committed)) => Some(DecouplingLimitCommit::Written(committed)),
+                Ok(None) => Some(DecouplingLimitCommit::Unchanged),
+                Err(why) => Some(DecouplingLimitCommit::Refused(why)),
+            };
+        }
     }
     None
 }
