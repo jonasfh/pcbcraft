@@ -3,6 +3,6 @@ type: fix
 area: schematic
 issues: [2493]
 user_visible: true
-docs: n/a: horizontal scroll on existing MCU pin table only
-summary: Selecting the firmware MCU on the schematic no longer widens the Properties dock because the pin function table scrolls horizontally inside the dock.
+docs: [docs/design-system.md]
+summary: Selecting a regulator or the firmware MCU on the schematic no longer widens the Properties dock or makes the sheet jump to a new zoom.
 ---

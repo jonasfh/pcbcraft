@@ -2,12 +2,16 @@
 //! drawn part, carries a square handle on each corner, and dragging a corner
 //! resizes the part. The move and rotate buttons still act on it.
 //!
-//! Fixture: the showcase board, one part of each kind it has.
+//! Selecting parts also leaves the Properties dock width and the zoom alone.
+//!
+//! Fixture: the showcase board, one part of each kind it has, and the firmware
+//! fixture of `pin_map.rs` for the MCU pin table.
 
 use super::super::*;
 use super::support::*;
 
-fn showcase() -> Result<(egui::Context, App), String> {
+/// The showcase board on the schematic tab with every page open and auto-fit still active.
+fn showcase_unpinned() -> Result<(egui::Context, App), String> {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
     let mut app = App::create(shared, Preferences::default(), None, None);
     app.refresh();
@@ -20,6 +24,11 @@ fn showcase() -> Result<(egui::Context, App), String> {
     // Every page's parts sit on Main, so open them all up to click any of them.
     app.main_open.all = true;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    Ok((ctx, app))
+}
+
+fn showcase() -> Result<(egui::Context, App), String> {
+    let (ctx, mut app) = showcase_unpinned()?;
     // Each story sets its own zoom. A panel that opens or closes must not fit the sheet again.
     pin_schematic_view(&mut app, &ctx);
     Ok((ctx, app))
@@ -350,6 +359,56 @@ fn a_newcomer_drags_a_corner_to_resize_a_part() -> Result<(), String> {
         (back.x - before.x).abs() < 1e-6 && (back.y - before.y).abs() < 1e-6,
         "undo restored the size, got {back:?} from {before:?}"
     );
+    Ok(())
+}
+
+/// Auto-fit stays active here, so a dock that widens refits the sheet and the zoom leaves 8.
+#[test]
+fn a_newcomer_selects_showcase_parts_and_the_dock_width_and_zoom_hold() -> Result<(), String> {
+    let (ctx, mut app) = showcase_unpinned()?;
+    app.select(None);
+    for _ in 0..8 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    let width0 = crate::aside::loaded_panel_width(&ctx, crate::aside::INSPECTOR_ID)
+        .ok_or("the Properties dock should have a width after the window settles")?;
+    let parts = one_of_each_kind(&app);
+    assert!(
+        parts.iter().any(|(kind, _, _)| kind == "ldo"),
+        "the showcase should include a regulator, whose Properties rows are the widest"
+    );
+    for (kind, id, at) in parts {
+        app.schematic.zoom = 8.0;
+        app.schematic.center = at;
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+        let fitted: Option<(i32, i32)> =
+            ctx.data(|d| d.get_temp(egui::Id::new(("auto-fit", false))));
+        assert!(
+            fitted.is_some(),
+            "the sheet should still fit itself to the canvas before the {kind} is clicked"
+        );
+        let screen = app.schematic.screen(at, app.canvas_rect);
+        tap_at(&ctx, &mut app, screen)?;
+        assert_eq!(
+            app.selected,
+            Some(id),
+            "a click on the {kind} should select it"
+        );
+        // A wider dock is stored in one frame and shrinks the canvas in the next.
+        for _ in 0..3 {
+            frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+        }
+        let width = crate::aside::loaded_panel_width(&ctx, crate::aside::INSPECTOR_ID)
+            .ok_or("the Properties dock should still have a width")?;
+        assert!(
+            (width - width0).abs() < 0.5,
+            "the Properties dock should stay {width0} wide after selecting the {kind}, got {width}"
+        );
+        assert_eq!(
+            app.schematic.zoom, 8.0,
+            "the schematic zoom should stay at 8 after selecting the {kind}"
+        );
+    }
     Ok(())
 }
 
