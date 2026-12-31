@@ -36,6 +36,27 @@ test('guided_tours_summary_matches_spotlight_story_scope', () => {
   );
 });
 
+const designClaimWithoutBrowserStory = (summary) => `- area: assistant
+  name: Assistant panel
+  summary: ${summary}
+  status: browser
+  evidence: [test:a_newcomer_asks_the_assistant_to_add_a_resistor]
+`;
+
+for (const summary of [
+  'Ask it to change the design.',
+  'Ask it to change your design.',
+  'You can edit the board here.',
+  'You can edit your board here.',
+]) {
+  test(`browser_status_rejects_design_claim_without_a_browser_story: ${summary}`, () => {
+    assert.throws(
+      () => parseFeatures(designClaimWithoutBrowserStory(summary), opts),
+      /design changes without a browser story/,
+    );
+  });
+}
+
 test('browser_status_cannot_claim_design_changes_without_a_browser_story', () => {
   const bad = `- area: assistant
   name: Assistant panel
@@ -73,6 +94,15 @@ test('net_class_decoupling_limit_doc_matches_the_field', () => {
   assert.ok(
     !text.includes('follow the project default shown beside the field'),
     'page-layouts should not say the project default stays beside the field after a class limit is set',
+  );
+});
+
+test('library_part_3d_doc_matches_the_viewport', () => {
+  const text = readFileSync(here('../../docs/page-layouts.md'), 'utf8');
+  const library = text.slice(text.indexOf('### Library'), text.indexOf('### Schematic'));
+  assert.ok(
+    library.includes('view-only gold outline edge') && library.includes('soft ground shadow'),
+    'page-layouts Library should say the part 3D viewport has the edge and shadow',
   );
 });
 
