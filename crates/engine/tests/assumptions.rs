@@ -418,7 +418,9 @@ fn verify_command_description_refuses_agent_and_accepts_other_callers() -> Resul
         ));
     }
     if !description.contains("refused for the agent actor") {
-        return Err(format!("description must refuse the agent actor: {description}"));
+        return Err(format!(
+            "description must refuse the agent actor: {description}"
+        ));
     }
     if !description.contains("other callers accepted") {
         return Err(format!(
