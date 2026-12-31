@@ -27,6 +27,9 @@ const SNAPSHOT_PATH: &str = "site/src/data/status-snapshot.json";
 const CACHE_PATH: &str = "site/src/data/status-cache.json";
 /// A snapshot older than this many days fails after a second refresh failure in a row.
 const STALE_FAIL_DAYS: u64 = 7;
+/// Merges before this instant named old-tracker numbers on `Issues:` lines; later merges use
+/// numbers from the home repository (issue #673).
+const ISSUES_CURRENT_NUMBERS_FROM: &str = "2026-11-09T00:00:00Z";
 /// Generated output, not committed.
 const OUT_PATH: &str = "site/src/data/status.json";
 /// The committed schema.
@@ -438,6 +441,11 @@ fn all_refs(text: &str) -> Vec<u64> {
     out
 }
 
+/// True when a merged pull's `Issues:` line should be read as home-repository numbers.
+fn merge_issues_use_current_numbers(merged_at: &str) -> bool {
+    merged_at >= ISSUES_CURRENT_NUMBERS_FROM
+}
+
 /// Turns a reference in old-tracker or fork numbering into a fork issue number.
 struct Resolver {
     /// Old tracker number to fork number (from the "Migrated from" line).
@@ -457,12 +465,21 @@ impl Resolver {
             (None, false) => None,
         }
     }
-    /// Current fork numbers win on merged pull request Issues lines when that issue exists.
-    fn resolve_merge(&self, n: u64) -> Option<u64> {
-        if self.known.contains(&n) {
-            return Some(n);
+    /// Home-repository numbers win on `Issues:` lines when [`merge_issues_use_current_numbers`]
+    /// is true; otherwise resolution matches [`resolve`].
+    fn resolve_merge(&self, n: u64, current_numbers: bool) -> Option<u64> {
+        if current_numbers {
+            if self.known.contains(&n) {
+                return Some(n);
+            }
+            return self.migrated.get(&n).copied();
         }
-        self.migrated.get(&n).copied()
+        match (self.migrated.get(&n).copied(), self.known.contains(&n)) {
+            (Some(fork), true) if fork != n => Some(fork),
+            (Some(fork), _) => Some(fork),
+            (None, true) => Some(n),
+            (None, false) => None,
+        }
     }
     /// Resolves a list, dropping what matches nothing and returning the dropped count.
     fn resolve_all(&mut self, list: &[u64]) -> (Vec<u64>, usize) {
@@ -481,12 +498,12 @@ impl Resolver {
         out.sort_unstable();
         (out, missed)
     }
-    /// Like [`resolve_all`] but uses [`resolve_merge`] for pull request Issues lines.
-    fn resolve_merge_all(&self, list: &[u64]) -> (Vec<u64>, usize) {
+    /// Like [`resolve_all`] but uses [`resolve_merge`] for pull request `Issues:` lines.
+    fn resolve_merge_all(&self, list: &[u64], current_numbers: bool) -> (Vec<u64>, usize) {
         let mut out = Vec::new();
         let mut missed = 0;
         for n in list {
-            match self.resolve_merge(*n) {
+            match self.resolve_merge(*n, current_numbers) {
                 Some(v) => {
                     if !out.contains(&v) {
                         out.push(v);
@@ -903,11 +920,13 @@ pub fn generate(
     let mut merges_by_issue: BTreeMap<u64, Vec<Merge>> = BTreeMap::new();
     let (mut unnamed, mut unmatched) = (0usize, 0usize);
     for pull in &pulls {
-        let mut numbers = refs(s(pull, "issues_line").trim_start_matches("Issues:"));
-        if numbers.is_empty() {
-            numbers = all_refs(s(pull, "title"));
-        }
-        let (resolved, missed) = resolver.resolve_merge_all(&numbers);
+        let from_issues = refs(s(pull, "issues_line").trim_start_matches("Issues:"));
+        let current_numbers = merge_issues_use_current_numbers(s(pull, "merged_at"));
+        let (resolved, missed) = if from_issues.is_empty() {
+            resolver.resolve_all(&all_refs(s(pull, "title")))
+        } else {
+            resolver.resolve_merge_all(&from_issues, current_numbers)
+        };
         unmatched += missed;
         if resolved.is_empty() {
             unnamed += 1;
@@ -953,10 +972,6 @@ pub fn generate(
     ] {
         counts.insert(state.name(), 0);
     }
-    let migrated_from_keys: BTreeSet<u64> = raw_issues
-        .iter()
-        .filter_map(|i| i["migrated_from"].as_u64())
-        .collect();
     let mut sorted_issues = raw_issues.clone();
     sorted_issues.sort_by_key(|i| i["number"].as_u64().unwrap_or(0));
     for issue in &sorted_issues {
@@ -969,10 +984,7 @@ pub fn generate(
             *unknown_tags.entry(tag.clone()).or_default() += 1;
         }
         let merges = merges_by_issue.get(&number).cloned().unwrap_or_default();
-        // A live issue whose number is another row's migration key keeps merge links for
-        // traceability but does not lift state; the pull may have meant the fork issue.
-        let counts_merge_evidence = !migrated_from_keys.contains(&number);
-        let proven = counts_merge_evidence && merges.iter().any(|m| m.ci.is_some());
+        let proven = merges.iter().any(|m| m.ci.is_some());
         let git_tags = snapshot.get("git_release_tags").and_then(Value::as_bool) == Some(true);
         let released = if git_tags {
             proven && merges.iter().any(|m| m.ci.is_some() && m.in_release)
@@ -986,7 +998,7 @@ pub fn generate(
         let state = state_of(
             &tags,
             &Evidence {
-                merged: counts_merge_evidence && !merges.is_empty(),
+                merged: !merges.is_empty(),
                 green: proven,
                 released,
             },

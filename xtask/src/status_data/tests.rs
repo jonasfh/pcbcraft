@@ -295,18 +295,36 @@ fn a_current_number_that_is_also_an_old_number_resolves_to_the_current_issue() {
             "depends_line": ""
         }));
     }
-    snap["pulls"] = json!([{
-        "number": 99,
-        "title": "Work for current #782",
-        "url": "https://github.com/wdunn001/pcbcraft/pull/99",
-        "merged_at": "2026-10-29T16:00:00Z",
-        "merge_sha": "189779d",
-        "issues_line": "Issues: #782"
-    }]);
+    if let Some(list) = snap["pulls"].as_array_mut() {
+        list.push(json!({
+            "number": 99,
+            "title": "Work for current #782",
+            "url": "https://github.com/wdunn001/pcbcraft/pull/99",
+            "merged_at": "2026-12-30T12:00:00Z",
+            "merge_sha": "189779d7fdc173d3f1a089b67af5537408f11fe8",
+            "issues_line": "Issues: #782"
+        }));
+    }
+    if let Some(runs) = snap["runs"].as_array_mut() {
+        runs.insert(
+            0,
+            json!({
+                "conclusion": "success",
+                "created_at": "2026-12-30T13:00:00Z",
+                "head_sha": "189779d7fdc173d3f1a089b67af5537408f11fe8",
+                "url": "https://github.com/wdunn001/pcbcraft/actions/runs/90000000001"
+            }),
+        );
+    }
     let doc = make(&snap);
+    assert!(
+        issue(&doc, 625)["merges"]
+            .as_array()
+            .is_some_and(|m| !m.is_empty()),
+        "pre-move pull 58 still credits fork #625"
+    );
     assert_eq!(issue(&doc, 782)["merges"].as_array().map(Vec::len), Some(1));
-    assert_eq!(issue(&doc, 625)["merges"], json!([]));
-    assert_eq!(issue(&doc, 782)["state"], "ready");
+    assert_eq!(issue(&doc, 782)["state"], "built");
 }
 
 #[test]
