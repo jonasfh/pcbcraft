@@ -4,7 +4,7 @@ Status: Proposed. The owner confirms or changes it in the #95 register (old #352
 
 ## 1. Decision
 
-PCBCraft gets a native solver for passive circuits first. A SPICE netlist file is the escape hatch for anything the solver does not cover. The app writes that file and never runs another program. This keeps the Rust-only rule and leaves transient work to whichever engine the user already trusts.
+PCBCraft gets a native solver for passive circuits first. A SPICE netlist file is the escape hatch for anything the in-app engine does not cover yet. The app writes that file and never runs another program. That keeps the Rust-only rule for what we ship. Transient and AC in the app are decided in section 10 (#1121); this section records only the first passive DC plan.
 
 ## 2. Method
 
@@ -41,8 +41,11 @@ The proof is a resistor divider: 10 V, 1k over 1k, middle node 5 V within 1e-9. 
 
 ## 7. Out of version one
 
-- Transient. It needs companion models for C and L at every step, the DC operating point as the start, time steps controlled by truncation error, and breakpoints at source edges. That is a second project. Until a user story needs it, transient is SPICE hand-off only.
-- AC analysis, and nonlinear parts beyond diodes.
+Superseded for transient and AC by section 10 (#1121). The bullets below describe the pre-engine scope only; Level 2 in section 10 includes transient and AC in the app.
+
+- Transient. The original plan deferred this to a netlist hand-off until an in-app story existed. Section 10 adopts the vendored engine instead of a new in-house transient solver.
+- AC analysis. Same as transient: out of the passive-first milestone, in scope for Level 2 after #1121.
+- Nonlinear parts beyond diodes, until the engine work in section 10 landed.
 
 ## 8. Licence notes
 
