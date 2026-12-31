@@ -601,6 +601,64 @@ fn a_newcomer_sees_why_a_decoupling_limit_below_0_1_mm_was_refused() -> Result<(
     Ok(())
 }
 
+/// A newcomer types a class decoupling limit above 50 mm and reads why it was
+/// refused; the stored limit stays unchanged.
+#[test]
+fn a_newcomer_sees_why_a_decoupling_limit_above_50_mm_was_refused() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let class_id = {
+        let mut s = shared.lock().map_err(|e| e.to_string())?;
+        let class = s
+            .execute(
+                "netclass.add",
+                json!({"name":"High","clearance":0.2,"width":0.3}),
+                None,
+            )
+            .map_err(|e| e.to_string())?;
+        let class_id = class["result"]["id"]
+            .as_u64()
+            .ok_or("netclass.add returned no id")?;
+        s.execute(
+            "rules.decoupling_set",
+            json!({"class": class_id, "max_distance_mm": 5.0}),
+            None,
+        )
+        .map_err(|e| e.to_string())?;
+        class_id
+    };
+    let mut app = App::create(shared.clone(), Preferences::default(), None, None);
+    app.refresh();
+    let ctx = egui::Context::default();
+    authoring::tests::open_page(&ctx, &mut app, "Rules")?;
+    authoring::tests::tap(&ctx, &mut app, "Net classes")?;
+    authoring::tests::tap(&ctx, &mut app, "High")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let before = app.revision;
+    type_into(&ctx, &mut app, "spinbutton:Decoupling distance limit", "60")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert_eq!(
+        before, app.revision,
+        "a limit above 50 mm must not run rules.decoupling_set: {}",
+        app.message
+    );
+    assert!(
+        paints_text(&ctx, &mut app, "Enter a value from 0.100 to 50.000 mm.")?,
+        "the refusal is painted under the field: {}",
+        app.message
+    );
+    let stored = {
+        let s = shared.lock().map_err(|e| e.to_string())?;
+        s.project.decoupling.class_max_mm.get(&class_id).copied()
+    };
+    assert_eq!(
+        stored,
+        Some(5.0),
+        "typing 60 must not change the stored class limit: {}",
+        app.message
+    );
+    Ok(())
+}
+
 /// A newcomer turns the practice resistor into a chip that draws power, gives
 /// it a bypass capacitor, then deletes the capacitor and reads the new finding
 /// on the Checks sheet. The finding names the pin and the value to add.
