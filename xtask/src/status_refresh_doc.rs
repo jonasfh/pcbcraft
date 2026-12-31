@@ -116,11 +116,38 @@ fn fetch_snapshot_body_for_path_check(status_data_rs: &str) -> Result<String, St
     let end_line = block_end(&lines, brace_line)
         .ok_or_else(|| format!("{STATUS_DATA_RS}: unclosed `{FETCH_SNAPSHOT_FN}` body"))?;
     let body = lines[brace_line..=end_line].join("\n");
-    Ok(strip_line_comments(&body))
+    Ok(strip_comments(&body))
 }
 
-/// Drops `//` line comments outside string and character literals.
-fn strip_line_comments(text: &str) -> String {
+/// Returns the index just past the block comment that opens at `start`.
+///
+/// Block comments nest in Rust. An unclosed one runs to the end of the text.
+fn block_comment_end(chars: &[char], start: usize) -> usize {
+    let mut depth = 0usize;
+    let mut i = start;
+    while i < chars.len() {
+        match (chars[i], chars.get(i + 1)) {
+            ('/', Some('*')) => {
+                depth += 1;
+                i += 2;
+            }
+            ('*', Some('/')) => {
+                depth = depth.saturating_sub(1);
+                i += 2;
+                if depth == 0 {
+                    return i;
+                }
+            }
+            _ => i += 1,
+        }
+    }
+    chars.len()
+}
+
+/// Drops line and block comments outside string and character literals.
+///
+/// A block comment becomes one space, so the code on either side stays apart.
+fn strip_comments(text: &str) -> String {
     let mut out = String::new();
     let chars: Vec<char> = text.chars().collect();
     let mut i = 0;
@@ -129,6 +156,11 @@ fn strip_line_comments(text: &str) -> String {
             while i < chars.len() && chars[i] != '\n' {
                 i += 1;
             }
+            continue;
+        }
+        if chars[i] == '/' && chars.get(i + 1) == Some(&'*') {
+            out.push(' ');
+            i = block_comment_end(&chars, i);
             continue;
         }
         if chars[i] == '"' {
@@ -277,6 +309,38 @@ fn other_helper() {{
             problems.iter().any(|p| p.contains("issues?state=all")),
             "{problems:?}"
         );
+    }
+
+    #[test]
+    fn documented_path_only_in_block_comment_fails_check() {
+        let comments = [
+            "/* issues?state=all */",
+            "/* first line\n    issues?state=all\n    last line */",
+            "/* outer /* inner */ issues?state=all */",
+        ];
+        for comment in comments {
+            let src = minimal_fetch_snapshot_fixture("", "").replace(
+                r#"let _ = format!("repos/{repo}/issues?state=all");"#,
+                comment,
+            );
+            let problems = fetch_snapshot_covers_documented_paths(&src);
+            // Exactly one problem: the code after the comment must still count.
+            assert_eq!(problems.len(), 1, "{comment}: {problems:?}");
+            assert!(
+                problems[0].contains("issues?state=all"),
+                "{comment}: {problems:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn block_comment_opener_in_a_string_does_not_hide_later_paths() {
+        let src = minimal_fetch_snapshot_fixture("", "").replace(
+            r#"let _ = format!("repos/{repo}/issues?state=all");"#,
+            r#"let _ = ("/*", "issues?state=all");"#,
+        );
+        let problems = fetch_snapshot_covers_documented_paths(&src);
+        assert!(problems.is_empty(), "{problems:?}");
     }
 
     #[test]
