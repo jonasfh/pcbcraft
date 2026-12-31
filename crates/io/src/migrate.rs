@@ -27,7 +27,8 @@ type Step = (u32, fn(Value) -> Result<Value, String>);
 /// Version 3 changes how footprints are placed; its geometry is rewritten by
 /// `orientation::upgrade` on the typed document. Version 4 stops rewriting
 /// user-chosen fabrication drawing records at `board.pdf` on every load; that
-/// rewrite runs once when upgrading a v3 file (see `migrate_loaded_project`).
+/// rewrite runs once when the file still records format 3 or older (in
+/// [`parse_project`] and `migrate_loaded_project`).
 const STEPS: &[Step] = &[(1, rectangle_outline_step), (2, Ok), (3, Ok)];
 
 /// Version 1 to 2: a board with no outline gets a rectangle outline built from
@@ -135,11 +136,13 @@ pub(crate) fn file_version_in_json(text: &str) -> Result<u32, String> {
 pub(crate) fn parse_project(text: &str) -> Result<Project, String> {
     let value: Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
     let written = value.get("version").and_then(Value::as_u64);
-    let project: Project = serde_json::from_value(migrate(value)?).map_err(|e| e.to_string())?;
+    let mut project: Project =
+        serde_json::from_value(migrate(value)?).map_err(|e| e.to_string())?;
     if written.is_some_and(|v| v < 3) {
-        let mut project = project;
         crate::orientation::upgrade(&mut project);
-        return Ok(project);
+    }
+    if written.is_some_and(|v| v < 4) {
+        project.migrate_legacy_pdf_fab_drawing_artifacts();
     }
     Ok(project)
 }

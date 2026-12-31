@@ -3059,11 +3059,12 @@ impl Project {
     ///   other kinds are untouched.
     /// - A record whose path was edited away from `board.pdf` stays `fab_drawing`
     ///   and does not stand in for `pdf`.
-    /// - Intentional records on format 4 files are preserved; `migrate_loaded_project`
-    ///   calls this only for projects loaded from format 3 or older.
+    /// - Intentional records on format 4 files are preserved; readers call this
+    ///   only when the file still records format 3 or older.
     ///
     /// # Dependencies
-    /// - `crates/io/src/generate.rs` `migrate_loaded_project` calls this on load.
+    /// - `crates/io/src/migrate.rs` `parse_project` and
+    ///   `crates/io/src/generate.rs` `migrate_loaded_project` call this on load.
     ///
     /// # Do not
     /// - Rewrite records the user attached to a `fab_drawing` job kind alone.
