@@ -859,6 +859,31 @@ mod tests {
     const MAIN_GUIDE_REFRESH_SLUG: &str = "cur-fix-main-52618517694";
     const MAIN_GUIDE_REFRESH_SUMMARY: &str = "Command and checks references cover interface rule profiles, assumptions, mounting hardware, layer connections, and fabrication limit parameters.";
 
+    const PLUGIN_EXPORT_SLUG: &str = "cur-issue-1181";
+
+    #[test]
+    fn cur_issue_1181_plugin_export_changeset_is_feature() -> Result<(), String> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let path = find_changeset_file(&root, PLUGIN_EXPORT_SLUG)?;
+        let text =
+            std::fs::read_to_string(&path).map_err(|e| format!("read {}: {e}", path.display()))?;
+        let c = parse(PLUGIN_EXPORT_SLUG, &text)
+            .map_err(|e| format!("parse plugin export changeset: {e}"))?;
+        if c.kind != "feature" {
+            return Err(format!(
+                "plugin export templates changeset must be type feature, not {:?} (issue #1932)",
+                c.kind
+            ));
+        }
+        if c.issues != [1181] {
+            return Err(format!(
+                "plugin export changeset must stay on issue 1181, not {:?}",
+                c.issues
+            ));
+        }
+        Ok(())
+    }
+
     #[test]
     fn cur_issue_1781_main_guide_refresh_changeset_lists_both_reference_docs() -> Result<(), String>
     {
