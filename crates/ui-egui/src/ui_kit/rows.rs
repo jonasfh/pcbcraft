@@ -425,8 +425,11 @@ pub enum Severity {
 /// Status of one line on the Output tab.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OutputLineStatus {
+    /// Nothing wrong: green tick.
     Ok,
+    /// A warning: gold triangle.
     Warning,
+    /// An error: red circle.
     Error,
 }
 
@@ -435,7 +438,9 @@ pub enum OutputLineStatus {
 pub struct OutputLogLine<'a> {
     /// Whole UTC seconds when the run finished.
     pub at_secs: u64,
+    /// Row status icon and colour.
     pub status: OutputLineStatus,
+    /// Run message shown after the time stamp.
     pub text: &'a str,
 }
 

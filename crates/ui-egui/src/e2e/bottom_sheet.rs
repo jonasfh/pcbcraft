@@ -248,13 +248,12 @@ fn a_newcomer_sees_a_time_and_status_on_each_output_line() -> Result<(), String>
         }),
         "the run finishes and leaves one log line"
     );
-    let line = app.sheet.output_lines.last().ok_or("no output line")?;
-    assert_eq!(
-        line.status,
-        OutputLineStatus::Ok,
-        "a finished run is marked ok"
-    );
-    let stamp = rows::output_line_time_hhmm(line.at_secs);
+    let (at_secs, status, line_text) = {
+        let line = app.sheet.output_lines.last().ok_or("no output line")?;
+        (line.at_secs, line.status, line.text.to_string())
+    };
+    assert_eq!(status, OutputLineStatus::Ok, "a finished run is marked ok");
+    let stamp = rows::output_line_time_hhmm(at_secs);
     app.open_sheet(SheetTab::Output);
     settle(&ctx, &mut app);
     let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
@@ -263,7 +262,7 @@ fn a_newcomer_sees_a_time_and_status_on_each_output_line() -> Result<(), String>
         "the Output tab paints the line time {stamp}"
     );
     assert!(
-        frame_paints(&output, &line.text),
+        frame_paints(&output, &line_text),
         "the Output tab paints the run message"
     );
     assert!(
