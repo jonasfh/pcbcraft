@@ -41,6 +41,10 @@ fn default_cut_file_name() -> String {
     "stencil-cut-{side}.svg".into()
 }
 
+/// Names `stencil_files` always writes besides cut SVGs.
+const STENCIL_PACKAGE_OUTPUT_NAMES: &[&str] =
+    &["paste-top.gbr", "paste-bottom.gbr", "manifest.json"];
+
 impl Default for StencilOptions {
     fn default() -> Self {
         Self {
@@ -88,6 +92,14 @@ pub fn validate_stencil_options(o: &StencilOptions) -> Result<(), String> {
     if name.contains('/') || name.contains('\\') {
         return Err("stencil cut file name must be a single file name".into());
     }
+    for layer in [Layer::Front, Layer::Back] {
+        let resolved = stencil_cut_relative_name(name, layer);
+        if stencil_cut_resolved_name_collides_with_package_file(&resolved) {
+            return Err(format!(
+                "stencil cut file name {resolved} is already used by another file in the stencil package"
+            ));
+        }
+    }
     Ok(())
 }
 
@@ -112,6 +124,12 @@ fn stencil_cut_side_label(layer: Layer) -> &'static str {
 
 fn stencil_cut_relative_name(pattern: &str, layer: Layer) -> String {
     pattern.replace("{side}", stencil_cut_side_label(layer))
+}
+
+fn stencil_cut_resolved_name_collides_with_package_file(resolved: &str) -> bool {
+    STENCIL_PACKAGE_OUTPUT_NAMES
+        .iter()
+        .any(|package_name| resolved.eq_ignore_ascii_case(package_name))
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -757,6 +775,75 @@ mod stencil_tests {
         assert_eq!(top.name, "stencil-cut-top.svg");
         assert_eq!(bottom.name, "stencil-cut-bottom.svg");
         Ok(())
+    }
+
+    #[test]
+    fn stencil_cut_file_name_equal_to_another_output_is_refused() -> Result<(), String> {
+        for bad in [
+            "paste-top.gbr",
+            "paste-bottom.gbr",
+            "manifest.json",
+            "paste-{side}.gbr",
+        ] {
+            let opts = StencilOptions {
+                cut_file_name: bad.into(),
+                ..StencilOptions::default()
+            };
+            let err = match validate_stencil_options(&opts) {
+                Err(message) => message,
+                Ok(()) => {
+                    return Err(format!(
+                        "expected refusal for stencil cut file name {bad:?}"
+                    ));
+                }
+            };
+            assert!(
+                err.contains("stencil cut file name") && err.contains("stencil package"),
+                "collision with another output is reported clearly: {err}"
+            );
+        }
+        Ok(())
+    }
+
+    fn assert_refuses_stencil_cut_name_for_package_collision(bad: &str) -> Result<(), String> {
+        let opts = StencilOptions {
+            cut_file_name: bad.into(),
+            ..StencilOptions::default()
+        };
+        let err = match validate_stencil_options(&opts) {
+            Err(message) => message,
+            Ok(()) => {
+                return Err(format!(
+                    "expected refusal for stencil cut file name {bad:?}"
+                ));
+            }
+        };
+        assert!(
+            err.contains("stencil cut file name") && err.contains("stencil package"),
+            "collision with another output is reported clearly: {err}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn refuses_manifest_json_when_only_letter_case_differs() -> Result<(), String> {
+        for bad in ["Manifest.json", "MANIFEST.JSON"] {
+            assert_refuses_stencil_cut_name_for_package_collision(bad)?;
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn refuses_paste_top_and_bottom_gbr_when_only_letter_case_differs() -> Result<(), String> {
+        for bad in ["PASTE-TOP.GBR", "paste-BOTTOM.gbr"] {
+            assert_refuses_stencil_cut_name_for_package_collision(bad)?;
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn refuses_cut_name_after_side_placeholder_replaced_with_wrong_case() -> Result<(), String> {
+        assert_refuses_stencil_cut_name_for_package_collision("Paste-{side}.GBR")
     }
 
     #[test]
