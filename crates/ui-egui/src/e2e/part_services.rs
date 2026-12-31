@@ -209,6 +209,86 @@ fn a_newcomer_second_archive_import_does_not_reuse_an_earlier_service_pick() -> 
 }
 
 #[test]
+fn a_newcomer_placing_dialog_import_without_link_keeps_part_mpn() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    app.tool_call("sample_design", json!({}));
+    let ctx = egui::Context::default();
+    app.distributor_place_open(
+        &ctx,
+        sample_part("LM358-NOPB"),
+        "board",
+        pcbcraft_geom::Point::new(20.0, 20.0),
+        None,
+    );
+    let zip = pcbcraft_io::zip_entries(&[
+        ("ZIP_U.kicad_sym".into(), SYMBOL.as_bytes().to_vec()),
+        ("ZIP_FP.kicad_mod".into(), FOOTPRINT.as_bytes().to_vec()),
+    ])?;
+    assert!(
+        app.import_part_archive("hand.zip", &zip, None),
+        "{}",
+        app.message
+    );
+    let notice = app
+        .project
+        .library
+        .notices
+        .first()
+        .ok_or("import records a source notice")?;
+    assert!(
+        notice.contains("LM358-NOPB"),
+        "the notice names the distributor part number, not only the symbol: {notice}"
+    );
+    assert!(
+        !notice.contains("SnapMagic"),
+        "without a service link the notice must not name a part service: {notice}"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_part_service_pick_clears_on_new_design() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    app.region().left_tab = "library".to_owned();
+    app.part_search = "TPS7A3301".into();
+    let ctx = egui::Context::default();
+    let snapmagic = leftmost_painted_text_center_filtered(&ctx, &mut app, "SnapMagic", |_| true)?
+        .ok_or("the SnapMagic link is on screen")?;
+    tap_at(&ctx, &mut app, snapmagic)?;
+    assert!(app.tool_call("new_design", json!({})), "{}", app.message);
+    let zip = pcbcraft_io::zip_entries(&[
+        (
+            "ZIP_W.kicad_sym".into(),
+            SYMBOL.replace("ZIP_U", "ZIP_W").into_bytes(),
+        ),
+        (
+            "ZIP_FP3.kicad_mod".into(),
+            FOOTPRINT.replace("ZIP_FP", "ZIP_FP3").into_bytes(),
+        ),
+    ])?;
+    assert!(
+        app.import_part_archive("other.zip", &zip, None),
+        "{}",
+        app.message
+    );
+    let notice = app
+        .project
+        .library
+        .notices
+        .first()
+        .ok_or("import records a notice")?;
+    assert!(
+        !notice.contains("SnapMagic"),
+        "a pick from the previous project must not attribute this import: {notice}"
+    );
+    Ok(())
+}
+
+#[test]
 fn ultra_librarian_part_selectable_in_distributor_placing_dialog() -> Result<(), String> {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
     let mut app = App::create(shared, Preferences::default(), None, None);

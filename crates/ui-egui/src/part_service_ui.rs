@@ -5,7 +5,8 @@
 //! - A link opens the person's own browser; the app asks the service nothing.
 //! - A browser build and the desktop show the same links and take the same file.
 //! - After an import the open "Place a distributor part" dialog picks what arrived.
-//! - The latest service link click is consumed by the next archive import, then cleared.
+//! - The latest service link click supplies `service` for the next archive import, then clears.
+//! - With that dialog open, `part_number` comes from the pick or else from the part's MPN.
 //!
 //! # Dependencies
 //! - crates/engine/src/part_archive.rs
@@ -134,6 +135,8 @@ impl App {
         if let Some(pick) = &pick {
             params["service"] = json!(pick.service);
             params["part_number"] = json!(pick.part_number);
+        } else if let Some(draft) = &self.distributor_place.draft {
+            params["part_number"] = json!(draft.part.mpn);
         }
         let before = self.revision;
         self.run("library.import_part_archive", params);

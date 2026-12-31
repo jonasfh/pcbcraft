@@ -561,6 +561,7 @@ impl App {
         at: Point,
         sheet: Option<Id>,
     ) {
+        self.clear_part_service_pick();
         let mut draft = Box::new(Draft::new(part, target, at, sheet));
         draft.project_found = found_in(
             &draft.wanted,
