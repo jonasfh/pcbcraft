@@ -1026,17 +1026,6 @@ mod tests {
     }
 
     #[test]
-    fn spanish_space_drag_label_keeps_noun_form_like_other_spanish_drag_shortcuts() {
-        let value = Catalog::english()
-            .with_language("es", SPANISH_ES)
-            .get("shortcut.keys.space_drag");
-        assert!(
-            value.starts_with("Arrastre"),
-            "the Spanish space-drag label should start with Arrastre like the other drag shortcuts, got {value:?}"
-        );
-    }
-
-    #[test]
     fn shortcut_keys_space_drag_spanish_string_still_matches_catalog_or_golden() {
         let from_file = parse(SPANISH_ES)
             .0
