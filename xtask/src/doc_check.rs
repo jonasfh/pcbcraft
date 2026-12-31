@@ -116,21 +116,26 @@ fn list_item_continuation(line: &str) -> bool {
 /// Splits a block into `# Name` sections with their `- ` items.
 fn sections(block: &Block) -> Vec<Section> {
     let mut out: Vec<Section> = Vec::new();
+    let mut list_item_open = false;
     for (offset, line) in block.lines.iter().enumerate() {
         let t = line.trim();
         if t.is_empty() {
+            list_item_open = false;
             continue;
         }
         if let Some(name) = t.strip_prefix("# ") {
+            list_item_open = false;
             out.push(Section {
                 name: name.trim().to_string(),
                 items: Vec::new(),
             });
         } else if let (Some(item), Some(section)) = (t.strip_prefix("- "), out.last_mut()) {
+            list_item_open = true;
             section
                 .items
                 .push((block.start + offset, item.trim().to_string()));
         } else if let Some(section) = out.last_mut()
+            && list_item_open
             && list_item_continuation(line)
             && let Some((_, item)) = section.items.last_mut()
         {
@@ -655,16 +660,48 @@ fn check_agents(text: &str) -> Vec<String> {
     errors
 }
 
+/// Lines in a block that count toward the soft length limit.
+/// List items under `# Implementations` are omitted; a command registry may list many files.
+fn block_lines_for_length_warning(block: &Block) -> usize {
+    let mut in_implementations = false;
+    let mut skipping_impl_item = false;
+    let mut count = 0usize;
+    for line in &block.lines {
+        let t = line.trim();
+        if t.is_empty() {
+            skipping_impl_item = false;
+            count += 1;
+            continue;
+        }
+        if let Some(name) = t.strip_prefix("# ") {
+            in_implementations = name.trim().eq_ignore_ascii_case("Implementations");
+            skipping_impl_item = false;
+            count += 1;
+            continue;
+        }
+        if in_implementations && t.starts_with("- ") {
+            skipping_impl_item = true;
+            continue;
+        }
+        if in_implementations && skipping_impl_item && list_item_continuation(line) {
+            continue;
+        }
+        skipping_impl_item = false;
+        count += 1;
+    }
+    count
+}
+
 /// Warnings for doc blocks longer than the soft limit; these never fail the check.
 fn long_block_warnings(file: &str, blocks: &[Block]) -> Vec<String> {
     blocks
         .iter()
-        .filter(|b| b.lines.len() > LONG_BLOCK_LINES)
+        .filter(|b| block_lines_for_length_warning(b) > LONG_BLOCK_LINES)
         .map(|b| {
+            let n = block_lines_for_length_warning(b);
             format!(
                 "docs-check: warning: {file}:{} block has {} lines",
-                b.start,
-                b.lines.len()
+                b.start, n
             )
         })
         .collect()
@@ -1145,6 +1182,56 @@ mod tests {
     }
 
     #[test]
+    fn blank_line_ends_the_current_list_item() {
+        let text = fx(
+            "|//! # Dependencies\n|//! - crates/a/src/one.rs\n|//!\n|//! See also crates/a/src/two.rs.\n",
+        );
+        let blocks = parse_blocks(&text);
+        let deps_items = sections(&blocks[0])
+            .into_iter()
+            .find(|s| s.name == "Dependencies")
+            .map(|s| s.items)
+            .unwrap_or_default();
+        assert_eq!(deps_items.len(), 1);
+        assert!(!deps_items[0].1.contains("crates/a/src/two.rs"));
+        assert_eq!(deps_items[0].1, "crates/a/src/one.rs");
+    }
+
+    #[test]
+    fn dependency_item_blank_line_then_paragraph_with_path_reports_no_error() {
+        let text = fx(
+            "|//! # Dependencies\n|//! - crates/a/src/one.rs\n|//!\n|//! See also crates/a/src/two.rs for wiring.\n",
+        );
+        let bad = check_paths(
+            "f.rs",
+            &parse_blocks(&text),
+            &exists_in(&["crates/a/src/one.rs", "crates/a/src/two.rs"]),
+        );
+        assert!(
+            bad.is_empty(),
+            "paragraph after a blank line must not merge into the dependency item: {bad:?}"
+        );
+    }
+
+    #[test]
+    fn wrapped_list_lines_without_blank_line_stay_joined_and_checked() {
+        let text = fx(
+            "|//! # Dependencies\n|//! - crates/a/src/one.rs matches\n|//!   crates/a/src/two.rs in prose.\n",
+        );
+        let blocks = parse_blocks(&text);
+        let deps_items = sections(&blocks[0])
+            .into_iter()
+            .find(|s| s.name == "Dependencies")
+            .map(|s| s.items)
+            .unwrap_or_default();
+        assert_eq!(deps_items.len(), 1);
+        assert!(deps_items[0].1.contains("crates/a/src/two.rs"));
+        let bad = check_paths("f.rs", &blocks, &exists_in(&["crates/a/src/one.rs"]));
+        assert_eq!(bad.len(), 1);
+        assert!(bad[0].contains("one path per line"));
+    }
+
+    #[test]
     fn a_path_on_a_wrapped_dependency_line_is_checked() {
         let text = fx(
             "|//! # Dependencies\n|//! - crates/a/src/one.rs matches the board\n|//!   (`crates/a/src/gone.rs`, y up).\n",
@@ -1530,6 +1617,46 @@ mod tests {
         let short = fx("|/// line\n|pub fn f() {}");
         assert!(long_block_warnings("f.rs", &parse_blocks(&short)).is_empty());
         assert!(check_paths("f.rs", &parse_blocks(&text), &exists_in(&[])).is_empty());
+    }
+
+    #[test]
+    fn a_newcomer_with_a_long_implementations_list_gets_no_length_warning() {
+        let mut body = String::from("|/// Registry.\n|///\n|/// # Implementations\n");
+        for i in 0..30 {
+            body.push_str(&format!("|/// - crates/a/src/f{i}.rs\n"));
+        }
+        body.push_str("|pub fn commands() {}");
+        let text = fx(&body);
+        assert!(long_block_warnings("f.rs", &parse_blocks(&text)).is_empty());
+    }
+
+    #[test]
+    fn a_newcomer_with_long_prose_still_gets_the_warning() {
+        let long = format!(
+            "|/// Summary.\n{}\n|pub fn f() {{}}",
+            (0..16)
+                .map(|n| format!("|/// prose line {n}"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        );
+        let warnings = long_block_warnings("f.rs", &parse_blocks(&fx(&long)));
+        assert_eq!(warnings.len(), 1);
+        assert!(warnings[0].contains("block has 17 lines"));
+    }
+
+    #[test]
+    fn a_newcomer_with_a_missing_path_in_that_list_still_fails_the_check() {
+        let body = "|/// Registry.\n|///\n|/// # Implementations\n\
+            |/// - crates/a/src/good.rs\n|/// - crates/a/src/missing.rs\n|pub fn commands() {}";
+        let text = fx(body);
+        assert!(long_block_warnings("f.rs", &parse_blocks(&text)).is_empty());
+        let bad = check_paths(
+            "f.rs",
+            &parse_blocks(&text),
+            &exists_in(&["crates/a/src/good.rs"]),
+        );
+        assert_eq!(bad.len(), 1);
+        assert!(bad[0].contains("crates/a/src/missing.rs"));
     }
 
     #[test]

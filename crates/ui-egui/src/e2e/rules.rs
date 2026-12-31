@@ -571,6 +571,43 @@ fn open_usb_preview(ctx: &egui::Context, app: &mut App) -> Result<(), String> {
     Ok(())
 }
 
+fn open_profile_list(ctx: &egui::Context, app: &mut App) -> Result<(), String> {
+    frame(ctx, app, vec![], egui::Modifiers::NONE);
+    authoring::tests::open_page(ctx, app, "Rules")?;
+    frame(ctx, app, vec![], egui::Modifiers::NONE);
+    tap_id(ctx, app, "button:Add profile")?;
+    frame(ctx, app, vec![], egui::Modifiers::NONE);
+    Ok(())
+}
+
+#[test]
+fn open_profile_picker_reads_profiles_once_while_it_stays_open() -> Result<(), String> {
+    crate::rule_profiles::reset_profile_list_reads_for_test();
+    let (ctx, mut app) = usb_board();
+    open_profile_list(&ctx, &mut app)?;
+    for _ in 0..8 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    assert_eq!(
+        crate::rule_profiles::profile_list_reads_for_test(),
+        1,
+        "the profile folder is read once when the list opens, not on every frame"
+    );
+    tap_id(&ctx, &mut app, "button:Close")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    crate::rule_profiles::reset_profile_list_reads_for_test();
+    tap_id(&ctx, &mut app, "button:Add profile")?;
+    for _ in 0..4 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    assert_eq!(
+        crate::rule_profiles::profile_list_reads_for_test(),
+        1,
+        "opening the list again reads profiles once"
+    );
+    Ok(())
+}
+
 #[test]
 fn a_newcomer_adds_the_usb_profile_and_sees_the_pair_rule() -> Result<(), String> {
     let (ctx, mut app) = usb_board();

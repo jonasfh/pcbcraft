@@ -19,7 +19,7 @@ The commands the engine accepts. The command line and the assistant server use t
 | `assumption.add` | Record an assumed value or choice on a component field or project-library part with source text and optional document page; replaces any record for the same object and field | `field`, `object`, `page` (optional), `source`, `value` |
 | `assumption.list` | List assumption records with computed verified or unverified state from the live field values |  |
 | `assumption.remove` | Remove one assumption record; refused for the agent actor | `field`, `object` |
-| `assumption.verify` | Mark the current field value as verified by the app person with an optional note; refused for the agent actor | `field`, `note` (optional), `object` |
+| `assumption.verify` | Mark the current field value as verified with an optional note; refused for the agent actor, other callers accepted | `field`, `note` (optional), `object` |
 | `barcode.place` | Draw a Code 39 barcode of up to 48 characters as bar graphics at a position, with optional height in millimetres, module width in millimetres and layer | `height` (optional), `layer` (optional), `module` (optional), `position`, `text` |
 | `board.bounds` | Report the bounding box in millimetres of the board outline and of placed objects, overall and per copper side, from object anchors, pad and via extents and zone outlines |  |
 | `board.clear_conformal_coat_keepout` | Stop exporting a conformal coating keep-out plot from the board |  |
