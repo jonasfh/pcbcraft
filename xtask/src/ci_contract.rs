@@ -5,7 +5,7 @@
 //! - `ci.yml` ends with one aggregating job named `CI result`.
 //! - Tagged releases are created with `gh release create --draft`; nightly packages reuse `build-dist.yml`.
 //! - `ci/standalone-test-packages.txt` lists the same names as [`crate::ci_select::STANDALONE_TEST_PACKAGES`].
-//! - When CI installs Clippy and `docs/ci.md` mentions it, `rust-toolchain.toml` must list `clippy`; comment lines do not count.
+//! - When CI installs Clippy and `docs/ci.md` mentions it, `rust-toolchain.toml` must list `clippy` under `[toolchain]`; comment lines do not count.
 //!
 //! # Dependencies
 //! - ci/standalone-test-packages.txt
@@ -210,6 +210,20 @@ fn bracket_depth_delta(fragment: &str) -> i32 {
     depth
 }
 
+fn tom_table_name(active: &str) -> Option<&str> {
+    let s = active.trim();
+    if !s.starts_with('[') || !s.ends_with(']') {
+        return None;
+    }
+    let inner = s[1..s.len() - 1].trim();
+    let name = if inner.starts_with('[') && inner.ends_with(']') {
+        inner[1..inner.len() - 1].trim()
+    } else {
+        inner
+    };
+    Some(name)
+}
+
 fn line_assigns_components(active: &str) -> Option<&str> {
     let key = "components";
     let bytes = active.as_bytes();
@@ -229,12 +243,21 @@ fn line_assigns_components(active: &str) -> Option<&str> {
 }
 
 fn toolchain_components_array_text(toolchain: &str) -> Option<String> {
+    let mut in_toolchain_table = false;
     let mut collecting = false;
     let mut depth = 0i32;
     let mut buf = String::new();
     for line in toolchain.lines() {
         let active = active_line(line).trim();
         if active.is_empty() {
+            continue;
+        }
+        if let Some(table) = tom_table_name(active) {
+            in_toolchain_table = table == "toolchain";
+            collecting = false;
+            continue;
+        }
+        if !in_toolchain_table {
             continue;
         }
         if !collecting {
@@ -380,6 +403,31 @@ mod tests {
     fn refuses_clippy_only_outside_components() {
         let text = "[toolchain]\nchannel = \"1.99.1\"\nprofile = \"clippy\"\n";
         assert!(!toolchain_text_lists_clippy(text));
+    }
+
+    #[test]
+    fn refuses_clippy_only_in_components_under_another_table() {
+        let text = concat!(
+            "[package]\n",
+            "components = [\"clippy\"]\n",
+            "\n",
+            "[toolchain]\n",
+            "channel = \"1.99.1\"\n",
+        );
+        assert!(!toolchain_text_lists_clippy(text));
+    }
+
+    #[test]
+    fn accepts_clippy_listed_under_toolchain_components() {
+        let text = concat!(
+            "[package]\n",
+            "components = [\"rustc\"]\n",
+            "\n",
+            "[toolchain]\n",
+            "channel = \"1.99.1\"\n",
+            "components = [\"clippy\"]\n",
+        );
+        assert!(toolchain_text_lists_clippy(text));
     }
 
     #[test]
