@@ -14,8 +14,9 @@
 //! # Do not
 //! - Guess voltage rating or pick a pinout when the caller did not name one.
 
-use crate::footprint_check::expand_courtyard_to_fit;
-use crate::footprint_generate::{LandPatternDensity, LandPatternParams, generate_footprint};
+use crate::footprint_generate::{
+    LandPatternDensity, LandPatternParams, expand_courtyard_to_fit, generate_footprint,
+};
 use crate::passive_series::{PassiveKind, value_code};
 use crate::pin_pad_map::{auto_fill, validate_pin_pad_map};
 use crate::{
