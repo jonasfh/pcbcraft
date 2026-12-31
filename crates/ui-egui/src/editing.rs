@@ -1373,7 +1373,7 @@ mod selection_move_tests {
             "the batch should refuse when one footprint cannot nudge"
         );
         assert!(
-            session.preview(&[move_free.clone()]).is_ok(),
+            session.preview(std::slice::from_ref(&move_free)).is_ok(),
             "the valid footprint should still preflight alone"
         );
         drop(session);
