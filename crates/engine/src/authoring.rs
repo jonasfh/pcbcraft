@@ -155,7 +155,7 @@ where
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-struct PlacePartParams {
+pub(super) struct PlacePartParams {
     target: String,
     position: Point,
     name: Option<String>,
