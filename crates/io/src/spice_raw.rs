@@ -94,7 +94,7 @@ pub fn read_spice_raw(bytes: &[u8]) -> Result<SpiceRawPlot, String> {
 }
 
 fn split_header(bytes: &[u8]) -> Result<(String, &[u8]), String> {
-    const BINARY_MARKERS: &[&[u8]] = &[b"\nBinary:\n", b"\r\nBinary:\r\n"];
+    const BINARY_MARKERS: &[&[u8]] = &[b"\nBinary:\n", b"\nBinary:\r\n", b"\r\nBinary:\r\n"];
     for needle in BINARY_MARKERS {
         if let Some(at) = find_subslice(bytes, needle) {
             let header = std::str::from_utf8(&bytes[..at])

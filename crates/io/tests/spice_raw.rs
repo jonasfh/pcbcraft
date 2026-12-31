@@ -124,6 +124,65 @@ fn an_ac_sweep_reads_complex_values() -> Result<(), String> {
     Ok(())
 }
 
+fn mixed_line_ending_binary_bytes() -> Result<Vec<u8>, String> {
+    let bytes = load("op_point_binary.raw")?;
+    let marker = b"\nBinary:\n";
+    let at = bytes
+        .windows(marker.len())
+        .position(|w| w == marker)
+        .ok_or("the binary fixture has no Binary marker")?;
+    let mut mixed = bytes[..at].to_vec();
+    mixed.extend_from_slice(b"\nBinary:\r\n");
+    mixed.extend_from_slice(&bytes[at + marker.len()..]);
+    Ok(mixed)
+}
+
+#[test]
+fn mixed_crlf_binary_marker_starts_payload_after_final_lf() -> Result<(), String> {
+    let mixed = mixed_line_ending_binary_bytes()?;
+    let needle = b"\nBinary:\r\n";
+    let at = mixed
+        .windows(needle.len())
+        .position(|w| w == needle)
+        .ok_or("the mixed file has no Binary marker")?;
+    let payload_start = at + needle.len();
+    if mixed.len() < payload_start + 8 {
+        return Err("the mixed file has no binary payload".to_string());
+    }
+    // First f64 in the op point fixture is v(1) at 5.0; misaligned payload would not match.
+    let plot = read_spice_raw(&mixed)?;
+    let v1 = real(plot.column("v(1)").ok_or("v(1)")?[0])?;
+    if (v1 - 5.0).abs() > 1e-12 {
+        return Err(format!(
+            "payload at offset {payload_start} gave v(1) = {v1}, expected 5.0"
+        ));
+    }
+    Ok(())
+}
+
+#[test]
+fn mixed_crlf_binary_marker_reads_expected_f64_values() -> Result<(), String> {
+    let mixed = mixed_line_ending_binary_bytes()?;
+    assert_plot_matches(&mixed, "Operating Point", false)?;
+    let plot = read_spice_raw(&mixed)?;
+    if plot.point_count() != 1 {
+        return Err("the mixed-ending binary file should hold one point".to_string());
+    }
+    let v1 = real(plot.column("v(1)").ok_or("v(1)")?[0])?;
+    let v2 = real(plot.column("v(2)").ok_or("v(2)")?[0])?;
+    let i1 = real(plot.column("i(v1)").ok_or("i(v1)")?[0])?;
+    if (v1 - 5.0).abs() > 1e-12 {
+        return Err(format!("v(1) in the mixed-ending binary file is {v1}"));
+    }
+    if (v2 - 10.0 / 3.0).abs() > 1e-12 {
+        return Err(format!("v(2) in the mixed-ending binary file is {v2}"));
+    }
+    if (i1 - 5.0 / 3000.0).abs() > 1e-15 {
+        return Err(format!("i(v1) in the mixed-ending binary file is {i1}"));
+    }
+    Ok(())
+}
+
 #[test]
 fn a_crlf_binary_header_reads_back() -> Result<(), String> {
     let bytes = load("op_point_binary.raw")?;
