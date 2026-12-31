@@ -4283,6 +4283,30 @@ fn linked_record_blocks_direct_render_file(
     art.job.as_deref() == Some(job_name) && art.path == file_name
 }
 
+/// True when a linked record owns the default gerber folder path but not the
+/// gerbers kind, so layer files share that folder on a direct render.
+fn linked_record_shares_gerber_folder_without_covering_gerbers(
+    art: &pcbcraft_doc::Artifact,
+    job_name: &str,
+) -> bool {
+    art.job.as_deref() == Some(job_name)
+        && art.path == "gerber/"
+        && !artifact_covers_job_kind(art, "gerbers")
+}
+
+/// Disk-relative path for one direct-rendered file from an output job.
+fn direct_render_relative_name(p: &Project, job_name: &str, kind: &str, base_name: &str) -> String {
+    if kind == "gerbers"
+        && p.artifacts
+            .iter()
+            .any(|art| linked_record_shares_gerber_folder_without_covering_gerbers(art, job_name))
+    {
+        format!("gerber/{base_name}")
+    } else {
+        base_name.to_string()
+    }
+}
+
 /// Render one export kind in memory: every file it writes, under the name it
 /// is written with. `creation` pins the date the Gerber job file records, so a
 /// package comes out byte-identical between runs, and `variant` picks the
@@ -23972,19 +23996,20 @@ fn run_command_part_19(
                 match render_kind(p, kind, None, None, &mut skipped, Some(directory)) {
                     Ok(rendered) => {
                         for (name, bytes) in rendered {
+                            let rel = direct_render_relative_name(p, &job_name, kind, &name);
                             if p.artifacts.iter().any(|art| {
-                                linked_record_blocks_direct_render_file(art, &job_name, &name)
+                                linked_record_blocks_direct_render_file(art, &job_name, &rel)
                             }) {
                                 continue;
                             }
                             if let Err(error) =
-                                pcbcraft_io::atomic_write(&directory.join(&name), &bytes)
+                                pcbcraft_io::atomic_write(&directory.join(&rel), &bytes)
                                     .map_err(Error::Invalid)
                             {
                                 failed.push(json!({"kind": kind, "reason": error.to_string()}));
                                 break;
                             }
-                            written.push(name);
+                            written.push(rel);
                         }
                     }
                     Err(error) => {
