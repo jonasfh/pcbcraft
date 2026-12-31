@@ -1027,7 +1027,13 @@ fn place_refuses_when_no_candidate_stays_on_the_board() -> Result<(), Error> {
         .ok_or(Error::Invalid("no connector".into()))?;
     place(&mut s, u1, 1.5, 1.5)?;
     place(&mut s, c1, 1.5, 1.5)?;
-    place(&mut s, j1, 0.4, 0.4)?;
+    // Corner opposite the off-board candidate ring east and north of this tiny board.
+    place(&mut s, j1, 2.9, 2.9)?;
+    s.execute(
+        "rules.severity",
+        json!({"code":"board_edge","severity":"off"}),
+        None,
+    )?;
     s.execute(
         "rules.decoupling_set",
         json!({"max_distance_mm": 5.0}),
