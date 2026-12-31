@@ -1,38 +1,38 @@
-//! Issue #1891: DC inductor refusals are written in the module headers and behave as documented.
+//! Issue #1891: DC inductor refusals are documented for users and behave as documented.
 
-const SCHEMATIC_SIM: &str = include_str!("../src/schematic_sim.rs");
-const SIM_DC: &str = include_str!("../../engine/src/sim.rs");
-
-fn rules_section<'a>(src: &'a str, label: &'a str) -> Result<&'a str, String> {
-    let start = src
-        .find("# Rules")
-        .ok_or_else(|| format!("{label} has no Rules section"))?;
-    let rest = &src[start..];
-    let end = rest.find("\n//!\n//! # ").unwrap_or(rest.len());
-    Ok(&rest[..end])
-}
+const MCP_MD: &str = include_str!("../../../docs/mcp.md");
+const SIMULATION_HOWTO: &str = include_str!("../../../docs/guide/en/howto/simulation.md");
+const COMMANDS_REFERENCE: &str = include_str!("../../../docs/guide/en/reference/commands.md");
 
 fn assert_both_refusals_documented(src: &str, label: &str) -> Result<(), String> {
-    let rules = rules_section(src, label)?;
-    if !rules.contains("parallel inductors") || !rules.contains("ferrites") {
+    if !src.contains("parallel inductors") || !src.contains("ferrites") {
         return Err(format!(
-            "{label} rules must mention parallel inductors or ferrites modelled as L"
+            "{label} must mention parallel inductors or ferrites modelled as L"
         ));
     }
-    if !rules.contains("both pins on one net") {
+    if !src.contains("both pins on one net") {
         return Err(format!(
-            "{label} rules must mention an inductor with both pins on one net"
+            "{label} must mention an inductor with both pins on one net"
         ));
     }
     Ok(())
 }
 
 #[test]
-fn schematic_sim_module_header_states_both_inductor_refusals() -> Result<(), String> {
-    assert_both_refusals_documented(SCHEMATIC_SIM, "schematic_sim.rs")
+fn mcp_md_states_both_inductor_refusals() -> Result<(), String> {
+    assert_both_refusals_documented(MCP_MD, "docs/mcp.md")
 }
 
 #[test]
-fn sim_dc_user_module_states_both_inductor_refusals() -> Result<(), String> {
-    assert_both_refusals_documented(SIM_DC, "engine sim.rs")
+fn simulation_howto_states_both_inductor_refusals() -> Result<(), String> {
+    assert_both_refusals_documented(SIMULATION_HOWTO, "docs/guide/en/howto/simulation.md")
+}
+
+#[test]
+fn sim_dc_command_reference_states_both_inductor_refusals() -> Result<(), String> {
+    let row = COMMANDS_REFERENCE
+        .lines()
+        .find(|line| line.contains("`sim.dc`"))
+        .ok_or_else(|| "commands.md has no sim.dc row".to_string())?;
+    assert_both_refusals_documented(row, "docs/guide/en/reference/commands.md sim.dc row")
 }

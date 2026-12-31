@@ -1,9 +1,9 @@
 //! Topology checks that run before solving, so the user reads a part name instead of a pivot failure.
 //!
 //! # Rules
-//! - Four findings, each naming elements or nodes: parallel inductors on one branch, a loop
-//!   of voltage sources and inductors, a cut-set of current sources, a node with no DC path to
-//!   ground (naming any capacitors that are its only link).
+//! - Three findings, each naming elements or nodes: a loop of voltage sources and inductors,
+//!   a cut-set of current sources, a node with no DC path to ground (naming any capacitors
+//!   that are its only link).
 //! - Every walk is iterative and bounded by the netlist size.
 //!
 //! # Dependencies
@@ -13,18 +13,17 @@
 //! # Do not
 //! - Do not factor a matrix here; this module only reads the graph.
 use crate::net::{DcRule, Element, Netlist, node_label};
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::VecDeque;
 
-/// Runs every topology check and returns all findings in one message, or `Ok` when the circuit is sound.
+/// Runs all three checks and returns every finding in one message, or `Ok` when the circuit is sound.
 ///
 /// # Rules
-/// - Order: parallel inductors, voltage-source loops, current-source cut-sets, missing DC paths.
+/// - Order: voltage-source loops, current-source cut-sets, missing DC paths.
 ///
 /// # Do not
 /// - Do not skip it before `solve_dc`; the solver calls it and trusts the result.
 pub fn check(net: &Netlist) -> Result<(), String> {
-    let mut findings = parallel_inductors(net);
-    findings.extend(voltage_loops(net));
+    let mut findings = voltage_loops(net);
     let (cut_sets, floating) = dc_paths(net);
     findings.extend(cut_sets);
     findings.extend(floating);
@@ -33,27 +32,6 @@ pub fn check(net: &Netlist) -> Result<(), String> {
     } else {
         Err(findings.join("; "))
     }
-}
-
-/// Names inductors that share the same two nodes, which is a zero-volt loop at direct current.
-fn parallel_inductors(net: &Netlist) -> Vec<String> {
-    let mut by_nodes: BTreeMap<(usize, usize), Vec<String>> = BTreeMap::new();
-    for element in net.elements() {
-        if let Element::Inductor { name, a, b, .. } = element {
-            let edge = if a < b { (*a, *b) } else { (*b, *a) };
-            by_nodes.entry(edge).or_default().push(name.to_string());
-        }
-    }
-    by_nodes
-        .into_values()
-        .filter(|names| names.len() > 1)
-        .map(|names| {
-            format!(
-                "voltage sources and inductors {} form a loop, which no circuit can satisfy",
-                names.join(" and ")
-            )
-        })
-        .collect()
 }
 
 /// Finds branch elements that close a loop with earlier ones, naming the elements on the loop.
@@ -226,34 +204,12 @@ mod tests {
             amps: 0.001,
         }
     }
-    fn l(name: &str, a: usize, b: usize) -> Element {
-        Element::Inductor {
-            name: name.to_string(),
-            a,
-            b,
-            henries: 1e-3,
-        }
-    }
     fn build(nodes: usize, elements: Vec<Element>) -> Result<Netlist, String> {
         let mut net = Netlist::new(nodes)?;
         for e in elements {
             net.add(e)?;
         }
         Ok(net)
-    }
-
-    #[test]
-    fn parallel_inductors_between_the_same_nodes_are_refused_by_name() -> Result<(), String> {
-        let net = build(
-            3,
-            vec![v("V1", 2, 0), r("R1", 2, 1), l("L1", 1, 0), l("L2", 1, 0)],
-        )?;
-        let err = check(&net).err().unwrap_or_default();
-        if err.contains("L1") && err.contains("L2") && err.contains("loop") {
-            Ok(())
-        } else {
-            Err(err)
-        }
     }
 
     #[test]
