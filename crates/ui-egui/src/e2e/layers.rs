@@ -1836,3 +1836,83 @@ fn a_newcomer_deletes_a_drawn_layer_from_the_tree_and_undoes_it() -> Result<(), 
     );
     Ok(())
 }
+
+/// Role, nesting level, selection and expansion for one Layers tree row in AccessKit.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct LayersTreeAccessKit {
+    role: egui::accesskit::Role,
+    level: Option<usize>,
+    selected: Option<bool>,
+    expanded: Option<bool>,
+}
+
+fn layers_tree_accesskit(
+    output: &egui::FullOutput,
+    label_needle: &str,
+) -> Result<LayersTreeAccessKit, String> {
+    use egui::accesskit::Role;
+    let update = output
+        .platform_output
+        .accesskit_update
+        .as_ref()
+        .ok_or("the Layers tree should publish an accessibility tree")?;
+    let (_, node) = update
+        .nodes
+        .iter()
+        .find(|(_, node)| {
+            node.role() == Role::TreeItem
+                && node
+                    .label()
+                    .is_some_and(|label| label.contains(label_needle))
+        })
+        .ok_or_else(|| {
+            format!("no Layers tree row whose accessibility name contains {label_needle:?}")
+        })?;
+    Ok(LayersTreeAccessKit {
+        role: node.role(),
+        level: node.level(),
+        selected: node.is_selected(),
+        expanded: node.is_expanded(),
+    })
+}
+
+#[test]
+fn a_newcomer_hears_layer_group_and_row_in_the_accessibility_tree() -> Result<(), String> {
+    use egui::accesskit::Role;
+    let (ctx, mut app) = pcb_app();
+    let out = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let group = layers_tree_accesskit(&out, "Layer 1 · Top")?;
+    assert_eq!(
+        group,
+        LayersTreeAccessKit {
+            role: Role::TreeItem,
+            level: Some(1),
+            selected: Some(false),
+            expanded: Some(true),
+        },
+        "the top layer group should read as an expanded tree item at level 1: {}",
+        app.message
+    );
+    let row = layers_tree_accesskit(&out, "Solder mask")?;
+    assert_eq!(
+        row,
+        LayersTreeAccessKit {
+            role: Role::TreeItem,
+            level: Some(2),
+            selected: Some(false),
+            expanded: None,
+        },
+        "a sublayer row should read as a tree item with no expansion state: {}",
+        app.message
+    );
+    focus_tree_row(&ctx, &mut app, "side:top/mask");
+    let out = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let row = layers_tree_accesskit(&out, "Solder mask")?;
+    assert_eq!(
+        row.selected,
+        Some(true),
+        "the focused sublayer row should read as selected: {}",
+        app.message
+    );
+    Ok(())
+}
