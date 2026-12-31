@@ -132,7 +132,7 @@ button, Add distributor key, which opens that page.
 
 With a key stored and its switch on, the part search in the dock also asks that distributor after you pause typing. Its cards are listed first
 and name it as their source, with stock and the first price break. Every part in an answer has its
-own card.
+own card, and keeps it after the part is placed, so the same card places it again.
 
 - With no key stored the dock builds no distributor source and shows no error.
 - Answers are kept on disk in the app's own cache folder, each with the date it was taken, and the
@@ -287,6 +287,13 @@ The file can be a text symbol or footprint file, or a binary `.SchLib` symbol li
 
 From a command, `library.import_symbol_file` and `library.import_footprint_file` take `path`, `text` (the contents of a text file) or `data` (the contents of a binary file, as base64), at most 8 MiB, and an optional `notice`. Their answer lists the added `names` and the `notes` about what was left out.
 
+A PartModel file (`.xml`) from the JEP30 part data standard may be imported the same way, or with `library.import_part_model`.
+
+- The pin table becomes a symbol. Pin types come from the stated direction and ground marks. Power pins stay unspecified when the file does not settle them. A drawn symbol in the file sets the side and order of the pins.
+- The recommended land pattern becomes a footprint when the file gives every pad its place, shape and number.
+- Nothing is worked out from package dimensions. The message after the import says what the file does not state.
+- The reader was written from the first edition of the schemas and one file of version 5.0.0. Newer schema downloads need a standards-body account and have not been checked here.
+
 ## Shared part libraries
 
 Placing a distributor part first looks for a part you made yourself, then in the shared part libraries, then in
@@ -340,7 +347,7 @@ The app keeps a note of the source with the project library.
 | --- | --- | --- |
 | Component Search Engine (SamacSys) | Search link, archive import | [Supplyframe's terms](https://intelligence.supplyframe.com/terms/) forbid automated agents and data mining. No public interface is documented. |
 | SnapMagic | Search link, archive import | [The terms](https://www.snapeda.com/about/terms) forbid automated means. Its interface is granted on request only. |
-| Ultra Librarian | Search link, archive import | Downloads need a registered account under its end user agreement. No public interface is documented. |
+| Ultra Librarian | Search link, archive import | [Registration](https://app.ultralibrarian.com/Account/Register) shows the end user agreement; downloads need an account. No public interface is documented. |
 | LCSC and EasyEDA | Search link only | [EasyEDA's terms](https://easyeda.com/legal) forbid automated downloading. The documented LCSC interface has no drawings. No archive in a form the app reads is offered. |
 
 The import reads current text symbol files, footprint files and STEP models from any folder of the archive.
