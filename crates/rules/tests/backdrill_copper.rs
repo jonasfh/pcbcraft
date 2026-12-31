@@ -1,7 +1,8 @@
 //! Rule copper for back-drilled via holes (issue #2851).
 
 use pcbcraft_doc::{
-    BackDrill, BackDrillFrom, Id, Layer, LayerRecord, Net, NetClass, Project, Track, Via,
+    BackDrill, BackDrillFrom, CopperZone, Id, Layer, LayerRecord, Net, NetClass, Project, Track,
+    Via,
 };
 use pcbcraft_geom::Point;
 use pcbcraft_rules::layer_anchor;
@@ -263,6 +264,76 @@ fn same_net_track_honours_class_clearance_to_back_drill_hole() -> T {
             f.code == "clearance" && f.objects.contains(&via_id) && f.objects.contains(&track_id)
         }),
         "same-net track inside the class clearance band is reported: {findings:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn same_net_filled_pour_with_class_clearance_passes_drc_at_back_drill_hole() -> T {
+    let mut p = stack(6)?;
+    p.board.clearance = 0.2;
+    p.net_classes.push(NetClass {
+        id: 1,
+        name: "wide".into(),
+        clearance: 0.5,
+        width: 0.25,
+        min_width: None,
+        max_width: None,
+        target_length: None,
+        length_tolerance: None,
+        max_length: None,
+        max_stub: None,
+        max_vias: None,
+        via_diameter: None,
+        via_drill: None,
+        backdrill: None,
+        pair_width: None,
+        pair_gap: None,
+        target_impedance: None,
+        nets: vec![1],
+        profile: None,
+        impedance_target: None,
+        impedance_tolerance_pct: None,
+        line_structure: None,
+        reference_layers: Vec::new(),
+        current: None,
+        temperature_rise: None,
+        working_voltage: None,
+        insulation: None,
+        return_path_rule: None,
+        fast: false,
+        rise_time: None,
+        min_radius: None,
+        corner_radius: None,
+    });
+    let via_id = 38;
+    let zone_id = 39;
+    p.board.vias.push(backdrill_via(via_id)?);
+    let drilled = Layer::from_index(4)?;
+    p.board.zones.push(CopperZone {
+        preserved: Default::default(),
+        id: zone_id,
+        net: 1,
+        layer: drilled,
+        outline: vec![
+            Point::new(5.0, 5.0),
+            Point::new(35.0, 5.0),
+            Point::new(35.0, 15.0),
+            Point::new(5.0, 15.0),
+            Point::new(5.0, 5.0),
+        ],
+        cutouts: vec![],
+        filled: true,
+        kind: None,
+        pour: None,
+    });
+    p.validate()?;
+    let findings = pcbcraft_rules::drc(&p);
+    assert!(
+        !findings.iter().any(|f| {
+            f.code == "clearance" && f.objects.contains(&via_id) && f.objects.contains(&zone_id)
+        }),
+        "same-net pour refilled with class clearance must not false-report the back-drill hole: {findings:?}"
     );
     Ok(())
 }
