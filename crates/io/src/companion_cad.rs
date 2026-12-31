@@ -1151,6 +1151,8 @@ mod tests {
 
     type Check = Result<(), String>;
 
+    static WORKING_DIRECTORY_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     /// Restores the process working directory when dropped.
     struct RestoreWorkingDirectory(PathBuf);
 
@@ -2324,6 +2326,9 @@ mod tests {
 
     #[test]
     fn working_directory_is_restored_when_a_companion_cad_test_fails_after_chdir() -> Check {
+        let _cwd_guard = WORKING_DIRECTORY_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
         let saved = std::env::current_dir().map_err(|e| e.to_string())?;
         let temp = tempfile::tempdir().map_err(|e| e.to_string())?;
         let outcome = with_working_directory(temp.path(), || -> Check {
@@ -2343,6 +2348,9 @@ mod tests {
 
     #[test]
     fn relocated_save_copies_referenced_sidecars_when_previous_path_is_a_bare_filename() -> Check {
+        let _cwd_guard = WORKING_DIRECTORY_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
         let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
         with_working_directory(dir.path(), || {
             let model_rel = "companion-cad/design/pkg/pkg.solidcraft";
