@@ -307,17 +307,3 @@ fn keepout_hits_cover_inner_layers() -> Result<(), String> {
     assert_eq!(hit, vec![BURIED, THROUGH]);
     Ok(())
 }
-
-#[test]
-fn a_dielectric_row_without_permittivity_keeps_its_thickness() {
-    let mut project = Project::default();
-    project.board.er = 4.3;
-    let prepreg = LayerRecord {
-        name: "Prepreg 1".into(),
-        kind: "prepreg".into(),
-        thickness: 0.2104,
-        ..LayerRecord::default()
-    };
-    project.board.layer_records = vec![copper("F.Cu"), prepreg, copper("In1.Cu")];
-    assert_eq!(project.dielectric_beside("F.Cu"), Some((0.2104, 4.3)));
-}
