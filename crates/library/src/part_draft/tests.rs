@@ -369,6 +369,61 @@ fn a_value_from_a_page_that_was_not_sent_is_dropped() -> Outcome {
     Ok(())
 }
 
+const MIN_PINS_FORM: &str = r#"{"package": "SOT-23-5", "pins": [{"number": "1", "name": "OUT", "kind": "output", "unit": 1, "page": 4}]}"#;
+
+#[test]
+fn valid_object_then_prose_with_braces_is_read() -> Outcome {
+    let wanted = read(INA180)?;
+    let mut draft = blank(&wanted);
+    let reply = format!("{MIN_PINS_FORM}\nNote: keepout region {{x}} on page 4.");
+    take_reply(Topic::Pins, &reply, &[4], &mut draft).map_err(|e| e.to_string())?;
+    assert_eq!(draft.pins.len(), 1);
+    assert_eq!(draft.pins[0].name, "OUT");
+    Ok(())
+}
+
+#[test]
+fn prose_with_braces_before_valid_object_is_read() -> Outcome {
+    let wanted = read(INA180)?;
+    let mut draft = blank(&wanted);
+    let reply = format!("Symbols like {{A}} and }}junk{{\n{MIN_PINS_FORM}");
+    take_reply(Topic::Pins, &reply, &[4], &mut draft).map_err(|e| e.to_string())?;
+    assert_eq!(draft.pins[0].number, "1");
+    Ok(())
+}
+
+#[test]
+fn object_inside_code_fence_is_still_read() -> Outcome {
+    let pins = include_str!("../../fixtures/part_draft/replies/ina180a1-pins.txt");
+    let mut draft = blank(&read(INA180)?);
+    take_reply(Topic::Pins, pins, &[4], &mut draft).map_err(|e| e.to_string())?;
+    assert_eq!(draft.pins.len(), 5);
+    Ok(())
+}
+
+#[test]
+fn answer_with_no_valid_object_is_refused_and_draft_unchanged() -> Outcome {
+    let wanted = read(INA180)?;
+    let mut draft = wanted.clone();
+    let bad = "Set {{foo}} then }} broken {{ and no object";
+    assert!(take_reply(Topic::Pins, bad, &[4], &mut draft).is_err());
+    assert_eq!(draft, wanted);
+    Ok(())
+}
+
+#[test]
+fn reply_size_limit_still_applies() -> Outcome {
+    let wanted = read(INA180)?;
+    let mut draft = wanted.clone();
+    let long = "x".repeat(256 * 1024 + 1);
+    assert_eq!(
+        take_reply(Topic::Pins, &long, &[4], &mut draft),
+        Err(ReplyError::TooLong)
+    );
+    assert_eq!(draft, wanted);
+    Ok(())
+}
+
 #[test]
 fn an_answer_that_is_no_form_changes_nothing() -> Outcome {
     let wanted = read(INA180)?;
