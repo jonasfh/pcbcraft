@@ -271,6 +271,183 @@ mod tests {
     }
 
     #[test]
+    fn missing_sim_7_01_fails() -> Result<(), String> {
+        let sample = sample_adr_pins().replace("SIM-7-01", "");
+        let errs = check_text(&sample);
+        if errs.iter().any(|e| e.contains("SIM-7-01")) {
+            Ok(())
+        } else {
+            Err(format!("expected SIM-7-01 status error, got {errs:?}"))
+        }
+    }
+
+    #[test]
+    fn missing_depends_on_562_fails() -> Result<(), String> {
+        let sample = sample_adr_pins().replace("Depends on: #562", "");
+        let errs = check_text(&sample);
+        if errs.iter().any(|e| e.contains("#562")) {
+            Ok(())
+        } else {
+            Err(format!("expected dependency #562 error, got {errs:?}"))
+        }
+    }
+
+    #[test]
+    fn missing_version_one_native_dependency_fails() -> Result<(), String> {
+        let sample = sample_adr_pins().replace("Version one adds one native dependency", "");
+        let errs = check_text(&sample);
+        if errs
+            .iter()
+            .any(|e| e.contains("version one native dependency"))
+        {
+            Ok(())
+        } else {
+            Err(format!(
+                "expected version one native dependency error, got {errs:?}"
+            ))
+        }
+    }
+
+    #[test]
+    fn missing_serial_port_trait_fails() -> Result<(), String> {
+        let sample = sample_adr_pins().replace("SerialPort", "");
+        let errs = check_text(&sample);
+        if errs.iter().any(|e| e.contains("SerialPort and UsbDevice")) {
+            Ok(())
+        } else {
+            Err(format!("expected SerialPort trait error, got {errs:?}"))
+        }
+    }
+
+    #[test]
+    fn missing_web_serial_section_fails() -> Result<(), String> {
+        let sample = sample_adr_pins().replace("WebSerial", "");
+        let errs = check_text(&sample);
+        if errs.iter().any(|e| e.contains("WebSerial and WebUSB")) {
+            Ok(())
+        } else {
+            Err(format!("expected WebSerial section error, got {errs:?}"))
+        }
+    }
+
+    #[test]
+    fn missing_webserial_support_table_row_fails() -> Result<(), String> {
+        let sample = sample_adr_pins().replace("| WebSerial | 89 |", "");
+        let errs = check_text(&sample);
+        if errs.iter().any(|e| e.contains("WebSerial 89")) {
+            Ok(())
+        } else {
+            Err(format!("expected WebSerial 89 table error, got {errs:?}"))
+        }
+    }
+
+    #[test]
+    fn missing_firefox_151_fails() -> Result<(), String> {
+        let sample = sample_adr_pins().replace("Firefox 151", "");
+        let errs = check_text(&sample);
+        if errs.iter().any(|e| e.contains("Firefox 151")) {
+            Ok(())
+        } else {
+            Err(format!("expected Firefox 151 error, got {errs:?}"))
+        }
+    }
+
+    #[test]
+    fn missing_navigator_serial_fails() -> Result<(), String> {
+        let sample = sample_adr_pins().replace("navigator.serial", "");
+        let errs = check_text(&sample);
+        if errs.iter().any(|e| e.contains("navigator.serial")) {
+            Ok(())
+        } else {
+            Err(format!("expected navigator.serial error, got {errs:?}"))
+        }
+    }
+
+    #[test]
+    fn missing_serialport_licence_fails() -> Result<(), String> {
+        let sample = sample_adr_pins().replace("MPL-2.0", "");
+        let errs = check_text(&sample);
+        if errs.iter().any(|e| e.contains("MPL-2.0")) {
+            Ok(())
+        } else {
+            Err(format!("expected serialport MPL-2.0 error, got {errs:?}"))
+        }
+    }
+
+    #[test]
+    fn missing_default_features_false_fails() -> Result<(), String> {
+        let sample = sample_adr_pins().replace("default-features = false", "");
+        let errs = check_text(&sample);
+        if errs.iter().any(|e| e.contains("default-features")) {
+            Ok(())
+        } else {
+            Err(format!("expected default-features error, got {errs:?}"))
+        }
+    }
+
+    #[test]
+    fn missing_libudev_fails() -> Result<(), String> {
+        let sample = sample_adr_pins().replace("libudev", "");
+        let errs = check_text(&sample);
+        if errs.iter().any(|e| e.contains("libudev")) {
+            Ok(())
+        } else {
+            Err(format!("expected libudev error, got {errs:?}"))
+        }
+    }
+
+    #[test]
+    fn missing_browser_compat_data_urls_fails() -> Result<(), String> {
+        let sample = sample_adr_pins().replace("browser-compat-data/blob/main/api/Serial.json", "");
+        let errs = check_text(&sample);
+        if errs.iter().any(|e| e.contains("browser-compat-data")) {
+            Ok(())
+        } else {
+            Err(format!("expected browser-compat-data error, got {errs:?}"))
+        }
+    }
+
+    #[test]
+    fn missing_cdc_acm_nusb_fails() -> Result<(), String> {
+        let sample = sample_adr_pins().replace("CDC-ACM", "");
+        let errs = check_text(&sample);
+        if errs.iter().any(|e| e.contains("CDC-ACM and nusb")) {
+            Ok(())
+        } else {
+            Err(format!("expected CDC-ACM nusb error, got {errs:?}"))
+        }
+    }
+
+    #[test]
+    fn missing_feature_detection_rule_fails() -> Result<(), String> {
+        let sample = sample_adr_pins().replace("tests for the object, not the browser name", "");
+        let errs = check_text(&sample);
+        if errs
+            .iter()
+            .any(|e| e.contains("object, not the browser name"))
+        {
+            Ok(())
+        } else {
+            Err(format!(
+                "expected feature detection rule error, got {errs:?}"
+            ))
+        }
+    }
+
+    #[test]
+    fn missing_no_native_usb_dependency_fails() -> Result<(), String> {
+        let sample = sample_adr_pins().replace("no native USB dependency", "");
+        let errs = check_text(&sample);
+        if errs.iter().any(|e| e.contains("no native USB dependency")) {
+            Ok(())
+        } else {
+            Err(format!(
+                "expected no native USB dependency error, got {errs:?}"
+            ))
+        }
+    }
+
+    #[test]
     fn obsolete_first_release_wording_fails() -> Result<(), String> {
         let sample = format!("{} first release ships native only", sample_adr_pins());
         let errs = check_text(&sample);
