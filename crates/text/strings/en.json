@@ -6753,7 +6753,7 @@
   "board.via_span.span_label": "Span",
   "board.via_span.spans_section": "VIA SPANS",
   "board.via_span.start_layer": "Start layer",
-  "board.via_span.start_layer.tip": "The upper copper layer this via touches. Through spans both outer layers; blind stops on an outer layer; buried stays inside; micro is a small via between nearby layers, often laser drilled. Only allowed layers are listed.",
+  "board.via_span.start_layer.tip": "The upper copper layer this via touches. Micro vias link nearby layers; through, blind and buried spans use other layer pairs. Only allowed layers are listed.",
   "board.via_span.to": "to",
   "board.via_span.tree_line": "{from} to {to} · {kind}",
   "file.dialogs.all_parts": "All parts",
