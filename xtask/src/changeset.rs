@@ -912,4 +912,37 @@ mod tests {
         }
         Ok(())
     }
+
+    const CUR_ISSUE_2024_SLUG: &str = "cur-issue-2024";
+    const CUR_ISSUE_2024_SUMMARY: &str = "After upgrade, part search reaches a distributor with a stored key even when the online switch was off before.";
+
+    #[test]
+    fn cur_issue_2024_changeset_notes_distributor_search_after_upgrade() -> Result<(), String> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let path = find_changeset_file(&root, CUR_ISSUE_2024_SLUG)?;
+        let text =
+            std::fs::read_to_string(&path).map_err(|e| format!("read {}: {e}", path.display()))?;
+        let c = parse(CUR_ISSUE_2024_SLUG, &text)
+            .map_err(|e| format!("parse issue 2024 changeset: {e}"))?;
+        if !c.user_visible {
+            return Err("issue 2024 changeset must be user_visible for release notes".into());
+        }
+        if c.issues != [2024] {
+            return Err(format!(
+                "issue 2024 changeset must list issue 2024, not {:?}",
+                c.issues
+            ));
+        }
+        if c.summary != CUR_ISSUE_2024_SUMMARY {
+            return Err(format!(
+                "expected summary {CUR_ISSUE_2024_SUMMARY:?}, got {:?}",
+                c.summary
+            ));
+        }
+        let pr = files(&[".changes/cur-issue-2024.md", "xtask/src/changeset.rs"]);
+        let read = |p: &str| (p == ".changes/cur-issue-2024.md").then(|| text.clone());
+        check(&pr, &[], &read)
+            .map_err(|e| format!("issue 2024 changeset should pass check: {e}"))?;
+        Ok(())
+    }
 }
