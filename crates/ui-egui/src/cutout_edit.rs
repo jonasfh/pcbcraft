@@ -232,6 +232,20 @@ fn preset(kind: CutoutKind, sides: usize, from: Point, to: Point) -> Value {
     }
 }
 
+/// The closed outline a second click at `to` would cut, arcs flattened; empty
+/// while the two points make no shape.
+fn preview_ring(kind: CutoutKind, sides: usize, from: Point, to: Point) -> Vec<Point> {
+    let Ok(shape) = pcbcraft_engine::cutout_shape(&preset(kind, sides, from, to)) else {
+        return Vec::new();
+    };
+    let (points, arcs) = pcbcraft_doc::Cutout { id: 0, shape }.edges();
+    let mut ring = pcbcraft_doc::flatten_outline(&points, &arcs, 0.02);
+    if let Some(first) = ring.first().copied() {
+        ring.push(first);
+    }
+    ring
+}
+
 impl App {
     /// The one selected cut-out or drawn polygon, while it can be edited.
     pub(crate) fn edited_shape(&self) -> Option<EditedShape> {
@@ -493,21 +507,7 @@ impl App {
             let ui = &self.cutout_ui;
             let mut path = ui.points.clone();
             if let (Some(start), Some(end)) = (ui.start, cursor.map(snap)) {
-                if ui.kind == CutoutKind::Polygon {
-                    painter.circle_stroke(
-                        camera.screen(start, rect),
-                        start.distance(end) as f32 * camera.zoom,
-                        stroke,
-                    );
-                } else {
-                    path = vec![
-                        start,
-                        Point::new(end.x, start.y),
-                        end,
-                        Point::new(start.x, end.y),
-                        start,
-                    ];
-                }
+                path = preview_ring(ui.kind, ui.polygon_sides(), start, end);
             } else if !path.is_empty() {
                 path.extend(cursor.map(snap));
             }
@@ -1039,5 +1039,23 @@ mod tests {
             app.message
         );
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod preview_tests {
+    use super::*;
+
+    #[test]
+    fn the_preview_of_each_two_click_shape_is_the_shape_that_is_cut() {
+        let (from, to) = (Point::new(10.0, 10.0), Point::new(30.0, 22.0));
+        let corners = |kind| preview_ring(kind, 6, from, to).len();
+        assert_eq!(corners(CutoutKind::Rectangle), 5, "four corners, closed");
+        assert_eq!(corners(CutoutKind::Ell), 7, "an L has six corners");
+        assert_eq!(corners(CutoutKind::Chamfered), 9, "eight corners, closed");
+        assert_eq!(corners(CutoutKind::Polygon), 7, "six sides, closed");
+        assert!(corners(CutoutKind::Rounded) > 9, "the corners are round");
+        assert!(corners(CutoutKind::Ellipse) > 30, "an ellipse is round");
+        assert!(preview_ring(CutoutKind::Rectangle, 6, from, from).is_empty());
     }
 }

@@ -219,6 +219,18 @@ mod tests {
     }
 
     #[test]
+    fn missing_pause_and_resume_fails() -> Result<(), String> {
+        let body = sample_section_ten_pins().replace("pause and resume", "");
+        let text = sample_adr_with_section_ten(&body);
+        let errs = check_text(&text);
+        if errs.iter().any(|e| e.contains("choice 1")) {
+            Ok(())
+        } else {
+            Err(format!("expected choice 1 error, got {errs:?}"))
+        }
+    }
+
+    #[test]
     fn a_newcomer_is_told_when_each_choice_is_removed_from_section_ten() -> Result<(), String> {
         let removals: [(&str, &str); 6] = [
             ("pause and resume added", "choice 1"),
@@ -265,6 +277,18 @@ mod tests {
     }
 
     #[test]
+    fn missing_bsim4_licence_exception_fails() -> Result<(), String> {
+        let body = sample_section_ten_pins().replace("licence exception", "");
+        let text = sample_adr_with_section_ten(&body);
+        let errs = check_text(&text);
+        if errs.iter().any(|e| e.contains("choice 2")) {
+            Ok(())
+        } else {
+            Err(format!("expected choice 2 error, got {errs:?}"))
+        }
+    }
+
+    #[test]
     fn a_newcomer_is_told_when_the_supersession_note_is_missing() -> Result<(), String> {
         let text = sample_adr_with_section_ten(sample_section_ten_pins()).replace(
             "## 1. Decision\n\nSuperseded by section 10.",
@@ -289,6 +313,42 @@ mod tests {
             Ok(())
         } else {
             Err(format!("expected choice 3 error, got {errs:?}"))
+        }
+    }
+
+    #[test]
+    fn missing_fingerprint_policy_fails() -> Result<(), String> {
+        let body = sample_section_ten_pins().replace("fingerprint", "");
+        let text = sample_adr_with_section_ten(&body);
+        let errs = check_text(&text);
+        if errs.iter().any(|e| e.contains("choice 4")) {
+            Ok(())
+        } else {
+            Err(format!("expected choice 4 error, got {errs:?}"))
+        }
+    }
+
+    #[test]
+    fn missing_reference_simulator_outside_product_fails() -> Result<(), String> {
+        let body = sample_section_ten_pins().replace("never shipped", "");
+        let text = sample_adr_with_section_ten(&body);
+        let errs = check_text(&text);
+        if errs.iter().any(|e| e.contains("choice 5")) {
+            Ok(())
+        } else {
+            Err(format!("expected choice 5 error, got {errs:?}"))
+        }
+    }
+
+    #[test]
+    fn missing_section_eight_supersession_fails() -> Result<(), String> {
+        let text =
+            sample_adr_with_section_ten(sample_section_ten_pins()).replace("no longer holds", "");
+        let errs = check_text(&text);
+        if errs.iter().any(|e| e.contains("section 8")) {
+            Ok(())
+        } else {
+            Err(format!("expected section 8 error, got {errs:?}"))
         }
     }
 

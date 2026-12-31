@@ -231,3 +231,58 @@ fn damaged_and_foreign_files_are_refused() {
     assert!(read_part_model("<!DOCTYPE a [<!ENTITY b \"c\">]><PartModel/>").is_err());
     assert!(!is_part_model("<svg/>"));
 }
+
+fn body_left_out_note(part: &pcbcraft_library::part_model::PartModel) -> Option<&str> {
+    part.missing
+        .iter()
+        .find(|n| n.contains("3D body was left out"))
+        .map(String::as_str)
+}
+
+#[test]
+fn footprint_without_body_has_package_note_missing_height() -> Result<(), Boxed> {
+    let xml = CURRENT.replacen("<PartHeight><Maximum>1450</Maximum></PartHeight>", "", 1);
+    let part = read_part_model(&xml)?;
+    let fp = part.footprints.first().ok_or("no fp")?;
+    assert!(fp.box_body.is_none());
+    assert!(fp.unsupported.is_empty(), "{:?}", fp.unsupported);
+    let note = body_left_out_note(&part).ok_or("no body note")?;
+    assert!(note.contains("DR5"), "{note}");
+    assert!(note.contains("height is missing"), "{note}");
+    Ok(())
+}
+
+#[test]
+fn footprint_without_body_note_turned_outline() -> Result<(), Boxed> {
+    let xml = CURRENT.replacen("<Angle>0</Angle>", "<Angle>90</Angle>", 1);
+    let part = read_part_model(&xml)?;
+    let fp = part.footprints.first().ok_or("no fp")?;
+    assert!(fp.box_body.is_none());
+    assert!(fp.unsupported.is_empty(), "{:?}", fp.unsupported);
+    let note = body_left_out_note(&part).ok_or("no body note")?;
+    assert!(note.contains("DR5"), "{note}");
+    assert!(note.contains("outline is turned"), "{note}");
+    Ok(())
+}
+
+#[test]
+fn footprint_without_body_note_off_centre_outline() -> Result<(), Boxed> {
+    let xml = CURRENT.replacen("<x>0</x><y>0</y>", "<x>100</x><y>0</y>", 1);
+    let part = read_part_model(&xml)?;
+    let fp = part.footprints.first().ok_or("no fp")?;
+    assert!(fp.box_body.is_none());
+    assert!(fp.unsupported.is_empty(), "{:?}", fp.unsupported);
+    let note = body_left_out_note(&part).ok_or("no body note")?;
+    assert!(note.contains("DR5"), "{note}");
+    assert!(note.contains("not centred on the origin"), "{note}");
+    Ok(())
+}
+
+#[test]
+fn footprint_with_body_adds_no_body_left_out_note() -> Result<(), Boxed> {
+    let part = read_part_model(CURRENT)?;
+    let fp = part.footprints.first().ok_or("no fp")?;
+    assert!(fp.box_body.is_some());
+    assert!(body_left_out_note(&part).is_none());
+    Ok(())
+}
