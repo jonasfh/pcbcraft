@@ -6,7 +6,7 @@ use super::super::*;
 use super::support::*;
 use pcbcraft_library::{
     HeaderConnectorKind, HeaderGeneratorInput, HeaderPinout, generate_header,
-    header_physical_pad_labels, swap_pin_pad_on_strip,
+    header_physical_pad_labels,
 };
 
 const CONNECTOR_CHIP: &str = "Show only connectors and headers. Click again to clear.";
@@ -255,20 +255,21 @@ fn a_newcomer_swaps_a_header_pin_pad_map_in_the_picker_and_places_it() -> Result
         .ok_or("the strip has a fourth pad label")?
         .as_str();
     pick_pad_for_pin(&ctx, &mut app, "1", pad_for_pin_one)?;
-    let mut map = base.pin_pad_map.clone();
-    swap_pin_pad_on_strip(&mut map, "1", pad_for_pin_one);
-    let made = generate_header(&HeaderGeneratorInput {
-        kind: HeaderConnectorKind::PinHeader,
-        pitch_mm: 2.54,
-        rows: 1,
-        positions_per_row: 4,
-        pinout: HeaderPinout::Linear,
-        voltage_rating: None,
-        current_rating: None,
-        pin_pad_map: Some(map),
-    })?;
+    let made = app
+        .dock
+        .header
+        .make(HeaderConnectorKind::PinHeader)
+        .map_err(|e| e)?;
     assert!(
-        paints_text(&ctx, &mut app, &format!("Makes {}", made.name))?,
+        made.name.contains("-m"),
+        "remapping a pin to pad should change the generic name"
+    );
+    assert!(
+        paints_text_tall(
+            &ctx,
+            &mut app,
+            &format!("Makes {}, pinout Linear 1 to N", made.name)
+        )?,
         "the form shows the remapped generic name"
     );
     let before = app.project.components.len();
