@@ -346,6 +346,46 @@ mod tests {
     }
 
     #[test]
+    fn a_retired_browser_phrase_split_across_two_blockquote_lines_is_reported() -> Result<(), String>
+    {
+        let sample = format!("{} > browser when APIs\n> land", sample_adr_pins());
+        let errs = check_text(&sample);
+        if errs.iter().any(|e| e.contains("browser-when-APIs-land")) {
+            Ok(())
+        } else {
+            Err(format!(
+                "expected retired browser-when-APIs error, got {errs:?}"
+            ))
+        }
+    }
+
+    #[test]
+    fn a_retired_browser_phrase_with_hyphen_instead_of_space_is_reported() -> Result<(), String> {
+        let sample = format!("{} browser-when-APIs land", sample_adr_pins());
+        let errs = check_text(&sample);
+        if errs.iter().any(|e| e.contains("browser-when-APIs-land")) {
+            Ok(())
+        } else {
+            Err(format!(
+                "expected retired browser-when-APIs error, got {errs:?}"
+            ))
+        }
+    }
+
+    #[test]
+    fn a_retired_browser_phrase_broken_at_line_hyphen_is_reported() -> Result<(), String> {
+        let sample = format!("{} browser when-\nAPIs land", sample_adr_pins());
+        let errs = check_text(&sample);
+        if errs.iter().any(|e| e.contains("browser-when-APIs-land")) {
+            Ok(())
+        } else {
+            Err(format!(
+                "expected retired browser-when-APIs error, got {errs:?}"
+            ))
+        }
+    }
+
+    #[test]
     fn the_current_decision_record_still_passes_retired_wording_check() -> Result<(), String> {
         let root = crate::root()?;
         let text = read(&root, ADR)?;
