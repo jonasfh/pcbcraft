@@ -6,6 +6,7 @@
 //! - Each diameter lives on `pcbcraft_doc::Hole`; the check runs only when at least one is set.
 //! - The circle is centred at the hole centre (the slot midpoint for a slot).
 //! - `FabRules::mounting_hardware_position_tolerance` grows the circle when set.
+//! - Only outer layers are scanned: inner copper is not exposed under hardware.
 //! - Copper closer than the circle radius to its edge counts as under the hardware.
 //! - A placed part counts when its courtyard meets the hardware circle.
 //! - The drill-shaped copper ring of the hole itself is skipped.
@@ -84,6 +85,9 @@ pub fn mounting_hardware_findings(project: &Project) -> Vec<Finding> {
             }
             let radius = circle.diameter / 2.0 + tolerance;
             for item in &items {
+                if project.is_inner_copper_layer(item.layer) {
+                    continue;
+                }
                 if is_hole_drill_copper(hole, item) {
                     continue;
                 }
@@ -136,7 +140,7 @@ mod tests {
     use super::mounting_hardware_findings;
     use crate::drc;
     use pcbcraft_doc::{
-        FabRules, Footprint, Hole, Layer, LibraryFootprint, Net, Pad, Project, Track,
+        FabRules, Footprint, Hole, Layer, LayerRecord, LibraryFootprint, Net, Pad, Project, Track,
         component_template,
     };
     use pcbcraft_geom::Point;
@@ -151,6 +155,20 @@ mod tests {
             name: "gnd".into(),
             ..Default::default()
         });
+        p
+    }
+
+    fn four_layer_project() -> Project {
+        let mut p = bare_project();
+        p.board.layer_records = ["F.Cu", "In1.Cu", "In2.Cu", "B.Cu"]
+            .iter()
+            .map(|name| LayerRecord {
+                name: (*name).into(),
+                kind: "copper".into(),
+                thickness: 0.035,
+                ..LayerRecord::default()
+            })
+            .collect();
         p
     }
 
@@ -322,6 +340,23 @@ mod tests {
             (3.0, 2.0),
             Point::new(6.0, 0.0),
         );
+        assert_eq!(count_code(&p, "mounting_hole_screw_head"), 1);
+    }
+
+    #[test]
+    fn mounting_hole_ignores_inner_layer_copper_under_hardware() {
+        let mut p = four_layer_project();
+        let inner = p.copper_layers()[1];
+        let outer = p.copper_layers()[0];
+        p.board.holes.push(hole_with((Some(10.0), None, None)));
+        let mut inner_track = track_at_y(35.0);
+        inner_track.layer = inner;
+        p.board.tracks.push(inner_track);
+        assert_eq!(mounting_hardware_findings(&p).len(), 0);
+        let mut outer_track = track_at_y(35.0);
+        outer_track.id = 61;
+        outer_track.layer = outer;
+        p.board.tracks.push(outer_track);
         assert_eq!(count_code(&p, "mounting_hole_screw_head"), 1);
     }
 
