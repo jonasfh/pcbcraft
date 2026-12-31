@@ -492,8 +492,36 @@ pub(crate) fn copper(project: &Project) -> Vec<Copper> {
             hole,
             cutouts: vec![],
         };
-        // One pad per copper layer in the via's span; it conducts nowhere else.
+        // One pad per copper layer in the via's span; back-drilled layers carry
+        // no land, matching pour and Gerber export.
         for layer in project.via_span_layers(v) {
+            let conducts = project.via_conducting_layers(v).contains(&layer);
+            if !conducts {
+                if let Some(spec) = project.effective_backdrill(v) {
+                    let radius = spec.diameter / 2.0;
+                    if radius > 0.0 {
+                        let keepout = Copper {
+                            id: v.id,
+                            net: v.net,
+                            start: v.position,
+                            end: v.position,
+                            radius,
+                            contact_radius: radius,
+                            conservative: false,
+                            outline: None,
+                            outline_error: 0.0,
+                            layer,
+                            pad: false,
+                            clearance: None,
+                            bridge: None,
+                            hole: None,
+                            cutouts: vec![],
+                        };
+                        result.push(keepout);
+                    }
+                }
+                continue;
+            }
             if project.remove_unused_inner_pads_enabled()
                 && !project.copper_layer_is_end(layer)
                 && !pcbcraft_doc::fill::plated_item_connected_on_layer(
@@ -507,7 +535,7 @@ pub(crate) fn copper(project: &Project) -> Vec<Copper> {
             {
                 if let Some(h) = item.hole.as_ref()
                     && h.radius > 0.0
-                    && project.via_conducting_layers(v).contains(&layer)
+                    && conducts
                 {
                     let mut barrel = item.clone();
                     barrel.layer = layer;
@@ -520,6 +548,9 @@ pub(crate) fn copper(project: &Project) -> Vec<Copper> {
                     barrel.outline_error = 0.0;
                     result.push(barrel);
                 }
+                continue;
+            }
+            if !conducts {
                 continue;
             }
             let mut pad = item.clone();
@@ -2175,6 +2206,30 @@ fn panel_findings(project: &Project) -> Vec<Finding> {
     result
 }
 
+/// True when `item` is the back-drill routing keep-out on a drilled-out layer.
+fn is_backdrill_keepout(project: &Project, item: &Copper) -> bool {
+    if item.pad || item.bridge.is_some() || item.outline.is_some() {
+        return false;
+    }
+    let Some(via) = project.board.vias.iter().find(|v| v.id == item.id) else {
+        return false;
+    };
+    if project.via_conducting_layers(via).contains(&item.layer) {
+        return false;
+    }
+    let Some(spec) = project.effective_backdrill(via) else {
+        return false;
+    };
+    project.backdrilled_layers(via, &spec).contains(&item.layer)
+}
+
+/// Poured copper may cover a back-drilled via land in fabrication; do not
+/// report a short against the DRC keep-out that only guards routing.
+fn skip_backdrill_pour_pair(project: &Project, a: &Copper, b: &Copper) -> bool {
+    let pour = |c: &Copper| c.outline.is_some() && !c.pad;
+    (pour(a) && is_backdrill_keepout(project, b)) || (pour(b) && is_backdrill_keepout(project, a))
+}
+
 /// Clearance, board edge and cutout findings for the copper in `items`. When
 /// `only` is set, just the findings that involve one of those object ids.
 fn copper_findings(
@@ -2198,6 +2253,9 @@ fn copper_findings(
             if a.bridge.is_some() && a.bridge == b.bridge {
                 // A declared net tie's own pads touch on purpose; the pair is
                 // the bridge, never a short.
+                continue;
+            }
+            if skip_backdrill_pour_pair(project, a, b) {
                 continue;
             }
             if (a.net != b.net || a.net == 0) && a.layer == b.layer {
@@ -7118,6 +7176,10 @@ mod tests {
     fn a_back_drilled_via_under_a_foreign_filled_inner_pour_reports_no_short() -> Result<(), String>
     {
         let mut p = six_layer_project();
+        p.board.rules = Some(pcbcraft_doc::FabRules {
+            remove_unused_inner_pads: Some(false),
+            ..Default::default()
+        });
         p.board.width = 40.0;
         p.board.height = 40.0;
         let via_id = 30;
@@ -7155,7 +7217,9 @@ mod tests {
         p.validate()?;
         let items = copper(&p);
         assert!(
-            !items.iter().any(|c| c.id == via_id && c.layer == plane),
+            !items
+                .iter()
+                .any(|c| c.id == via_id && c.layer == plane && c.pad),
             "a back-drilled layer should not get via rule copper"
         );
         let findings = drc(&p);
