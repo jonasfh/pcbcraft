@@ -5,8 +5,8 @@
 use super::super::*;
 use super::support::*;
 use pcbcraft_library::credentials::{KeyStore, MemoryKeyStore, keys};
-use pcbcraft_library::server_sources::ServerKind;
 use pcbcraft_library::http_client::{HttpRequest, response};
+use pcbcraft_library::server_sources::ServerKind;
 use pcbcraft_library::web_http::{HttpDispatch, WEB_HOSTS, WebHttp};
 use pcbcraft_library::web_transport::{Dispatch, WebTransport};
 use std::sync::atomic::AtomicBool;
@@ -467,7 +467,10 @@ fn a_newcomer_on_the_web_searches_their_own_partdb_server() -> Result<(), String
 #[test]
 fn a_newcomer_on_the_web_searches_their_parts_database_server() -> Result<(), String> {
     let mut web = web(stored(&[
-        (ServerKind::PartsLibrary.address_key(), "https://parts.example/v1"),
+        (
+            ServerKind::PartsLibrary.address_key(),
+            "https://parts.example/v1",
+        ),
         (ServerKind::PartsLibrary.token_key(), "fake-token"),
     ])?);
     web.type_search("esp32")?;

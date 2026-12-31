@@ -36,7 +36,10 @@ impl HttpClient for PartsDatabase {
 fn stocked_app() -> Result<(egui::Context, App), String> {
     let store = Arc::new(MemoryKeyStore::default());
     store
-        .set(ServerKind::PartsLibrary.address_key(), "https://parts.example/v1")
+        .set(
+            ServerKind::PartsLibrary.address_key(),
+            "https://parts.example/v1",
+        )
         .and_then(|()| store.set(ServerKind::PartsLibrary.token_key(), "test-token"))
         .map_err(|e| e.to_string())?;
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());

@@ -110,10 +110,7 @@ fn a_parts_database_is_not_contacted_until_the_person_searches() -> Result<(), S
         keys(ServerKind::PartsLibrary, "https://parts.example/v1")?,
     );
     assert_eq!(http.calls_made(), 0, "building the source asks for nothing");
-    assert_eq!(
-        source.search("esp32").map_err(|e| e.to_string())?.len(),
-        1
-    );
+    assert_eq!(source.search("esp32").map_err(|e| e.to_string())?.len(), 1);
     assert!(
         http.calls_made() >= 2,
         "a search lists categories then parts"
