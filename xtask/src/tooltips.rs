@@ -506,9 +506,38 @@ pub fn apply_exemptions(
     (kept, stale)
 }
 
+/// True when a backtick segment is Rust code, not a catalog key or file name.
+fn looks_like_code_segment(segment: &str) -> bool {
+    segment.contains("::") || segment.contains('(') || segment.contains(')')
+}
+
+/// True when a backtick segment is a bare file name (`lib.rs`), not a path or catalog key.
+fn looks_like_bare_filename(segment: &str) -> bool {
+    if segment.contains('/') || segment.contains('\\') || looks_like_code_segment(segment) {
+        return false;
+    }
+    let dot_count = segment.chars().filter(|&c| c == '.').count();
+    if dot_count != 1 {
+        return false;
+    }
+    let Some((stem, ext)) = segment.split_once('.') else {
+        return false;
+    };
+    if stem.is_empty() || ext.is_empty() {
+        return false;
+    }
+    ext.chars().all(|c| c.is_ascii_alphanumeric())
+        && (1..=8).contains(&ext.len())
+        && stem
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+}
+
 /// True when a backtick segment from the doc is a catalog key, not a file path.
 fn is_catalog_key(segment: &str) -> bool {
-    segment.contains('.')
+    !looks_like_bare_filename(segment)
+        && !looks_like_code_segment(segment)
+        && segment.contains('.')
         && !segment.contains('/')
         && segment
             .chars()
@@ -517,7 +546,11 @@ fn is_catalog_key(segment: &str) -> bool {
 
 /// True when a segment looks like a catalog key name but uses invalid characters.
 fn is_mistyped_catalog_key(segment: &str) -> bool {
-    segment.contains('.') && !segment.contains('/') && !is_catalog_key(segment)
+    !looks_like_bare_filename(segment)
+        && !looks_like_code_segment(segment)
+        && segment.contains('.')
+        && !segment.contains('/')
+        && !is_catalog_key(segment)
 }
 
 /// Catalog keys named in the Examples section of `docs/tooltips.md`.
@@ -809,6 +842,46 @@ mod tests {
             ]
         );
         assert_eq!(doc_example_catalog_keys(doc), Vec::<String>::new());
+    }
+
+    #[test]
+    fn bare_lowercase_filename_is_not_a_catalog_key() {
+        assert!(!is_catalog_key("lib.rs"));
+        assert!(!is_mistyped_catalog_key("lib.rs"));
+    }
+
+    #[test]
+    fn bare_filename_with_hyphen_or_uppercase_is_not_invalid_or_missing_key() {
+        assert!(!is_catalog_key("Cargo-x.toml"));
+        assert!(!is_mistyped_catalog_key("Cargo-x.toml"));
+    }
+
+    #[test]
+    fn code_segment_with_method_call_and_dot_is_not_a_catalog_key() {
+        assert!(!is_catalog_key("Button::on_hover_text(x.y)"));
+        assert!(!is_mistyped_catalog_key("Button::on_hover_text(x.y)"));
+    }
+
+    #[test]
+    fn dotted_key_with_uppercase_segments_is_still_a_catalog_key() {
+        assert!(is_mistyped_catalog_key("Menu.File.Save"));
+        assert!(!is_catalog_key("Menu.File.Save"));
+    }
+
+    #[test]
+    fn dotted_key_with_hyphen_in_segment_is_still_a_catalog_key() {
+        assert!(is_mistyped_catalog_key("menu.file-save.tip"));
+        assert!(!is_catalog_key("menu.file-save.tip"));
+    }
+
+    #[test]
+    fn doc_example_catalog_keys_ignore_bare_filenames_and_code() {
+        let doc = "## Examples\n\n**Hover** (`lib.rs`, `Cargo-x.toml`, `Button::on_hover_text(x.y)`, `menu.file.save.tip`)\n\n## Checklist\n";
+        assert_eq!(
+            doc_example_catalog_keys(doc),
+            vec!["menu.file.save.tip".to_string()]
+        );
+        assert!(doc_mistyped_catalog_keys(doc).is_empty());
     }
 
     #[test]
