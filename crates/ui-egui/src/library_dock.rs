@@ -199,6 +199,8 @@ pub(crate) struct Dock {
     /// Last successful `library.import_online` parameters per open-library sku.
     pub(crate) online_import_params: BTreeMap<String, Value>,
     pub(super) online_update: crate::library_online_update::OnlineUpdateState,
+    /// Long source line for one part record card (stories only; empty in release).
+    pub(crate) part_record_card_source_for_test: BTreeMap<Id, String>,
 }
 
 /// What the cards draw.
@@ -311,6 +313,7 @@ impl Default for Dock {
             import_conflict: None,
             online_import_params: BTreeMap::new(),
             online_update: Default::default(),
+            part_record_card_source_for_test: BTreeMap::new(),
         }
     }
 }
@@ -2143,10 +2146,16 @@ impl App {
                     .copied()
                     .collect::<Vec<_>>()
                     .join(" \u{b7} ");
+                let source = self
+                    .dock
+                    .part_record_card_source_for_test
+                    .get(id)
+                    .cloned()
+                    .unwrap_or_else(|| t!("part.record.card.source"));
                 CardFacts {
                     name: part.mpn.clone(),
                     what: part.manufacturer.clone(),
-                    source: t!("part.record.card.source"),
+                    source,
                     meta,
                     licence: None,
                     outside: false,
@@ -3243,11 +3252,13 @@ impl App {
             let left = if fits { beside } else { text_left };
             // An open library card names its source and licence, which fills the line at the
             // default dock width. The Imported badge then goes under it instead of vanishing.
-            if !fits && imported {
+            // A part record verification pill uses the same wrap when the source line is full.
+            let record_verification = badge_tip.is_some() && !imported && !outside;
+            if !fits && (imported || record_verification) {
                 y += line_height + 2.0;
                 line_height = badge.size().y + 1.0;
             }
-            if fits || imported {
+            if fits || imported || record_verification {
                 let pill = Rect::from_min_size(
                     egui::pos2(left, y - 1.0),
                     badge.size() + egui::vec2(8.0, 2.0),
@@ -3259,7 +3270,7 @@ impl App {
                     egui::StrokeKind::Inside,
                 );
                 painter.galley(pill.min + egui::vec2(4.0, 1.0), badge, Color32::WHITE);
-                if badge_tip.is_some() && !imported && !outside {
+                if record_verification {
                     record_badge_pill = Some(pill);
                 }
             }
@@ -3966,6 +3977,14 @@ impl App {
     /// the wait has gone on long enough.
     pub(crate) fn dock_online_read(&self) -> bool {
         self.dock.online.len() >= 8 || self.frames >= 900
+    }
+
+    /// Test hook: paint a long source line on one part record card.
+    #[cfg(test)]
+    pub(crate) fn set_part_record_card_source_for_test(&mut self, id: Id, source: String) {
+        self.dock
+            .part_record_card_source_for_test
+            .insert(id, source);
     }
 
     /// Test hook: place an online part the way a card pick does.

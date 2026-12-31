@@ -1,7 +1,8 @@
 //! Stories for project-library part records: verification badge and Verify now.
 use super::super::*;
 use super::support::{
-    frame, leftmost_painted_text_center_filtered, paints_text, paints_while_hovering, scrolled_to,
+    frame, leftmost_painted_text_center_filtered, painted_text_at, paints_text,
+    paints_while_hovering, scrolled_to,
 };
 use super::workbench::{centre_of, settled};
 use pcbcraft_library::{
@@ -164,4 +165,98 @@ fn a_newcomer_sees_why_a_part_is_not_verified() -> Result<(), String> {
         }
     }
     Err("Verify now should name the pin missing its pad".into())
+}
+
+fn set_library_aside_width(ctx: &egui::Context, width: f32) {
+    let saved = egui::containers::panel::PanelState {
+        outer_rect: Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, 900.0)),
+    };
+    ctx.data_mut(|d| d.insert_persisted(egui::Id::new("left-aside-library"), saved));
+}
+
+/// Source line long enough to use the full text band beside the thumbnail at 320px aside.
+fn long_part_record_source_line() -> String {
+    format!(
+        "{} · {}",
+        t!("part.record.card.source"),
+        "Stored in this design file with a deliberately long licence note so the accent source line fills the card before the verification pill"
+    )
+}
+
+#[test]
+fn a_part_record_card_with_a_long_source_line_still_shows_its_verified_or_unverified_pill()
+-> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let part_id = seed_soic8_part_record(&shared, "TEST-SOIC8-LONG-SRC", true)?;
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.set_part_record_card_source_for_test(part_id, long_part_record_source_line());
+    app.refresh();
+    app.change_tab(Tab::Library);
+    let ctx = egui::Context::default();
+    set_library_aside_width(&ctx, 320.0);
+    settled(&ctx, &mut app);
+    assert!(
+        paints_text(&ctx, &mut app, "Unverified")?,
+        "the verification pill stays visible when the source line leaves no room beside it"
+    );
+    Ok(())
+}
+
+#[test]
+fn hovering_the_wrapped_verification_pill_shows_the_matching_tooltip() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let part_id = seed_soic8_part_record(&shared, "TEST-SOIC8-WRAP-TIP", true)?;
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.set_part_record_card_source_for_test(part_id, long_part_record_source_line());
+    app.refresh();
+    app.change_tab(Tab::Library);
+    let ctx = egui::Context::default();
+    set_library_aside_width(&ctx, 320.0);
+    settled(&ctx, &mut app);
+    let tip = t!("part.record.unverified.tip");
+    let pill_at = leftmost_painted_text_center_filtered(&ctx, &mut app, "Unverified", |c| {
+        c.x > 120.0 && c.x < 720.0
+    })?
+    .ok_or("the wrapped verification pill should paint on the library card")?;
+    assert!(
+        paints_while_hovering(&ctx, &mut app, pill_at, &tip)?,
+        "hovering the wrapped pill shows the verification tooltip"
+    );
+    Ok(())
+}
+
+#[test]
+fn the_verification_pill_does_not_overlap_other_card_text_or_buttons_at_default_dock_width()
+-> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let part_id = seed_soic8_part_record(&shared, "TEST-SOIC8-LAYOUT", true)?;
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.set_part_record_card_source_for_test(part_id, long_part_record_source_line());
+    app.refresh();
+    app.change_tab(Tab::Library);
+    let ctx = egui::Context::default();
+    set_library_aside_width(&ctx, 320.0);
+    settled(&ctx, &mut app);
+    let source_line = long_part_record_source_line();
+    let source_at = painted_text_at(&ctx, &mut app, &source_line)?
+        .ok_or("the card should paint the full part record source line")?;
+    let pill_at = leftmost_painted_text_center_filtered(&ctx, &mut app, "Unverified", |c| {
+        c.x > 120.0 && c.x < 720.0
+    })?
+    .ok_or("the wrapped verification pill should paint")?;
+    assert!(
+        pill_at.y >= source_at.y + 8.0,
+        "the pill should sit on its own row under the source line, not on top of it"
+    );
+    let used = painted_text_at(&ctx, &mut app, "Used 0")?.ok_or("the used count should paint")?;
+    assert!(
+        used.y >= pill_at.y + 4.0,
+        "meta and used count should stay below the wrapped pill"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_test_covers_a_source_line_too_long_for_the_pill_to_fit_beside_it() -> Result<(), String> {
+    a_part_record_card_with_a_long_source_line_still_shows_its_verified_or_unverified_pill()
 }
