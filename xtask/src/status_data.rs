@@ -447,8 +447,18 @@ struct Resolver {
 }
 
 impl Resolver {
-    /// Current fork numbers win when the snapshot lists that issue; otherwise map old numbers.
+    /// Old numbers win for bodies, features and dependencies when the digit is both a live
+    /// issue and another issue's migration key.
     fn resolve(&mut self, n: u64) -> Option<u64> {
+        match (self.migrated.get(&n).copied(), self.known.contains(&n)) {
+            (Some(fork), true) if fork != n => Some(fork),
+            (Some(fork), _) => Some(fork),
+            (None, true) => Some(n),
+            (None, false) => None,
+        }
+    }
+    /// Current fork numbers win on merged pull request Issues lines when that issue exists.
+    fn resolve_merge(&self, n: u64) -> Option<u64> {
         if self.known.contains(&n) {
             return Some(n);
         }
@@ -460,6 +470,23 @@ impl Resolver {
         let mut missed = 0;
         for n in list {
             match self.resolve(*n) {
+                Some(v) => {
+                    if !out.contains(&v) {
+                        out.push(v);
+                    }
+                }
+                None => missed += 1,
+            }
+        }
+        out.sort_unstable();
+        (out, missed)
+    }
+    /// Like [`resolve_all`] but uses [`resolve_merge`] for pull request Issues lines.
+    fn resolve_merge_all(&self, list: &[u64]) -> (Vec<u64>, usize) {
+        let mut out = Vec::new();
+        let mut missed = 0;
+        for n in list {
+            match self.resolve_merge(*n) {
                 Some(v) => {
                     if !out.contains(&v) {
                         out.push(v);
@@ -880,7 +907,7 @@ pub fn generate(
         if numbers.is_empty() {
             numbers = all_refs(s(pull, "title"));
         }
-        let (resolved, missed) = resolver.resolve_all(&numbers);
+        let (resolved, missed) = resolver.resolve_merge_all(&numbers);
         unmatched += missed;
         if resolved.is_empty() {
             unnamed += 1;
@@ -926,6 +953,10 @@ pub fn generate(
     ] {
         counts.insert(state.name(), 0);
     }
+    let migrated_from_keys: BTreeSet<u64> = raw_issues
+        .iter()
+        .filter_map(|i| i["migrated_from"].as_u64())
+        .collect();
     let mut sorted_issues = raw_issues.clone();
     sorted_issues.sort_by_key(|i| i["number"].as_u64().unwrap_or(0));
     for issue in &sorted_issues {
@@ -938,7 +969,10 @@ pub fn generate(
             *unknown_tags.entry(tag.clone()).or_default() += 1;
         }
         let merges = merges_by_issue.get(&number).cloned().unwrap_or_default();
-        let proven = merges.iter().any(|m| m.ci.is_some());
+        // A live issue whose number is another row's migration key keeps merge links for
+        // traceability but does not lift state; the pull may have meant the fork issue.
+        let counts_merge_evidence = !migrated_from_keys.contains(&number);
+        let proven = counts_merge_evidence && merges.iter().any(|m| m.ci.is_some());
         let git_tags = snapshot.get("git_release_tags").and_then(Value::as_bool) == Some(true);
         let released = if git_tags {
             proven && merges.iter().any(|m| m.ci.is_some() && m.in_release)
@@ -952,7 +986,7 @@ pub fn generate(
         let state = state_of(
             &tags,
             &Evidence {
-                merged: !merges.is_empty(),
+                merged: counts_merge_evidence && !merges.is_empty(),
                 green: proven,
                 released,
             },
