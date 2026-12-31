@@ -64,6 +64,75 @@ fn csv_roundtrip_1000_rows() -> Result<(), String> {
 }
 
 #[test]
+fn csv_roundtrip_empty_unit() -> Result<(), String> {
+    let mut waves = WaveSet::default();
+    waves.push(Waveform::listed("x", "", vec![0.0], vec![1.0])?)?;
+    let text = write_wave_csv(&waves)?;
+    let back = read_wave_csv(&text)?;
+    let wave = back.waves().first().ok_or("one waveform was written")?;
+    if wave.name() != "x" || !wave.unit().is_empty() {
+        return Err(format!("{} ({})", wave.name(), wave.unit()));
+    }
+    Ok(())
+}
+
+#[test]
+fn csv_roundtrip_unit_with_space_before_paren() -> Result<(), String> {
+    let mut waves = WaveSet::default();
+    waves.push(Waveform::listed(
+        "sig",
+        "V (RMS)",
+        vec![0.0, 1.0],
+        vec![0.0, 3.3],
+    )?)?;
+    let text = write_wave_csv(&waves)?;
+    let back = read_wave_csv(&text)?;
+    let wave = back.waves().first().ok_or("one waveform was written")?;
+    if wave.unit() != "V (RMS)" {
+        return Err(wave.unit().to_string());
+    }
+    Ok(())
+}
+
+#[test]
+fn csv_roundtrip_name_with_space_before_paren() -> Result<(), String> {
+    let mut waves = WaveSet::default();
+    waves.push(Waveform::listed("foo (bar)", "V", vec![0.0], vec![1.0])?)?;
+    let text = write_wave_csv(&waves)?;
+    let back = read_wave_csv(&text)?;
+    let wave = back.waves().first().ok_or("one waveform was written")?;
+    if wave.name() != "foo (bar)" || wave.unit() != "V" {
+        return Err(format!("{} ({})", wave.name(), wave.unit()));
+    }
+    Ok(())
+}
+
+#[test]
+fn csv_roundtrip_unit_with_quote() -> Result<(), String> {
+    let mut waves = WaveSet::default();
+    waves.push(Waveform::listed("len", "in\"", vec![0.0], vec![1.0])?)?;
+    let back = read_wave_csv(&write_wave_csv(&waves)?)?;
+    let wave = back.waves().first().ok_or("one waveform was written")?;
+    if wave.unit() != "in\"" {
+        return Err(wave.unit().to_string());
+    }
+    Ok(())
+}
+
+#[test]
+fn csv_reads_main_style_header_with_paren_in_name() -> Result<(), String> {
+    let back = read_wave_csv("time (s),foo (bar) (V)\n0,1\n")?;
+    let wave = back
+        .waves()
+        .first()
+        .ok_or("one waveform was in the header")?;
+    if wave.name() != "foo (bar)" || wave.unit() != "V" {
+        return Err(format!("{} ({})", wave.name(), wave.unit()));
+    }
+    Ok(())
+}
+
+#[test]
 fn csv_roundtrip_name_with_line_break() -> Result<(), String> {
     let mut waves = WaveSet::default();
     waves.push(Waveform::listed(
@@ -85,6 +154,62 @@ fn csv_roundtrip_name_with_line_break() -> Result<(), String> {
         ));
     }
     Ok(())
+}
+
+#[test]
+fn f64_max_and_neg_max_round_trip_within_relative_tolerance() -> Result<(), String> {
+    let mut waves = WaveSet::default();
+    waves.push(Waveform::listed(
+        "edge",
+        "V",
+        vec![0.0, 1e-3],
+        vec![f64::MAX, -f64::MAX],
+    )?)?;
+    let read = read_wave_csv(&write_wave_csv(&waves)?)?;
+    let got = read
+        .waves()
+        .first()
+        .ok_or("one waveform was written")?
+        .values();
+    let want = waves
+        .waves()
+        .first()
+        .ok_or("one waveform was written")?
+        .values();
+    for (k, (original, back)) in want.iter().zip(got).enumerate() {
+        if !back.is_finite() || !original.is_finite() {
+            return Err(format!("row {k}: sample is not finite"));
+        }
+        let denom = original.abs().max(1.0);
+        if (back - original).abs() > ROUNDTRIP_REL_EPS * denom {
+            return Err(format!("row {k}: {back} vs {original}"));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn read_wave_csv_still_rejects_infinity() -> Result<(), String> {
+    let why = read_wave_csv("time (s),a (V)\n0,inf\n")
+        .err()
+        .ok_or("infinity was read")?;
+    if why.contains("not a finite number") {
+        Ok(())
+    } else {
+        Err(why)
+    }
+}
+
+#[test]
+fn read_wave_csv_still_rejects_nan() -> Result<(), String> {
+    let why = read_wave_csv("time (s),a (V)\n0,nan\n")
+        .err()
+        .ok_or("NaN was read")?;
+    if why.contains("not a finite number") {
+        Ok(())
+    } else {
+        Err(why)
+    }
 }
 
 #[test]
