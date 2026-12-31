@@ -1140,16 +1140,18 @@ mod cnc_isolation_cache_tests {
         let ctx = egui::Context::default();
         let (app, machine, shared) = app_with_mill_outside_work_area()?;
         assert!(app.cnc_isolation_preview(&ctx, &machine).is_none());
-        let net = app.project.nets.first().ok_or("a routed net")?.id;
-        shared
-            .lock()
-            .map_err(|e| e.to_string())?
-            .execute(
-                "track.add",
-                json!({"net":net,"start":[5.0,5.0],"end":[15.0,5.0],"width":0.3,"layer":"F.Cu"}),
-                None,
-            )
-            .map_err(|e| e.to_string())?;
+        let (_, _, shared_succeeding) = app_with_mill()?;
+        let succeeding = shared_succeeding.lock().map_err(|e| e.to_string())?;
+        assert_eq!(
+            succeeding.revision, app.revision,
+            "fixtures must share a revision so a stale guard is not the explanation"
+        );
+        let replacement = succeeding.clone();
+        drop(succeeding);
+        {
+            let mut guard = shared.lock().map_err(|e| e.to_string())?;
+            *guard = replacement;
+        }
         assert!(
             app.cnc_isolation_preview(&ctx, &machine).is_none(),
             "cached refusal must block a rerun even when the session would now succeed"
