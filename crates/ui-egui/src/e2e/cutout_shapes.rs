@@ -587,6 +587,11 @@ fn a_newcomer_moves_the_keyboard_cursor_instead_of_nudging_a_picked_side() -> Re
             ));
         }
     }
+    assert!(
+        app.key_cursor.is_none(),
+        "the keyboard cursor should stay off until K: {}",
+        app.message
+    );
     key(&ctx, &mut app, egui::Key::K);
     assert!(
         app.key_cursor.is_some(),
