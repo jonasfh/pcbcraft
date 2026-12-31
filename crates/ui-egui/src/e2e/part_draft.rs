@@ -134,37 +134,10 @@ pub(crate) fn found() -> Result<(egui::Context, App), String> {
 
 /// Click the distributor's row, which opens the place dialog.
 ///
-/// Once placed, the project's own symbol and part record have rows with the same name, so the
-/// row is told apart by the shop it names. A card clips its words to its row, so two texts with
-/// the same clip are on the same card.
+/// Once placed, the project's own symbol and part record have rows with the same part number,
+/// so the row is found by its part number and its source.
 pub(crate) fn pick(ctx: &egui::Context, app: &mut App) -> Result<(), String> {
-    for _ in 0..2 {
-        frame(ctx, app, vec![], egui::Modifiers::NONE);
-    }
-    let output = frame(ctx, app, vec![], egui::Modifiers::NONE);
-    let painted = |words: &str| -> Vec<(egui::Pos2, egui::Rect)> {
-        output
-            .shapes
-            .iter()
-            .filter_map(|shape| match &shape.shape {
-                egui::Shape::Text(text) if text.galley.text() == words => {
-                    let center = text.pos + text.galley.size() / 2.0;
-                    shape
-                        .clip_rect
-                        .contains(center)
-                        .then_some((center, shape.clip_rect))
-                }
-                _ => None,
-            })
-            .collect()
-    };
-    let shops = painted("Mouser");
-    let at = painted(MPN)
-        .into_iter()
-        .find(|(_, row)| shops.iter().any(|(_, shop)| shop == row))
-        .map(|(center, _)| center)
-        .ok_or("the distributor's row is not painted")?;
-    tap_at(ctx, app, at)?;
+    tap_id(ctx, app, "button:INA#A#IDBVR, Mouser")?;
     if app.distributor_place.draft.is_some() {
         Ok(())
     } else {

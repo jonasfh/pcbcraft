@@ -445,8 +445,10 @@ impl Entry {
 
 /// The cards in the order the library crate ranks one search for `query`
 /// (exact part number, package, name), a part held by two sources once.
-/// A project part record never replaces the shop's row for the same part.
 /// An empty query leaves the list as it is.
+///
+/// # Rules
+/// - A part record of the project never hides the card of a shop or library with the same number.
 ///
 /// # Dependencies
 /// - crates/ui-egui/src/library_rank.rs
@@ -652,8 +654,8 @@ fn ranked(query: &str, cards: Vec<Entry>, parts: &[pcbcraft_library::Part]) -> V
                         source_id: "part-record",
                         source_ref: &source_ref,
                         mpn,
-                        // A named maker makes the record absorb the shop's row for the same
-                        // part, and only the shop's row can place it. Ranking ignores the maker.
+                        // A named maker would merge the shop's card into this one, and a
+                        // record's card cannot place the part. The rank never reads the maker.
                         manufacturer: "",
                         description,
                         package,
@@ -4199,8 +4201,7 @@ pub(crate) fn footprint_image(
 
 #[cfg(test)]
 mod ranked_record_tests {
-    use super::{Card, Entry, ranked};
-    use pcbcraft_library::sources::PartResult;
+    use super::{Card, Entry, PartResult, ranked};
     use pcbcraft_library::{
         FootprintSource, MpnSource, PackageFamily, PackageKey, Part, Verification,
     };
@@ -4275,16 +4276,16 @@ mod ranked_record_tests {
     }
 
     #[test]
-    fn a_part_record_does_not_hide_the_shops_row_for_the_same_part() {
+    fn a_part_record_does_not_hide_the_distributor_card_of_the_same_part() {
         let parts = vec![stub_part(1, "NE555", "Texas Instruments", "timer")];
-        let shop = PartResult {
-            source: "Mouser".to_owned(),
+        let offer = PartResult {
+            source: "Shop".to_owned(),
             mpn: "NE555".to_owned(),
             manufacturer: "Texas Instruments".to_owned(),
             description: String::new(),
             kind: String::new(),
-            distributor: "Mouser".to_owned(),
-            sku: "595-NE555".to_owned(),
+            distributor: "Shop".to_owned(),
+            sku: "1-NE555".to_owned(),
             stock: 10,
             price_breaks: vec![],
             lifecycle: String::new(),
@@ -4295,15 +4296,15 @@ mod ranked_record_tests {
         };
         let cards = vec![
             Entry::Part(Card::Record(1)),
-            Entry::Part(Card::Online(Box::new(shop), String::new())),
+            Entry::Part(Card::Online(Box::new(offer), String::new())),
         ];
         let ordered = ranked("ne555", cards, &parts);
-        assert_eq!(ordered.len(), 2, "both rows stay in the list");
+        assert_eq!(ordered.len(), 2, "both cards stay in the list");
         assert!(
             ordered
                 .iter()
-                .any(|entry| matches!(entry, Entry::Part(Card::Online(..)))),
-            "the shop's row can still be picked"
+                .any(|e| matches!(e, Entry::Part(Card::Online(..)))),
+            "the distributor's card can still be picked to place the part again"
         );
     }
 }
