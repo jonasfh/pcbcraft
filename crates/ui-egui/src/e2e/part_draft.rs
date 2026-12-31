@@ -137,9 +137,10 @@ pub(crate) fn found() -> Result<(egui::Context, App), String> {
 /// Once placed, the project's own symbol and part record have rows with the same part number,
 /// so the row is found by its part number and its source.
 pub(crate) fn pick(ctx: &egui::Context, app: &mut App) -> Result<(), String> {
-    const DISTRIBUTOR_ROW: &str = "button:INA#A#IDBVR, Mouser";
-    waits_for_control(ctx, app, DISTRIBUTOR_ROW)?;
-    tap_id(ctx, app, DISTRIBUTOR_ROW)?;
+    let label = format!("{MPN}, Mouser");
+    let id = format!("button:{}", super::audit::fold_label(&label));
+    waits_for_control(ctx, app, &id)?;
+    tap_id_in_left_dock(ctx, app, &id, &label)?;
     if app.distributor_place.draft.is_some() {
         Ok(())
     } else {
