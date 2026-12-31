@@ -664,9 +664,16 @@ fn editing_rows() -> [(String, String); 7] {
     ]
 }
 
+/// Text catalog key for the K row in [`keyboard_cursor_rows`].
+const KEYBOARD_CURSOR_TOGGLE_LABEL: &str = "shortcut.turn_the_keyboard_cursor_on_and_off";
+
 /// Board keyboard cursor keys that are not in the rebindable keymap.
-fn keyboard_cursor_rows() -> [(String, String); 2] {
+fn keyboard_cursor_rows() -> [(String, String); 3] {
     [
+        (
+            "K".to_owned(),
+            t!("shortcut.turn_the_keyboard_cursor_on_and_off"),
+        ),
         (
             "L".to_owned(),
             t!("shortcut.switch_the_route_layer_between"),
@@ -1119,6 +1126,32 @@ mod tests {
     }
 
     #[test]
+    fn keyboard_cursor_k_row_uses_text_catalog_keys() {
+        let expected = pcbcraft_text::lookup(KEYBOARD_CURSOR_TOGGLE_LABEL, &[]);
+        let rows = Keymap::default_bindings().rows_for_help();
+        let Some((key, action, context)) = rows.iter().find(|(k, _, _)| k == "K") else {
+            panic!("the shortcut list must mention K");
+        };
+        assert_eq!(action, &expected);
+        assert_eq!(context, &t!("shortcut.context.pcb_tab"));
+    }
+
+    #[test]
+    fn help_shortcuts_reference_includes_keyboard_cursor_k() -> Result<(), String> {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../docs/guide/en/reference/shortcuts.md");
+        let text =
+            std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let needle = format!("`{KEYBOARD_CURSOR_TOGGLE_LABEL}`");
+        if !text.contains(&needle) {
+            return Err(
+                "the shortcuts reference should list the K keyboard cursor catalog key".into(),
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
     fn help_rows_include_non_rebindable_gestures() {
         let rows = Keymap::default_bindings().rows_for_help();
         assert!(rows.iter().any(|(k, _, _)| k == "Middle-drag"));
@@ -1131,6 +1164,7 @@ mod tests {
             "Ctrl+click",
             "Drag on empty canvas",
             "U",
+            "K",
             "L",
             "Shift+arrows",
         ] {
