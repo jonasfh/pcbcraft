@@ -11,9 +11,9 @@ use std::sync::MutexGuard;
 /// - crates/ui-egui/src/e2e/webfs.rs
 /// - crates/ui-egui/src/e2e/import_dialog.rs
 /// - crates/ui-egui/src/e2e/datasheet_browser.rs
-/// - `itself.`
-/// - `zip.`
-/// - `dialogs.`
+///
+/// Default `save_zip` delegates to `save_download` after zipping. Native builds
+/// use path dialogs instead of byte pickers (`takes_bytes` is false).
 ///
 /// The UI asks the provider and never touches the file system itself. A provider
 /// that moves bytes (`takes_bytes` is true) picks files to open, downloads one

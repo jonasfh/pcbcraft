@@ -10,13 +10,14 @@
 //! - crates/ui-egui/src/ui_kit/select.rs
 //! - crates/ui-egui/src/ui_kit/card.rs
 //! - crates/engine/src/lib.rs
-//! - `board.*`
-//! - `netclass.*`
-//! - `rules.*`
-//! - `erc.*`
-//! - `machine.*`
-//! - `project.set_meta`
-//! - `checks.custom_*`
+//! - crates/ui-egui/src/project_settings/board.rs
+//! - crates/ui-egui/src/project_settings/board_shape.rs
+//! - crates/ui-egui/src/project_settings/rules.rs
+//! - crates/ui-egui/src/project_settings/classes.rs
+//! - crates/ui-egui/src/project_settings/class_si.rs
+//! - crates/ui-egui/src/project_settings/electrical.rs
+//! - crates/ui-egui/src/project_settings/machines.rs
+//! - crates/ui-egui/src/project_settings/title.rs
 //! - crates/ui-egui/src/lib.rs (`App::run`, `App::refresh`)
 //! # Do not
 //! - Write the project directly; every change is an engine command.
