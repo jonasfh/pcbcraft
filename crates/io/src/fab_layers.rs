@@ -127,7 +127,7 @@ pub fn odb_features_key(p: &Project, layer: Layer) -> String {
 }
 
 fn odb_features_key_from_layer_name(name: &str) -> String {
-    let normalized = name.replace('.', "_").replace('/', "_").replace('\\', "_");
+    let normalized = name.replace(['.', '/', '\\'], "_");
     normalized
         .split_whitespace()
         .collect::<Vec<_>>()
