@@ -1,3 +1,4 @@
+use pcbcraft_doc::MAX_EMBEDDED_TOML;
 use pcbcraft_engine::{Command, Error, Session, user_config::UserConfig};
 use pcbcraft_io::{interface_profile_from_toml, interface_profile_to_toml};
 use serde_json::{Value, json};
@@ -741,6 +742,41 @@ fn adding_a_duplicate_collection_is_refused() -> Result<(), Error> {
         err.to_string().contains("already"),
         "unexpected error: {err}"
     );
+    Ok(())
+}
+
+#[test]
+fn profile_add_stated_limit_matches_library_validation() -> Result<(), Error> {
+    let spec = pcbcraft_engine::commands()
+        .into_iter()
+        .find(|c| c.id == "rules.profile_add")
+        .ok_or_else(|| Error::Invalid("rules.profile_add missing from catalog".into()))?;
+    let max = spec.input_schema["properties"]["toml"]["maxLength"]
+        .as_u64()
+        .ok_or_else(|| Error::Invalid("toml maxLength missing from schema".into()))?;
+    if max as usize != MAX_EMBEDDED_TOML {
+        return Err(Error::Invalid(format!(
+            "schema maxLength {max} does not match MAX_EMBEDDED_TOML {MAX_EMBEDDED_TOML}"
+        )));
+    }
+    Ok(())
+}
+
+#[test]
+fn oversized_profile_add_text_is_refused_before_parse() -> Result<(), Error> {
+    let mut s = Session::default();
+    let before = s.project.library.interface_profiles.len();
+    let huge = "x".repeat(MAX_EMBEDDED_TOML + 1);
+    let err = match s.execute("rules.profile_add", json!({"toml": huge}), None) {
+        Ok(_) => return Err(Error::Invalid("oversized profile should fail".into())),
+        Err(e) => e,
+    };
+    let msg = err.to_string();
+    assert!(
+        msg.contains(&MAX_EMBEDDED_TOML.to_string()),
+        "unexpected error: {msg}"
+    );
+    assert_eq!(s.project.library.interface_profiles.len(), before);
     Ok(())
 }
 

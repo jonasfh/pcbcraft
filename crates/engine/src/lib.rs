@@ -2657,7 +2657,7 @@ pub fn commands() -> Vec<CommandSpec> {
             "rules.profile_add",
             "Add one interface rule profile to the project library from TOML text",
             schema(
-                json!({"toml":{"type":"string","minLength":1,"maxLength":1048576}}),
+                json!({"toml":{"type":"string","minLength":1,"maxLength":262144}}),
                 &["toml"],
             ),
         ),
