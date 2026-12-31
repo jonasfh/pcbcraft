@@ -489,8 +489,10 @@ pub(crate) fn copper(project: &Project) -> Vec<Copper> {
             hole,
             cutouts: vec![],
         };
-        // One pad per copper layer in the via's span; it conducts nowhere else.
+        // One pad per copper layer in the via's span; back-drilled layers carry
+        // no land, matching pour and Gerber export.
         for layer in project.via_span_layers(v) {
+            let conducts = project.via_conducting_layers(v).contains(&layer);
             if project.remove_unused_inner_pads_enabled()
                 && !project.copper_layer_is_end(layer)
                 && !pcbcraft_doc::fill::plated_item_connected_on_layer(
@@ -504,7 +506,7 @@ pub(crate) fn copper(project: &Project) -> Vec<Copper> {
             {
                 if let Some(h) = item.hole.as_ref()
                     && h.radius > 0.0
-                    && project.via_conducting_layers(v).contains(&layer)
+                    && conducts
                 {
                     let mut barrel = item.clone();
                     barrel.layer = layer;
@@ -517,6 +519,9 @@ pub(crate) fn copper(project: &Project) -> Vec<Copper> {
                     barrel.outline_error = 0.0;
                     result.push(barrel);
                 }
+                continue;
+            }
+            if !conducts {
                 continue;
             }
             let mut pad = item.clone();
@@ -7006,6 +7011,10 @@ mod tests {
     fn a_back_drilled_via_under_a_foreign_filled_inner_pour_reports_no_short() -> Result<(), String>
     {
         let mut p = six_layer_project();
+        p.board.rules = Some(pcbcraft_doc::FabRules {
+            remove_unused_inner_pads: Some(false),
+            ..Default::default()
+        });
         p.board.width = 40.0;
         p.board.height = 40.0;
         let via_id = 30;
