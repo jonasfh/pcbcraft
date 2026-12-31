@@ -204,8 +204,7 @@ fn find_endsec_token(data: &str) -> Option<usize> {
             continue;
         }
         if bytes_eq_ascii_ci(bytes, index, MARKER) {
-            let mut tail = index + MARKER.len();
-            tail = skip_step_whitespace(bytes, tail);
+            let tail = skip_step_whitespace_and_block_comments(bytes, index + MARKER.len());
             if tail < bytes.len() && bytes[tail] == b';' {
                 return Some(index);
             }
@@ -760,6 +759,26 @@ fn skip_step_whitespace(bytes: &[u8], mut index: usize) -> usize {
     index
 }
 
+/// Whitespace and `/* */` segments between `ENDSEC` and its closing semicolon.
+fn skip_step_whitespace_and_block_comments(bytes: &[u8], mut index: usize) -> usize {
+    loop {
+        index = skip_step_whitespace(bytes, index);
+        if index + 1 < bytes.len() && bytes[index] == b'/' && bytes[index + 1] == b'*' {
+            index += 2;
+            while index + 1 < bytes.len() {
+                if bytes[index] == b'*' && bytes[index + 1] == b'/' {
+                    index += 2;
+                    break;
+                }
+                index += 1;
+            }
+            continue;
+        }
+        break;
+    }
+    index
+}
+
 fn skip_step_quoted_string(body: &str, mut index: usize) -> Result<usize, String> {
     let bytes = body.as_bytes();
     index = skip_step_whitespace(bytes, index);
@@ -1023,6 +1042,15 @@ mod tests {
         let exchange = parse_exchange(&minimal_exchange(
             "#1=PRODUCT('n','n','',(#2));\n#2=APPLICATION_CONTEXT('core');\n/* end of data */",
         ))?;
+        assert_eq!(exchange.entities.len(), 2);
+        Ok(())
+    }
+
+    #[test]
+    fn comment_before_endsec_semicolon_is_allowed() -> Result<(), String> {
+        let text = "ISO-10303-21;\nDATA;\n#1=PRODUCT('n','n','',(#2));\n#2=APPLICATION_CONTEXT('core');\nENDSEC /* end of data section */;\n#3=APPLICATION_CONTEXT('after');\n"
+            .to_string();
+        let exchange = parse_exchange(&text)?;
         assert_eq!(exchange.entities.len(), 2);
         Ok(())
     }
