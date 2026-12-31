@@ -27,6 +27,9 @@ const SNAPSHOT_PATH: &str = "site/src/data/status-snapshot.json";
 const CACHE_PATH: &str = "site/src/data/status-cache.json";
 /// A snapshot older than this many days fails after a second refresh failure in a row.
 const STALE_FAIL_DAYS: u64 = 7;
+/// Merges before this instant named old-tracker numbers on `Issues:` lines; later merges use
+/// numbers from the home repository (issue #673).
+const ISSUES_CURRENT_NUMBERS_FROM: &str = "2026-11-09T00:00:00Z";
 /// Generated output, not committed.
 const OUT_PATH: &str = "site/src/data/status.json";
 /// The committed schema.
@@ -438,24 +441,41 @@ fn all_refs(text: &str) -> Vec<u64> {
     out
 }
 
+/// True when a merged pull's `Issues:` line should be read as home-repository numbers.
+fn merge_issues_use_current_numbers(merged_at: &str) -> bool {
+    merged_at >= ISSUES_CURRENT_NUMBERS_FROM
+}
+
 /// Turns a reference in old-tracker or fork numbering into a fork issue number.
 struct Resolver {
     /// Old tracker number to fork number (from the "Migrated from" line).
     migrated: HashMap<u64, u64>,
     /// Fork numbers present in the snapshot.
     known: BTreeSet<u64>,
-    /// References that matched an old number and a different fork number.
-    ambiguous: BTreeSet<u64>,
 }
 
 impl Resolver {
-    /// Old numbers win: merge messages written before the move use them.
+    /// Old numbers win for bodies, features and dependencies when the digit is both a live
+    /// issue and another issue's migration key.
     fn resolve(&mut self, n: u64) -> Option<u64> {
         match (self.migrated.get(&n).copied(), self.known.contains(&n)) {
-            (Some(fork), true) if fork != n => {
-                self.ambiguous.insert(n);
-                Some(fork)
+            (Some(fork), true) if fork != n => Some(fork),
+            (Some(fork), _) => Some(fork),
+            (None, true) => Some(n),
+            (None, false) => None,
+        }
+    }
+    /// Home-repository numbers win on `Issues:` lines when [`merge_issues_use_current_numbers`]
+    /// is true; otherwise resolution matches [`resolve`].
+    fn resolve_merge(&self, n: u64, current_numbers: bool) -> Option<u64> {
+        if current_numbers {
+            if self.known.contains(&n) {
+                return Some(n);
             }
+            return self.migrated.get(&n).copied();
+        }
+        match (self.migrated.get(&n).copied(), self.known.contains(&n)) {
+            (Some(fork), true) if fork != n => Some(fork),
             (Some(fork), _) => Some(fork),
             (None, true) => Some(n),
             (None, false) => None,
@@ -467,6 +487,23 @@ impl Resolver {
         let mut missed = 0;
         for n in list {
             match self.resolve(*n) {
+                Some(v) => {
+                    if !out.contains(&v) {
+                        out.push(v);
+                    }
+                }
+                None => missed += 1,
+            }
+        }
+        out.sort_unstable();
+        (out, missed)
+    }
+    /// Like [`resolve_all`] but uses [`resolve_merge`] for pull request `Issues:` lines.
+    fn resolve_merge_all(&self, list: &[u64], current_numbers: bool) -> (Vec<u64>, usize) {
+        let mut out = Vec::new();
+        let mut missed = 0;
+        for n in list {
+            match self.resolve_merge(*n, current_numbers) {
                 Some(v) => {
                     if !out.contains(&v) {
                         out.push(v);
@@ -875,7 +912,6 @@ pub fn generate(
     let mut resolver = Resolver {
         migrated: HashMap::new(),
         known: BTreeSet::new(),
-        ambiguous: BTreeSet::new(),
     };
     for issue in &raw_issues {
         let n = issue["number"].as_u64().unwrap_or(0);
@@ -896,11 +932,13 @@ pub fn generate(
     let mut merges_by_issue: BTreeMap<u64, Vec<Merge>> = BTreeMap::new();
     let (mut unnamed, mut unmatched) = (0usize, 0usize);
     for pull in &pulls {
-        let mut numbers = refs(s(pull, "issues_line").trim_start_matches("Issues:"));
-        if numbers.is_empty() {
-            numbers = all_refs(s(pull, "title"));
-        }
-        let (resolved, missed) = resolver.resolve_all(&numbers);
+        let from_issues = refs(s(pull, "issues_line").trim_start_matches("Issues:"));
+        let current_numbers = merge_issues_use_current_numbers(s(pull, "merged_at"));
+        let (resolved, missed) = if from_issues.is_empty() {
+            resolver.resolve_all(&all_refs(s(pull, "title")))
+        } else {
+            resolver.resolve_merge_all(&from_issues, current_numbers)
+        };
         unmatched += missed;
         if resolved.is_empty() {
             unnamed += 1;
@@ -1011,10 +1049,6 @@ pub fn generate(
     if built_unproven > 0 {
         warnings.push(format!("{built_unproven} issues are tagged status:built without a merge on main and a green run"));
     }
-    for n in &resolver.ambiguous {
-        warnings.push(format!("reference #{n} matches an old-tracker number and a different issue; the old number was used"));
-    }
-
     // Features.
     let issue_row =
         |n: u64| -> Option<&Value> { issues_out.iter().find(|i| i["number"].as_u64() == Some(n)) };
@@ -1684,7 +1718,6 @@ pub fn check_feature_rules(features_yaml: &str, doc: &Value) -> Result<Vec<Strin
     let mut resolver = Resolver {
         migrated: HashMap::new(),
         known: BTreeSet::new(),
-        ambiguous: BTreeSet::new(),
     };
     for issue in doc["issues"].as_array().into_iter().flatten() {
         let n = issue["number"].as_u64().unwrap_or(0);
