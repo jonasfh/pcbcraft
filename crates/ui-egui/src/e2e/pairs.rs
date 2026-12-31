@@ -3,8 +3,8 @@
 
 use super::super::*;
 use super::support::*;
-use crate::authoring;
 use pcbcraft_geom::Point;
+use pcbcraft_library::FootprintPad;
 
 /// Two parts joined by a declared pair, pads stacked so the sides run
 /// side by side. Returns the app plus both footprints' ids.
@@ -85,22 +85,43 @@ fn pair_board(right_angles: bool) -> Result<(App, Id, Id), String> {
     Ok((app, first, second))
 }
 
+/// Small front SMD circle pad for pair-routing aim tests (leaves room for pair tracks).
+fn repeated_pad_pair_smd_pad(number: &str, position: Point) -> FootprintPad {
+    FootprintPad {
+        number: number.into(),
+        pad_type: "smd".into(),
+        shape: "circle".into(),
+        position,
+        rotation: 0.0,
+        size: Point::new(0.3, 0.3),
+        layers: vec!["F.Cu".into()],
+        drill: None,
+        roundrect_ratio: None,
+        chamfer: None,
+        polygon: vec![],
+        raw_source: String::new(),
+    }
+}
+
 /// Connector footprint with two pads numbered `1` for pair-routing aim tests.
 fn repeated_pad_pair_conn(pitch: f64) -> pcbcraft_library::FootprintDefinition {
-    let mut fp = authoring::new_footprint();
-    fp.name = "PairConn".into();
-    let pad = authoring::new_pad("1", 0.0);
-    let mut one = pad.clone();
-    one.number = "1".into();
-    one.position = Point::new(0.0, -pitch / 2.0);
-    let mut one_repeat = pad.clone();
-    one_repeat.number = "1".into();
-    one_repeat.position = Point::new(0.0, -12.0);
-    let mut two = pad.clone();
-    two.number = "2".into();
-    two.position = Point::new(0.0, pitch / 2.0);
-    fp.pads = vec![one, one_repeat, two];
-    fp
+    pcbcraft_library::FootprintDefinition {
+        name: "PairConn".into(),
+        description: String::new(),
+        keywords: String::new(),
+        pads: vec![
+            repeated_pad_pair_smd_pad("1", Point::new(0.0, -pitch / 2.0)),
+            repeated_pad_pair_smd_pad("1", Point::new(0.0, -12.0)),
+            repeated_pad_pair_smd_pad("2", Point::new(0.0, pitch / 2.0)),
+        ],
+        graphics: vec![],
+        model: None,
+        rules: None,
+        box_body: None,
+        source: None,
+        raw_source: String::new(),
+        unsupported: vec![],
+    }
 }
 
 fn align_footprint_to_component(app: &mut App, component: Id) -> Result<(), String> {
