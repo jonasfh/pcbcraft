@@ -1,5 +1,5 @@
 ---
-type: feat
+type: feature
 area: examples
 issues: [3440]
 user_visible: true

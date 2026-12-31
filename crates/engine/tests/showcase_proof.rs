@@ -7,7 +7,7 @@
 //! to a design.
 //!
 //! # Dependencies
-//! - examples/showcase.pcbcraft, written by xtask/data
+//! - examples/showcase.pcbcraft for the saved board
 //! - crates/engine/src/lib.rs for the commands
 //! - crates/rules/src/eye_diagram.rs for the estimate behind the Eye diagram page
 
