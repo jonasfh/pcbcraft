@@ -343,7 +343,7 @@ mod tests {
 
     #[test]
     fn missing_web_usb_section_fails() -> Result<(), String> {
-        let sample = sample_adr_pins().replace("WebSerial WebUSB", "WebSerial");
+        let sample = sample_adr_pins().replace("WebUSB", "");
         let errs = check_text(&sample);
         if errs.iter().any(|e| e.contains("WebSerial and WebUSB")) {
             Ok(())
