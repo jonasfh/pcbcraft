@@ -111,8 +111,9 @@ fn write_hint_plot(dir: &std::path::Path) -> Result<(), String> {
 }
 
 fn plot_scroll_marker(output: &egui::FullOutput) -> Result<f32, String> {
-    text_top(output, "Plot folder or zip")
-        .ok_or_else(|| "the plot folder label should be on screen".to_string())
+    text_top(output, "Layers")
+        .or_else(|| text_top(output, "Plot folder or zip"))
+        .ok_or_else(|| "a plot viewer scroll marker should be on screen".to_string())
 }
 
 fn wheel_at(
@@ -381,8 +382,11 @@ fn wheel_over_plot_canvas_zooms_without_scrolling_page() -> Result<(), String> {
         .test_canvas_rect()
         .ok_or_else(|| "the plot canvas should have a size".to_string())?;
     let outside_x = (canvas.min.x - 24.0).max(80.0);
-    let _ = scroll_page_outside_canvas(&ctx, &mut app, outside_x, 80)?;
-    let marker = plot_scroll_marker(&settled_at(&ctx, &mut app, SCROLL_TEST))?;
+    let marker = scroll_page_outside_canvas(&ctx, &mut app, outside_x, 80)?;
+    let canvas = app
+        .plot_viewer
+        .test_canvas_rect()
+        .ok_or_else(|| "the plot canvas should have a size".to_string())?;
     let zoom_before = app.plot_viewer.test_camera_zoom();
     wheel_at(&ctx, &mut app, SCROLL_TEST, canvas.center(), 72.0);
     let zoom_after = app.plot_viewer.test_camera_zoom();
