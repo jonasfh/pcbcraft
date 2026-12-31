@@ -135,8 +135,11 @@ impl State {
     pub(crate) fn load(&mut self, text: &str) {
         let entries: Vec<Value> = serde_json::from_str(text).unwrap_or_default();
         for entry in entries {
-            match serde_json::from_value(entry.clone()) {
-                Ok(saved) => self.saved.push(saved),
+            match serde_json::from_value::<Saved>(entry.clone()) {
+                Ok(mut saved) => {
+                    saved.made.reconcile_record_height();
+                    self.saved.push(saved);
+                }
                 Err(_) => self.unread.push(entry),
             }
         }
