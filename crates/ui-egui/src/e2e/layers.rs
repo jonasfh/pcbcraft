@@ -100,7 +100,7 @@ fn type_tree(ctx: &egui::Context, app: &mut App, text: &str) {
     frame(ctx, app, vec![], egui::Modifiers::NONE);
 }
 
-/// One frame with a key press and the text event a real key also sends.
+/// One frame with a key press and the text event a real key also sends, then a release.
 fn key_press_with_text(ctx: &egui::Context, app: &mut App, which: egui::Key, text: &str) {
     frame(
         ctx,
@@ -117,7 +117,18 @@ fn key_press_with_text(ctx: &egui::Context, app: &mut App, which: egui::Key, tex
         ],
         egui::Modifiers::NONE,
     );
-    key(ctx, app, which);
+    frame(
+        ctx,
+        app,
+        vec![egui::Event::Key {
+            key: which,
+            physical_key: Some(which),
+            pressed: false,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }],
+        egui::Modifiers::NONE,
+    );
 }
 
 #[test]
