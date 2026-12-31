@@ -61,6 +61,7 @@ pub mod publication;
 pub mod recents;
 pub mod recovery;
 pub mod registry;
+mod repeated_keys;
 mod route;
 mod route_auto;
 pub mod scope;
@@ -97,6 +98,7 @@ pub use legalize::{MAX_PASSES, Plan, plan_moves};
 use pcbcraft_doc::*;
 use pcbcraft_geom::{Point, positive, segment_distance};
 pub use pin_map::{PinDetail, PinDetailRow, PinRowState, pin_map_detail, pin_row_state};
+pub use repeated_keys::{check_call_keys, command_params_from_json};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeSet, VecDeque};
@@ -3955,106 +3957,6 @@ fn import_source(path: &str, text: Option<String>) -> Result<String, Error> {
 /// - serde errors become `Error::Invalid` with the serializer message.
 fn parse<T: serde::de::DeserializeOwned>(v: &Value) -> Result<T, Error> {
     serde_json::from_value(v.clone()).map_err(|e| Error::Invalid(e.to_string()))
-}
-
-/// Parse command parameters from a JSON object text before they are held as a [`Value`].
-///
-/// # Rules
-/// - For `part.place`, duplicate keys inside `parameters` are refused while the text is parsed.
-/// - Call this on raw parameter text, then pass the returned [`Value`] to [`Session::execute`].
-pub fn command_params_from_json(command: &str, text: &str) -> Result<Value, Error> {
-    if command == "part.place" {
-        return authoring::place_part_params_from_json(text);
-    }
-    serde_json::from_str(text).map_err(|e| Error::Invalid(e.to_string()))
-}
-
-/// Refuse duplicate `part.place` parameter keys in an MCP `tools/call` JSON body.
-///
-/// # Rules
-/// - Scans raw JSON text before a [`Value`] is built, so repeated keys inside `parameters` are visible.
-/// - Ignores text that does not mention `part.place`.
-pub fn refuse_duplicate_part_place_parameters_in_tools_call_line(line: &str) -> Result<(), Error> {
-    if !line.contains("part.place") {
-        return Ok(());
-    }
-    for cmd in part_place_command_markers(line) {
-        if let Some(params) = params_object_text_after(line, cmd) {
-            command_params_from_json("part.place", params)?;
-        }
-    }
-    Ok(())
-}
-
-/// Indexes of `"command":"part.place"` (spacing variants) in JSON text.
-fn part_place_command_markers(line: &str) -> Vec<usize> {
-    const PATTERNS: &[&str] = &[r#""command":"part.place""#, r#""command": "part.place""#];
-    let mut at = 0usize;
-    let mut out = Vec::new();
-    while at < line.len() {
-        let mut next = line.len();
-        let mut matched = false;
-        for pattern in PATTERNS {
-            if let Some(pos) = line[at..].find(pattern) {
-                let abs = at + pos;
-                if abs < next {
-                    next = abs;
-                    matched = true;
-                }
-            }
-        }
-        if !matched {
-            break;
-        }
-        out.push(next);
-        at = next + 1;
-    }
-    out
-}
-
-/// The JSON object text for a `params` field after a `part.place` command marker.
-fn params_object_text_after(line: &str, from: usize) -> Option<&str> {
-    let rest = line.get(from..)?;
-    let key = rest.find("\"params\"")?;
-    let after_key = rest.get(key + 8..)?;
-    let colon = after_key.find(':')?;
-    let after_colon = after_key.get(colon + 1..)?.trim_start();
-    let brace = after_colon.find('{')?;
-    json_object_literal(after_colon, brace)
-}
-
-/// A `{`…`}` span with string and escape awareness.
-fn json_object_literal(text: &str, open: usize) -> Option<&str> {
-    if text.as_bytes().get(open) != Some(&b'{') {
-        return None;
-    }
-    let mut depth = 0i32;
-    let mut in_string = false;
-    let mut escape = false;
-    for (i, byte) in text.as_bytes().iter().enumerate().skip(open) {
-        if in_string {
-            if escape {
-                escape = false;
-            } else if *byte == b'\\' {
-                escape = true;
-            } else if *byte == b'"' {
-                in_string = false;
-            }
-            continue;
-        }
-        match *byte {
-            b'"' => in_string = true,
-            b'{' => depth += 1,
-            b'}' => {
-                depth -= 1;
-                if depth == 0 {
-                    return text.get(open..=i);
-                }
-            }
-            _ => {}
-        }
-    }
-    None
 }
 
 /// Split a help query into lowercase tokens for matching.

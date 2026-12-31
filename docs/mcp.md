@@ -18,7 +18,8 @@ The executable `pcbcraft-cli mcp` implements a stdio MCP server. It negotiates
 2025-11-25, 2025-06-18 or 2024-11-05 protocol versions, advertises tools, and returns
 tool failures as `isError` responses. Messages are capped at 1 MiB. Until a
 successful `initialize`, the stdio server answers every request except `initialize` and
-`ping` with error -32002; notifications get no reply.
+`ping` with error -32002; notifications get no reply. A call that gives the same
+`part.place` parameter key twice is a tool failure and places nothing.
 
 ### Set up the assistants on this computer
 

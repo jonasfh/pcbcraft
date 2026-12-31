@@ -1,8 +1,8 @@
 ---
-type: test
+type: fix
 area: engine
 issues: [1827]
-user_visible: false
-docs: n/a: tests only for existing part.place parameter limits
-summary: Engine tests cover part.place parameter limits; duplicate parameter keys are refused when JSON text is parsed for the command palette, plugin import and MCP tools/call bodies.
+user_visible: true
+docs: [docs/mcp.md]
+summary: Placing a part with the same parameter key given twice is now refused over MCP and in the command palette instead of silently keeping the last value.
 ---

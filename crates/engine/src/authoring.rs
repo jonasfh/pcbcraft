@@ -122,38 +122,7 @@ struct ImportPartParams {
     footprint: Option<FootprintDefinition>,
     notice: Option<String>,
 }
-
-/// Deserialize the `parameters` map for `part.place`, refusing a repeated key.
-fn deserialize_placed_part_parameters<'de, D>(
-    deserializer: D,
-) -> Result<std::collections::BTreeMap<String, String>, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    use serde::de::{Error, MapAccess, Visitor};
-    struct MapVisitor;
-    impl<'de> Visitor<'de> for MapVisitor {
-        type Value = std::collections::BTreeMap<String, String>;
-        fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-            formatter.write_str("a map of part parameter keys to string values")
-        }
-        fn visit_map<M>(self, mut map: M) -> Result<Self::Value, M::Error>
-        where
-            M: MapAccess<'de>,
-        {
-            let mut out = std::collections::BTreeMap::new();
-            while let Some((key, value)) = map.next_entry::<String, String>()? {
-                if out.insert(key.clone(), value).is_some() {
-                    return Err(M::Error::custom("part parameter keys must be unique"));
-                }
-            }
-            Ok(out)
-        }
-    }
-    deserializer.deserialize_map(MapVisitor)
-}
-
-#[derive(Deserialize, Serialize)]
+#[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct PlacePartParams {
     target: String,
@@ -167,20 +136,10 @@ struct PlacePartParams {
     reference: Option<String>,
     value: Option<String>,
     /// Closed parameter keys stored on the library part and on the placed instance.
-    #[serde(default, deserialize_with = "deserialize_placed_part_parameters")]
+    #[serde(default)]
     parameters: std::collections::BTreeMap<String, String>,
     /// The schematic page the part goes on; Main when absent.
     sheet: Option<Id>,
-}
-
-/// Parse `part.place` parameters from a JSON object text before they are held as a [`Value`].
-///
-/// # Rules
-/// - Refuses duplicate keys inside `parameters` while the text is still parsed.
-pub(super) fn place_part_params_from_json(text: &str) -> Result<Value, Error> {
-    let params: PlacePartParams =
-        serde_json::from_str(text).map_err(|e| Error::Invalid(e.to_string()))?;
-    serde_json::to_value(params).map_err(|e| Error::Invalid(e.to_string()))
 }
 
 /// Parameters of `library.symbol.upsert`: create or replace one project-library symbol.

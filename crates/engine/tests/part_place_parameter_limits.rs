@@ -1,8 +1,6 @@
 //! `part.place` refuses out-of-range parameter maps before it edits the design.
 
-use pcbcraft_engine::{
-    Session, command_params_from_json, refuse_duplicate_part_place_parameters_in_tools_call_line,
-};
+use pcbcraft_engine::{Session, check_call_keys, command_params_from_json};
 use serde_json::{Value, json};
 
 fn place_with_parameters(parameters: Value) -> Result<Value, String> {
@@ -104,7 +102,7 @@ fn repeated_parameter_keys_are_refused() -> Result<(), String> {
 #[test]
 fn repeated_parameter_keys_are_refused_in_a_tools_call_line() -> Result<(), String> {
     let line = r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"execute","arguments":{"command":"part.place","params":{"target":"schematic","position":{"x":10.0,"y":10.0},"kind":"resistor","parameters":{"dup":"1","dup":"2"}}}}}"#;
-    match refuse_duplicate_part_place_parameters_in_tools_call_line(line) {
+    match check_call_keys(line) {
         Ok(_) => Err("expected tools/call line to be refused".into()),
         Err(e) => {
             assert!(
