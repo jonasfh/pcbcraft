@@ -17,6 +17,7 @@ pub(super) fn seed_soic8_part_record(
     shared: &SharedSession,
     mpn: &str,
     remove_pad_eight: bool,
+    manufacturer: &str,
 ) -> Result<Id, String> {
     let p = LandPatternParams {
         name: "SOIC8".into(),
@@ -62,7 +63,7 @@ pub(super) fn seed_soic8_part_record(
         1,
         symbol.clone(),
         footprint.clone(),
-        "TestMfg",
+        manufacturer,
         mpn,
         "https://example.com/r.pdf",
         vec![],
@@ -104,7 +105,7 @@ pub(super) fn seed_soic8_part_record(
 #[test]
 fn a_newcomer_sees_why_a_part_is_not_verified() -> Result<(), String> {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
-    let part_id = seed_soic8_part_record(&shared, "TEST-SOIC8-BAD", true)?;
+    let part_id = seed_soic8_part_record(&shared, "TEST-SOIC8-BAD", true, "TestMfg")?;
     let mut app = App::create(shared, Preferences::default(), None, None);
     app.refresh();
     app.change_tab(Tab::Library);
@@ -176,6 +177,11 @@ fn set_library_aside_width(ctx: &egui::Context, width: f32) {
 }
 
 /// Source line long enough to use the full text band beside the thumbnail at 320px aside.
+/// Manufacturer long enough to wrap on a narrow library card text band.
+fn long_part_record_manufacturer() -> &'static str {
+    "Acme Semiconductor International with a long trading name"
+}
+
 fn long_part_record_source_line() -> String {
     format!(
         "{} · {}",
@@ -188,7 +194,7 @@ fn long_part_record_source_line() -> String {
 fn a_part_record_card_with_a_long_source_line_still_shows_its_verified_or_unverified_pill()
 -> Result<(), String> {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
-    let part_id = seed_soic8_part_record(&shared, "TEST-SOIC8-LONG-SRC", true)?;
+    let part_id = seed_soic8_part_record(&shared, "TEST-SOIC8-LONG-SRC", true, "TestMfg")?;
     let mut app = App::create(shared, Preferences::default(), None, None);
     app.set_part_record_card_source_for_test(part_id, long_part_record_source_line());
     app.refresh();
@@ -206,7 +212,7 @@ fn a_part_record_card_with_a_long_source_line_still_shows_its_verified_or_unveri
 #[test]
 fn hovering_the_wrapped_verification_pill_shows_the_matching_tooltip() -> Result<(), String> {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
-    let part_id = seed_soic8_part_record(&shared, "TEST-SOIC8-WRAP-TIP", true)?;
+    let part_id = seed_soic8_part_record(&shared, "TEST-SOIC8-WRAP-TIP", true, "TestMfg")?;
     let mut app = App::create(shared, Preferences::default(), None, None);
     app.set_part_record_card_source_for_test(part_id, long_part_record_source_line());
     app.refresh();
@@ -234,7 +240,12 @@ fn hovering_the_wrapped_verification_pill_shows_the_matching_tooltip() -> Result
 fn the_verification_pill_does_not_overlap_other_card_text_or_buttons_at_default_dock_width()
 -> Result<(), String> {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
-    let part_id = seed_soic8_part_record(&shared, "TEST-SOIC8-LAYOUT", true)?;
+    let part_id = seed_soic8_part_record(
+        &shared,
+        "TEST-SOIC8-LAYOUT",
+        true,
+        long_part_record_manufacturer(),
+    )?;
     let mut app = App::create(shared, Preferences::default(), None, None);
     app.set_part_record_card_source_for_test(part_id, long_part_record_source_line());
     app.refresh();

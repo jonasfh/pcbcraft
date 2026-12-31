@@ -3239,7 +3239,7 @@ impl App {
             let beside = text_left + probe.size().x + 6.0;
             let fits_beside = beside + badge_galley.size().x + 8.0 < rect.right() - 6.0;
             if !fits_beside {
-                source_job.wrap.max_rows = 2;
+                source_job.wrap.max_rows = 1;
                 source_job.wrap.break_anywhere = false;
                 source_job.wrap.overflow_character = Some('\u{2026}');
             }
