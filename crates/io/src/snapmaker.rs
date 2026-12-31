@@ -468,9 +468,9 @@ fn check_axis(
 /// # Rules
 /// - Header is required. Header numbers come from the following body.
 /// - Drop preamble, `M2`, `M5`, `M400`. Add the profile lines.
-/// - Refuse `G2`, `G3`, `G91`, `M0`, `M6`, `M3` with no speed.
+/// - Refuse `G2`, `G3`, `G91`, `M0`, `M6`, `M3` or `M03` with no speed.
 /// - Refuse X or Y outside `[0, work]`. Refuse Z past work height.
-/// - Refuse spindle percent outside the profile. Refuse when no `M3` line appears.
+/// - Refuse spindle percent outside the profile. Refuse when no `M3` or `M03` line appears.
 /// - Count every returned line.
 /// # Dependencies
 /// - crates/io/src/cam.rs (generic mill G-code)
@@ -526,7 +526,7 @@ pub fn snapmaker_finalize(input: &str, s: &SnapmakerSettings) -> Result<String, 
                     "tool change on line {line_no}: write one file per tool"
                 ));
             }
-            "M3" => {
+            "M3" | "M03" => {
                 spindle_started = true;
                 let spindle = if let Some(p) = word(line, 'P') {
                     Spindle::Percent(p.round().clamp(0.0, 255.0) as u8)
