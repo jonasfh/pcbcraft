@@ -821,6 +821,33 @@ mod tests {
         Ok(())
     }
 
+    const ISSUE_1330_TOOLTIP_DOC_SLUG: &str = "cur-issue-1330";
+    const ISSUE_1330_TOOLTIP_DOC_SUMMARY: &str = "Tooltip doc examples must name catalog keys that exist in en.json and appear as t!(...) in the UI.";
+
+    #[test]
+    fn cur_issue_1330_tooltip_doc_changeset_summary_and_newline() -> Result<(), String> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let path = find_changeset_file(&root, ISSUE_1330_TOOLTIP_DOC_SLUG)?;
+        let bytes = std::fs::read(&path).map_err(|e| format!("read {}: {e}", path.display()))?;
+        if !bytes.ends_with(b"\n") {
+            return Err(format!(
+                "{} must end with one newline (issue #2040)",
+                path.display()
+            ));
+        }
+        let text =
+            std::fs::read_to_string(&path).map_err(|e| format!("read {}: {e}", path.display()))?;
+        let c = parse(ISSUE_1330_TOOLTIP_DOC_SLUG, &text)
+            .map_err(|e| format!("parse tooltip doc changeset: {e}"))?;
+        if c.summary != ISSUE_1330_TOOLTIP_DOC_SUMMARY {
+            return Err(format!(
+                "expected summary {ISSUE_1330_TOOLTIP_DOC_SUMMARY:?}, got {:?} (issue #2040)",
+                c.summary
+            ));
+        }
+        Ok(())
+    }
+
     #[test]
     fn library_tab_changeset_keeps_its_original_summary() -> Result<(), String> {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
