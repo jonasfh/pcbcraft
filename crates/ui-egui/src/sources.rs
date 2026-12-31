@@ -123,7 +123,8 @@ pub(super) fn distributor_row_line(part: &PartResult) -> String {
     if !part.package.is_empty() {
         bits.push(part.package.as_str());
     }
-    bits.push(stock_line(part).as_str());
+    let stock = stock_line(part);
+    bits.push(stock.as_str());
     bits.join(" \u{b7} ")
 }
 

@@ -964,13 +964,15 @@ fn a_newcomer_opens_each_digi_key_packaging_row_and_places_the_one_they_picked()
         "each packaging number is visible on its row: {}",
         app.distributors_state()
     );
-    double_click_at(&ctx, &mut app, dock_row_center(&ctx, &mut app, FIRST)?)?;
+    let first_center = dock_row_center(&ctx, &mut app, FIRST)?;
+    double_click_at(&ctx, &mut app, first_center)?;
     assert_eq!(
         showing_online_sku(&app)?,
         FIRST,
         "the first row opens its own packaging number"
     );
-    double_click_at(&ctx, &mut app, dock_row_center(&ctx, &mut app, SECOND)?)?;
+    let second_center = dock_row_center(&ctx, &mut app, SECOND)?;
+    double_click_at(&ctx, &mut app, second_center)?;
     assert_eq!(
         showing_online_sku(&app)?,
         SECOND,
