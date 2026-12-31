@@ -125,9 +125,9 @@ pub(crate) fn file_version_in_json(text: &str) -> Result<u32, String> {
     if recorded == 0 {
         return Err("this design records format 0, which no PCBCraft wrote".into());
     }
-    u32::try_from(recorded).map_err(|_| format!(
-        "this design records format {recorded}, which is not a format version"
-    ))
+    u32::try_from(recorded).map_err(|_| {
+        format!("this design records format {recorded}, which is not a format version")
+    })
 }
 
 /// Migrate and deserialise a design without validating it. Every reader of a
@@ -135,8 +135,7 @@ pub(crate) fn file_version_in_json(text: &str) -> Result<u32, String> {
 pub(crate) fn parse_project(text: &str) -> Result<Project, String> {
     let value: Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
     let written = value.get("version").and_then(Value::as_u64);
-    let project: Project =
-        serde_json::from_value(migrate(value)?).map_err(|e| e.to_string())?;
+    let project: Project = serde_json::from_value(migrate(value)?).map_err(|e| e.to_string())?;
     if written.is_some_and(|v| v < 3) {
         let mut project = project;
         crate::orientation::upgrade(&mut project);

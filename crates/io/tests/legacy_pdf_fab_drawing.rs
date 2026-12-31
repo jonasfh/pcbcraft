@@ -34,8 +34,10 @@ fn user_fab_drawing_at_board_pdf_survives_save_and_reload() -> Result<(), String
 
 #[test]
 fn legacy_fab_drawing_at_board_pdf_migrates_to_package_on_v3_load() -> Result<(), String> {
-    let mut project = Project::default();
-    project.version = 3;
+    let mut project = Project {
+        version: 3,
+        ..Default::default()
+    };
     project.output_jobs.push(OutputJob {
         name: "look".into(),
         kinds: vec!["pdf".into()],
@@ -62,8 +64,10 @@ fn legacy_fab_drawing_at_board_pdf_migrates_to_package_on_v3_load() -> Result<()
 
 #[test]
 fn migrate_loaded_project_at_v3_still_rewrites_fab_drawing_at_board_pdf() -> Result<(), String> {
-    let mut project = Project::default();
-    project.version = 3;
+    let mut project = Project {
+        version: 3,
+        ..Default::default()
+    };
     project.output_jobs.push(OutputJob {
         name: "look".into(),
         kinds: vec!["pdf".into()],
