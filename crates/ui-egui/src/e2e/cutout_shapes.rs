@@ -672,6 +672,12 @@ fn a_newcomer_moves_a_board_outline_side_with_offset_on_the_curve_marker() -> Re
     click(&ctx, &mut app, marker, Modifiers::NONE);
     frame(&ctx, &mut app, vec![], Modifiers::NONE);
     assert_eq!(
+        app.outline_ui.side(),
+        None,
+        "the click should not pick the side stroke: {}",
+        app.message
+    );
+    assert_eq!(
         app.outline_ui.curve(),
         Some(side),
         "the click should pick the curve marker: {}",
