@@ -169,7 +169,7 @@ fn pick_pad_for_pin(
     let picker = format!("ComboBox Pad driven by pin {pin}");
     tap_named_holding(ctx, app, &picker, egui::Modifiers::NONE)?;
     frame(ctx, app, vec![], egui::Modifiers::NONE);
-    authoring::tests::tap(ctx, app, pad)?;
+    authoring::tests::tap(ctx, app, &format!("Pad {pad}"))?;
     settle(ctx, app);
     Ok(())
 }
