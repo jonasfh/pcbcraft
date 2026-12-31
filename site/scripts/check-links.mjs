@@ -189,6 +189,7 @@ test('relative_link_in_foo_html_resolves_like_from_foo_html_non_root_base', () =
 
 function withNonIndexPageFixture(fn, basePath) {
   withLinkFixture((distDir) => {
+    mkdirSync(distDir, { recursive: true });
     writeFileSync(join(distDir, 'foo.html'), '<a href="bar.html">ok</a>');
     writeFileSync(join(distDir, 'bar.html'), '<p>bar</p>');
   }, (distDir) => fn(distDir, basePath));
