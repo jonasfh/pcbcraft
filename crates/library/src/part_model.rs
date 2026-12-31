@@ -161,7 +161,7 @@ pub fn read_part_model(xml: &str) -> Result<PartModel, Error> {
     }
 
     let kinds = PinKinds::read(root);
-    let tables: Vec<(&str, Vec<Terminal>)> = pin_tables(root, &kinds)?;
+    let tables: Vec<(&str, Vec<Terminal>)> = pin_tables(root, &kinds, &mut missing)?;
     if tables.is_empty() {
         missing.insert("No symbol: the file has no table of pin names and numbers.".into());
     }
@@ -231,7 +231,7 @@ fn package_code<'a>(p: Node<'a, '_>) -> &'a str {
 struct PinKinds<'a, 'i> {
     /// Property blocks by their id.
     properties: BTreeMap<&'a str, Node<'a, 'i>>,
-    /// Type by the id of a terminal map; `None` when its links disagree.
+    /// Type by the id of a terminal map; `None` when its links disagree or power and I/O both apply.
     linked: BTreeMap<&'a str, Option<&'static str>>,
 }
 
@@ -244,13 +244,20 @@ impl<'a, 'i> PinKinds<'a, 'i> {
                 .collect(),
             linked: BTreeMap::new(),
         };
+        let mut power = BTreeSet::new();
         for link in all(root, "ElectricalMap") {
-            let Some(kind) = out.stated(link) else {
+            let named = out.named_properties(link);
+            let carries_power = named.iter().any(|p| child(*p, "Power").is_some());
+            let ids: Vec<&str> = children(link, "Terminal")
+                .flat_map(|t| children(t, "TerminalMapID"))
+                .filter_map(|i| Some(i.text()?.trim()))
+                .collect();
+            if carries_power {
+                power.extend(ids.iter().copied());
+            }
+            let Some(kind) = pin_kind(&named) else {
                 continue;
             };
-            let ids = children(link, "Terminal")
-                .flat_map(|t| children(t, "TerminalMapID"))
-                .filter_map(|i| Some(i.text()?.trim()));
             for id in ids {
                 out.linked
                     .entry(id)
@@ -258,15 +265,27 @@ impl<'a, 'i> PinKinds<'a, 'i> {
                     .or_insert(Some(kind));
             }
         }
+        for id in power {
+            if matches!(
+                out.linked.get(id).copied().flatten(),
+                Some("input" | "output")
+            ) {
+                out.linked.insert(id, None);
+            }
+        }
         out
+    }
+
+    /// The properties an element names by id.
+    fn named_properties(&self, n: Node<'a, 'i>) -> Vec<Node<'a, 'i>> {
+        children(n, "PropertyID")
+            .filter_map(|i| self.properties.get(i.text()?.trim()).copied())
+            .collect()
     }
 
     /// The type given by the properties an element names.
     fn stated(&self, n: Node<'a, 'i>) -> Option<&'static str> {
-        let named: Vec<Node> = children(n, "PropertyID")
-            .filter_map(|i| self.properties.get(i.text()?.trim()).copied())
-            .collect();
-        pin_kind(&named)
+        pin_kind(&self.named_properties(n))
     }
 
     /// The type of a terminal map: older files name the properties on the map itself.
@@ -313,25 +332,41 @@ fn pin_kind(stated: &[Node<'_, '_>]) -> Option<&'static str> {
 }
 
 /// The pin tables, each with the id of its package (empty when the file has one for all).
+///
+/// # Rules
+/// - A pin number that already appeared in the same table is dropped; the number is named in
+///   `missing` so the import is not silent.
 fn pin_tables<'a, 'i>(
     root: Node<'a, 'i>,
     kinds: &PinKinds<'a, 'i>,
+    missing: &mut BTreeSet<String>,
 ) -> Result<Vec<(&'a str, Vec<Terminal>)>, Error> {
     let mut out: Vec<(&str, Vec<Terminal>)> = Vec::new();
     for holder in all(root, "PackageTerminalMap").chain(all(root, "TerminalMap-Array")) {
         let mut table: Vec<Terminal> = Vec::new();
         let mut seen: BTreeSet<&str> = BTreeSet::new();
+        let mut repeated: BTreeSet<String> = BTreeSet::new();
         for map in children(holder, "TerminalMap") {
             let kind = kinds.of(map);
             // Older files wrap each pair in a Map element.
             let nested: Vec<Node> = children(map, "Map").collect();
             let rows = if nested.is_empty() { vec![map] } else { nested };
             for row in rows {
-                let numbers: Vec<String> = children(row, "TerminalNumber")
-                    .filter_map(|n| Some(n.text()?.trim()))
-                    .filter(|n| !n.is_empty() && seen.insert(n))
-                    .map(str::to_owned)
-                    .collect();
+                let mut numbers: Vec<String> = Vec::new();
+                for n in children(row, "TerminalNumber") {
+                    let Some(raw) = n.text() else {
+                        continue;
+                    };
+                    let pin = raw.trim();
+                    if pin.is_empty() {
+                        continue;
+                    }
+                    if seen.insert(pin) {
+                        numbers.push(pin.to_owned());
+                    } else {
+                        repeated.insert(pin.to_owned());
+                    }
+                }
                 if !numbers.is_empty() {
                     table.push(Terminal {
                         name: text(row, "TerminalName").to_owned(),
@@ -340,6 +375,21 @@ fn pin_tables<'a, 'i>(
                     });
                 }
             }
+        }
+        if !repeated.is_empty() {
+            let list: Vec<String> = repeated.into_iter().collect();
+            let note = if list.len() == 1 {
+                format!(
+                    "The pin table repeats pin number {}; a later row is dropped.",
+                    list[0]
+                )
+            } else {
+                format!(
+                    "The pin table repeats pin numbers {}; a later row is dropped for each.",
+                    list.join(", ")
+                )
+            };
+            missing.insert(note);
         }
         if seen.len() > MAX_PINS {
             return Err(Error::Limit("pin count"));
