@@ -1443,55 +1443,61 @@ mod tests {
             ..Project::default()
         };
         let two_pin =
-            |id: u64, reference: &str, value: &str, model: &str, a: u64, b: u64| Component {
-                id,
-                reference: reference.into(),
-                value: value.into(),
-                kind: "part".into(),
-                position: pcbcraft_geom::Point::default(),
-                rotation: 0.0,
-                pins: vec![
-                    Pin {
-                        number: "1".into(),
-                        name: "1".into(),
-                        offset: pcbcraft_geom::Point::default(),
-                        net: Some(a),
-                        electrical_type: "passive".into(),
-                        direction: None,
-                        unit: 1,
-                        appearances: Default::default(),
-                    },
-                    Pin {
-                        number: "2".into(),
-                        name: "2".into(),
-                        offset: pcbcraft_geom::Point::default(),
-                        net: Some(b),
-                        electrical_type: "passive".into(),
-                        direction: None,
-                        unit: 1,
-                        appearances: Default::default(),
-                    },
-                ],
-                units: vec![],
-                library_symbol: None,
-                library_footprint: None,
-                fields: vec![ComponentField {
-                    key: "sim.model".into(),
-                    value: model.into(),
-                }],
-                sheet: 0,
-                compliance: Default::default(),
-                include_in_bom: true,
-                include_in_placement: true,
-                instance: Default::default(),
-                part: None,
-                prototype: Default::default(),
-                sourcing: Default::default(),
+            |id: u64, reference: &str, value: &str, model: &str, kind: &str, a: u64, b: u64| {
+                Component {
+                    id,
+                    reference: reference.into(),
+                    value: value.into(),
+                    kind: kind.into(),
+                    position: pcbcraft_geom::Point::default(),
+                    rotation: 0.0,
+                    pins: vec![
+                        Pin {
+                            number: "1".into(),
+                            name: "1".into(),
+                            offset: pcbcraft_geom::Point::default(),
+                            net: Some(a),
+                            electrical_type: "passive".into(),
+                            direction: None,
+                            unit: 1,
+                            appearances: Default::default(),
+                        },
+                        Pin {
+                            number: "2".into(),
+                            name: "2".into(),
+                            offset: pcbcraft_geom::Point::default(),
+                            net: Some(b),
+                            electrical_type: "passive".into(),
+                            direction: None,
+                            unit: 1,
+                            appearances: Default::default(),
+                        },
+                    ],
+                    units: vec![],
+                    library_symbol: None,
+                    library_footprint: None,
+                    fields: vec![ComponentField {
+                        key: "sim.model".into(),
+                        value: model.into(),
+                    }],
+                    sheet: 0,
+                    compliance: Default::default(),
+                    include_in_bom: true,
+                    include_in_placement: true,
+                    instance: Default::default(),
+                    part: None,
+                    prototype: Default::default(),
+                    sourcing: Default::default(),
+                }
             };
-        p.components.push(two_pin(10, "V1", "10", "V", 3, 1));
-        p.components.push(two_pin(11, "R1", "1k", "R", 3, 2));
-        p.components.push(two_pin(12, "L1", "1m", "L", 2, 1));
-        p.components.push(two_pin(13, "L2", "1m", "L", 2, 1));
+        p.components
+            .push(two_pin(10, "V1", "10", "V", "resistor", 3, 1));
+        p.components
+            .push(two_pin(11, "R1", "1k", "R", "resistor", 3, 2));
+        p.components
+            .push(two_pin(12, "L1", "1m", "L", "inductor", 2, 1));
+        p.components
+            .push(two_pin(13, "L2", "1m", "L", "inductor", 2, 1));
         p
     }
 
