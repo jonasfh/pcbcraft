@@ -2009,10 +2009,10 @@ pub mod scan {
         let bytes = line.as_bytes();
         let mut i = 0usize;
         while i < bytes.len() {
-            if let Some(mode) = scan.open_string {
+            if let Some(ref mode) = scan.open_string {
                 let closed = match mode {
                     OpenString::Normal => advance_normal_string(bytes, &mut i),
-                    OpenString::Raw { hashes } => advance_raw_string(bytes, &mut i, hashes),
+                    OpenString::Raw { hashes } => advance_raw_string(bytes, &mut i, *hashes),
                 };
                 if closed {
                     scan.open_string = None;
