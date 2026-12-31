@@ -153,7 +153,7 @@ where
     deserializer.deserialize_map(MapVisitor)
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct PlacePartParams {
     target: String,
@@ -5153,4 +5153,3 @@ fn open_companion_project(path: &str) -> Result<(), String> {
         .map_err(|e| format!("Could not start the companion CAD app ({program}): {e}"))?;
     Ok(())
 }
-
