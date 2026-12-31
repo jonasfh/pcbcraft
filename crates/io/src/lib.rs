@@ -11696,6 +11696,101 @@ mod tests {
     }
 
     #[test]
+    fn odb_package_places_back_mounted_surface_pads_on_bottom_copper_only() -> Result<(), String> {
+        let smd_pad = pcbcraft_doc::Pad {
+            number: "1".into(),
+            offset: Point::new(0.0, 0.0),
+            diameter: 1.0,
+            net: None,
+            castellated: None,
+            geometry: Some(pcbcraft_library::FootprintPad {
+                number: "1".into(),
+                pad_type: "smd".into(),
+                shape: "rect".into(),
+                position: Point::new(0.0, 0.0),
+                rotation: 0.0,
+                size: Point::new(1.0, 1.0),
+                layers: vec!["F.Cu".into()],
+                drill: None,
+                roundrect_ratio: None,
+                chamfer: None,
+                polygon: vec![],
+                raw_source: String::new(),
+            }),
+        };
+        let mut project = Project::default();
+        project.components.push(pcbcraft_doc::Component {
+            id: 1,
+            reference: "U1".into(),
+            value: "part".into(),
+            kind: "ic".into(),
+            position: Point::default(),
+            rotation: 0.0,
+            pins: vec![],
+            units: vec![],
+            library_symbol: None,
+            library_footprint: None,
+            fields: vec![],
+            compliance: Default::default(),
+            include_in_bom: true,
+            include_in_placement: true,
+            instance: Default::default(),
+            part: None,
+            prototype: Default::default(),
+            sheet: Default::default(),
+            sourcing: Default::default(),
+        });
+        project.board.footprints.push(pcbcraft_doc::Footprint {
+            id: 2,
+            component: 1,
+            position: Point::new(5.0, 5.0),
+            rotation: 0.0,
+            locked: None,
+            side: Some(pcbcraft_doc::Layer::Back),
+            pads: vec![smd_pad],
+            preserved: Default::default(),
+        });
+        crate::test_support::embed_pad_geometry(&mut project);
+        project.validate()?;
+        let package = odb_package(&project)?;
+        validate_odb_package(&package)?;
+        let names = stored_zip_entry_names(&package)?;
+        let prefix = names[0]
+            .split('/')
+            .next()
+            .filter(|s| !s.is_empty())
+            .ok_or("ODB package has no job folder")?;
+        let top = String::from_utf8(
+            stored_zip_entry(&package, &format!("{prefix}/features/top"))
+                .map_err(|e| e.to_string())?,
+        )
+        .map_err(|_| "top copper features are not UTF-8")?;
+        let bottom = String::from_utf8(
+            stored_zip_entry(&package, &format!("{prefix}/features/bottom"))
+                .map_err(|e| e.to_string())?,
+        )
+        .map_err(|_| "bottom copper features are not UTF-8")?;
+        let comps_bottom = String::from_utf8(
+            stored_zip_entry(&package, &format!("{prefix}/components/bottom"))
+                .map_err(|e| e.to_string())?,
+        )
+        .map_err(|_| "bottom components file is not UTF-8")?;
+        assert!(
+            bottom.contains(".Symbol S1000x1000"),
+            "the back-mounted pad lands in bottom copper features"
+        );
+        assert!(
+            !top.contains(".Symbol S1000x1000"),
+            "top copper must not plot a back-mounted surface pad"
+        );
+        assert!(
+            comps_bottom.contains(".Component \"U1\""),
+            "back-mounted parts list under components/bottom"
+        );
+        Ok(())
+    }
+
+    #[test]
     fn four_layer_ipc2581_lists_copper_layers_and_stackup_section() -> Result<(), String> {
         let project = four_layer_sig_gnd_fixture()?;
         let ipc = ipc2581_text(&project)?;
