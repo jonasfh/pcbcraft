@@ -311,6 +311,45 @@ fn dip8_fixture_key() -> Result<(), String> {
     Ok(())
 }
 
+#[test]
+fn soic_footprint_name_with_body_dimensions_reads_eight_pins() -> Result<(), String> {
+    let name = "SOIC-8_3.9x4.9mm_P1.27mm";
+    let key = PackageKey::from_footprint_name(name)?;
+    assert_eq!(key.pin_count, 8);
+    assert!((key.body_width_mm - 3.9).abs() < 0.01);
+    assert!((key.body_length_mm - 4.9).abs() < 0.01);
+    Ok(())
+}
+
+/// Out-of-range or glued pin tokens must not parse as a shorter wrong count or as headers.
+#[test]
+fn footprint_names_with_invalid_pin_tokens_are_not_misparsed() -> Result<(), String> {
+    for (name, wrong_pins) in [
+        ("DIP-48_W15.24mm", 4),
+        ("SOIC-64", 6),
+        ("QFN-128", 12),
+        ("SOP-4_4.4x2.6mm", 44),
+        ("DFN-6_1.6x1.3mm", 61),
+        ("QFN-8_3.0x3.0mm", 83),
+    ] {
+        match PackageKey::from_footprint_name(name) {
+            Ok(key) if key.pin_count == wrong_pins => {
+                return Err(format!(
+                    "{name} must not parse as {wrong_pins} pins (got {key:?})"
+                ));
+            }
+            Ok(_) | Err(_) => {}
+        }
+    }
+    match PackageKey::from_footprint_name("QFP-10_10x10mm") {
+        Ok(key) if key.family == PackageFamily::PinHeader && key.pin_count == 10 => {
+            return Err("QFP-10_10x10mm must not parse as a 10-pin header".into());
+        }
+        Ok(_) | Err(_) => {}
+    }
+    Ok(())
+}
+
 /// A wide or narrow body from the name still has leads that reach past it.
 #[test]
 fn a_named_body_width_keeps_the_leads_outside_the_body() -> Result<(), String> {
