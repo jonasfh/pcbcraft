@@ -280,7 +280,11 @@ mod tests {
     #[test]
     fn mill_tool_helpers_are_defined_only_in_io_snapmaker() -> Result<(), Error> {
         let engine_src = include_str!("snapmaker.rs");
-        for needle in ["fn pick_tool(", "fn rpm_for(", "fn mill_profile("] {
+        for needle in [
+            concat!("fn pick_", "tool("),
+            concat!("fn rpm_", "for("),
+            concat!("fn mill_", "profile("),
+        ] {
             if engine_src.contains(needle) {
                 return Err(Error::Invalid(format!(
                     "engine snapmaker must not redefine {needle}"
