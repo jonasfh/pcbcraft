@@ -1023,7 +1023,7 @@ fn a_newcomer_sets_a_net_public_again_and_it_joins_by_name() -> Result<(), Strin
 
 #[test]
 fn a_newcomer_opens_an_older_design_and_nothing_changes() -> Result<(), String> {
-    let mut session = pcbcraft_engine::Session::default();
+    let mut build_session = pcbcraft_engine::Session::default();
     let add_resistor = |s: &mut pcbcraft_engine::Session,
                         reference: &str,
                         x: f64,
@@ -1047,10 +1047,10 @@ fn a_newcomer_opens_an_older_design_and_nothing_changes() -> Result<(), String> 
             .map(|c| c.id)
             .ok_or_else(|| format!("{reference} should exist"))
     };
-    let r1 = add_resistor(&mut session, "R1", 20.0, 20.0)?;
-    let r2 = add_resistor(&mut session, "R2", 40.0, 20.0)?;
+    let r1 = add_resistor(&mut build_session, "R1", 20.0, 20.0)?;
+    let r2 = add_resistor(&mut build_session, "R2", 40.0, 20.0)?;
     for name in ["VCC", "SIG"] {
-        session
+        build_session
             .execute("net.create", json!({"name": name}), None)
             .map_err(|e| e.to_string())?;
     }
@@ -1061,9 +1061,9 @@ fn a_newcomer_opens_an_older_design_and_nothing_changes() -> Result<(), String> 
             .map(|n| n.id)
             .ok_or_else(|| format!("{name} should exist"))
     };
-    let vcc = net_id(&session.project, "VCC")?;
-    let sig = net_id(&session.project, "SIG")?;
-    session
+    let vcc = net_id(&build_session.project, "VCC")?;
+    let sig = net_id(&build_session.project, "SIG")?;
+    build_session
         .execute(
             "wire.connect",
             json!({
@@ -1074,7 +1074,7 @@ fn a_newcomer_opens_an_older_design_and_nothing_changes() -> Result<(), String> 
             None,
         )
         .map_err(|e| e.to_string())?;
-    session
+    build_session
         .execute(
             "wire.connect",
             json!({
@@ -1104,19 +1104,19 @@ fn a_newcomer_opens_an_older_design_and_nothing_changes() -> Result<(), String> 
     let expected = [
         (
             "VCC",
-            pins_on(&session.project, "VCC"),
-            wires_on(&session.project, "VCC"),
+            pins_on(&build_session.project, "VCC"),
+            wires_on(&build_session.project, "VCC"),
         ),
         (
             "SIG",
-            pins_on(&session.project, "SIG"),
-            wires_on(&session.project, "SIG"),
+            pins_on(&build_session.project, "SIG"),
+            wires_on(&build_session.project, "SIG"),
         ),
     ];
     assert_eq!(expected[0], ("VCC", 2, 1));
     assert_eq!(expected[1], ("SIG", 2, 1));
 
-    let mut value = serde_json::to_value(&session.project).map_err(|e| e.to_string())?;
+    let mut value = serde_json::to_value(&build_session.project).map_err(|e| e.to_string())?;
     if let Some(nets) = value.get_mut("nets").and_then(|v| v.as_array_mut()) {
         for n in nets {
             if let Some(obj) = n.as_object_mut() {
@@ -1130,6 +1130,7 @@ fn a_newcomer_opens_an_older_design_and_nothing_changes() -> Result<(), String> 
     std::fs::write(&path, text).map_err(|e| e.to_string())?;
     let loaded = pcbcraft_io::load_for_open(&path)?;
 
+    let mut session = pcbcraft_engine::Session::default();
     session
         .open_project(loaded)
         .map_err(|e| format!("open failed: {e}"))?;
