@@ -6,7 +6,8 @@
 //! - Chamfered pads are visible marks; only silk geometry is checked for cover.
 //! - Silk marks hidden under a pad opening or under the fabrication body report.
 //! - Resistors, inductors, connectors and other non-polarised kinds are skipped.
-//! - Capacitors are checked only when `+`/`-` pin names or footprint text shows polarisation.
+//! - Capacitors are checked when `+`/`-` pin names or footprint text shows polarisation.
+//! - Footprint text that says non polar or unpolarised skips the capacitor even when a polar keyword appears as a substring.
 //!
 //! # Dependencies
 //! - crates/doc/src/lib.rs (`Component`, `Footprint`, `Pad`, `Project`)
@@ -47,8 +48,29 @@ fn pin_names_show_polarity(component: &Component) -> bool {
     })
 }
 
+fn footprint_text_explicitly_non_polar(text: &str) -> bool {
+    [
+        "unpolarised",
+        "unpolarized",
+        "non-polar",
+        "non polar",
+        "nonpolar",
+        "non-polarised",
+        "non polarised",
+        "non-polarized",
+        "non polarized",
+        "nonpolarised",
+        "nonpolarized",
+    ]
+    .iter()
+    .any(|needle| text.contains(needle))
+}
+
 fn footprint_text_show_polar_cap(def: &FootprintDefinition) -> bool {
     let text = format!("{} {}", def.keywords, def.description).to_ascii_lowercase();
+    if footprint_text_explicitly_non_polar(&text) {
+        return false;
+    }
     [
         "electrolytic",
         "tantalum",
