@@ -2,7 +2,7 @@
 
 const SRC: &str = include_str!("../src/footprint_check.rs");
 
-fn doc_before_check_pin_order() -> Result<&str, String> {
+fn doc_before_check_pin_order() -> Result<&'static str, String> {
     let needle = "fn check_pin_order(";
     let idx = SRC
         .find(needle)
