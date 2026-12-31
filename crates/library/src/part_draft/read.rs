@@ -352,16 +352,33 @@ fn balanced_object_end(reply: &str, start: usize) -> Option<usize> {
     None
 }
 
+/// True when `{` at `open_brace` is followed by optional space and a quoted key.
+fn object_opens_like_json(text: &str, open_brace: usize) -> bool {
+    let Some(rest) = text.get(open_brace + 1..) else {
+        return false;
+    };
+    matches!(rest.chars().find(|ch| !ch.is_whitespace()), Some('"'))
+}
+
 /// Parse the first JSON object in `text`, trying each `{` that starts a balanced span.
 ///
 /// A balanced span that does not parse is one broken form; nested objects inside it are skipped.
-/// An unclosed `{` means the answer was cut off, so nothing after it is used.
+/// An unclosed `{` that opens like JSON means the answer was cut off; a stray brace in prose is skipped.
 fn json_object_in(text: &str) -> Option<Value> {
     let mut from = 0;
     while let Some(rel) = text[from..].find('{') {
         let start = from + rel;
-        let end = balanced_object_end(text, start)?;
-        let body = text.get(start..=end)?;
+        let Some(end) = balanced_object_end(text, start) else {
+            if start == 0 || object_opens_like_json(text, start) {
+                return None;
+            }
+            from = start + 1;
+            continue;
+        };
+        let Some(body) = text.get(start..=end) else {
+            from = start + 1;
+            continue;
+        };
         if let Ok(value) = serde_json::from_str::<Value>(body)
             && value.is_object()
         {
