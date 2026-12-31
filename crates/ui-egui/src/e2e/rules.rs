@@ -735,3 +735,47 @@ fn a_newcomer_backs_out_of_a_profile_and_looks_for_a_file() -> Result<(), String
     assert!(app.project.net_classes.is_empty(), "nothing changed");
     Ok(())
 }
+
+#[test]
+fn a_newcomer_sees_an_oversized_profile_named_in_the_picker() -> Result<(), String> {
+    let (config, _folder) = private_config("oversized-rule-profile")?;
+    let profiles_dir = config.subfolder("interface-profiles")?;
+    std::fs::create_dir_all(&profiles_dir).map_err(|e| e.to_string())?;
+    let path = profiles_dir.join("too-big.toml");
+    let file = std::fs::File::create(&path).map_err(|e| e.to_string())?;
+    file.set_len(pcbcraft_io::MAX_FILE_BYTES + 1)
+        .map_err(|e| e.to_string())?;
+    let shared = session_with(&config);
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    let ctx = egui::Context::default();
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    authoring::tests::open_page(&ctx, &mut app, "Rules")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    tap_id(&ctx, &mut app, "button:Add profile")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert!(
+        paints_text_tall(&ctx, &mut app, "These profile files were not loaded")?,
+        "the picker names files that could not load"
+    );
+    assert!(
+        paints_text_tall(&ctx, &mut app, "too-big: profile file exceeds 8 MiB")?,
+        "the picker shows the file name and why it was skipped"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_sees_no_skip_message_when_every_profile_loads() -> Result<(), String> {
+    let (ctx, mut app) = usb_board();
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    authoring::tests::open_page(&ctx, &mut app, "Rules")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    tap_id(&ctx, &mut app, "button:Add profile")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert!(
+        !paints_text_tall(&ctx, &mut app, "These profile files were not loaded")?,
+        "nothing extra shows when every profile file loads"
+    );
+    Ok(())
+}
