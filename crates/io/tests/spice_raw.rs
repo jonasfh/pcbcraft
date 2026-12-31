@@ -244,6 +244,43 @@ fn append_second_plot_ascii(base: &[u8]) -> Vec<u8> {
     out
 }
 
+fn ascii_fixture_with_indented_line_after_last_point(extra_line: &str) -> Result<Vec<u8>, String> {
+    let mut text = std::str::from_utf8(&load("op_point_values.raw")?)
+        .map_err(|_| "fixture is not utf8")?
+        .to_string();
+    text.push('\n');
+    text.push_str(extra_line);
+    Ok(text.into_bytes())
+}
+
+#[test]
+fn an_indented_title_after_the_last_ascii_point_is_refused() -> Result<(), String> {
+    let bytes = ascii_fixture_with_indented_line_after_last_point(" Title: trailing")?;
+    if read_spice_raw(&bytes).is_ok() {
+        return Err("an indented Title line after the last point was accepted".to_string());
+    }
+    Ok(())
+}
+
+#[test]
+fn an_indented_plotname_after_the_last_ascii_point_is_refused() -> Result<(), String> {
+    let bytes = ascii_fixture_with_indented_line_after_last_point(" Plotname: trailing")?;
+    if read_spice_raw(&bytes).is_ok() {
+        return Err("an indented Plotname line after the last point was accepted".to_string());
+    }
+    Ok(())
+}
+
+#[test]
+fn an_indented_date_after_the_last_ascii_point_is_refused() -> Result<(), String> {
+    let bytes =
+        ascii_fixture_with_indented_line_after_last_point(" Date: Mon Jan 1 00:00:00 2026")?;
+    if read_spice_raw(&bytes).is_ok() {
+        return Err("an indented Date line after the last point was accepted".to_string());
+    }
+    Ok(())
+}
+
 #[test]
 fn a_second_ascii_plot_is_ignored() -> Result<(), String> {
     let bytes = append_second_plot_ascii(&load("op_point_values.raw")?);
