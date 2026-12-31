@@ -382,7 +382,8 @@ fn selecting_several_schematic_parts_does_not_change_right_panel_width_or_zoom()
         ("resistor again", resistor_id),
     ];
     for (label, id) in selections {
-        tap_at(&ctx, &mut app, schematic_click_at(&app, id)?)?;
+        let pos = schematic_click_at(&app, id)?;
+        tap_at(&ctx, &mut app, pos)?;
         assert_eq!(
             app.selected,
             Some(id),
