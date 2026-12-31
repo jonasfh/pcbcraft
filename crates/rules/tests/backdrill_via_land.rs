@@ -151,6 +151,44 @@ fn pad_removal_on_and_off_back_drill_via_land() -> T {
 }
 
 #[test]
+fn foreign_track_through_back_drilled_via_layer_fails_drc() -> T {
+    let mut p = backdrilled_fixture(false)?;
+    let via_id = 30;
+    let track_id = 41;
+    let drilled = Layer::from_index(4)?;
+    p.board.tracks.push(Track {
+        preserved: pcbcraft_doc::PreservedSource::default(),
+        id: track_id,
+        net: 2,
+        start: Point::new(11.0, 10.0),
+        end: Point::new(13.0, 10.0),
+        width: 0.25,
+        layer: drilled,
+        arc: None,
+    });
+    p.board.rules = Some(FabRules {
+        hole_to_copper_via: Some(0.6),
+        remove_unused_inner_pads: Some(false),
+        ..Default::default()
+    });
+    p.validate()?;
+    let findings = pcbcraft_rules::drc(&p);
+    assert!(
+        findings.iter().any(|f| {
+            (f.code == "clearance" || f.code == "copper_short")
+                && f.objects.contains(&via_id)
+                && f.objects.contains(&track_id)
+        }),
+        "a foreign track through a back-drilled layer should fail clearance: {findings:?}"
+    );
+    assert!(
+        !short_against_zone(&p, via_id, 40),
+        "the keep-out must not reintroduce a false pour short on the drilled layer"
+    );
+    Ok(())
+}
+
+#[test]
 fn non_back_drilled_layers_keep_via_land() -> T {
     let p = backdrilled_fixture(false)?;
     let kept = Layer::from_index(2)?;

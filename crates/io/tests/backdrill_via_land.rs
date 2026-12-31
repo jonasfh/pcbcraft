@@ -14,6 +14,19 @@ fn coord_mm(value: f64) -> i64 {
     (value * 1_000_000.0).round() as i64
 }
 
+fn fab_copper_file_key(p: &Project, layer: Layer) -> Result<String, String> {
+    let index = layer.index() as usize;
+    let bottom = p.bottom_layer().index() as usize;
+    let label = if index == 0 {
+        "F.Cu".into()
+    } else if index == bottom {
+        "B.Cu".into()
+    } else {
+        p.layer_name(layer)
+    };
+    Ok(format!("pcb-{label}.gbr"))
+}
+
 fn flashes_at(text: &str, x_microns: i64, y_microns: i64) -> bool {
     text.lines().any(|line| {
         line.contains("D03*")
@@ -88,6 +101,36 @@ fn export_omits_full_via_land_on_back_drilled_layer() -> T {
         flashes_at(&top_text, x, y),
         "Gerber should still flash the via on a conducting layer"
     );
+    Ok(())
+}
+
+#[test]
+fn fab_package_omits_via_land_on_back_drilled_layer() -> T {
+    for pad_removal in [false, true] {
+        let p = via_fixture(pad_removal)?;
+        let via = &p.board.vias[0];
+        let drilled = Layer::from_index(4)?;
+        let top = Layer::from_index(0)?;
+        let x = coord_mm(via.position.x);
+        let y = coord_mm(via.position.y);
+        let files = pcbcraft_io::gerber_files(&p)?;
+        let drilled_key = fab_copper_file_key(&p, drilled)?;
+        let drilled_text = files
+            .get(&drilled_key)
+            .ok_or_else(|| format!("missing fabrication copper {drilled_key}"))?;
+        assert!(
+            !flashes_at(drilled_text, x, y),
+            "fab package must not flash a via land on a back-drilled layer (pad removal {pad_removal})"
+        );
+        let top_key = fab_copper_file_key(&p, top)?;
+        let top_text = files
+            .get(&top_key)
+            .ok_or_else(|| format!("missing fabrication copper {top_key}"))?;
+        assert!(
+            flashes_at(top_text, x, y),
+            "fab package should still flash the via on a conducting layer (pad removal {pad_removal})"
+        );
+    }
     Ok(())
 }
 

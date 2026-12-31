@@ -2183,6 +2183,22 @@ pub fn odb_package(p: &Project) -> Result<Vec<u8>, String> {
     for v in &p.board.vias {
         let name = symbol(format!("C{}", um(v.diameter)), v.diameter, v.diameter, true)?;
         for layer in p.via_span_layers(v) {
+            if !p.via_conducting_layers(v).contains(&layer) {
+                continue;
+            }
+            if p.remove_unused_inner_pads_enabled()
+                && !p.copper_layer_is_end(layer)
+                && !pcbcraft_doc::fill::plated_item_connected_on_layer(
+                    p,
+                    v.net,
+                    v.position,
+                    v.diameter / 2.0,
+                    layer,
+                    pcbcraft_doc::fill::PlatedConnectKind::Via,
+                )
+            {
+                continue;
+            }
             let flip = fab_layers::copper_mirror_for_fabrication(p, layer);
             let file = copper_feat(&mut copper_feats, p, layer)?;
             file.symbol(&name, mirror(v.position.x, flip), v.position.y, 0.0)?;
@@ -4671,6 +4687,22 @@ fn gerber_files_core(
         let d = (v.diameter * 1_000.0).round() as u64;
         let ap = Ap::Via(d.max(1));
         for layer in p.via_span_layers(v) {
+            if !p.via_conducting_layers(v).contains(&layer) {
+                continue;
+            }
+            if p.remove_unused_inner_pads_enabled()
+                && !p.copper_layer_is_end(layer)
+                && !pcbcraft_doc::fill::plated_item_connected_on_layer(
+                    p,
+                    v.net,
+                    v.position,
+                    v.diameter / 2.0,
+                    layer,
+                    pcbcraft_doc::fill::PlatedConnectKind::Via,
+                )
+            {
+                continue;
+            }
             let index = usize::from(layer.index()).min(bottom);
             let code = copper[index].code(ap.clone())?;
             copper[index].flash(code, v.position.x, v.position.y)?;
