@@ -2170,6 +2170,8 @@ mod generate_tests {
     #[test]
     fn snapmaker_drill_artifact_refuses_hole_outside_work_area() -> Result<(), String> {
         let mut project = snapmaker_drill_project()?;
+        // Mounting holes need larger bits than the single tool in settings; only the via is past reach.
+        project.board.holes.clear();
         project.board.vias[0].position = pcbcraft_geom::Point::new(350.0, 10.0);
         let artifact = Artifact {
             id: 1,
