@@ -1151,6 +1151,28 @@ mod tests {
 
     type Check = Result<(), String>;
 
+    static WORKING_DIRECTORY_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    /// Restores the process working directory when dropped.
+    struct RestoreWorkingDirectory(PathBuf);
+
+    impl Drop for RestoreWorkingDirectory {
+        fn drop(&mut self) {
+            let _ = std::env::set_current_dir(&self.0);
+        }
+    }
+
+    /// Run `body` after `set_current_dir(dir)`; the previous directory is restored when `body` returns.
+    fn with_working_directory<R>(
+        dir: &Path,
+        body: impl FnOnce() -> Result<R, String>,
+    ) -> Result<R, String> {
+        let saved = std::env::current_dir().map_err(|e| e.to_string())?;
+        std::env::set_current_dir(dir).map_err(|e| e.to_string())?;
+        let _restore = RestoreWorkingDirectory(saved);
+        body()
+    }
+
     /// Stubs written before the export carried its body have no `features` list.
     fn drop_exported_import(value: &mut Value) -> Result<(), String> {
         let root = value.as_object_mut().ok_or("stub is not an object")?;
@@ -2303,36 +2325,99 @@ mod tests {
     }
 
     #[test]
+    fn working_directory_is_restored_when_a_companion_cad_test_fails_after_chdir() -> Check {
+        let _cwd_guard = WORKING_DIRECTORY_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        let saved = std::env::current_dir().map_err(|e| e.to_string())?;
+        let temp = tempfile::tempdir().map_err(|e| e.to_string())?;
+        let outcome = with_working_directory(temp.path(), || -> Check {
+            Err("simulated failure before relocated save copy".into())
+        });
+        assert_eq!(
+            outcome,
+            Err("simulated failure before relocated save copy".into())
+        );
+        let after = std::env::current_dir().map_err(|e| e.to_string())?;
+        assert_eq!(
+            after, saved,
+            "working directory must be restored when the test returns early"
+        );
+        Ok(())
+    }
+
+    #[test]
     fn relocated_save_copies_referenced_sidecars_when_previous_path_is_a_bare_filename() -> Check {
+        let _cwd_guard = WORKING_DIRECTORY_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
         let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
-        let prev_cwd = std::env::current_dir().map_err(|e| e.to_string())?;
-        std::env::set_current_dir(dir.path()).map_err(|e| e.to_string())?;
-        let restore_cwd = || {
-            let _ = std::env::set_current_dir(&prev_cwd);
-        };
+        with_working_directory(dir.path(), || {
+            let model_rel = "companion-cad/design/pkg/pkg.solidcraft";
+            let model_dir = dir.path().join("companion-cad").join("design").join("pkg");
+            std::fs::create_dir_all(&model_dir).map_err(|e| e.to_string())?;
+            std::fs::write(model_dir.join("pkg.solidcraft"), b"from-bare-previous")
+                .map_err(|e| e.to_string())?;
+            let dest = dir.path().join("dest");
+            std::fs::create_dir_all(&dest).map_err(|e| e.to_string())?;
+            let previous = Path::new("design.pcbcraft");
+            let new_design = dest.join("design.pcbcraft");
+            let project = project_with_companion_model_path(model_rel)?;
+            copy_companion_folder_for_relocated_save(&project, previous, &new_design)?;
+            let copied = dest
+                .join("companion-cad")
+                .join("design")
+                .join("pkg")
+                .join("pkg.solidcraft");
+            let bytes = std::fs::read(&copied).map_err(|e| e.to_string())?;
+            assert_eq!(
+                bytes.as_slice(),
+                b"from-bare-previous",
+                "bare previous path must still copy referenced sidecars into the new folder"
+            );
+            Ok(())
+        })
+    }
+
+    #[test]
+    fn relocated_save_skips_unreferenced_companion_files_in_the_tree() -> Check {
+        let source_root = tempfile::tempdir().map_err(|e| e.to_string())?;
+        let dest_root = tempfile::tempdir().map_err(|e| e.to_string())?;
         let model_rel = "companion-cad/design/pkg/pkg.solidcraft";
-        let model_dir = dir.path().join("companion-cad").join("design").join("pkg");
-        std::fs::create_dir_all(&model_dir).map_err(|e| e.to_string())?;
-        std::fs::write(model_dir.join("pkg.solidcraft"), b"from-bare-previous")
-            .map_err(|e| e.to_string())?;
-        let dest = dir.path().join("dest");
-        std::fs::create_dir_all(&dest).map_err(|e| e.to_string())?;
-        let previous = Path::new("design.pcbcraft");
-        let new_design = dest.join("design.pcbcraft");
-        let project = project_with_companion_model_path(model_rel)?;
-        let copy_result = copy_companion_folder_for_relocated_save(&project, previous, &new_design);
-        restore_cwd();
-        copy_result?;
-        let copied = dest
+        let model_dir = source_root
+            .path()
             .join("companion-cad")
             .join("design")
-            .join("pkg")
-            .join("pkg.solidcraft");
-        let bytes = std::fs::read(&copied).map_err(|e| e.to_string())?;
-        assert_eq!(
-            bytes.as_slice(),
-            b"from-bare-previous",
-            "bare previous path must still copy referenced sidecars into the new folder"
+            .join("pkg");
+        std::fs::create_dir_all(&model_dir).map_err(|e| e.to_string())?;
+        std::fs::write(model_dir.join("pkg.solidcraft"), b"referenced")
+            .map_err(|e| e.to_string())?;
+        let orphan_dir = source_root.path().join("companion-cad").join("orphan");
+        std::fs::create_dir_all(&orphan_dir).map_err(|e| e.to_string())?;
+        std::fs::write(orphan_dir.join("unused.solidcraft"), b"not-copied")
+            .map_err(|e| e.to_string())?;
+        let previous = source_root.path().join("design.pcbcraft");
+        let new_design = dest_root.path().join("design.pcbcraft");
+        let project = project_with_companion_model_path(model_rel)?;
+        copy_companion_folder_for_relocated_save(&project, &previous, &new_design)?;
+        assert!(
+            dest_root
+                .path()
+                .join("companion-cad")
+                .join("design")
+                .join("pkg")
+                .join("pkg.solidcraft")
+                .is_file(),
+            "referenced companion models must copy beside the new design"
+        );
+        assert!(
+            !dest_root
+                .path()
+                .join("companion-cad")
+                .join("orphan")
+                .join("unused.solidcraft")
+                .exists(),
+            "save as must not copy every file under companion-cad"
         );
         Ok(())
     }
