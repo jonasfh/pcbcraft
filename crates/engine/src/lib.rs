@@ -42129,6 +42129,31 @@ mod tests {
         Ok(fp)
     }
 
+    fn pair_pitch_footprint_with_repeated_pad_one(
+        name: &str,
+        pitch: f64,
+        extra_pad_local: Point,
+    ) -> Result<pcbcraft_library::FootprintDefinition, Error> {
+        let template = library::footprint(std::path::Path::new(&library_fixture(
+            "R_0805_2012Metric.kicad_mod",
+        )))
+        .map_err(Error::Invalid)?;
+        let pad = template.pads.first().ok_or_else(missing)?.clone();
+        let mut fp = template;
+        fp.name = name.into();
+        let mut one = pad.clone();
+        one.number = "1".into();
+        one.position = Point::new(0.0, -pitch / 2.0);
+        let mut one_repeat = pad.clone();
+        one_repeat.number = "1".into();
+        one_repeat.position = extra_pad_local;
+        let mut two = pad.clone();
+        two.number = "2".into();
+        two.position = Point::new(0.0, pitch / 2.0);
+        fp.pads = vec![one, one_repeat, two];
+        Ok(fp)
+    }
+
     fn drc_codes(s: &mut Session) -> Result<Vec<String>, Error> {
         Ok(s.checks()["drc"]
             .as_array()
@@ -42138,16 +42163,15 @@ mod tests {
             .collect())
     }
 
-    fn setup_parallel_pair_connectors(
+    fn setup_parallel_pair_connectors_with_footprint(
         s: &mut Session,
         gap: f64,
-        width: f64,
+        definition: pcbcraft_library::FootprintDefinition,
     ) -> Result<(Id, Id, Id, Id), Error> {
         disable_auto_sync(s);
-        let pitch = gap + width;
         s.execute(
             "library.footprint.upsert",
-            json!({"definition": pair_pitch_footprint("PairConn", pitch)?}),
+            json!({"definition": definition}),
             None,
         )?;
         let j1 = s.execute(
@@ -42227,6 +42251,19 @@ mod tests {
         Ok((fp_j1, fp_j2, net_p, net_n))
     }
 
+    fn setup_parallel_pair_connectors(
+        s: &mut Session,
+        gap: f64,
+        width: f64,
+    ) -> Result<(Id, Id, Id, Id), Error> {
+        let pitch = gap + width;
+        setup_parallel_pair_connectors_with_footprint(
+            s,
+            gap,
+            pair_pitch_footprint("PairConn", pitch)?,
+        )
+    }
+
     fn pad_one_points(s: &Session, footprint: Id) -> Result<Vec<Point>, Error> {
         let f = s.project.footprint(footprint).ok_or_else(missing)?;
         Ok(f.pads_numbered("1")
@@ -42238,12 +42275,12 @@ mod tests {
     fn pair_route_ends_on_pointed_at_pad_when_pad_number_is_repeated() -> Result<(), Error> {
         let gap = 0.3;
         let width = 0.2;
+        let pitch = gap + width;
         let mut s = Session::default();
-        let (fp_j1, fp_j2, net_p, net_n) = setup_parallel_pair_connectors(&mut s, gap, width)?;
-        s.execute(
-            "pad.add",
-            json!({"footprint":fp_j1,"number":"1","net":net_p,"offset":{"x":0.0,"y":-12.0}}),
-            None,
+        let (fp_j1, fp_j2, net_p, net_n) = setup_parallel_pair_connectors_with_footprint(
+            &mut s,
+            gap,
+            pair_pitch_footprint_with_repeated_pad_one("PairConn", pitch, Point::new(0.0, -12.0))?,
         )?;
         let mut on_j1 = pad_one_points(&s, fp_j1)?;
         assert_eq!(on_j1.len(), 2, "two pads share number 1");
