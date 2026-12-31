@@ -341,6 +341,30 @@
   status: available
   issues: []
   evidence: [test:a_newcomer_adds_a_downloaded_footprint_file_by_dropping_it]
+- area: libraries
+  name: Shared part libraries
+  summary: Search public git libraries of finished parts before the open library, and save a part you made for one of them.
+  status: available
+  issues: []
+  evidence: [test:a_newcomer_places_a_part_from_the_shared_library_after_comparing_it, test:a_newcomer_adds_and_removes_a_shared_library]
+- area: libraries
+  name: Part archive import
+  summary: Drop a downloaded part archive on the Library tab so its symbol, footprint and 3D model join the project library in one step.
+  status: desktop
+  issues: []
+  evidence: [test:a_newcomer_drops_a_part_download_and_gets_symbol_and_footprint]
+- area: libraries
+  name: Make a part from its datasheet
+  summary: When no library holds a distributor part, read its datasheet in the place window and save a symbol and footprint on this computer.
+  status: desktop
+  issues: []
+  evidence: [test:a_newcomer_makes_a_part_from_its_datasheet_and_finds_it_again]
+- area: libraries
+  name: Datasheet companion circuit
+  summary: Place the parts a datasheet asks for with a chip, sized from your numbers, and run checks that they are present and connected.
+  status: available
+  issues: []
+  evidence: [test:a_newcomer_places_an_amplifier_with_a_shunt_sized_for_their_current]
 
 # ---------- Rules and checks ----------
 - area: rules
@@ -605,11 +629,23 @@
   evidence: [test:a_newcomer_adds_a_local_model_server_and_tests_it]
 - area: assistant
   name: MCP server
-  summary: Every engine command is also a tool for any MCP client, with its input schema.
+  summary: Stdio MCP lists fifteen tools by default; every engine command stays callable through find_commands, call_command, or --all-tools.
   status: desktop
   key: true
   issues: []
-  evidence: [mcp:list_commands]
+  evidence: [file:crates/mcp/src/core_tools.rs, mcp:list_commands]
+- area: assistant
+  name: Coding agent in the Assistant pane
+  summary: Connect a coding agent from the empty pane, send files or pictures with a message, and read its replies as Markdown.
+  status: desktop
+  issues: []
+  evidence: [test:a_newcomer_connects_a_found_agent_with_one_press, test:a_newcomer_sends_files_with_her_message]
+- area: assistant
+  name: Connect assistants from Help
+  summary: Add PCBCraft to an assistant on this computer from Help with one press, and disconnect it the same way.
+  status: desktop
+  issues: []
+  evidence: [test:a_newcomer_connects_opencode_with_one_click_and_disconnects_it]
 - area: assistant
   name: Batches, preview and undo
   summary: Run up to 128 commands as one step, preview them first, and undo the step.
