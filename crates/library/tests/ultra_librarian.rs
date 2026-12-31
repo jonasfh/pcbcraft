@@ -29,9 +29,15 @@ fn assert_ultra_librarian_terms_link_and_interface(row: &str) -> Result<(), Stri
         );
     }
     let lower = row.to_lowercase();
-    if !(lower.contains("end user") || lower.contains("agreement") || row.contains("Register")) {
+    if !lower.contains("end user agreement") {
         return Err(
-            "library-tab.md should mention Ultra Librarian account or terms in the Ultra Librarian row"
+            "library-tab.md should mention the end user agreement in the Ultra Librarian row"
+                .to_string(),
+        );
+    }
+    if !lower.contains("need an account") {
+        return Err(
+            "library-tab.md should say downloads need an account in the Ultra Librarian row"
                 .to_string(),
         );
     }
@@ -92,7 +98,7 @@ fn terms_and_interface_documented_fails_when_account_or_terms_wording_removed_fr
 -> Result<(), String> {
     let text = "\
 ## Part services
-| Ultra Librarian | Search link | [Site](https://app.ultralibrarian.com/) only. No public interface is documented. \
+| Ultra Librarian | Search link | [Registration](https://app.ultralibrarian.com/Account/Register) only. No public interface is documented. \
 ";
     let row = ultra_librarian_row(text)?;
     assert!(assert_ultra_librarian_terms_link_and_interface(row).is_err());
