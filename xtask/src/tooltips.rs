@@ -515,6 +515,15 @@ fn is_catalog_key(segment: &str) -> bool {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '.')
 }
 
+/// Catalog keys named on one Examples heading line (`**...**` with backticks).
+fn example_heading_catalog_keys(line: &str) -> Vec<&str> {
+    line.split('`')
+        .skip(1)
+        .step_by(2)
+        .filter(|segment| is_catalog_key(segment))
+        .collect()
+}
+
 /// True when a segment looks like a catalog key name but uses invalid characters.
 fn is_mistyped_catalog_key(segment: &str) -> bool {
     segment.contains('.') && !segment.contains('/') && !is_catalog_key(segment)
@@ -535,11 +544,8 @@ fn doc_example_catalog_keys(doc: &str) -> Vec<String> {
         if !in_examples || !line.starts_with("**") {
             continue;
         }
-        let parts: Vec<&str> = line.split('`').collect();
-        for segment in parts.iter().skip(1).step_by(2) {
-            if is_catalog_key(segment) {
-                keys.push((*segment).to_string());
-            }
+        for segment in example_heading_catalog_keys(line) {
+            keys.push(segment.to_string());
         }
     }
     keys.sort();
@@ -647,7 +653,28 @@ pub fn check_tooltip_standard_doc(root: &Path) -> Result<(), String> {
     let catalog_text =
         std::fs::read_to_string(root.join(CATALOG)).map_err(|e| format!("{CATALOG}: {e}"))?;
     let catalog_keys = catalog_key_set(&catalog_text)?;
+    let mut in_examples = false;
+    for line in doc.lines() {
+        if line.starts_with("## Examples") {
+            in_examples = true;
+            continue;
+        }
+        if line.starts_with("## Checklist") {
+            break;
+        }
+        if in_examples && line.starts_with("**") && example_heading_catalog_keys(line).is_empty() {
+            return Err(format!(
+                "{TOOLTIP_DOC} Examples section must name at least one catalog key"
+            ));
+        }
+    }
     let named_keys = doc_example_catalog_keys(&doc);
+    let has_examples_section = doc.lines().any(|line| line.starts_with("## Examples"));
+    if has_examples_section && named_keys.is_empty() {
+        return Err(format!(
+            "{TOOLTIP_DOC} Examples section must name at least one catalog key"
+        ));
+    }
     for key in &named_keys {
         if !catalog_keys.contains(key) {
             return Err(format!(
@@ -899,6 +926,79 @@ fn fixture_ui() {
             "pcbcraft_tooltips_doc_{case}_{}",
             std::process::id()
         ))
+    }
+
+    #[test]
+    fn tooltip_standard_doc_fixture_rejects_examples_without_catalog_keys() -> Result<(), String> {
+        let root = fresh_tooltip_doc_fixture_dir("examples_no_keys");
+        let _ = std::fs::remove_dir_all(&root);
+        write_tooltip_standard_doc_fixture(&root)?;
+        let doc_path = root.join(TOOLTIP_DOC);
+        let doc = std::fs::read_to_string(&doc_path).map_err(|e| e.to_string())?;
+        let stripped = doc.replace(
+            "**Save** (`menu.file.save.tip`, `crates/ui-egui/src/lib.rs`)",
+            "**Save** (`crates/ui-egui/src/lib.rs`)",
+        );
+        std::fs::write(&doc_path, stripped).map_err(|e| e.to_string())?;
+        let err = check_tooltip_standard_doc(&root)
+            .err()
+            .ok_or_else(|| "expected check_tooltip_standard_doc to fail".to_string())?;
+        assert!(
+            err.contains("must name at least one catalog key"),
+            "unexpected error: {err}"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+        Ok(())
+    }
+
+    const FIXTURE_DOC_NO_KEY_HEADINGS: &str = "\
+# Tooltip standard
+
+## Examples
+
+### Save
+
+\"Write the design to its file on disk. Ctrl+S does the same.\"
+
+### Library
+
+\"Search the parts you can place.\"
+
+### Search
+
+\"Type any part name; the list below narrows as you type.\"
+
+### 3D
+
+\"3D board. Drag to turn it, right-drag or Shift-drag to move it, scroll to zoom, click a part to select it.\"
+
+### Undo
+
+Enabled: \"Step back one action; every edit here is one undoable step. Ctrl+Z does the same.\"
+Disabled: \"Nothing to undo yet: make an edit first.\"
+
+## Checklist
+
+1. One
+";
+
+    #[test]
+    fn tooltip_standard_doc_fixture_rejects_examples_with_no_catalog_key_headings()
+    -> Result<(), String> {
+        let root = fresh_tooltip_doc_fixture_dir("examples_no_key_headings");
+        let _ = std::fs::remove_dir_all(&root);
+        write_tooltip_standard_doc_fixture(&root)?;
+        std::fs::write(root.join(TOOLTIP_DOC), FIXTURE_DOC_NO_KEY_HEADINGS)
+            .map_err(|e| e.to_string())?;
+        let err = check_tooltip_standard_doc(&root)
+            .err()
+            .ok_or_else(|| "expected check_tooltip_standard_doc to fail".to_string())?;
+        assert!(
+            err.contains("must name at least one catalog key"),
+            "unexpected error: {err}"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+        Ok(())
     }
 
     #[test]
