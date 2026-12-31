@@ -605,7 +605,7 @@ fn a_newcomer_sees_why_a_decoupling_limit_below_0_1_mm_was_refused() -> Result<(
 /// opens the first project again and does not see the old range sentence on the
 /// class that keeps the same id.
 #[test]
-fn refused_decoupling_limit_does_not_leak_to_another_project_with_same_class_id()
+fn a_newcomer_does_not_see_a_decoupling_refusal_after_switching_projects_with_the_same_class_id()
 -> Result<(), String> {
     const REFUSAL: &str = "Enter a value from 0.100 to 50.000 mm.";
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
@@ -632,6 +632,7 @@ fn refused_decoupling_limit_does_not_leak_to_another_project_with_same_class_id(
     let mut app = App::create(shared, Preferences::default(), None, None);
     app.refresh();
     let ctx = egui::Context::default();
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     authoring::tests::open_page(&ctx, &mut app, "Rules")?;
     authoring::tests::tap(&ctx, &mut app, "Net classes")?;
     authoring::tests::tap(&ctx, &mut app, "Supply")?;
@@ -668,6 +669,7 @@ fn refused_decoupling_limit_does_not_leak_to_another_project_with_same_class_id(
         return Err(format!("could not reopen project A: {}", app.message));
     }
     app.refresh();
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     authoring::tests::open_page(&ctx, &mut app, "Rules")?;
     authoring::tests::tap(&ctx, &mut app, "Net classes")?;
     authoring::tests::tap(&ctx, &mut app, "Supply")?;
