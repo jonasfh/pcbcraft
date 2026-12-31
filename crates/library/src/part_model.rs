@@ -145,12 +145,15 @@ pub fn read_part_model(xml: &str) -> Result<PartModel, Error> {
             code => code,
         };
         match land_pattern(*package, code) {
-            Ok(mut footprint) => {
+            Ok((mut footprint, body_note)) => {
                 footprint.name = unused_name(&footprint.name, &mut footprint_names);
                 // A package without an id cannot be told apart by a pin table.
                 let id = text(*package, "ID");
                 if !id.is_empty() || packages.len() == 1 {
                     footprint_of.insert(id, footprint.name.clone());
+                }
+                if let Some(note) = body_note {
+                    missing.insert(note);
                 }
                 out.footprints.push(footprint);
             }
@@ -602,7 +605,11 @@ fn unit_scale(package: Node<'_, '_>) -> Result<f64, String> {
 }
 
 /// The footprint of a package from its recommended pads. An error says what is missing.
-fn land_pattern(package: Node<'_, '_>, code: &str) -> Result<FootprintDefinition, String> {
+/// When pads are complete but no box body is taken, the second value is a note for [`PartModel::missing`].
+fn land_pattern(
+    package: Node<'_, '_>,
+    code: &str,
+) -> Result<(FootprintDefinition, Option<String>), String> {
     let groups: Vec<Node> = child(package, "TerminalGroups")
         .into_iter()
         .flat_map(|g| all(g, "TerminalGroup"))
@@ -647,7 +654,7 @@ fn land_pattern(package: Node<'_, '_>, code: &str) -> Result<FootprintDefinition
         unsupported: Vec::new(),
         retained: Vec::new(),
     };
-    if let Some(body) = body(package, mm) {
+    let body_note = if let Some(body) = box_body(package, mm) {
         let corner = Point::new(body.width / 2.0, body.depth / 2.0);
         footprint.graphics.push(Graphic::Rectangle {
             start: Point::new(-corner.x, -corner.y),
@@ -657,33 +664,84 @@ fn land_pattern(package: Node<'_, '_>, code: &str) -> Result<FootprintDefinition
             layer: "F.Fab".into(),
         });
         footprint.box_body = Some(body);
-    }
+        None
+    } else {
+        box_body_omission(package, mm).map(|reason| box_body_left_out_note(code, reason))
+    };
     footprint.validate().map_err(|e| format!("{e}."))?;
-    Ok(footprint)
+    Ok((footprint, body_note))
+}
+
+/// Largest usable size from a package dimension child.
+fn largest_dimension(n: Node<'_, '_>, name: &str) -> Option<f64> {
+    let d = child(n, name)?;
+    number(d, "Maximum")
+        .or_else(|| number(d, "Nominal"))
+        .filter(|v| *v > 0.0)
+}
+
+/// Why a footprint from this package has no box body.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum BoxBodyOmission {
+    MissingHeight,
+    TurnedOutline,
+    OffCentreOutline,
+}
+
+/// Plain sentence on the footprint when no box body is taken from the file.
+fn box_body_left_out_note(code: &str, reason: BoxBodyOmission) -> String {
+    let detail = match reason {
+        BoxBodyOmission::MissingHeight => "the package height is missing",
+        BoxBodyOmission::TurnedOutline => "the package outline is turned",
+        BoxBodyOmission::OffCentreOutline => "the package outline is not centred on the origin",
+    };
+    format!("Package {code}: the 3D body was left out because {detail}.")
+}
+
+/// Says why no box body is produced, when the land pattern is still complete.
+fn box_body_omission(package: Node<'_, '_>, mm: f64) -> Option<BoxBodyOmission> {
+    if box_body(package, mm).is_some() {
+        return None;
+    }
+    let Some(shape) = child(package, "PackageShape") else {
+        return Some(BoxBodyOmission::MissingHeight);
+    };
+    let Some(outline) = child(shape, "Rectangle") else {
+        return Some(BoxBodyOmission::MissingHeight);
+    };
+    if number(outline, "Angle").unwrap_or(0.0) != 0.0 {
+        return Some(BoxBodyOmission::TurnedOutline);
+    }
+    if let Some(center) = child(shape, "ShapeCenter")
+        && point(center).is_some_and(|c| c != Point::new(0.0, 0.0))
+    {
+        return Some(BoxBodyOmission::OffCentreOutline);
+    }
+    if largest_dimension(outline, "Dimension1").is_none()
+        || largest_dimension(outline, "Dimension2").is_none()
+        || largest_dimension(package, "PartHeight").is_none()
+    {
+        return Some(BoxBodyOmission::MissingHeight);
+    }
+    None
 }
 
 /// The largest body the file allows, when it is a rectangle about the origin and has a height.
-fn body(package: Node<'_, '_>, mm: f64) -> Option<FootprintBoxBody> {
-    let largest = |n: Node<'_, '_>, name: &str| {
-        let d = child(n, name)?;
-        number(d, "Maximum")
-            .or_else(|| number(d, "Nominal"))
-            .filter(|v| *v > 0.0)
-    };
+fn box_body(package: Node<'_, '_>, mm: f64) -> Option<FootprintBoxBody> {
     let shape = child(package, "PackageShape")?;
     let outline = child(shape, "Rectangle")?;
     if number(outline, "Angle").unwrap_or(0.0) != 0.0 {
         return None;
     }
     if let Some(center) = child(shape, "ShapeCenter")
-        && point(center)? != Point::new(0.0, 0.0)
+        && point(center).is_some_and(|c| c != Point::new(0.0, 0.0))
     {
         return None;
     }
     Some(FootprintBoxBody {
-        width: tidy(largest(outline, "Dimension1")? * mm),
-        depth: tidy(largest(outline, "Dimension2")? * mm),
-        height: tidy(largest(package, "PartHeight")? * mm),
+        width: tidy(largest_dimension(outline, "Dimension1")? * mm),
+        depth: tidy(largest_dimension(outline, "Dimension2")? * mm),
+        height: tidy(largest_dimension(package, "PartHeight")? * mm),
     })
 }
 

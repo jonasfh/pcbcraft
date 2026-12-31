@@ -20,6 +20,20 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
+/// Routing mode when `route.auto` or `route.improve` omit `mode`.
+const AUTO_ROUTE_DEFAULT_MODE: Mode = Mode::Octilinear;
+
+fn auto_route_mode_property_schema() -> Value {
+    json!({
+        "type":"string",
+        "enum":["orthogonal","octilinear","octilinear_shove"],
+        "description": format!(
+            "how to route; {} is the default",
+            crate::route::command_mode_name(AUTO_ROUTE_DEFAULT_MODE)
+        )
+    })
+}
+
 /// One open (unrouted) connection that needs a track.
 ///
 /// # Rules
@@ -393,6 +407,21 @@ fn selection_misses_owned_tracks_on_affected_net(
 /// True when other nets still carry routed copper (a blocking neighbour may exist).
 fn other_nets_have_routed_copper(p: &Project, nets: &BTreeSet<Id>) -> bool {
     p.board.tracks.iter().any(|t| !nets.contains(&t.net))
+}
+
+/// True when net copper cost after `route.improve` is low enough to keep the result.
+///
+/// # Rules
+/// - When `allow_same_cost` is false, cost must strictly fall.
+/// - When true, cost may fall or match the snapshot within tolerance (partial
+///   selection beside foreign copper).
+fn improve_net_cost_acceptable(before: f64, after: f64, allow_same_cost: bool) -> bool {
+    const EPS: f64 = 1e-6;
+    if allow_same_cost {
+        after <= before + EPS
+    } else {
+        after + EPS < before
+    }
 }
 
 /// Track count per foreign net from existing copper at the start of routing.
@@ -810,7 +839,7 @@ pub(super) fn commands() -> Vec<CommandSpec> {
                     "scope":{"type":"string","enum":["net","layer","board"],"description":"what to route: specific nets, one layer, or the whole board"},
                     "nets":{"type":"array","items":{"type":"integer","minimum":1},"minItems":1,"maxItems":1024,"description":"net ids when scope is net; required and non-empty then"},
                     "layer":{"type":"string","maxLength":64,"description":"copper layer name for scope layer or for net scope to constrain routing to a single layer; defaults to the top copper layer"},
-                    "mode":{"type":"string","enum":["orthogonal","octilinear","octilinear_shove"],"description":"how to route; octilinear walkaround with shove is the default"},
+                    "mode":auto_route_mode_property_schema(),
                     "max_ripups":{"type":"integer","minimum":1,"maximum":1000,"description":"how many times to rip up and retry a failing net; 50 by default"},
                     "seed":{"type":"integer","minimum":0,"description":"random seed for tie-breaking and the improvement pass; 0 by default, same seed gives same result"},
                     "keep_existing":{"type":"boolean","description":"do not rip up tracks the user already placed; true by default"},
@@ -822,13 +851,13 @@ pub(super) fn commands() -> Vec<CommandSpec> {
         },
         CommandSpec {
             id: "route.improve",
-            description: "Replace each run of track the listed tracks belong to with a shorter path between the same two ends, on the same layer and at the same width, then run the same bounded improvement pass as route.auto; a run ends at a pad, via, branch or width change, and vias and other tracks on the net are kept; refused when nothing gets shorter or a joined track or via would be cut off; one undo step; identical input and seed produce identical copper",
+            description: "Replace each run of track the listed tracks belong to with a shorter path between the same two ends, on the same layer and at the same width, then run the same bounded improvement pass as route.auto; a run ends at a pad, via, branch or width change, and vias and other tracks on the net are kept; refused when total track length on the affected net does not fall, except when the listed tracks omit other tracks on that net while other nets already have copper, in which case unchanged length is kept when it does not grow; also refused when a joined track or via would be cut off; one undo step; identical input and seed produce identical copper",
             input_schema: schema(
                 json!({
                     "tracks":{"type":"array","items":{"type":"integer","minimum":1},"minItems":1,"maxItems":1024,"description":"track ids to rip up and revisit"},
                     "seed":{"type":"integer","minimum":0,"description":"random seed for the improvement pass; 0 by default"},
                     "max_improvement_attempts":{"type":"integer","minimum":0,"maximum":128,"description":"how many improvement trials to run; 64 by default"},
-                    "mode":{"type":"string","enum":["orthogonal","octilinear","octilinear_shove"],"description":"how to route; octilinear walkaround with shove is the default"}
+                    "mode":auto_route_mode_property_schema()
                 }),
                 &["tracks"],
             ),
@@ -994,7 +1023,7 @@ fn run_auto(p: &mut Project, next: &mut Id, params: &Value) -> Result<Value, Err
     let a: RouteAutoParams = serde_json::from_value(params.clone())
         .map_err(|e| Error::Invalid(format!("route.auto params: {e}")))?;
 
-    let mode = a.mode.unwrap_or(Mode::Octilinear);
+    let mode = a.mode.unwrap_or(AUTO_ROUTE_DEFAULT_MODE);
 
     let layer = match a.scope {
         ScopeKind::Net => match &a.layer {
@@ -1088,6 +1117,8 @@ fn run_auto(p: &mut Project, next: &mut Id, params: &Value) -> Result<Value, Err
 /// # Rules
 /// - Only the tracks of those runs are removed; every via and every other track stays.
 /// - Each run is laid again between its own ends, on its own layer, at its own width.
+/// - Total track length on the affected net must fall, except for partial selection beside
+///   foreign copper, where unchanged length is kept when it does not grow.
 /// - Any refusal restores the board as it was.
 ///
 /// # Dependencies
@@ -1135,7 +1166,7 @@ fn run_improve(p: &mut Project, next: &mut Id, params: &Value) -> Result<Value, 
     let allow_same_cost = selection_misses_owned_tracks_on_affected_net(p, &selected, &nets)
         && other_nets_have_routed_copper(p, &nets);
     let open_before = open_counts(p, &nets);
-    let mode = a.mode.unwrap_or(Mode::Octilinear);
+    let mode = a.mode.unwrap_or(AUTO_ROUTE_DEFAULT_MODE);
     let net_list: Vec<Id> = nets.iter().copied().collect();
 
     let mut rip_tracks = BTreeSet::new();
@@ -1223,12 +1254,7 @@ fn run_improve(p: &mut Project, next: &mut Id, params: &Value) -> Result<Value, 
     }
 
     let after_cost = net_copper_cost(p, &nets);
-    let cost_not_acceptable = if allow_same_cost {
-        after_cost > before_cost + 1e-6
-    } else {
-        after_cost + 1e-6 >= before_cost
-    };
-    if cost_not_acceptable {
+    if !improve_net_cost_acceptable(before_cost, after_cost, allow_same_cost) {
         p.board = saved_board;
         *next = saved_next;
         return Err(Error::Invalid(
@@ -1271,6 +1297,27 @@ mod tests {
     use super::*;
     use crate::{Error, Session};
     use pcbcraft_rules::airwires;
+
+    #[test]
+    fn route_auto_schema_names_the_default_routing_mode() -> Result<(), String> {
+        let default_name = crate::route::command_mode_name(AUTO_ROUTE_DEFAULT_MODE);
+        let expected = format!("how to route; {default_name} is the default");
+        for id in ["route.auto", "route.improve"] {
+            let c = super::commands()
+                .into_iter()
+                .find(|c| c.id == id)
+                .ok_or_else(|| format!("missing command {id}"))?;
+            let desc = c.input_schema["properties"]["mode"]["description"]
+                .as_str()
+                .ok_or_else(|| format!("{id} mode has no description"))?;
+            if desc != expected {
+                return Err(format!(
+                    "{id} mode description must be {expected:?}, got {desc:?}"
+                ));
+            }
+        }
+        Ok(())
+    }
 
     #[test]
     fn route_auto_validates_parameters_and_returns_shell_result() -> Result<(), Error> {
@@ -1852,6 +1899,45 @@ mod tests {
         Ok(s)
     }
 
+    /// Long net already routed with several segments; another net already has copper.
+    fn minimal_long_net_beside_foreign_copper() -> Result<(Session, Id, Vec<Id>), Error> {
+        let mut s = detour_auto_route_fixture()?;
+        let n_long = net_named(&s, "N_LONG")?;
+        let n_block = net_named(&s, "N_BLOCK")?;
+        s.execute(
+            "route.auto",
+            json!({"scope":"net","nets":[n_block],"improve":false,"mode":"octilinear","seed":1}),
+            None,
+        )?;
+        let nets_long: BTreeSet<Id> = [n_long].into_iter().collect();
+        assert!(
+            other_nets_have_routed_copper(&s.project, &nets_long),
+            "the block net must leave copper on the board"
+        );
+        s.execute(
+            "route.auto",
+            json!({"scope":"net","nets":[n_long],"improve":false,"mode":"octilinear","seed":1}),
+            None,
+        )?;
+        let seg_ids: Vec<Id> = s
+            .project
+            .board
+            .tracks
+            .iter()
+            .filter(|t| t.net == n_long)
+            .map(|t| t.id)
+            .collect();
+        assert!(
+            seg_ids.len() >= 2,
+            "auto-route must leave multiple segments on the long net beside blocking copper"
+        );
+        assert!(
+            airwires(&s.project).iter().all(|w| w.net != n_long),
+            "the long net must be fully routed"
+        );
+        Ok((s, n_long, seg_ids))
+    }
+
     #[test]
     fn improvement_removes_the_detour_left_by_the_fixed_order() -> Result<(), Error> {
         let mut without = detour_auto_route_fixture()?;
@@ -2082,6 +2168,90 @@ mod tests {
     }
 
     #[test]
+    fn improve_net_cost_acceptable_matches_the_route_improve_cost_rule() {
+        assert!(
+            !improve_net_cost_acceptable(10.0, 10.0, false),
+            "full selection must refuse unchanged net cost"
+        );
+        assert!(
+            improve_net_cost_acceptable(10.0, 10.0, true),
+            "partial selection beside foreign copper may keep unchanged net cost"
+        );
+        assert!(
+            !improve_net_cost_acceptable(10.0, 10.001, true),
+            "partial selection must still refuse net cost growth"
+        );
+        assert!(
+            improve_net_cost_acceptable(10.0, 9.0, true),
+            "partial selection beside foreign copper may keep a shorter net cost"
+        );
+        assert!(
+            improve_net_cost_acceptable(10.0, 9.0, false),
+            "full selection keeps a strict shortening"
+        );
+    }
+
+    #[test]
+    fn route_improve_keeps_unchanged_net_cost_only_for_partial_selection_beside_foreign_copper()
+    -> Result<(), Error> {
+        let desc = super::commands()
+            .into_iter()
+            .find(|c| c.id == "route.improve")
+            .map(|c| c.description.to_string())
+            .ok_or_else(|| Error::Invalid("route.improve spec".into()))?;
+        assert!(
+            desc.contains("omit other tracks on that net while other nets already have copper"),
+            "the command description must document the partial-selection exception"
+        );
+
+        let (mut s, n_long, seg_ids) = minimal_long_net_beside_foreign_copper()?;
+        let nets: BTreeSet<Id> = [n_long].into_iter().collect();
+        let before_cost = net_copper_cost(&s.project, &nets);
+        let pick = seg_ids[0];
+        s.execute(
+            "route.improve",
+            json!({"tracks":[pick],"seed":1,"mode":"octilinear"}),
+            None,
+        )?;
+        let after_partial = net_copper_cost(&s.project, &nets);
+        assert!(
+            (after_partial - before_cost).abs() < 1e-5,
+            "partial selection beside foreign copper may keep net cost: {before_cost} vs {after_partial}"
+        );
+        assert!(
+            airwires(&s.project).iter().all(|w| w.net != n_long),
+            "the long net must stay fully routed after partial improve"
+        );
+
+        let (mut s2, n_long2, seg_ids2) = minimal_long_net_beside_foreign_copper()?;
+        let nets2: BTreeSet<Id> = [n_long2].into_iter().collect();
+        let selected_full: BTreeSet<Id> = seg_ids2.iter().copied().collect();
+        assert!(
+            !selection_misses_owned_tracks_on_affected_net(&s2.project, &selected_full, &nets2),
+            "full improve must list every owned track on the affected net"
+        );
+        let before_full = net_copper_cost(&s2.project, &nets2);
+        let r = s2.execute(
+            "route.improve",
+            json!({"tracks":seg_ids2,"seed":1,"mode":"octilinear"}),
+            None,
+        );
+        let msg = match r {
+            Err(e) => e.to_string(),
+            Ok(_) => String::new(),
+        };
+        assert!(
+            msg.contains("total route cost did not fall"),
+            "full selection on a minimal net must refuse unchanged cost, got: {msg}"
+        );
+        assert!(
+            (net_copper_cost(&s2.project, &nets2) - before_full).abs() < 1e-5,
+            "refusal must restore the prior net cost"
+        );
+        Ok(())
+    }
+
+    #[test]
     fn route_improve_restores_the_board_when_cost_does_not_fall() -> Result<(), Error> {
         let (mut s, net) = two_resistors_on_one_net()?;
         s.execute(
@@ -2184,9 +2354,65 @@ mod tests {
         );
         let pick = on_net[0];
         s.execute("route.improve", json!({"tracks":[pick],"seed":1}), None)?;
+        for id in &on_net {
+            assert!(
+                !s.project.board.tracks.iter().any(|t| t.id == *id),
+                "improve must replace track {id}, which is in the run of the selected track"
+            );
+        }
         assert!(
             airwires(&s.project).iter().all(|w| w.net != n_long),
             "the long net must stay fully routed after improve"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn route_improve_keeps_a_shorter_path_for_a_partial_selection_beside_foreign_copper()
+    -> Result<(), Error> {
+        let (mut s, net) = two_resistors_on_one_net()?;
+        let r = s.execute("net.create", json!({"name":"N2"}), None)?;
+        let other = r["result"]["id"]
+            .as_u64()
+            .ok_or_else(|| Error::Invalid("net id not found".into()))?;
+        let foreign = lay_tracks(
+            &mut s,
+            other,
+            0.25,
+            &[Point::new(10.0, 5.0), Point::new(20.0, 5.0)],
+        )?;
+        let foreign_before = track_json(&s, foreign[0])?;
+        let (a, b) = (pin_one(&s, "R1")?, pin_one(&s, "R2")?);
+        let detour = lay_tracks(
+            &mut s,
+            net,
+            0.25,
+            &[a, Point::new(a.x, 50.0), Point::new(b.x, 50.0), b],
+        )?;
+        let nets: BTreeSet<Id> = [net].into_iter().collect();
+        let before_cost = net_copper_cost(&s.project, &nets);
+
+        s.execute("route.improve", json!({"tracks":[detour[1]]}), None)?;
+
+        let after_cost = net_copper_cost(&s.project, &nets);
+        assert!(
+            after_cost + 5.0 < before_cost,
+            "the shorter path must be kept: {before_cost} vs {after_cost}"
+        );
+        for id in &detour {
+            assert!(
+                !s.project.board.tracks.iter().any(|t| t.id == *id),
+                "track {id} of the detour must be replaced although only one was selected"
+            );
+        }
+        assert_eq!(
+            track_json(&s, foreign[0])?,
+            foreign_before,
+            "copper on the other net must not change"
+        );
+        assert!(
+            airwires(&s.project).iter().all(|w| w.net != net),
+            "both pads must stay connected"
         );
         Ok(())
     }
@@ -2249,6 +2475,15 @@ mod tests {
             );
         }
         Ok(())
+    }
+
+    fn net_named(s: &Session, name: &str) -> Result<Id, Error> {
+        s.project
+            .nets
+            .iter()
+            .find(|n| n.name == name)
+            .map(|n| n.id)
+            .ok_or_else(|| Error::Invalid(format!("no net {name}")))
     }
 
     /// Board position of pin 1 of a placed part.
