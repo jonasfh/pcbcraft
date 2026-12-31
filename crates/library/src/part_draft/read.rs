@@ -368,6 +368,9 @@ fn json_object_in(text: &str) -> Option<Value> {
     let mut from = 0;
     while let Some(rel) = text[from..].find('{') {
         let start = from + rel;
+        if let Some(value) = parse_object_at(text, start) {
+            return Some(value);
+        }
         let Some(end) = balanced_object_end(text, start) else {
             if start == 0 || object_opens_like_json(text, start) {
                 return None;
@@ -375,20 +378,55 @@ fn json_object_in(text: &str) -> Option<Value> {
             from = start + 1;
             continue;
         };
-        let Some(body) = text.get(start..=end) else {
-            from = start + 1;
-            continue;
-        };
-        if let Ok(value) = serde_json::from_str::<Value>(body)
-            && value.is_object()
-        {
-            return Some(value);
-        }
         if object_opens_like_json(text, start) {
             from = end + 1;
         } else {
             from = start + 1;
         }
+    }
+    None
+}
+
+fn parse_object_at(text: &str, start: usize) -> Option<Value> {
+    let end = balanced_object_end(text, start)?;
+    let body = text.get(start..=end)?;
+    let value = serde_json::from_str::<Value>(body).ok()?;
+    value.is_object().then_some(value)
+}
+
+/// True when `value` looks like the form for `topic`, not `{}` or an unrelated snippet.
+fn object_matches_topic(value: &Value, topic: Topic) -> bool {
+    let Some(obj) = value.as_object() else {
+        return false;
+    };
+    match topic {
+        Topic::Pins => obj
+            .get("pins")
+            .and_then(|v| v.as_array())
+            .is_some_and(|rows| !rows.is_empty()),
+        Topic::Package => {
+            let land = obj.get("land").and_then(|v| v.as_object());
+            let package = obj.get("package").and_then(|v| v.as_object());
+            land.is_some_and(|o| !o.is_empty()) || package.is_some_and(|o| !o.is_empty())
+        }
+        Topic::Circuit => obj
+            .get("parts")
+            .and_then(|v| v.as_array())
+            .is_some_and(|rows| !rows.is_empty()),
+    }
+}
+
+/// The first JSON object in `text` that matches `topic`, if any.
+fn json_object_matching_topic(text: &str, topic: Topic) -> Option<Value> {
+    let mut from = 0;
+    while let Some(rel) = text[from..].find('{') {
+        let start = from + rel;
+        if let Some(value) = parse_object_at(text, start)
+            && object_matches_topic(&value, topic)
+        {
+            return Some(value);
+        }
+        from = start + 1;
     }
     None
 }
@@ -417,9 +455,17 @@ fn fenced_code_bodies(reply: &str) -> Vec<&str> {
 }
 
 /// The JSON object inside an answer that may have words or a code fence around it.
-fn form(reply: &str) -> Result<Value, ReplyError> {
+fn form(reply: &str, topic: Topic) -> Result<Value, ReplyError> {
     if reply.len() > MAX_REPLY_BYTES {
         return Err(ReplyError::TooLong);
+    }
+    for body in fenced_code_bodies(reply) {
+        if let Some(value) = json_object_matching_topic(body, topic) {
+            return Ok(value);
+        }
+    }
+    if let Some(value) = json_object_matching_topic(reply, topic) {
+        return Ok(value);
     }
     for body in fenced_code_bodies(reply) {
         if let Some(value) = json_object_in(body) {
@@ -591,7 +637,7 @@ pub fn take_reply(
     sent: &[u32],
     draft: &mut PartDraft,
 ) -> Result<(), ReplyError> {
-    let form = form(reply)?;
+    let form = form(reply, topic)?;
     let mut next = draft.clone();
     match topic {
         Topic::Pins => take_pins(&form, sent, &mut next)?,

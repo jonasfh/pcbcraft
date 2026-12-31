@@ -143,6 +143,7 @@ mod sheet_rows;
 mod shell;
 mod showcase;
 mod showcase_schematic_layout;
+mod si_finding_marks;
 mod silk_visibility;
 mod sim;
 mod sourcing;
