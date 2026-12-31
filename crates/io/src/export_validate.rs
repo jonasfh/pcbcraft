@@ -111,7 +111,8 @@ fn odb_matrix_copper_feature_keys(matrix_text: &str) -> Vec<String> {
 
 /// Validate an ODB++ style package: stored ZIP, one job tree, required files,
 /// and a `features/` entry for every copper row in the layer matrix, keyed by
-/// the row name written beside `.Layer` in the matrix file.
+/// the row name written beside `.Layer` in the matrix file. Each copper feature
+/// path uses one segment under `features/`, not a nested directory tree.
 pub fn validate_odb_package(bytes: &[u8]) -> Result<(), String> {
     let names = stored_zip_entry_names(bytes)?;
     if names.is_empty() {
@@ -167,6 +168,21 @@ pub fn validate_odb_package(bytes: &[u8]) -> Result<(), String> {
         }
     }
     let features_prefix = format!("{prefix}features/");
+    for name in &names {
+        if name.starts_with(&features_prefix) && name.as_str() != misc_path.as_str() {
+            let rest = name
+                .strip_prefix(&features_prefix)
+                .filter(|rest| !rest.is_empty())
+                .ok_or_else(|| {
+                    format!("ODB++ copper feature path is empty under {features_prefix}")
+                })?;
+            if rest.contains('/') {
+                return Err(format!(
+                    "ODB++ package nests copper features at {name}; each copper layer must use one path segment under features/"
+                ));
+            }
+        }
+    }
     let mut copper_features: Vec<&String> = Vec::new();
     let mut seen_feature_names = std::collections::BTreeSet::new();
     for name in names
