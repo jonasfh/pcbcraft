@@ -24,6 +24,9 @@ const SILK_PAD_CLEARANCE_MM: f64 = 0.2;
 pub const MIN_COURTYARD_EXCESS_MM: f64 = 0.10;
 const GRID_MM: f64 = 0.01;
 const MM_PER_INCH: f64 = 25.4;
+/// Allowed drift between summed clockwise pad steps and one full turn (`TAU`).
+/// Monotonic clockwise numbering around the centroid sums to `TAU`; only `atan2` rounding is expected.
+const PIN_ORDER_FULL_TURN_EPS: f64 = 1e-6;
 /// Layers a courtyard rectangle may be drawn on: the native one and the
 /// front and back courtyard layers of imported footprints.
 const COURTYARD_LAYERS: [&str; 3] = ["pcbcraft.courtyard", "F.CrtYd", "B.CrtYd"];
@@ -308,8 +311,8 @@ fn check_pin1_quadrant(def: &FootprintDefinition, findings: &mut Vec<FootprintFi
 /// - Uses the first pad per decimal number, drops unplated pads and pads
 ///   near the centroid (typical exposed thermal pads).
 /// - Fires only when every step in number order turns clockwise and the
-///   steps add to one full turn, so zigzag headers, ball grids, short
-///   rows and one lead row plus a tab are skipped.
+///   steps add to one full turn within [`PIN_ORDER_FULL_TURN_EPS`], so zigzag
+///   headers, ball grids, short rows and one lead row plus a tab are skipped.
 ///
 /// # Dependencies
 /// - crates/library/src/lib.rs `FootprintDefinition`, `FootprintPad`
@@ -317,7 +320,6 @@ fn check_pin1_quadrant(def: &FootprintDefinition, findings: &mut Vec<FootprintFi
 /// # Do not
 /// - Treat a non monotonic sequence as clockwise; partial turns stay silent.
 fn check_pin_order(def: &FootprintDefinition, findings: &mut Vec<FootprintFinding>) {
-    const TURN_SLACK: f64 = 0.35;
     let mut numbered: Vec<(u32, Point)> = Vec::new();
     let mut seen = BTreeSet::new();
     for pad in &def.pads {
@@ -372,7 +374,7 @@ fn check_pin_order(def: &FootprintDefinition, findings: &mut Vec<FootprintFindin
         }
         total += step;
     }
-    if (total - tau).abs() > TURN_SLACK {
+    if (total - tau).abs() > PIN_ORDER_FULL_TURN_EPS {
         return;
     }
     push(
@@ -1267,6 +1269,59 @@ mod tests {
             check_footprint(&def)
                 .iter()
                 .any(|f| f.code == "lib_drill_outside_pad")
+        );
+    }
+
+    #[test]
+    fn pin_order_full_turn_epsilon_is_float_slack_not_partial_turns() {
+        assert!(
+            PIN_ORDER_FULL_TURN_EPS < 1e-3,
+            "slack must not admit partial turns; only atan2 rounding"
+        );
+    }
+
+    fn pad_at(number: &str, x: f64, y: f64) -> FootprintPad {
+        let mut pad = minimal_smd_pad();
+        pad.number = number.into();
+        pad.position = Point::new(x, y);
+        pad
+    }
+
+    #[test]
+    fn a_counterclockwise_quad_on_a_circle_emits_no_pin_order_warning() {
+        let r = 5.0;
+        let def = bare(
+            vec![
+                pad_at("1", r, 0.0),
+                pad_at("2", 0.0, -r),
+                pad_at("3", -r, 0.0),
+                pad_at("4", 0.0, r),
+            ],
+            vec![],
+        );
+        assert!(
+            !check_footprint(&def)
+                .iter()
+                .any(|f| f.code == "lib_pin_order_clockwise")
+        );
+    }
+
+    #[test]
+    fn a_clockwise_quad_on_a_circle_still_warns() {
+        let r = 5.0;
+        let def = bare(
+            vec![
+                pad_at("1", r, 0.0),
+                pad_at("2", 0.0, r),
+                pad_at("3", -r, 0.0),
+                pad_at("4", 0.0, -r),
+            ],
+            vec![],
+        );
+        assert!(
+            check_footprint(&def)
+                .iter()
+                .any(|f| f.code == "lib_pin_order_clockwise")
         );
     }
 
