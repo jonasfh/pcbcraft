@@ -23,7 +23,7 @@ use pcbcraft_doc::{
 use pcbcraft_io::{
     interface_profile_content_hash, interface_profile_from_toml, interface_profile_to_toml,
 };
-use pcbcraft_rules::{pair_leg_matches_net, profile_leg_matches_net};
+use pcbcraft_rules::profile_leg_matches_net;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -221,10 +221,10 @@ enum PairOverrideApply {
 fn pair_override_apply(leg_a: &str, leg_b: &str, names: &[String]) -> PairOverrideApply {
     let touches_a = names
         .iter()
-        .any(|n| n == leg_a || pair_leg_matches_net(leg_a, n));
+        .any(|n| n == leg_a || profile_leg_matches_net(leg_a, n));
     let touches_b = names
         .iter()
-        .any(|n| n == leg_b || pair_leg_matches_net(leg_b, n));
+        .any(|n| n == leg_b || profile_leg_matches_net(leg_b, n));
     if !touches_a && !touches_b {
         return PairOverrideApply::Skip;
     }
@@ -311,10 +311,10 @@ fn pair_matches(
             if let Some(names) = nets_override
                 && !names
                     .iter()
-                    .any(|n| n == &pair.net_p || pair_leg_matches_net(&pair.net_p, n))
+                    .any(|n| n == &pair.net_p || profile_leg_matches_net(&pair.net_p, n))
                 && !names
                     .iter()
-                    .any(|n| n == &pair.net_n || pair_leg_matches_net(&pair.net_n, n))
+                    .any(|n| n == &pair.net_n || profile_leg_matches_net(&pair.net_n, n))
             {
                 return None;
             }
@@ -322,7 +322,7 @@ fn pair_matches(
                 .into_iter()
                 .filter(|name| {
                     if let Some(names) = nets_override {
-                        names.iter().any(|n| n == *name || pair_leg_matches_net(name, n))
+                        names.iter().any(|n| n == *name || profile_leg_matches_net(name, n))
                     } else {
                         true
                     }
