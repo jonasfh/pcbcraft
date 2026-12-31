@@ -1033,9 +1033,7 @@ fn a_newcomer_keeps_a_star_saved_with_the_old_online_key_and_can_unstar_it() -> 
     let card_key = format!("online/Digi-Key/{FIRST_SKU}");
     let http = Arc::new(Recorded::with_variations()?);
     let (ctx, mut app) = library_tab_dock(http, keyed_store()?)?;
-    app.preferences
-        .library_favourites
-        .push(LEGACY.to_owned());
+    app.preferences.library_favourites.push(LEGACY.to_owned());
     search_for(&ctx, &mut app, MPN)?;
     assert!(
         waits_for_text(&ctx, &mut app, FIRST_SKU)?,
@@ -1045,12 +1043,8 @@ fn a_newcomer_keeps_a_star_saved_with_the_old_online_key_and_can_unstar_it() -> 
     let row = dock_row_center(&ctx, &mut app, FIRST_SKU)?;
     hover_pointer(&ctx, &mut app, row);
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    library_card_star_rect(&app, &card_key)?;
-    tap_at(
-        &ctx,
-        &mut app,
-        library_card_star_rect(&app, &card_key)?.center(),
-    )?;
+    let star_center = library_card_star_rect(&app, &card_key)?.center();
+    tap_at(&ctx, &mut app, star_center)?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     assert!(
         !app.preferences

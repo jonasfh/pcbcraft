@@ -451,6 +451,13 @@ impl Entry {
         }
     }
 
+    fn is_favourited(&self, favourites: &[String]) -> bool {
+        match self {
+            Entry::Part(card) => card.is_favourited(favourites),
+            _ => favourites.contains(&self.key()),
+        }
+    }
+
     fn has_footprint(&self) -> bool {
         match self {
             Entry::Part(card) => card_has_footprint(card),
