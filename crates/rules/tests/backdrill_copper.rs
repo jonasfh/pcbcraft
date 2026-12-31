@@ -1,7 +1,10 @@
 //! Rule copper for back-drilled via holes (issue #2851).
 
-use pcbcraft_doc::{BackDrill, BackDrillFrom, Id, Layer, LayerRecord, Net, Project, Track, Via};
+use pcbcraft_doc::{
+    BackDrill, BackDrillFrom, Id, Layer, LayerRecord, Net, NetClass, Project, Track, Via,
+};
 use pcbcraft_geom::Point;
+use pcbcraft_rules::layer_anchor;
 
 type T = Result<(), String>;
 
@@ -134,6 +137,105 @@ fn foreign_track_next_to_back_drilled_via_is_reported_by_copper_rules() -> T {
                 && f.objects.contains(&track_id)
         }),
         "clearance checks see the back-drill obstacle: {findings:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn layer_anchor_does_not_treat_back_drill_hole_as_copper_on_drilled_layer() -> T {
+    let mut p = stack(6)?;
+    let via_id = 33;
+    let via = backdrill_via(via_id)?;
+    let at = via.position;
+    let drilled = Layer::from_index(4)?;
+    p.board.vias.push(via);
+    p.validate()?;
+    assert_eq!(
+        layer_anchor(&p, at, 1, drilled),
+        None,
+        "no conducting pad remains on the drilled layer"
+    );
+    Ok(())
+}
+
+#[test]
+fn same_net_track_crossing_back_drill_hole_is_reported() -> T {
+    let mut p = stack(6)?;
+    let via_id = 34;
+    let track_id = 35;
+    p.board.vias.push(backdrill_via(via_id)?);
+    let drilled = Layer::from_index(4)?;
+    p.board.tracks.push(Track {
+        id: track_id,
+        net: 1,
+        start: Point::new(11.0, 10.0),
+        end: Point::new(13.2, 10.0),
+        width: 0.25,
+        layer: drilled,
+        arc: None,
+        preserved: Default::default(),
+    });
+    p.validate()?;
+    let findings = pcbcraft_rules::drc(&p);
+    assert!(
+        findings.iter().any(|f| {
+            (f.code == "clearance" || f.code == "copper_short")
+                && f.objects.contains(&via_id)
+                && f.objects.contains(&track_id)
+        }),
+        "same-net track through the netless hole is reported: {findings:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn same_net_track_honours_class_clearance_to_back_drill_hole() -> T {
+    let mut p = stack(6)?;
+    p.board.clearance = 0.2;
+    p.net_classes.push(NetClass {
+        id: 1,
+        name: "wide".into(),
+        clearance: 0.5,
+        nets: vec![1],
+        ..Default::default()
+    });
+    let via_id = 36;
+    let track_id = 37;
+    p.board.vias.push(backdrill_via(via_id)?);
+    let drilled = Layer::from_index(4)?;
+    p.board.tracks.push(Track {
+        id: track_id,
+        net: 1,
+        start: Point::new(11.0, 10.6),
+        end: Point::new(13.2, 10.6),
+        width: 0.25,
+        layer: drilled,
+        arc: None,
+        preserved: Default::default(),
+    });
+    p.validate()?;
+    let findings = pcbcraft_rules::drc(&p);
+    assert!(
+        !findings.iter().any(|f| {
+            f.code == "clearance" && f.objects.contains(&via_id) && f.objects.contains(&track_id)
+        }),
+        "same-net track outside the class clearance band is clean: {findings:?}"
+    );
+    let track = p
+        .board
+        .tracks
+        .iter_mut()
+        .find(|t| t.id == track_id)
+        .ok_or("track")?;
+    track.start.y = 10.4;
+    track.end.y = 10.4;
+    p.validate()?;
+    let findings = pcbcraft_rules::drc(&p);
+    assert!(
+        findings.iter().any(|f| {
+            f.code == "clearance" && f.objects.contains(&via_id) && f.objects.contains(&track_id)
+        }),
+        "same-net track inside the class clearance band is reported: {findings:?}"
     );
     Ok(())
 }

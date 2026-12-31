@@ -470,9 +470,11 @@ pub(crate) fn copper(project: &Project) -> Vec<Copper> {
         if let Some(spec) = project.effective_backdrill(v) {
             let back_drill_radius = spec.diameter / 2.0;
             for layer in project.backdrilled_layers(v, &spec) {
+                // Netless like a mechanical hole: connectivity, anchoring and stub
+                // landing must ignore the drilled barrel; only clearance uses it.
                 result.push(Copper {
                     id: v.id,
-                    net: v.net,
+                    net: 0,
                     start: v.position,
                     end: v.position,
                     radius: back_drill_radius,
@@ -5315,6 +5317,92 @@ mod tests {
             layer_anchor(&lonely, pad, 1, Layer::Back),
             None,
             "without the stub the via is a different island"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn two_tracks_on_a_drilled_layer_stay_separate_across_a_back_drill_hole() -> Result<(), String>
+    {
+        let mut p = Project::default();
+        p.nets.push(Net {
+            id: 1,
+            name: "SIG".into(),
+            ..Default::default()
+        });
+        for i in 0..6u8 {
+            p.board.layer_records.push(LayerRecord {
+                name: format!("L{}", i + 1),
+                kind: "copper".into(),
+                thickness: 0.035,
+                ..Default::default()
+            });
+            if i + 1 < 6 {
+                p.board.layer_records.push(LayerRecord {
+                    name: format!("D{}", i + 1),
+                    kind: "prepreg".into(),
+                    thickness: 0.2,
+                    ..Default::default()
+                });
+            }
+        }
+        let via_id = 40;
+        p.board.vias.push(Via {
+            id: via_id,
+            net: 1,
+            position: Point::new(12.0, 10.0),
+            diameter: 1.4,
+            drill: 0.4,
+            from_layer: None,
+            to_layer: None,
+            covering: None,
+            covering_bottom: None,
+            backdrill: Some(BackDrill {
+                from: BackDrillFrom::Bottom,
+                must_not_cut: Layer::from_index(2)?,
+                max_stub: 0.5,
+                diameter: 0.5,
+            }),
+            preserved: Default::default(),
+        });
+        let drilled = Layer::from_index(4)?;
+        let west = 41;
+        let east = 42;
+        p.board.tracks.push(Track {
+            id: west,
+            net: 1,
+            start: Point::new(11.0, 10.0),
+            end: Point::new(11.84, 10.0),
+            width: 0.25,
+            layer: drilled,
+            arc: None,
+            preserved: Default::default(),
+        });
+        p.board.tracks.push(Track {
+            id: east,
+            net: 1,
+            start: Point::new(12.16, 10.0),
+            end: Point::new(13.0, 10.0),
+            width: 0.25,
+            layer: drilled,
+            arc: None,
+            preserved: Default::default(),
+        });
+        p.validate()?;
+        let items = copper(&p);
+        let parents = copper_components(&items);
+        let west_i = items
+            .iter()
+            .position(|c| c.id == west)
+            .ok_or("west track missing")?;
+        let east_i = items
+            .iter()
+            .position(|c| c.id == east)
+            .ok_or("east track missing")?;
+        assert_ne!(
+            root(&parents, west_i),
+            root(&parents, east_i),
+            "track ends must not join through the netless hole"
         );
         Ok(())
     }
