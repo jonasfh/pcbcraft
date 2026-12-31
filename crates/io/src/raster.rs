@@ -1207,19 +1207,19 @@ mod tests {
                 }
             }
         }
-        if let Some(mark_mm) = opts.drill_marks {
-            if (0.05..=10.0).contains(&mark_mm) {
-                let half = mark_mm / 2.0;
-                for center in drill_centers(p) {
-                    let fab = fabrication_point(p, center);
-                    let c = fab_point_to_svg_mm(p, opts, fab);
-                    let h_seg = (Point::new(c.x - half, c.y), Point::new(c.x + half, c.y));
-                    let v_seg = (Point::new(c.x, c.y - half), Point::new(c.x, c.y + half));
-                    if pcbcraft_geom::point_segment(pt, h_seg.0, h_seg.1) <= 0.06
-                        || pcbcraft_geom::point_segment(pt, v_seg.0, v_seg.1) <= 0.06
-                    {
-                        dark = svg_ink_pixel_dark(opts.invert);
-                    }
+        if let Some(mark_mm) = opts.drill_marks
+            && (0.05..=10.0).contains(&mark_mm)
+        {
+            let half = mark_mm / 2.0;
+            for center in drill_centers(p) {
+                let fab = fabrication_point(p, center);
+                let c = fab_point_to_svg_mm(p, opts, fab);
+                let h_seg = (Point::new(c.x - half, c.y), Point::new(c.x + half, c.y));
+                let v_seg = (Point::new(c.x, c.y - half), Point::new(c.x, c.y + half));
+                if pcbcraft_geom::point_segment(pt, h_seg.0, h_seg.1) <= 0.06
+                    || pcbcraft_geom::point_segment(pt, v_seg.0, v_seg.1) <= 0.06
+                {
+                    dark = svg_ink_pixel_dark(opts.invert);
                 }
             }
         }
