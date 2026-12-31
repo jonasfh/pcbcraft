@@ -24016,9 +24016,15 @@ fn run_command_part_19(
                             }) {
                                 continue;
                             }
+                            let dest = directory.join(&rel);
+                            if let Some(parent) =
+                                dest.parent().filter(|p| !p.as_os_str().is_empty())
+                            {
+                                std::fs::create_dir_all(parent)
+                                    .map_err(|e| Error::Invalid(e.to_string()))?;
+                            }
                             if let Err(error) =
-                                pcbcraft_io::atomic_write(&directory.join(&rel), &bytes)
-                                    .map_err(Error::Invalid)
+                                pcbcraft_io::atomic_write(&dest, &bytes).map_err(Error::Invalid)
                             {
                                 failed.push(json!({"kind": kind, "reason": error.to_string()}));
                                 break;
