@@ -762,15 +762,15 @@ fn distance_point_arc(at: Point, arc: pcbcraft_geom::Arc) -> f64 {
     }
 }
 
-fn zone_copper_piece(zone: &CopperZone) -> Option<Piece> {
+fn zone_copper_piece(zone: &CopperZone) -> Option<Region> {
     let outline = ring(&zone.outline)?;
-    let mut piece: Piece = vec![outline];
+    let mut copper: Region = vec![vec![outline]];
     for cut in &zone.cutouts {
         if let Some(cut_ring) = ring(cut) {
-            piece = poly::difference(&piece, &[vec![cut_ring]]);
+            copper = poly::difference(&copper, &[vec![cut_ring]]);
         }
     }
-    Some(piece)
+    Some(copper)
 }
 
 /// True when a disc at `at` with `radius` overlaps the zone fill.
@@ -782,7 +782,7 @@ fn pad_disc_overlaps_zone(at: Point, radius: f64, zone: &CopperZone) -> bool {
         return false;
     };
     let pad = poly::capsule(at, at, radius);
-    !poly::intersect(&pad, &zone_piece).is_empty()
+    !poly::intersect(std::slice::from_ref(&pad), &zone_piece).is_empty()
 }
 
 /// Whether a plated pad or via is tied to copper on `layer`.

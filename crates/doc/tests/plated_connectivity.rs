@@ -34,14 +34,7 @@ fn an_arc_track_on_the_bulge_counts_as_connected_not_the_chord() -> Result<(), S
         "the pad must sit beyond straight chord reach"
     );
     assert!(
-        plated_item_connected_on_layer(
-            &project,
-            1,
-            pad,
-            0.4,
-            Layer::Front,
-            PlatedConnectKind::Pad,
-        ),
+        plated_item_connected_on_layer(&project, 1, pad, 0.4, Layer::Front, PlatedConnectKind::Pad,),
         "copper along the arc should tie the plated pad on this layer"
     );
     Ok(())
