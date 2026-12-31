@@ -356,6 +356,7 @@ impl App {
     /// - `known` is the footprint list before the command; only newer ids flip.
     /// - Does nothing unless the active routing layer is the bottom.
     /// - Each engine batch holds at most 128 flips; several batches squash to one undo step.
+    /// - A flip the engine refuses is skipped; the rest still run.
     ///
     /// Returns how many undo steps the flips used (0 or 1).
     pub(crate) fn adopt_active_layer(&mut self, known: &std::collections::BTreeSet<Id>) -> usize {
@@ -375,34 +376,7 @@ impl App {
         }
         let mut flip_steps = 0;
         for chunk in fresh.chunks(128) {
-            let commands: Vec<pcbcraft_engine::Command> = chunk
-                .iter()
-                .map(|id| pcbcraft_engine::Command {
-                    command: "footprint.flip".into(),
-                    params: json!({"id": id}),
-                })
-                .collect();
-            let outcome = self
-                .session
-                .lock()
-                .map_err(|_| t!("dialogs.run.session_unavailable"))
-                .and_then(|mut s| {
-                    s.batch(&commands, Some(self.revision))
-                        .map_err(|e| e.to_string())
-                });
-            match outcome {
-                Ok(_) => {
-                    self.canvas_refusal = None;
-                    flip_steps += 1;
-                    self.refresh();
-                }
-                Err(e) => {
-                    self.canvas_refusal = Some(e.clone());
-                    self.message = e;
-                    self.refresh();
-                    return 0;
-                }
-            }
+            flip_steps += self.flip_fresh_footprints(chunk);
         }
         if flip_steps > 1
             && let Ok(mut session) = self.session.lock()
@@ -410,5 +384,63 @@ impl App {
             session.squash_last_undo(flip_steps);
         }
         usize::from(flip_steps > 0)
+    }
+
+    /// Flip new footprints in one batch, or one at a time when the batch is refused.
+    ///
+    /// Why: the engine rejects a flip that would change nothing on an all through-hole
+    /// footprint with centred pads; one refusal must not block the rest.
+    ///
+    /// Returns how many undo steps succeeded.
+    fn flip_fresh_footprints(&mut self, ids: &[Id]) -> usize {
+        if ids.is_empty() {
+            return 0;
+        }
+        let commands: Vec<pcbcraft_engine::Command> = ids
+            .iter()
+            .map(|id| pcbcraft_engine::Command {
+                command: "footprint.flip".into(),
+                params: json!({"id": id}),
+            })
+            .collect();
+        let batch_outcome = self
+            .session
+            .lock()
+            .map_err(|_| t!("dialogs.run.session_unavailable"))
+            .and_then(|mut s| {
+                s.batch(&commands, Some(self.revision))
+                    .map_err(|e| e.to_string())
+            });
+        match batch_outcome {
+            Ok(_) => {
+                self.canvas_refusal = None;
+                self.refresh();
+                1
+            }
+            Err(_) => {
+                let mut steps = 0;
+                for id in ids {
+                    let single = vec![pcbcraft_engine::Command {
+                        command: "footprint.flip".into(),
+                        params: json!({"id": id}),
+                    }];
+                    if self
+                        .session
+                        .lock()
+                        .map_err(|_| t!("dialogs.run.session_unavailable"))
+                        .and_then(|mut s| {
+                            s.batch(&single, Some(self.revision))
+                                .map_err(|e| e.to_string())
+                        })
+                        .is_ok()
+                    {
+                        self.canvas_refusal = None;
+                        steps += 1;
+                        self.refresh();
+                    }
+                }
+                steps
+            }
+        }
     }
 }

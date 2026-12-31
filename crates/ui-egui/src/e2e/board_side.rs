@@ -268,3 +268,113 @@ fn adopting_the_active_layer_flips_more_than_a_batch_of_new_footprints() -> Resu
     }
     Ok(())
 }
+
+#[test]
+fn adopting_the_active_layer_skips_a_refused_through_hole_flip() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    app.route_layer = pcbcraft_doc::Layer::Back;
+    let known = crate::board_side::footprint_ids(&app.project);
+    let before = app.project.board.footprints.len();
+    let add = vec![
+        pcbcraft_engine::Command {
+            command: "pad.add".into(),
+            params: json!({
+                "position":{"x":2.0,"y":2.0},
+                "shape":"rect",
+                "width":1.0,
+                "reference":"SMD1"
+            }),
+        },
+        pcbcraft_engine::Command {
+            command: "pad.add".into(),
+            params: json!({
+                "position":{"x":8.0,"y":8.0},
+                "side":"through",
+                "drill":0.8,
+                "shape":"circle",
+                "reference":"TH1"
+            }),
+        },
+    ];
+    app.session
+        .lock()
+        .map_err(|_| "session lock")?
+        .batch(&add, Some(app.revision))
+        .map_err(|e| e.to_string())?;
+    app.refresh();
+    assert_eq!(
+        app.project.board.footprints.len(),
+        before + 2,
+        "both pads should land on the board"
+    );
+    let smd_id = app
+        .project
+        .board
+        .footprints
+        .iter()
+        .find(|f| {
+            f.pads.iter().any(|p| {
+                p.geometry
+                    .as_ref()
+                    .is_some_and(|g| g.pad_type != "thru_hole")
+            })
+        })
+        .map(|f| f.id)
+        .ok_or("a surface pad footprint should exist")?;
+    let tht_id = app
+        .project
+        .board
+        .footprints
+        .iter()
+        .find(|f| {
+            f.pads.iter().all(|p| {
+                p.geometry
+                    .as_ref()
+                    .is_some_and(|g| g.pad_type == "thru_hole")
+            })
+        })
+        .map(|f| f.id)
+        .ok_or("a through-hole-only footprint should exist")?;
+    let flip_steps = app.adopt_active_layer(&known);
+    assert_eq!(flip_steps, 1, "successful flips squash to one undo step");
+    assert_eq!(
+        app.project
+            .board
+            .footprints
+            .iter()
+            .find(|f| f.id == smd_id)
+            .map(|f| f.board_side())
+            .ok_or("the smd pad stays on the board")?,
+        pcbcraft_doc::Layer::Back,
+        "the surface pad moves to the bottom"
+    );
+    assert_eq!(
+        app.project
+            .board
+            .footprints
+            .iter()
+            .find(|f| f.id == tht_id)
+            .map(|f| f.board_side())
+            .ok_or("the through-hole pad stays on the board")?,
+        pcbcraft_doc::Layer::Front,
+        "a centred through-hole pad keeps the top side when flip is refused"
+    );
+    app.session
+        .lock()
+        .map_err(|_| "session lock")?
+        .squash_last_undo(1 + flip_steps);
+    app.session
+        .lock()
+        .map_err(|_| "session lock")?
+        .undo()
+        .map_err(|e| e.to_string())?;
+    app.refresh();
+    assert_eq!(
+        app.project.board.footprints.len(),
+        before,
+        "one undo removes both added pads with their adoption flips"
+    );
+    Ok(())
+}
