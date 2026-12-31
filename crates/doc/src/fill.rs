@@ -92,12 +92,7 @@ impl Item {
             return None;
         }
         let via = project.board.vias.iter().find(|via| via.id == self.id)?;
-        if project
-            .via_backdrill_hole_radius_on_layer(via, layer)
-            .is_none()
-        {
-            return None;
-        }
+        project.via_backdrill_hole_radius_on_layer(via, layer)?;
         Some(project.backdrill_hole_pour_clearance(zone_net, via, self.at, layer))
     }
 }
