@@ -36,6 +36,7 @@ mod machine_profile;
 mod material;
 mod net_members;
 mod net_merge;
+mod part_record_height;
 mod power_port;
 mod schematic_connections;
 mod schematic_wiring;

@@ -128,27 +128,11 @@ mod tests {
         }
     }
 
-    fn simulate_load(made: &mut DraftedPart) {
-        made.reconcile_record_height();
-    }
-
-    fn simulate_update(made: &mut DraftedPart) {
-        made.reconcile_record_height();
-    }
-
     #[test]
-    fn typical_record_height_becomes_body_max_after_load() -> Outcome {
+    fn typical_record_height_becomes_body_max_when_reconciled() -> Outcome {
         let mut made = drafted(1.0, 1.45);
-        simulate_load(&mut made);
+        assert!(made.reconcile_record_height());
         assert_eq!(made.part.package_key.height_mm, 1.45);
-        Ok(())
-    }
-
-    #[test]
-    fn typical_record_height_becomes_body_max_after_update() -> Outcome {
-        let mut made = drafted(1.0, 2.0);
-        simulate_update(&mut made);
-        assert_eq!(made.part.package_key.height_mm, 2.0);
         Ok(())
     }
 
