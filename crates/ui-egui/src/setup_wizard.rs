@@ -69,7 +69,9 @@ impl Default for State {
 }
 
 impl State {
-    /// Opens the wizard with the board size and default copper rules from `project`.
+    /// Opens the wizard with board size, default clearance and track width from
+    /// `project`, and Signal class draft width matching track width when no Signal
+    /// net class exists yet.
     pub fn open_for_project(project: &Project) -> Self {
         let mut state = Self {
             width: project.board.width,
