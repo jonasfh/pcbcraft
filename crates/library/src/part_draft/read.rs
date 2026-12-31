@@ -320,13 +320,21 @@ fn size(value: &Value, sent: &[u32]) -> Option<Cited<Span>> {
     })
 }
 
-/// The last index of a `{`…`}` object that starts at `start`, or none when braces do not balance.
-fn balanced_object_end(reply: &str, start: usize) -> Option<usize> {
-    reply.as_bytes().get(start).filter(|b| **b == b'{')?;
-    let mut depth = 0i32;
+/// Each `{` outside strings, in order, and the index of its closing `}` when braces balance.
+struct BraceSpans {
+    openings: Vec<usize>,
+    ends: std::collections::HashMap<usize, usize>,
+}
+
+/// Walk `text` once and record brace pairs and opening indices (string-aware, like JSON).
+fn brace_spans(text: &str) -> BraceSpans {
+    use std::collections::HashMap;
+    let mut openings = Vec::new();
+    let mut ends = HashMap::new();
+    let mut stack = Vec::new();
     let mut in_string = false;
     let mut escape = false;
-    for (offset, ch) in reply[start..].char_indices() {
+    for (idx, ch) in text.char_indices() {
         if in_string {
             if escape {
                 escape = false;
@@ -339,30 +347,35 @@ fn balanced_object_end(reply: &str, start: usize) -> Option<usize> {
         }
         match ch {
             '"' => in_string = true,
-            '{' => depth += 1,
+            '{' => {
+                stack.push(idx);
+                openings.push(idx);
+            }
             '}' => {
-                depth -= 1;
-                if depth == 0 {
-                    return Some(start + offset);
+                if let Some(start) = stack.pop() {
+                    ends.insert(start, idx);
                 }
             }
             _ => {}
         }
     }
-    None
+    BraceSpans { openings, ends }
 }
 
 /// Parse the first JSON object in `text`, trying each `{` that starts a balanced span.
 fn json_object_in(text: &str) -> Option<Value> {
+    let spans = brace_spans(text);
     let mut from = 0;
-    while let Some(rel) = text[from..].find('{') {
-        let start = from + rel;
-        let Some(end) = balanced_object_end(text, start) else {
-            from = start + 1;
+    for &start in &spans.openings {
+        if start < from {
+            continue;
+        }
+        let Some(&end) = spans.ends.get(&start) else {
+            from = start.saturating_add(1);
             continue;
         };
         let Some(body) = text.get(start..=end) else {
-            from = start + 1;
+            from = start.saturating_add(1);
             continue;
         };
         if let Ok(value) = serde_json::from_str::<Value>(body)
@@ -370,7 +383,7 @@ fn json_object_in(text: &str) -> Option<Value> {
         {
             return Some(value);
         }
-        from = start + 1;
+        from = start.saturating_add(1);
     }
     None
 }

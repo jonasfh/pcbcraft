@@ -384,11 +384,52 @@ fn valid_object_then_prose_with_braces_is_read() -> Outcome {
 
 #[test]
 fn prose_with_braces_before_valid_object_is_read() -> Outcome {
+    valid_json_form_surrounded_by_prose_with_braces_still_reads()
+}
+
+#[test]
+fn valid_json_form_surrounded_by_prose_with_braces_still_reads() -> Outcome {
     let wanted = read(INA180)?;
     let mut draft = blank(&wanted);
     let reply = format!("Symbols like {{A}} and }}junk{{\n{MIN_PINS_FORM}");
     take_reply(Topic::Pins, &reply, &[4], &mut draft).map_err(|e| e.to_string())?;
     assert_eq!(draft.pins[0].number, "1");
+    Ok(())
+}
+
+fn unmatched_braces_near_limit_parse_time() -> Result<std::time::Duration, String> {
+    let wanted = read(INA180)?;
+    let mut draft = wanted.clone();
+    let reply = "{".repeat(256 * 1024);
+    let start = std::time::Instant::now();
+    let result = take_reply(Topic::Pins, &reply, &[4], &mut draft);
+    let elapsed = start.elapsed();
+    if result != Err(ReplyError::NotAForm) {
+        return Err(format!("expected NotAForm, got {result:?}"));
+    }
+    if draft != wanted {
+        return Err("draft changed on unmatched reply".to_owned());
+    }
+    Ok(elapsed)
+}
+
+#[test]
+fn unmatched_braces_near_256_kib_finishes_quickly_with_error() -> Outcome {
+    let elapsed = unmatched_braces_near_limit_parse_time()?;
+    assert!(
+        elapsed.as_secs() < 2,
+        "parse took {elapsed:?}; quadratic scanning would take many seconds"
+    );
+    Ok(())
+}
+
+#[test]
+fn json_object_in_work_bounded_linear_scan_or_fixed_attempt_cap() -> Outcome {
+    let elapsed = unmatched_braces_near_limit_parse_time()?;
+    assert!(
+        elapsed.as_millis() < 1500,
+        "parse took {elapsed:?}; work must stay linear in reply length"
+    );
     Ok(())
 }
 
