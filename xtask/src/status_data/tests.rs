@@ -1136,6 +1136,49 @@ fn inline_evidence_issues_platforms_still_parse() {
 }
 
 #[test]
+fn available_claim_needs_built_or_released() {
+    let doc = make(&snapshot());
+    let yaml = "- area: access\n  id: access-planned-dialog\n  name: Planned dialog\n  summary: x\n  status: desktop\n  claim: available\n  issues: [607]\n  evidence: [test:a_newcomer_opens_the_planned_dialog]\n";
+    assert!(check_doc(yaml, &doc).is_err_and(|err| {
+        err.contains("feature `access-planned-dialog` claims available but state is in-progress")
+    }));
+    let ok = "- area: layout\n  id: layout-layer-record\n  name: Layer record\n  summary: x\n  status: browser\n  claim: available\n  issues: [642]\n  evidence: [command:layer.record]\n";
+    assert!(check_doc(ok, &doc).is_ok());
+}
+
+#[test]
+fn feature_state_skips_epic_issues_for_least_advanced() {
+    let mut snap = snapshot();
+    if let Some(list) = snap["issues"].as_array_mut() {
+        list.push(json!({
+            "number": 9100,
+            "title": "Epic placeholder",
+            "url": "https://example.com/9100",
+            "state": "open",
+            "tags_line": "**Tags:** `kind:epic` `status:open`",
+            "migrated_from": null,
+            "depends_line": ""
+        }));
+    }
+    let yaml = "- area: test\n  id: epic-skip\n  name: Epic skip\n  summary: x\n  status: browser\n  issues: [9100, 642]\n  evidence: [command:layer.record]\n";
+    let doc = generate(
+        &snap,
+        yaml,
+        &load("ROADMAP.md"),
+        &scan_tests(&dir().join("repo")),
+        false,
+    )
+    .unwrap_or(Value::Null);
+    assert_eq!(issue(&doc, 9100)["state"], "planned");
+    assert_eq!(issue(&doc, 642)["state"], "built");
+    assert_eq!(
+        feature(&doc, "Epic skip")["state"],
+        "built",
+        "a counted epic would pull state down to planned"
+    );
+}
+
+#[test]
 fn block_evidence_reads_like_inline() {
     let inline = "\
 - area: test\n  id: block-evidence\n  name: Block evidence\n  status: browser\n\

@@ -57,6 +57,7 @@ pub mod part_archive;
 pub mod part_draft;
 pub mod part_import;
 pub mod part_match;
+pub mod part_model;
 mod part_record_validation;
 pub mod part_search;
 pub mod part_services;
