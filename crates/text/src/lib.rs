@@ -811,7 +811,7 @@ impl Catalog {
             "mm" => (value_mm, "unit.mm", "mm"),
             _ => (value_mm, "unit.mm", "mm_unknown"),
         };
-        let max_places = length_max_fraction_digits(kind);
+        let max_places = length_max_fraction_digits(kind, value);
         let rounded = round_length_for_display(value, max_places);
         let min_fraction = length_min_fraction_digits(kind, rounded);
         let body = trim_fraction_zeros(format!("{rounded:.max_places$}"), min_fraction);
@@ -834,9 +834,17 @@ impl Catalog {
 }
 
 /// Max fraction digits when formatting a length in `unit`.
-fn length_max_fraction_digits(unit: &str) -> usize {
+fn length_max_fraction_digits(unit: &str, value_in_unit: f64) -> usize {
     match unit {
-        "mil" | "mm" | "mm_unknown" => 3,
+        "mil" => {
+            if value_in_unit.abs() < 10.0 {
+                let round_two = round_length_for_display(value_in_unit, 2);
+                if round_two.abs() >= 10.0 { 3 } else { 2 }
+            } else {
+                3
+            }
+        }
+        "mm" | "mm_unknown" => 3,
         "inch" => 6,
         _ => 3,
     }
