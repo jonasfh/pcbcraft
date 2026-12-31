@@ -2758,6 +2758,164 @@ fn inspector(ui: &mut egui::Ui) {
     }
 
     #[test]
+    fn english_reset_tip_mentions_disconnected_assistants_stay_disconnected() -> Result<(), String> {
+        let tip = lookup("prefs.reset.tip", &[]);
+        if !tip.to_ascii_lowercase().contains("disconnected") {
+            return Err(format!(
+                "prefs.reset.tip should say disconnected assistants stay disconnected: {tip}"
+            ));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn english_reset_tip_mentions_ai_apps_checkbox_keeps_value() -> Result<(), String> {
+        let tip = lookup("prefs.reset.tip", &[]);
+        let lower = tip.to_ascii_lowercase();
+        if !lower.contains("checkbox") || !lower.contains("ai apps") {
+            return Err(format!(
+                "prefs.reset.tip should name the AI apps connection checkbox: {tip}"
+            ));
+        }
+        if !lower.contains("keep") {
+            return Err(format!(
+                "prefs.reset.tip should say the AI apps checkbox keeps its value: {tip}"
+            ));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn english_reset_tip_still_mentions_tab_reset_and_kept_connections_and_keys()
+    -> Result<(), String> {
+        let tip = lookup("prefs.reset.tip", &[]);
+        let lower = tip.to_ascii_lowercase();
+        if !lower.contains("first starts") {
+            return Err(format!(
+                "prefs.reset.tip should describe resetting the tab to first start: {tip}"
+            ));
+        }
+        if !lower.contains("connections") || !lower.contains("keys") {
+            return Err(format!(
+                "prefs.reset.tip should say saved assistant connections and keys stay: {tip}"
+            ));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn german_reset_tip_matches_english_meaning() -> Result<(), String> {
+        let tip = Catalog::english()
+            .with_language("de", GERMAN_DE)
+            .get("prefs.reset.tip");
+        if !tip.contains("getrennt") {
+            return Err(format!(
+                "prefs.reset.tip in de should say disconnected assistants stay disconnected: {tip}"
+            ));
+        }
+        if !tip.contains("Kontrollkästchen") || !tip.contains("KI-Apps") {
+            return Err(format!(
+                "prefs.reset.tip in de should name the AI apps connection checkbox: {tip}"
+            ));
+        }
+        if !tip.contains("Ausgangszustand") {
+            return Err(format!(
+                "prefs.reset.tip in de should describe tab reset to first start: {tip}"
+            ));
+        }
+        if !tip.contains("Verbindungen") || !tip.contains("Schlüssel") {
+            return Err(format!(
+                "prefs.reset.tip in de should say saved connections and keys stay: {tip}"
+            ));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn spanish_reset_tip_matches_english_meaning() -> Result<(), String> {
+        let tip = Catalog::english()
+            .with_language("es", SPANISH_ES)
+            .get("prefs.reset.tip");
+        if !tip.contains("desconectados") {
+            return Err(format!(
+                "prefs.reset.tip in es should say disconnected assistants stay disconnected: {tip}"
+            ));
+        }
+        if !tip.contains("casilla") || !tip.contains("IA") {
+            return Err(format!(
+                "prefs.reset.tip in es should name the AI apps connection checkbox: {tip}"
+            ));
+        }
+        if !tip.contains("arranca") {
+            return Err(format!(
+                "prefs.reset.tip in es should describe tab reset to first start: {tip}"
+            ));
+        }
+        if !tip.contains("conexiones") || !tip.contains("claves") {
+            return Err(format!(
+                "prefs.reset.tip in es should say saved connections and keys stay: {tip}"
+            ));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn french_reset_tip_matches_english_meaning() -> Result<(), String> {
+        let tip = Catalog::english()
+            .with_language("fr", FRENCH_FR)
+            .get("prefs.reset.tip");
+        if !tip.contains("déconnectés") {
+            return Err(format!(
+                "prefs.reset.tip in fr should say disconnected assistants stay disconnected: {tip}"
+            ));
+        }
+        if !tip.contains("case") || !tip.contains("IA") {
+            return Err(format!(
+                "prefs.reset.tip in fr should name the AI apps connection checkbox: {tip}"
+            ));
+        }
+        if !tip.contains("premier lancement") {
+            return Err(format!(
+                "prefs.reset.tip in fr should describe tab reset to first start: {tip}"
+            ));
+        }
+        if !tip.contains("connexions") || !tip.contains("clés") {
+            return Err(format!(
+                "prefs.reset.tip in fr should say saved connections and keys stay: {tip}"
+            ));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn brazilian_portuguese_reset_tip_matches_english_meaning() -> Result<(), String> {
+        let tip = Catalog::english()
+            .with_language("pt-BR", PORTUGUESE_PT_BR)
+            .get("prefs.reset.tip");
+        if !tip.contains("desconectados") {
+            return Err(format!(
+                "prefs.reset.tip in pt-BR should say disconnected assistants stay disconnected: {tip}"
+            ));
+        }
+        if !tip.contains("caixa") || !tip.contains("IA") {
+            return Err(format!(
+                "prefs.reset.tip in pt-BR should name the AI apps connection checkbox: {tip}"
+            ));
+        }
+        if !tip.contains("primeira execução") {
+            return Err(format!(
+                "prefs.reset.tip in pt-BR should describe tab reset to first start: {tip}"
+            ));
+        }
+        if !tip.contains("Conexões") || !tip.contains("chaves") {
+            return Err(format!(
+                "prefs.reset.tip in pt-BR should say saved connections and keys stay: {tip}"
+            ));
+        }
+        Ok(())
+    }
+
+    #[test]
     fn every_key_used_by_dialogs_exists() -> Result<(), String> {
         keys_exist(&[
             ("lib.rs", "start_home"),
