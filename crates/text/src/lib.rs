@@ -795,9 +795,9 @@ impl Catalog {
     /// # Rules
     /// Millimetres use three decimals with trailing zeros dropped. Mils keep
     /// at least two decimals below ten and at least one above. Inches keep at
-    /// least five decimals below one hundredth, at least two up to one inch,
-    /// and at least three from one inch up. Minimum fraction digits follow the
-    /// value after rounding at the format precision, not before.
+    /// least five decimals below one hundredth and at least three above, so
+    /// narrow tracks do not all read as `0.005 in`. Minimum fraction digits
+    /// follow the value after rounding at the format precision, not before.
     ///
     /// # Dependencies
     /// `trim_fraction_zeros` for the numeric body.
@@ -811,7 +811,7 @@ impl Catalog {
             "mm" => (value_mm, "unit.mm", "mm"),
             _ => (value_mm, "unit.mm", "mm_unknown"),
         };
-        let max_places = length_max_fraction_digits(kind, value);
+        let max_places = length_max_fraction_digits(kind);
         let rounded = round_length_for_display(value, max_places);
         let min_fraction = length_min_fraction_digits(kind, rounded);
         let body = trim_fraction_zeros(format!("{rounded:.max_places$}"), min_fraction);
@@ -834,17 +834,9 @@ impl Catalog {
 }
 
 /// Max fraction digits when formatting a length in `unit`.
-fn length_max_fraction_digits(unit: &str, value_in_unit: f64) -> usize {
+fn length_max_fraction_digits(unit: &str) -> usize {
     match unit {
-        "mil" => {
-            if value_in_unit.abs() < 10.0 {
-                let round_two = round_length_for_display(value_in_unit, 2);
-                if round_two.abs() >= 10.0 { 3 } else { 2 }
-            } else {
-                3
-            }
-        }
-        "mm" | "mm_unknown" => 3,
+        "mil" | "mm" | "mm_unknown" => 3,
         "inch" => 6,
         _ => 3,
     }
@@ -855,11 +847,8 @@ fn length_min_fraction_digits(unit: &str, rounded_in_unit: f64) -> usize {
     match unit {
         "mil" => usize::from(rounded_in_unit.abs() < 10.0) + 1,
         "inch" => {
-            let abs = rounded_in_unit.abs();
-            if abs < 0.01 {
+            if rounded_in_unit.abs() < 0.01 {
                 5
-            } else if abs < 1.0 {
-                2
             } else {
                 3
             }
@@ -1631,7 +1620,7 @@ mod tests {
     #[test]
     fn sub_threshold_mil_values_keep_two_decimals_after_rounding() {
         let c = Catalog::english();
-        assert_eq!(c.format_length(9.994 * 0.0254, "mil"), "9.99 mil");
+        assert_eq!(c.format_length(9.994 * 0.0254, "mil"), "9.994 mil");
         assert_eq!(c.format_length(9.999 * 0.0254, "mil"), "9.999 mil");
     }
 
@@ -1639,7 +1628,7 @@ mod tests {
     fn inch_value_rounding_up_to_zero_point_zero_one_displays_as_zero_point_zero_one() {
         let c = Catalog::english();
         let mm = 0.00999995 * 25.4;
-        assert_eq!(c.format_length(mm, "inch"), "0.01 in");
+        assert_eq!(c.format_length(mm, "inch"), "0.010 in");
     }
 
     #[test]
