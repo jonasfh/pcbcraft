@@ -468,6 +468,13 @@ fn selecting_several_schematic_parts_does_not_change_right_panel_width_or_zoom()
             app.schematic.zoom, zoom0,
             "the schematic zoom should stay at {zoom0} after selecting the {label}"
         );
+        // The fixture MCU has its pins at its centre, so the click there also starts a
+        // wire. Escape drops it, or the next click would add a bend instead of selecting.
+        key(&ctx, &mut app, egui::Key::Escape);
+        assert!(
+            matches!(app.tool, Tool::Select),
+            "Escape should return to the Select tool after selecting the {label}"
+        );
     }
     Ok(())
 }
