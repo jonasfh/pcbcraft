@@ -283,8 +283,13 @@ fn sentence_length_errors(body: &str, rel: &str) -> Vec<String> {
         let sentences = split_sentences(t);
         for (idx, sentence) in sentences.iter().enumerate() {
             let trimmed = sentence.trim();
-            let prose = if idx == 0 && line_opens_with_list_marker(t) {
-                strip_list_marker(trimmed)
+            let prose = if idx == 0 {
+                let after_quote = strip_leading_blockquote_markers(trimmed);
+                if line_opens_with_list_marker(t) {
+                    strip_list_item_markers(after_quote)
+                } else {
+                    after_quote
+                }
             } else {
                 trimmed
             };
@@ -301,10 +306,7 @@ fn sentence_length_errors(body: &str, rel: &str) -> Vec<String> {
 
 /// True when trimmed `line` starts a markdown list item (after optional blockquote markers).
 fn line_opens_with_list_marker(line: &str) -> bool {
-    let mut t = line.trim_start();
-    if let Some(rest) = t.strip_prefix('>') {
-        t = rest.trim_start();
-    }
+    let t = strip_leading_blockquote_markers(line.trim_start());
     for prefix in ["- ", "* ", "+ ", "[ ] ", "[x] ", "[X] "] {
         if t.starts_with(prefix) {
             return true;
@@ -325,16 +327,25 @@ fn line_opens_with_list_marker(line: &str) -> bool {
     false
 }
 
-/// Drops leading markdown list, blockquote, and task-box markers so word counts cover prose only.
-fn strip_list_marker(text: &str) -> &str {
+/// Drops nested `>` blockquote markers from the start of prose.
+fn strip_leading_blockquote_markers(text: &str) -> &str {
+    let mut t = text.trim_start();
+    loop {
+        if let Some(rest) = t.strip_prefix('>') {
+            t = rest.trim_start();
+        } else {
+            break;
+        }
+    }
+    t
+}
+
+/// Drops leading markdown list and task-box markers so word counts cover list prose only.
+fn strip_list_item_markers(text: &str) -> &str {
     let mut t = text.trim_start();
     loop {
         let mut stripped = false;
-        if let Some(rest) = t.strip_prefix('>') {
-            t = rest.trim_start();
-            stripped = true;
-        }
-        if !stripped && let Some(rest) = strip_ordered_list_marker(t) {
+        if let Some(rest) = strip_ordered_list_marker(t) {
             t = rest;
             stripped = true;
         }
@@ -1007,6 +1018,13 @@ mod tests {
     fn a_twenty_word_quoted_list_line_passes() {
         let words = sample_words(20);
         let line = format!("> - {words}.");
+        assert!(sentence_length_errors(&format!("{line}\n"), "x.md").is_empty());
+    }
+
+    #[test]
+    fn a_twenty_word_plain_blockquote_line_passes() {
+        let words = sample_words(20);
+        let line = format!("> {words}.");
         assert!(sentence_length_errors(&format!("{line}\n"), "x.md").is_empty());
     }
 
