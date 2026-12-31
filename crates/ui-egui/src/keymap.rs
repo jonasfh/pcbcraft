@@ -669,15 +669,15 @@ const KEYBOARD_CURSOR_TOGGLE_LABEL: &str = "shortcut.turn_the_keyboard_cursor_on
 
 /// Board keyboard cursor keys that are not in the rebindable keymap.
 ///
-/// The L row follows the single-key shortcuts preference, same as
+/// The K and L rows follow the single-key shortcuts preference, same as
 /// `keyboard_cursor_key_step` in `keyboard_cursor.rs`.
 fn keyboard_cursor_rows(single_key_shortcuts: bool) -> Vec<(String, String)> {
     let mut rows = Vec::new();
-    rows.push((
-        "K".to_owned(),
-        pcbcraft_text::lookup(KEYBOARD_CURSOR_TOGGLE_LABEL, &[]),
-    ));
     if single_key_shortcuts {
+        rows.push((
+            "K".to_owned(),
+            pcbcraft_text::lookup(KEYBOARD_CURSOR_TOGGLE_LABEL, &[]),
+        ));
         rows.push((
             "L".to_owned(),
             t!("shortcut.switch_the_route_layer_between"),
@@ -1185,10 +1185,12 @@ mod tests {
     #[test]
     fn help_hides_route_layer_l_when_single_key_shortcuts_off() {
         let rows = Keymap::default_bindings().rows_for_help(false);
-        assert!(
-            !rows.iter().any(|(k, _, _)| k == "L"),
-            "L must not appear when single-key shortcuts are off"
-        );
+        for key in ["K", "L"] {
+            assert!(
+                !rows.iter().any(|(k, _, _)| k == key),
+                "{key} must not appear when single-key shortcuts are off"
+            );
+        }
     }
 
     #[test]
