@@ -6,6 +6,7 @@
 //! - Values come from `sim.value` when set, otherwise from `value`. Inductors without a
 //!   readable inductance still stamp for DC because they are shorts at DC.
 //! - A modelled part has pins 1 and 2, or names two of its pins in `sim.pins`.
+//! - DC refuses an inductor with both pins on one net, and parallel inductors or ferrites modelled as `L` as a loop.
 //!
 //! # Dependencies
 //! - docs/adr-0001-simulation.md
