@@ -73,16 +73,16 @@ fn stories_leave_the_real_folders_untouched(
         found.is_empty(),
         "the suite wrote into the real configuration folders: {found:?}"
     );
-    let ran = match log.lines().find_map(|l| {
-        l.strip_prefix("running ")?
-            .split(' ')
-            .next()?
-            .parse::<u32>()
-            .ok()
-    }) {
-        Some(n) => n,
-        None => 0,
-    };
+    let ran = log
+        .lines()
+        .find_map(|l| {
+            l.strip_prefix("running ")?
+                .split(' ')
+                .next()?
+                .parse::<u32>()
+                .ok()
+        })
+        .unwrap_or_default();
     assert!(
         ran >= min_stories,
         "the sentinel run ran only {ran} stories (wanted at least {min_stories})"

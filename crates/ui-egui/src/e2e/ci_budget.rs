@@ -65,7 +65,7 @@ fn slow_terminate_after(filter: &str, text: &str) -> Option<u32> {
 #[test]
 fn neither_slow_e2e_test_exceeds_half_the_hosted_runner_time_limit() -> Result<(), String> {
     let half_secs = u64::from(HOSTED_SLOW_PERIODS) * HOSTED_SLOW_PERIOD_SECS / 2;
-    let max_allowed_periods = (half_secs + HOSTED_SLOW_PERIOD_SECS - 1) / HOSTED_SLOW_PERIOD_SECS;
+    let max_allowed_periods = half_secs.div_ceil(HOSTED_SLOW_PERIOD_SECS);
     let max_allowed_periods = max_allowed_periods.min(u64::from(MAX_SLOW_PERIODS_PER_TEST)) as u32;
     let nextest = std::fs::read_to_string(repo_root()?.join(".config/nextest.toml"))
         .map_err(|e| e.to_string())?;
