@@ -3,10 +3,11 @@
 //! # Rules
 //! - Values are parsed numbers in plain exponent form (`1e-06`); stored text is never copied.
 //! - One comment per node maps its number to the net name.
-//! - A waveform is written as `PWL`, `PULSE` or `SIN`; a step at `at` is
-//!   `PWL(at before at+1e-12 after)`.
-//! - A `PULSE` with zero rise, fall or width is written with [`STEP_EDGE_S`]; zero period
-//!   needs a transient stop and is written as the next `f64` above that stop so the pulse does not repeat.
+//! - A waveform is written as `PWL`, `PULSE` or `SIN`; a step at `at` is a
+//!   four-point `PWL` whose second time is strictly after the first in text.
+//! - A zero rise, fall or width in a `PULSE` is written as [`PULSE_ZERO_EDGE_S`]. A zero
+//!   period is written as the next `f64` above the transient stop so the pulse does not
+//!   repeat, and is refused without a transient card.
 //! - The transient card is `.tran step stop`, before `.END`. Lines end with LF.
 //! - The golden file is crates/io/tests/fixtures/sim/rc_step.cir.
 //!
@@ -48,6 +49,27 @@ fn pulse_for_spice(p: &Pulse, tran_stop: Option<f64>) -> Result<Pulse, String> {
         width: pulse_edge_seconds(p.width),
         period: pulse_period_seconds(p.period, tran_stop)?,
     })
+}
+
+/// Second time in a step `PWL`, always strictly later than `at` once formatted.
+///
+/// # Rules
+/// - Prefer `at + STEP_EDGE_S` when that adds time and formats to a different string.
+/// - Otherwise advance by the next representable `f64` until the formatted time changes.
+fn step_pwl_second_time(at: f64) -> f64 {
+    let preferred = at + STEP_EDGE_S;
+    if preferred > at && spice_number(preferred) != spice_number(at) {
+        return preferred;
+    }
+    let mut t = if preferred > at {
+        preferred
+    } else {
+        at.next_up()
+    };
+    while spice_number(t) == spice_number(at) {
+        t = t.next_up();
+    }
+    t
 }
 
 /// The transient analysis card of a netlist, in seconds.
@@ -95,7 +117,7 @@ fn write_wave(wave: &SourceWave, tran_stop: Option<f64>) -> Result<String, Strin
             "PWL({} {} {} {})",
             spice_number(*at),
             spice_number(*before),
-            spice_number(*at + STEP_EDGE_S),
+            spice_number(step_pwl_second_time(*at)),
             spice_number(*after),
         )),
         SourceWave::Pulse(p) => {
