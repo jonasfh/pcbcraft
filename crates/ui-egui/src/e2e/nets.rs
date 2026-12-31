@@ -847,6 +847,10 @@ fn a_newcomer_sets_a_net_private_and_a_same_named_net_on_another_page_stays_apar
         "toggling Private marks the net private: {}",
         app.message
     );
+    assert!(
+        paints_text(&ctx, &mut app, "Private")?,
+        "toggling Private keeps the net selected in Properties"
+    );
     app.session
         .lock()
         .map_err(|_| "session is busy".to_owned())?
@@ -865,10 +869,6 @@ fn a_newcomer_sets_a_net_private_and_a_same_named_net_on_another_page_stays_apar
     assert!(
         paints_text(&ctx, &mut app, "private")?,
         "the tree and net list mark the private net"
-    );
-    assert!(
-        paints_text(&ctx, &mut app, "Private")?,
-        "toggling Private keeps the net selected in Properties"
     );
 
     // Placing a same-named label on Page 1 must create a separate public net.
