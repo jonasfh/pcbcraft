@@ -1756,13 +1756,33 @@ mod tests {
             .filter(|s| matches!(s, Shape::Polygon(_, _)))
             .count();
         assert_eq!(polys, 1, "one pad polygon and no pour regions");
-        let raster_a = layer_raster(&p, &base_opts(FabLayer::CopperTop))?;
-        let raster_b = layer_raster(&p, &base_opts(FabLayer::CopperTop))?;
-        assert_eq!(raster_a.width, raster_b.width);
-        match (raster_a.pixels, raster_b.pixels) {
-            (RasterPixels::Grey(a), RasterPixels::Grey(b)) => assert_eq!(a.as_raw(), b.as_raw()),
-            _ => return Err("expected grey".into()),
-        }
+        let opts = base_opts(FabLayer::CopperTop);
+        let raster = layer_raster(&p, &opts)?;
+        let RasterPixels::Grey(img) = raster.pixels else {
+            return Err("expected grey".into());
+        };
+        let (min_x, max_x) = count_ink_run(&img);
+        let width = max_x.saturating_sub(min_x) + 1;
+        assert!(
+            (393..=395).contains(&width),
+            "pad width in pixels was {width}"
+        );
+        let fp = &p.board.footprints[0];
+        let pad = &fp.pads[0];
+        assert!(
+            pixel_at_board(&img, &p, &opts, fp.pad_world_position(pad)) < 128,
+            "the pad centre renders as copper"
+        );
+        assert!(
+            pixel_at_board(&img, &p, &opts, Point::new(2.0, 2.0)) >= 128,
+            "areas away from the pad stay clear"
+        );
+        let dark = img.pixels().filter(|px| px.0[0] < 128).count() as u64;
+        let total = u64::from(img.width()) * u64::from(img.height());
+        assert!(
+            dark * 20 < total,
+            "copper should cover only the pad, not a pour"
+        );
         Ok(())
     }
 
