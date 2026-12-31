@@ -3063,8 +3063,8 @@ impl Project {
     ///   only when the file still records format 3 or older.
     ///
     /// # Dependencies
-    /// - `crates/io/src/migrate.rs` `parse_project` and
-    ///   `crates/io/src/generate.rs` `migrate_loaded_project` call this on load.
+    /// - `crates/io/src/migrate.rs` `parse_project` calls this on load.
+    /// - `crates/io/src/generate.rs` `migrate_loaded_project` calls this on load.
     ///
     /// # Do not
     /// - Rewrite records the user attached to a `fab_drawing` job kind alone.
