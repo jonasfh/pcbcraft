@@ -207,7 +207,9 @@ test('relative_link_to_missing_file_on_non_index_page_fails_both_bases', () => {
   for (const basePath of ['/', '/pcbcraft/']) {
     withLinkFixture(
       (distDir) => {
+        mkdirSync(join(distDir, 'foo'), { recursive: true });
         writeFileSync(join(distDir, 'foo.html'), '<a href="missing.html">bad</a>');
+        writeFileSync(join(distDir, 'foo', 'missing.html'), '<p>decoy</p>');
       },
       (distDir) => {
         const { problems } = collectLinkProblems(distDir, basePath);
