@@ -159,25 +159,27 @@ impl Project {
         layer: Layer,
     ) -> f64 {
         let board = self.board.clearance;
-        let foreign = self.required_clearance_at(zone_net, 0, at, via.position, layer, layer);
+        let to_netless_hole =
+            self.required_clearance_at(zone_net, 0, at, via.position, layer, layer);
         if zone_net != via.net {
-            return foreign;
+            return to_netless_hole;
         }
         let class = self
-            .net_class(zone_net)
+            .net_class(via.net)
             .map(|c| c.clearance)
             .unwrap_or(board)
             .max(board);
-        class
-            .max(foreign)
-            .max(self.required_clearance(zone_net, via.net))
+        class.max(to_netless_hole)
     }
 
     /// Clearance copper rules require from an item to a via's back-drill hole.
     ///
     /// # Rules
-    /// - Uses the same clearance as `backdrill_hole_pour_clearance` so a refill
-    ///   and the copper rule check stay aligned on drilled layers.
+    /// - Copper on the via's own net is checked against the board default only.
+    /// - Other nets use the usual netless pairing, including rule areas.
+    /// - A refill on the via net uses `backdrill_hole_pour_clearance`, which may
+    ///   be wider; rules must not require more than the board default there or
+    ///   they false-report tracks and filled pours that already match routing.
     pub fn backdrill_hole_rule_clearance(
         &self,
         copper_net: Id,
@@ -185,7 +187,10 @@ impl Project {
         at_copper: Point,
         layer: Layer,
     ) -> f64 {
-        self.backdrill_hole_pour_clearance(copper_net, via, at_copper, layer)
+        if copper_net == via.net {
+            return self.board.clearance;
+        }
+        self.required_clearance_at(copper_net, 0, at_copper, via.position, layer, layer)
     }
 
     /// Span layers a via conducts on once its back-drill is taken out.
