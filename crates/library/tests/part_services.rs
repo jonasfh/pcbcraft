@@ -20,9 +20,10 @@ fn library_tests_use_fixtures_and_never_reach_samacsys() -> Result<(), String> {
                 each.id
             ));
         };
+        let expected_cd = format!("{prefix}cd");
         assert_eq!(
             each.search_url("cd").as_deref(),
-            Some(&format!("{prefix}cd")),
+            Some(expected_cd.as_str()),
             "{} search stays a static address",
             each.id
         );
