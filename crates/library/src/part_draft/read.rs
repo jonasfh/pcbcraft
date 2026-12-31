@@ -357,8 +357,14 @@ fn json_object_in(text: &str) -> Option<Value> {
     let mut from = 0;
     while let Some(rel) = text[from..].find('{') {
         let start = from + rel;
-        let end = balanced_object_end(text, start)?;
-        let body = text.get(start..=end)?;
+        let Some(end) = balanced_object_end(text, start) else {
+            from = start + 1;
+            continue;
+        };
+        let Some(body) = text.get(start..=end) else {
+            from = start + 1;
+            continue;
+        };
         if let Ok(value) = serde_json::from_str::<Value>(body)
             && value.is_object()
         {
