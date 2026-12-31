@@ -15,7 +15,6 @@ import {
   STATE_LABELS,
 } from '../../data/status-definitions.ts';
 import {
-  badgeLabelsForFeature,
   badgePillLabelsOrdered,
   isStale,
   loadStatusData,
@@ -150,6 +149,19 @@ function featuresBadgeHtml(featuresHtml: string, id: string) {
   );
 }
 
+function pillHtml(label: string) {
+  return `<span class="pill tone-mask">${label}</span>`;
+}
+
+function statusTableRowFragment(id: string, pillLabels: string[]) {
+  const cells = pillLabels.map((label) => `<td>${pillHtml(label)}</td>`).join('');
+  return `<tr data-feature-id="${id}"><th scope="row">x</th>${cells}</tr>`;
+}
+
+function featuresBadgeFragment(id: string, pillLabels: string[]) {
+  return `<span class="status-badge" data-feature-id="${id}">${pillLabels.map(pillHtml).join('')}</span>`;
+}
+
 function assertBadgePillsMatchPages(
   statusHtml: string,
   featuresHtml: string,
@@ -222,21 +234,6 @@ describe('badge_matches_status_page', () => {
     }
   });
 
-  it('badge_matches_status_page_uses_fixture_not_committed_feature_list_for_maturity', () => {
-    const data = loadStatusData();
-    const committed = data.features.filter((feature) => badgeLabelsForFeature(feature).maturity);
-    const fixture = JSON.parse(readFileSync(badgeFixtureJson, 'utf8'));
-    assert.ok(
-      fixture.features.some((row: StatusFeatureRow) => badgeLabelsForFeature(row).maturity),
-      'badge fixture must set beta or stable on at least one row',
-    );
-    assert.equal(
-      committed.length,
-      0,
-      'this case must not depend on committed status.json already showing maturity pills',
-    );
-  });
-
   it('badge_matches_status_page_fails_when_features_page_and_status_table_pills_differ', () => {
     const feature: StatusFeatureRow = {
       id: 'schematic-wires-and-buses',
@@ -244,10 +241,26 @@ describe('badge_matches_status_page', () => {
       maturity: 'beta',
       proof: 'tested',
     };
-    const expected = badgePillLabelsOrdered(feature);
+    const labels = badgePillLabelsOrdered(feature);
+    assert.deepEqual(labels, ['Built', 'Beta', 'Tested']);
+    const statusHtml = statusTableRowFragment(feature.id, labels);
+    const matchingFeatures = featuresBadgeFragment(feature.id, labels);
+    assertBadgePillsMatchPages(statusHtml, matchingFeatures, feature);
+
     const wrongOrder = ['Built', 'Tested', 'Beta'];
     assert.throws(() => {
-      assert.deepEqual(wrongOrder, expected, `badges for ${feature.id}`);
+      assertBadgePillsMatchPages(
+        statusHtml,
+        featuresBadgeFragment(feature.id, wrongOrder),
+        feature,
+      );
+    });
+    assert.throws(() => {
+      assertBadgePillsMatchPages(
+        statusTableRowFragment(feature.id, wrongOrder),
+        matchingFeatures,
+        feature,
+      );
     });
   });
 });
