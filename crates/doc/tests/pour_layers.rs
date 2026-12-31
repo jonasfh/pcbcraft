@@ -307,3 +307,61 @@ fn keepout_hits_cover_inner_layers() -> Result<(), String> {
     assert_eq!(hit, vec![BURIED, THROUGH]);
     Ok(())
 }
+
+/// A six-layer board with one ground pour from (0, 0) to (20, 20), `near` vias
+/// inside it and `far` vias a long way to its right.
+fn pour_with_vias(near: u64, far: u64) -> Result<(Project, CopperZone), String> {
+    let mut project = Project::default();
+    project.board.width = 2000.0;
+    project.board.height = 100.0;
+    for (n, id) in (0..near).zip(1_000..) {
+        let mut one = via(id, 2, 2.0 + (n % 16) as f64, None, None)?;
+        one.position.y = 2.0 + (n / 16 % 16) as f64;
+        project.board.vias.push(one);
+    }
+    for (n, id) in (0..far).zip(100_000..) {
+        let mut one = via(id, 2, 100.0 + (n % 1000) as f64, None, None)?;
+        one.position.y = 2.0 + (n / 1000) as f64;
+        project.board.vias.push(one);
+    }
+    let zone = CopperZone {
+        id: 1,
+        net: 1,
+        layer: Layer::Front,
+        outline: vec![
+            Point::new(0.0, 0.0),
+            Point::new(20.0, 0.0),
+            Point::new(20.0, 20.0),
+            Point::new(0.0, 20.0),
+        ],
+        cutouts: Vec::new(),
+        filled: true,
+        kind: None,
+        preserved: pcbcraft_doc::PreservedSource::default(),
+        pour: None,
+    };
+    project.board.zones.push(zone.clone());
+    Ok((project, zone))
+}
+
+#[test]
+fn copper_out_of_reach_does_not_count_against_the_pour_limit() -> Result<(), String> {
+    let (alone, zone) = pour_with_vias(100, 0)?;
+    let (crowded, _) = pour_with_vias(100, 3_000)?;
+    let expected = zone_fill(&alone, &zone)?;
+    let filled = zone_fill(&crowded, &zone)?;
+    assert!(expected.area() > 100.0, "the pour has copper");
+    assert_eq!(filled.pieces, expected.pieces);
+    Ok(())
+}
+
+#[test]
+fn too_much_copper_within_reach_is_still_refused() -> Result<(), String> {
+    let (project, zone) = pour_with_vias(2_100, 0)?;
+    let refused = zone_fill(&project, &zone).err().unwrap_or_default();
+    assert!(
+        refused.contains("more than 2048 copper items"),
+        "refused with: {refused:?}"
+    );
+    Ok(())
+}
