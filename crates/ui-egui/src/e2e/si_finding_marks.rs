@@ -77,10 +77,12 @@ fn stitch_ring_painted(app: &App, output: &egui::FullOutput) -> bool {
     let mut found = false;
     for clipped in &output.shapes {
         walk_shapes(&clipped.shape, &mut |shape| {
-            if let egui::Shape::Circle(c) = shape {
-                if (c.radius - 4.0).abs() < 0.5 && near(c.center, want) && c.stroke.width > 0.0 {
-                    found = true;
-                }
+            if let egui::Shape::Circle(c) = shape
+                && (c.radius - 4.0).abs() < 0.5
+                && near(c.center, want)
+                && c.stroke.width > 0.0
+            {
+                found = true;
             }
         });
     }
