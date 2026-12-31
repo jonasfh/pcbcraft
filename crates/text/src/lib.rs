@@ -3390,6 +3390,11 @@ fn inspector(ui: &mut egui::Ui) {
     }
 
     #[test]
+    fn every_key_used_by_library_header_generator_exists() -> Result<(), String> {
+        keys_exist(&[("library_dock_header.rs", "dock_header_panel")])
+    }
+
+    #[test]
     fn about_close_tip_french_uses_infinitive() {
         let french = Catalog::english().with_language("fr", FRENCH_FR);
         assert_eq!(
