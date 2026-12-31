@@ -826,8 +826,8 @@ mod tests {
             .ok_or_else(|| "no id".to_string())
     }
 
-    /// U1 on VCC, C1 decoupling capacitor, J1 power connector; five millimetre
-    /// decoupling limit so several anchor radii stay legal on the layout_report board.
+    /// U1 on VCC, C1 decoupling capacitor, J1 power connector; parts sit near the
+    /// board centre so multiple anchor radii stay on-board and clear courtyard DRC.
     fn decoupling_fixture() -> Result<(Session, u64, u64), String> {
         let mut s = Session::default();
         s.project.auto_sync = false;
@@ -885,7 +885,7 @@ mod tests {
             .map_err(|e| e.to_string())?;
         s.execute(
             "rules.decoupling_set",
-            json!({"max_distance_mm": 5.0}),
+            json!({"max_distance_mm": 8.0}),
             None,
         )
         .map_err(|e| e.to_string())?;
@@ -907,13 +907,13 @@ mod tests {
             .id;
         s.execute(
             "footprint.move",
-            json!({"id":fp_u1,"position":{"x":10.0,"y":10.0}}),
+            json!({"id":fp_u1,"position":{"x":28.0,"y":20.0}}),
             None,
         )
         .map_err(|e| e.to_string())?;
         s.execute(
             "footprint.move",
-            json!({"id":fp_c1,"position":{"x":20.0,"y":10.0}}),
+            json!({"id":fp_c1,"position":{"x":40.0,"y":20.0}}),
             None,
         )
         .map_err(|e| e.to_string())?;
@@ -927,7 +927,7 @@ mod tests {
             .id;
         s.execute(
             "footprint.move",
-            json!({"id":fp_j1,"position":{"x":30.0,"y":40.0}}),
+            json!({"id":fp_j1,"position":{"x":52.0,"y":34.0}}),
             None,
         )
         .map_err(|e| e.to_string())?;

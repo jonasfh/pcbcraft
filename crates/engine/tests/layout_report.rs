@@ -688,8 +688,8 @@ fn locked_and_hidden_items_are_counted_like_other_items() -> Result<(), Error> {
 #[test]
 fn place_suggest_lists_more_than_eight_legal_poses_when_the_fixture_allows() -> Result<(), Error> {
     let (mut s, u1, c1, _) = board()?;
-    place(&mut s, u1, 10.0, 10.0)?;
-    place(&mut s, c1, 20.0, 10.0)?;
+    place(&mut s, u1, 28.0, 20.0)?;
+    place(&mut s, c1, 40.0, 20.0)?;
     let j1 = s
         .project
         .components
@@ -697,10 +697,10 @@ fn place_suggest_lists_more_than_eight_legal_poses_when_the_fixture_allows() -> 
         .find(|c| c.reference == "J1")
         .map(|c| c.id)
         .ok_or(Error::Invalid("no connector".into()))?;
-    place(&mut s, j1, 30.0, 40.0)?;
+    place(&mut s, j1, 52.0, 34.0)?;
     s.execute(
         "rules.decoupling_set",
-        json!({"max_distance_mm": 5.0}),
+        json!({"max_distance_mm": 8.0}),
         None,
     )?;
     let r = s.execute(
