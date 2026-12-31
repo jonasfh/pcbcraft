@@ -684,6 +684,25 @@ fn press_narrow(ctx: &egui::Context, app: &mut App, label: &str) -> Result<(), S
     tap_at_narrow(ctx, app, control.rect.center())
 }
 
+/// Close the Analyze tool bar More menu after a disabled overflow tool was found there.
+fn dismiss_narrow_more(ctx: &egui::Context, app: &mut App) -> Result<(), String> {
+    if control_named(ctx, app, "More").is_ok() {
+        press_narrow(ctx, app, "More")?;
+    } else {
+        for _ in 0..3 {
+            frame_at(
+                ctx,
+                app,
+                NARROW_TOOLBAR,
+                vec![egui::Event::PointerGone],
+                egui::Modifiers::NONE,
+            );
+        }
+    }
+    settled_narrow(ctx, app);
+    Ok(())
+}
+
 /// Label of the last tool on the page the entry opens.
 fn last_analyze_tool(entry: analyze::Entry) -> &'static str {
     if entry.page() == analyze::Page::Scope {
@@ -701,6 +720,8 @@ enum ToolbarTool {
 }
 
 /// Open the tool bar row or its More menu until `label` is on screen at 320 points wide.
+///
+/// Leaves More closed when the tool is disabled and only listed under overflow.
 fn reach_toolbar_button(
     ctx: &egui::Context,
     app: &mut App,
@@ -724,6 +745,7 @@ fn reach_toolbar_button(
         return Ok(ToolbarTool::InMore(control));
     }
     if paints_text_narrow(ctx, app, label)? {
+        dismiss_narrow_more(ctx, app)?;
         return Ok(ToolbarTool::InMoreDisabled);
     }
     Err(format!(
@@ -771,8 +793,9 @@ fn a_newcomer_reaches_the_last_analyze_toolbar_button_at_three_twenty_points() -
             }
             ToolbarTool::InMoreDisabled => {
                 assert!(
-                    paints_text_narrow(&ctx, &mut app, last)?,
-                    "the last tool on {aside} ({last}) is painted in More at 320 points"
+                    control_named(&ctx, &app, "More").is_err()
+                        || !paints_text_narrow(&ctx, &mut app, last)?,
+                    "More is closed after the disabled last tool on {aside} ({last})"
                 );
             }
         }
