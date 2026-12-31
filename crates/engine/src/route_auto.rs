@@ -8,6 +8,7 @@
 //! # Dependencies
 //! - crates/engine/src/lib.rs
 //! - crates/engine/src/route/mod.rs
+//! - crates/engine/src/route/method.rs
 //! - crates/engine/src/placement/rng.rs
 //! - crates/doc/src/lib.rs
 //! - crates/geom/src/lib.rs
@@ -15,6 +16,7 @@
 use super::*;
 use crate::placement::Rng;
 use crate::route::Mode;
+use crate::route::method::{BoardErrors, RouteJob, RouteMethod, RoutePlan, drive, method};
 use pcbcraft_rules::{airwires, layer_anchor};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -31,7 +33,7 @@ use std::collections::{BTreeMap, BTreeSet};
 /// # Do not
 /// - Mutate after creation; treat as immutable routing input.
 #[derive(Clone, Debug)]
-struct Connection {
+pub(crate) struct Connection {
     net: Id,
     from: Point,
     to: Point,
@@ -736,7 +738,7 @@ fn improve_routed(
 ///
 /// # Do not
 /// - Use for anything other than detecting new DRC errors from routing.
-fn first_new_error(
+pub(crate) fn first_new_error(
     before: &BTreeSet<(&'static str, Vec<Id>)>,
     after: &BTreeSet<(&'static str, Vec<Id>)>,
 ) -> Option<&'static str> {
@@ -758,6 +760,7 @@ pub(crate) enum ScopeKind {
 /// - `nets` is required and non-empty when `scope` is `net`, at most 1024 ids.
 /// - `layer` resolves to an existing copper layer; defaults to the top copper.
 /// - `max_ripups` must be in `(0, MAX_RIPUPS]`.
+/// - `method` names a routing method; walkaround when absent.
 /// - Identical input and seed produce identical copper.
 ///
 /// # Dependencies
@@ -775,6 +778,8 @@ pub struct RouteAutoParams {
     pub layer: Option<String>,
     #[serde(default)]
     pub mode: Option<Mode>,
+    #[serde(default)]
+    pub method: Option<String>,
     #[serde(default = "default_max_ripups")]
     pub max_ripups: u32,
     #[serde(default = "default_seed")]
@@ -811,6 +816,7 @@ pub(super) fn commands() -> Vec<CommandSpec> {
                     "nets":{"type":"array","items":{"type":"integer","minimum":1},"minItems":1,"maxItems":1024,"description":"net ids when scope is net; required and non-empty then"},
                     "layer":{"type":"string","maxLength":64,"description":"copper layer name for scope layer or for net scope to constrain routing to a single layer; defaults to the top copper layer"},
                     "mode":{"type":"string","enum":["orthogonal","octilinear","octilinear_shove"],"description":"how to route; octilinear walkaround with shove is the default"},
+                    "method":{"type":"string","maxLength":32,"description":"routing method; walkaround is the default and the only one built"},
                     "max_ripups":{"type":"integer","minimum":1,"maximum":1000,"description":"how many times to rip up and retry a failing net; 50 by default"},
                     "seed":{"type":"integer","minimum":0,"description":"random seed for tie-breaking and the improvement pass; 0 by default, same seed gives same result"},
                     "keep_existing":{"type":"boolean","description":"do not rip up tracks the user already placed; true by default"},
@@ -836,7 +842,7 @@ pub(super) fn commands() -> Vec<CommandSpec> {
     ]
 }
 
-struct RunOutcome {
+pub(crate) struct RunOutcome {
     scope: String,
     open_count: usize,
     completed: u64,
@@ -848,7 +854,9 @@ struct RunOutcome {
     findings_before: usize,
 }
 
-struct AutoRouteBodyInput<'a> {
+/// What `route.auto` and `route.improve` hand to the router.
+pub(crate) struct RouteInput<'a> {
+    params: &'a RouteAutoParams,
     layer: Option<Layer>,
     mode: Mode,
     scope_name: &'a str,
@@ -860,10 +868,10 @@ struct AutoRouteBodyInput<'a> {
 fn auto_route_body(
     p: &mut Project,
     next: &mut Id,
-    a: &RouteAutoParams,
-    input: &AutoRouteBodyInput<'_>,
+    before: &BoardErrors,
+    input: &RouteInput<'_>,
 ) -> Result<RunOutcome, Error> {
-    let before = crate::route::errors(p);
+    let a = input.params;
     let (protected_tracks, protected_vias) = if a.keep_existing {
         copper_id_set(p)
     } else {
@@ -909,7 +917,7 @@ fn auto_route_body(
     }
 
     let after_route = crate::route::errors(p);
-    if let Some(code) = first_new_error(&before, &after_route) {
+    if let Some(code) = first_new_error(before, &after_route) {
         return Err(Error::Invalid(format!(
             "route.auto would break the {code} check; nothing was changed",
         )));
@@ -931,7 +939,7 @@ fn auto_route_body(
                 protected_vias: &protected_vias,
                 foreign_track_floor: &foreign_track_floor,
                 open_allowed: input.open_allowed,
-                before_errors: &before,
+                before_errors: before,
                 layer: on,
                 mode: input.mode,
                 seed: a.seed,
@@ -941,13 +949,6 @@ fn auto_route_body(
     } else {
         0
     };
-
-    let after = crate::route::errors(p);
-    if let Some(code) = first_new_error(&before, &after) {
-        return Err(Error::Invalid(format!(
-            "route.auto would break the {code} check; nothing was changed",
-        )));
-    }
 
     Ok(RunOutcome {
         scope: input.scope_name.to_string(),
@@ -960,6 +961,29 @@ fn auto_route_body(
         improve_applied,
         findings_before: before.len(),
     })
+}
+
+/// The walkaround router behind the method seam.
+///
+/// Contract: crates/engine/src/route/method.rs
+/// Routes on one layer, then shortens by ripping up and retrying.
+pub(crate) struct Walkaround;
+
+impl RouteMethod for Walkaround {
+    fn id(&self) -> &'static str {
+        "walkaround"
+    }
+    fn plan(&self, job: &RouteJob<'_>) -> Result<RoutePlan, Error> {
+        let mut p = job.project.clone();
+        let mut next_id = job.next_id;
+        let outcome = auto_route_body(&mut p, &mut next_id, job.errors_before, job.input)?;
+        Ok(RoutePlan {
+            tracks: p.board.tracks,
+            vias: p.board.vias,
+            next_id,
+            outcome,
+        })
+    }
 }
 
 fn run_outcome_json(out: &RunOutcome) -> Value {
@@ -994,6 +1018,7 @@ fn run_auto(p: &mut Project, next: &mut Id, params: &Value) -> Result<Value, Err
     let a: RouteAutoParams = serde_json::from_value(params.clone())
         .map_err(|e| Error::Invalid(format!("route.auto params: {e}")))?;
 
+    let method = method(a.method.as_deref())?;
     let mode = a.mode.unwrap_or(Mode::Octilinear);
 
     let layer = match a.scope {
@@ -1064,15 +1089,17 @@ fn run_auto(p: &mut Project, next: &mut Id, params: &Value) -> Result<Value, Err
             "improvements_kept": 0,
             "findings_before": crate::route::errors(p).len(),
             "new_findings": 0,
+            "method": method.id(),
         }));
     }
 
     let open_allowed = BTreeMap::new();
-    let out = auto_route_body(
+    let out = drive(
+        method,
         p,
         next,
-        &a,
-        &AutoRouteBodyInput {
+        &RouteInput {
+            params: &a,
             layer,
             mode,
             scope_name,
@@ -1080,7 +1107,9 @@ fn run_auto(p: &mut Project, next: &mut Id, params: &Value) -> Result<Value, Err
             open_allowed: &open_allowed,
         },
     )?;
-    Ok(run_outcome_json(&out))
+    let mut result = run_outcome_json(&out);
+    result["method"] = json!(method.id());
+    Ok(result)
 }
 
 /// Replace the runs the listed tracks belong to with shorter ones.
@@ -1158,6 +1187,7 @@ fn run_improve(p: &mut Project, next: &mut Id, params: &Value) -> Result<Value, 
         nets: net_list.clone(),
         layer: None,
         mode: Some(mode),
+        method: None,
         max_ripups: default_max_ripups(),
         seed: a.seed,
         keep_existing: true,
@@ -1168,8 +1198,9 @@ fn run_improve(p: &mut Project, next: &mut Id, params: &Value) -> Result<Value, 
     let out = match auto_route_body(
         p,
         next,
-        &auto,
-        &AutoRouteBodyInput {
+        &before_errors,
+        &RouteInput {
+            params: &auto,
             layer: None,
             mode,
             scope_name: "net",
