@@ -1784,7 +1784,7 @@ shortcut.delete_every_selected_object = Borrar todos los objetos seleccionados
 shortcut.return_to_the_select_tool = Volver a la herramienta Seleccionar y cerrar paletas abiertas
 shortcut.pan_the_view = Desplazar la vista
 shortcut.keys.middle_drag = Arrastre con botón central
-shortcut.keys.space_drag = Arrastre con Espacio
+shortcut.keys.space_drag = Arrastre manteniendo Espacio
 shortcut.zoom_the_view = Zoom de la vista
 shortcut.keys.scroll = Rueda
 
