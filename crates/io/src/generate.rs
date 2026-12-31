@@ -476,7 +476,15 @@ fn drill_gcode_artifact(p: &Project, artifact: &Artifact) -> Result<GeneratedOut
     Ok(GeneratedOutput::Files(map))
 }
 
-fn legacy_outline_gcode_artifact(p: &Project) -> Result<String, String> {
+/// Writes outline G-code when the artifact names no machine profile.
+/// Uses a fixed GRBL work area and default feeds instead of a stored mill profile.
+/// Reads `tabs` from `settings` with the same 0 to 16 rules as profiled outline artifacts.
+/// Missing or null `tabs` keeps four tabs with 5 mm width and 0.4 mm leave height.
+fn legacy_outline_gcode_artifact(
+    p: &Project,
+    settings: &serde_json::Value,
+) -> Result<String, String> {
+    let tabs = legacy_outline_tabs(settings, p.board.thickness)?;
     let tool = DrillMillTool {
         number: 1,
         diameter_mm: 3.0,
@@ -487,11 +495,7 @@ fn legacy_outline_gcode_artifact(p: &Project) -> Result<String, String> {
     let options = OutlineOptions {
         tool,
         pass_depth_mm: 0.6,
-        tabs: Tabs {
-            count: 4,
-            width_mm: 5.0,
-            height_mm: 0.4,
-        },
+        tabs,
         compensation: OutlineCompensation::Outside,
         cutouts: false,
     };
@@ -524,7 +528,7 @@ fn outline_pass_depth(settings: &serde_json::Value, thickness: f64) -> Result<f6
     Ok(pass)
 }
 
-fn outline_tabs(settings: &serde_json::Value, thickness: f64) -> Result<Tabs, String> {
+fn outline_tab_count(settings: &serde_json::Value) -> Result<u8, String> {
     let count = match settings.get("tabs") {
         None | Some(serde_json::Value::Null) => 4,
         Some(value) => value
@@ -534,9 +538,24 @@ fn outline_tabs(settings: &serde_json::Value, thickness: f64) -> Result<Tabs, St
     if count > 16 {
         return Err("tabs must be 0 to 16".into());
     }
-    let count = count as u8;
+    Ok(count as u8)
+}
+
+fn legacy_outline_tabs(settings: &serde_json::Value, thickness: f64) -> Result<Tabs, String> {
     let tabs = Tabs {
-        count,
+        count: outline_tab_count(settings)?,
+        width_mm: 5.0,
+        height_mm: 0.4,
+    };
+    if !tabs.valid_for_thickness(thickness) {
+        return Err("outline tab settings are out of range".into());
+    }
+    Ok(tabs)
+}
+
+fn outline_tabs(settings: &serde_json::Value, thickness: f64) -> Result<Tabs, String> {
+    let tabs = Tabs {
+        count: outline_tab_count(settings)?,
         width_mm: 3.0,
         height_mm: 0.6_f64.min(thickness),
     };
@@ -588,7 +607,7 @@ fn outline_gcode_artifact(p: &Project, artifact: &Artifact) -> Result<GeneratedO
             None => plain,
         }
     } else {
-        legacy_outline_gcode_artifact(p)?
+        legacy_outline_gcode_artifact(p, &artifact.settings)?
     };
     Ok(GeneratedOutput::Text(text))
 }
@@ -1768,6 +1787,32 @@ mod generate_tests {
 
     const SNAPMAKER_A350T: &str = "snapmaker-2-a350t-200w-cnc";
 
+    fn outline_without_profile_artifact(settings: serde_json::Value) -> Artifact {
+        Artifact {
+            id: 1,
+            name: "outline".into(),
+            kind: "outline_gcode".into(),
+            layers: vec![],
+            settings,
+            machine: None,
+            path: "outline.nc".into(),
+            generated_at_revision: None,
+            generated_hash: None,
+            job: None,
+        }
+    }
+
+    fn legacy_tab_depth_hits_in_first_pass(gcode: &str, thickness: f64) -> Result<usize, String> {
+        let tab_depth_mm = thickness - 0.4;
+        let needle = format!("Z-{tab_depth_mm:.3}");
+        let pass1 = gcode
+            .split("(pass 1 of")
+            .nth(1)
+            .and_then(|s| s.split("(pass 2 of").next())
+            .ok_or("missing pass 1")?;
+        Ok(pass1.matches(&needle).count())
+    }
+
     fn assert_snapmaker_body(text: &str) -> Result<(), String> {
         assert!(
             text.starts_with(";Header Start\n"),
@@ -1926,6 +1971,87 @@ mod generate_tests {
         for body in map.values() {
             assert_snapmaker_body(body)?;
         }
+        Ok(())
+    }
+
+    #[test]
+    fn outline_without_profile_respects_tabs_setting() -> Result<(), String> {
+        let mut project = Project::default();
+        project.board.thickness = 1.6;
+        let two = generate(
+            &project,
+            &outline_without_profile_artifact(serde_json::json!({ "tabs": 2 })),
+        )?;
+        let eight = generate(
+            &project,
+            &outline_without_profile_artifact(serde_json::json!({ "tabs": 8 })),
+        )?;
+        let GeneratedOutput::Text(two_body) = two else {
+            return Err("expected text".into());
+        };
+        let GeneratedOutput::Text(eight_body) = eight else {
+            return Err("expected text".into());
+        };
+        let two_hits = legacy_tab_depth_hits_in_first_pass(&two_body, project.board.thickness)?;
+        let eight_hits = legacy_tab_depth_hits_in_first_pass(&eight_body, project.board.thickness)?;
+        assert!(two_hits > 0, "two tabs should leave tab depth on pass 1");
+        assert!(
+            eight_hits > two_hits,
+            "eight tabs should cut more tab depth than two"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn outline_without_profile_rejects_invalid_tabs() -> Result<(), String> {
+        let mut project = Project::default();
+        project.board.thickness = 1.6;
+        for tabs in [
+            serde_json::json!(4.5),
+            serde_json::json!(-1),
+            serde_json::json!(17),
+        ] {
+            let artifact = outline_without_profile_artifact(serde_json::json!({ "tabs": tabs }));
+            let err = generate(&project, &artifact)
+                .err()
+                .ok_or("expected refusal")?;
+            assert!(err.contains("tabs must be 0 to 16"), "tabs {tabs}: {err}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn outline_without_profile_missing_tabs_matches_legacy_four_tabs() -> Result<(), String> {
+        let mut project = Project::default();
+        project.board.thickness = 1.6;
+        let default_out = generate(
+            &project,
+            &outline_without_profile_artifact(serde_json::json!({})),
+        )?;
+        let explicit_out = generate(
+            &project,
+            &outline_without_profile_artifact(serde_json::json!({ "tabs": 4 })),
+        )?;
+        let null_out = generate(
+            &project,
+            &outline_without_profile_artifact(serde_json::json!({ "tabs": null })),
+        )?;
+        let GeneratedOutput::Text(default_body) = default_out else {
+            return Err("expected text".into());
+        };
+        let GeneratedOutput::Text(explicit_body) = explicit_out else {
+            return Err("expected text".into());
+        };
+        let GeneratedOutput::Text(null_body) = null_out else {
+            return Err("expected text".into());
+        };
+        assert_eq!(default_body, explicit_body);
+        assert_eq!(default_body, null_body);
+        let hits = legacy_tab_depth_hits_in_first_pass(&default_body, project.board.thickness)?;
+        assert!(
+            hits > 0,
+            "four default tabs should leave tab depth on pass 1"
+        );
         Ok(())
     }
 
