@@ -25,15 +25,29 @@ test('a_feature_that_names_another_tool_fails', () => {
   assert.throws(() => parseFeatures(bad, opts), /names another tool/);
 });
 
+const eachControlInTurn = /\b(each|every)\s+control\s+in\s+turn\b/i;
+
 test('guided_tours_summary_matches_spotlight_story_scope', () => {
   const list = parseFeatures(yaml, opts);
   const entry = list.find((e) => e.area === 'access' && e.name === 'Guided tours');
   assert.ok(entry, 'Guided tours entry should exist');
   assert.doesNotMatch(
     entry.summary,
-    /each control in turn/i,
+    eachControlInTurn,
     'one spotlight story does not prove every step highlights a control',
   );
+});
+
+test('guided_tours_summary_rejects_every_control_in_turn', () => {
+  const summary = 'A tour steps through every control in turn.';
+  assert.match(summary, eachControlInTurn);
+  assert.throws(() => {
+    assert.doesNotMatch(
+      summary,
+      eachControlInTurn,
+      'one spotlight story does not prove every step highlights a control',
+    );
+  }, /one spotlight story/);
 });
 
 const designClaimWithoutBrowserStory = (summary) => `- area: assistant
