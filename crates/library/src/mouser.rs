@@ -247,7 +247,7 @@ struct PartJson {
     ProductDetailUrl: String,
     #[serde(default, deserialize_with = "vec_skip_nulls")]
     PriceBreaks: Vec<PriceJson>,
-    #[serde(default, deserialize_with = "null_as_default")]
+    #[serde(default, deserialize_with = "vec_skip_nulls")]
     ProductAttributes: Vec<AttributeJson>,
 }
 
@@ -462,6 +462,37 @@ mod tests {
         assert_eq!(parts[0].price_breaks.len(), 1);
         assert!((parts[0].price_breaks[0].unit_price - 2.0).abs() < f64::EPSILON);
         assert_eq!(parts[0].stock, 3);
+        Ok(())
+    }
+
+    #[test]
+    fn null_elements_in_product_attributes_are_skipped() -> Result<(), String> {
+        let body = r#"{
+            "SearchResults": {
+                "Parts": [{
+                    "ManufacturerPartNumber": "KEEP-ATTR",
+                    "Manufacturer": "Acme",
+                    "Description": "part with holey attributes",
+                    "Availability": "7 In Stock",
+                    "DataSheetUrl": "https://example.invalid/ds",
+                    "ProductDetailUrl": "https://example.invalid/p",
+                    "ProductAttributes": [
+                        null,
+                        {"AttributeName": "Package / Case", "AttributeValue": "SOIC-8"},
+                        null
+                    ],
+                    "PriceBreaks": []
+                }]
+            },
+            "Errors": []
+        }"#;
+        let parts = parts_from_json(body)?;
+        assert_eq!(parts.len(), 1);
+        assert_eq!(parts[0].mpn, "KEEP-ATTR");
+        assert_eq!(parts[0].manufacturer, "Acme");
+        assert_eq!(parts[0].description, "part with holey attributes");
+        assert_eq!(parts[0].stock, 7);
+        assert_eq!(parts[0].package, "SOIC-8");
         Ok(())
     }
 
