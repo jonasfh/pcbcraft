@@ -558,7 +558,8 @@ fn a_newcomer_group_move_slides_wired_parts_together_when_a_refused_part_sits_in
         params: json!({"id": stuck, "position": {"x": 99_999.0 + dx, "y": 40.0}}),
     };
     assert!(
-        session.preview(&[move_a.clone()]).is_err() || session.preview(&[move_b.clone()]).is_err(),
+        session.preview(std::slice::from_ref(&move_a)).is_err()
+            || session.preview(std::slice::from_ref(&move_b)).is_err(),
         "at least one wired part should refuse a lone preview before the pair slides"
     );
     assert!(
