@@ -10,6 +10,7 @@ workspace = true
 
 [dependencies]
 pcbcraft-clock.workspace = true
+pcbcraft-text.workspace = true
 pcbcraft-ui-egui.workspace = true
 pcbcraft-engine.workspace = true
 pcbcraft-mcp.workspace = true
@@ -18,9 +19,16 @@ serde_json.workspace = true
 eframe = { workspace = true, features = ["accesskit"] }
 pcbcraft-assistant.workspace = true
 pcbcraft-library.workspace = true
-ureq = { version = "2", default-features = false, features = ["tls"] }
+ureq.workspace = true
 keyring = { version = "3", default-features = false, features = ["apple-native", "windows-native", "async-secret-service", "async-io", "crypto-rust"] }
 rfd = "0.15"
+arboard = { version = "3.6", default-features = false, features = ["image-data"] }
+craft-cloud-client.workspace = true
+collabcraft-share.workspace = true
+sys-locale.workspace = true
+
+[features]
+shots = ["pcbcraft-ui-egui/shots"]
 
 [build-dependencies]
 embed-resource = "3.0.12"

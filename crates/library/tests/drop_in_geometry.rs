@@ -54,10 +54,12 @@ fn qfn16() -> Result<FootprintDefinition, String> {
         body_width: 3.0,
         row_spacing: 0.0,
         lead_width: 0.0,
+        pad_length: 0.0,
         lead_diameter: 0.0,
         grid_rows: 0,
         grid_cols: 0,
         thermal_size: 1.5,
+        pad_number: String::new(),
     };
     generate_footprint("qfn", LandPatternDensity::Nominal, &p)
 }

@@ -13,11 +13,11 @@
 //! Every glyph is drawn by [`glyph`]; swapping in the shared icon set is a
 //! change to that one function.
 
-use crate::a11y::{Named, name_control};
+use crate::a11y::{Named, name_control, name_tree_row};
 use crate::draw_target::{Side, Target};
 use crate::layer_visibility::{self, SubLayer};
 use crate::palette::ThemeColours;
-use egui::{Align2, Color32, Pos2, Rect, Sense, Shape, Stroke, Ui, Vec2, epaint};
+use egui::{Align2, Color32, Event, Modifiers, Pos2, Rect, Sense, Shape, Stroke, Ui, Vec2, epaint};
 use pcbcraft_doc::{Id, Layer, Project};
 use pcbcraft_text::t;
 use std::collections::BTreeSet;
@@ -118,6 +118,8 @@ pub(crate) struct Row {
     pub swatch: Option<Color32>,
     /// Round swatch (a net colour) instead of a square one.
     pub round: bool,
+    /// A letter beside the swatch colour so the row is not colour alone.
+    pub swatch_cue: Option<String>,
     /// The net this row stands for, which the canvas highlights.
     pub net: Option<Id>,
     /// The drawing target clicking this row sets, when it is one.
@@ -217,6 +219,8 @@ pub(crate) enum Action {
     SelectAllInRow { page: Id, row: &'static str },
     /// Place a power symbol on a page, tied to the first power net.
     AddPowerPort(Id),
+    /// Open Apply protocol template for these net names.
+    OpenProtocolTemplate(Vec<String>),
 }
 
 /// The read-only inputs of one frame.
@@ -313,14 +317,25 @@ pub(crate) struct TreeView {
     cache: Option<(u64, std::rc::Rc<Vec<Row>>)>,
     /// Out of date artifact records, worked out once per document change.
     pub(crate) stale: Option<crate::artifact_rows::StaleCache>,
+    /// Letters typed for row type-ahead while the tree holds focus.
+    typeahead: String,
+    typeahead_at: f64,
 }
 
+/// How long typed letters keep adding to row type-ahead, in seconds.
+const TYPEAHEAD_SECONDS: f64 = 1.0;
+
 impl TreeView {
+    /// True when a tree row held keyboard focus on the last paint.
+    pub(crate) fn keyboard_focused(&self) -> bool {
+        self.has_focus
+    }
+
     /// Scroll the row with this key into view; opening its parents is the caller's job.
     pub(crate) fn reveal_row(&mut self, key: &str) {
         self.scroll_to = Some(key.to_owned());
     }
-    #[cfg(test)]
+    #[cfg(any(test, feature = "shots"))]
     /// Put the keyboard cursor and focus on the row with this key, as if it
     /// had been reached with the arrow keys.
     pub(crate) fn focus_row(&mut self, key: &str) {
@@ -366,6 +381,8 @@ impl Default for TreeView {
             viewport: 400.0,
             cache: None,
             stale: None,
+            typeahead: String::new(),
+            typeahead_at: 0.0,
         }
     }
 }
@@ -411,6 +428,7 @@ pub(crate) fn row(path: &str, seg: &str, kind: RowKind, label: String) -> Row {
         controls: None,
         swatch: None,
         round: false,
+        swatch_cue: None,
         net: None,
         target: None,
         stack: None,
@@ -503,6 +521,9 @@ fn net_rows(env: &Env, path: &str, unit_key: &str) -> Vec<Row> {
                     .count()
             };
             let mut r = row(path, &format!("net:{}", n.id), RowKind::Net, n.name.clone());
+            if n.private {
+                r.sub = t!("tree.net_private");
+            }
             r.count = if unit_key == "pads" {
                 t!("tree.pads", n = count)
             } else {
@@ -510,6 +531,7 @@ fn net_rows(env: &Env, path: &str, unit_key: &str) -> Vec<Row> {
             };
             r.swatch = Some(net_colour(&env.colours, n.id));
             r.round = true;
+            r.swatch_cue = Some(crate::theme::colour_digit_cue(n.id));
             r.net = Some(n.id);
             r.expandable = true;
             r
@@ -652,6 +674,13 @@ fn top_level(env: &Env) -> Vec<Row> {
                 };
                 let mut r = row("", &key, RowKind::Layer, label);
                 r.swatch = Some(sw);
+                r.swatch_cue = if i == 0 {
+                    Some(t!("tree.layer.cue.top"))
+                } else if i + 1 >= total {
+                    Some(t!("tree.layer.cue.bottom"))
+                } else {
+                    Some(crate::theme::colour_digit_cue(i as u64))
+                };
                 r.expandable = true;
                 r.target = Layer::from_index(i as u8).ok().map(Target::Copper);
                 r.stack = Some(name);
@@ -712,9 +741,13 @@ fn top_level(env: &Env) -> Vec<Row> {
     let mut comps = counted(
         row("", "components", RowKind::Layer, t!("tree.section.parts")),
         if env.tab == TreeTab::Layout {
-            board.footprints.len()
+            board
+                .footprints
+                .iter()
+                .filter(|f| !is_bare_pad(env.project, f.component))
+                .count()
         } else {
-            env.project.components.len()
+            part_count(env.project)
         },
         true,
     );
@@ -733,6 +766,22 @@ fn top_level(env: &Env) -> Vec<Row> {
 /// True when the part is soldered on the top (`front`) or bottom side.
 fn on_side(f: &pcbcraft_doc::Footprint, front: bool) -> bool {
     f.side.is_none_or(|l| l == Layer::Front) == front
+}
+
+/// True when the component is only copper or a hole, so it is not counted as a part.
+fn is_bare_pad(project: &Project, component: Id) -> bool {
+    project
+        .component(component)
+        .is_some_and(pcbcraft_doc::Component::is_bare_pad)
+}
+
+/// The number of parts in the design, bare pads left out.
+fn part_count(project: &Project) -> usize {
+    project
+        .components
+        .iter()
+        .filter(|c| !c.is_bare_pad())
+        .count()
 }
 
 fn footprint_row(
@@ -1034,6 +1083,7 @@ fn layout_children(env: &Env, key: &str) -> Vec<Row> {
                 r.count = n.to_string();
                 r.swatch = Some(net_colour(&c, id));
                 r.round = true;
+                r.swatch_cue = Some(crate::theme::colour_digit_cue(id));
                 r.net = Some(id);
                 r.expandable = true;
                 out.push(r);
@@ -1151,7 +1201,8 @@ fn layout_children(env: &Env, key: &str) -> Vec<Row> {
                     RowKind::Hole,
                     t!("tree.cutout"),
                 );
-                r.sub = format!("{:.0}, {:.0}", cut.center.x, cut.center.y);
+                let centre = cut.center();
+                r.sub = format!("{:.0}, {:.0}", centre.x, centre.y);
                 r.select = Some(cut.id);
                 out.push(r);
             }
@@ -1189,7 +1240,11 @@ fn layout_children(env: &Env, key: &str) -> Vec<Row> {
         }
         ["components"] => {
             let labels = (t!("tree.side.top"), t!("tree.side.bottom"));
-            for f in &board.footprints {
+            for f in board
+                .footprints
+                .iter()
+                .filter(|f| !is_bare_pad(project, f.component))
+            {
                 out.push(footprint_row(project, key, f, (&labels.0, &labels.1)));
             }
         }
@@ -1224,10 +1279,14 @@ fn layout_children(env: &Env, key: &str) -> Vec<Row> {
                     .filter(|p| p.net == Some(n.id))
                     .count();
                 let mut r = row(key, &format!("net:{}", n.id), RowKind::Net, n.name.clone());
+                if n.private {
+                    levels.push(t!("tree.net_private"));
+                }
                 r.sub = levels.join(" ");
                 r.count = t!("tree.pads", n = pads);
                 r.swatch = Some(net_colour(&c, n.id));
                 r.round = true;
+                r.swatch_cue = Some(crate::theme::colour_digit_cue(n.id));
                 r.net = Some(n.id);
                 r.expandable = true;
                 out.push(r);
@@ -1379,7 +1438,7 @@ fn schematic_children(env: &Env, key: &str) -> Vec<Row> {
             }
             let mut comps = counted(
                 row("", "components", RowKind::Layer, t!("tree.section.parts")),
-                project.components.len(),
+                part_count(project),
                 true,
             );
             comps.swatch = Some(c.ink);
@@ -1446,7 +1505,7 @@ fn schematic_children(env: &Env, key: &str) -> Vec<Row> {
             }
         }
         ["components"] => {
-            for comp in &project.components {
+            for comp in project.components.iter().filter(|c| !c.is_bare_pad()) {
                 out.push(component_row(key, comp));
             }
         }
@@ -1700,6 +1759,7 @@ pub(crate) fn rows(env: &Env, view: &mut TreeView) -> std::rc::Rc<Vec<Row>> {
                         controls: None,
                         swatch: None,
                         round: false,
+                        swatch_cue: None,
                         net: None,
                         target: None,
                         stack: None,
@@ -1738,10 +1798,14 @@ pub(crate) fn reveal_path(env: &Env, id: Id) -> Option<(Vec<String>, String)> {
                 format!("edge/cut:{id}")
             } else if board.holes.iter().any(|h| h.id == id) {
                 format!("drills/hole:{id}")
-            } else if board.footprints.iter().any(|f| f.id == id) {
-                format!("components/fp:{id}")
             } else {
-                return None;
+                let f = board.footprints.iter().find(|f| f.id == id)?;
+                if is_bare_pad(project, f.component) {
+                    // A bare pad is listed under the pads of its side, not under Parts.
+                    format!("{}/components/fp:{id}", side_key(f.board_side()))
+                } else {
+                    format!("components/fp:{id}")
+                }
             }
         }
         TreeTab::Schematic => {
@@ -2191,14 +2255,15 @@ fn ghost_button(
 ///
 /// # Rules
 /// - Rows are virtualized: only rows in view are laid out.
-/// - Arrows move, Right expands, Left collapses, Space toggles visibility,
-///   F focuses, L locks, Enter selects; keys work while a tree row has keyboard focus.
+/// - Arrows move, Right expands, Left collapses, Home and End jump, printable
+///   keys type to the next matching row, Space toggles visibility, F focuses,
+///   L locks, Enter selects; keys work while a tree row has keyboard focus.
 /// - A canvas selection that changed since last frame opens its ancestors and
 ///   scrolls its row into view.
 ///
 /// # Dependencies
-/// - `crates/ui-egui/src/lib.rs` `App::layers_tree_panel` calls it and applies the actions.
-/// - `crates/ui-egui/src/a11y.rs` names the controls.
+/// - crates/ui-egui/src/lib.rs `App::layers_tree_panel` calls it and applies the actions
+/// - crates/ui-egui/src/a11y.rs names the controls
 ///
 /// # Do not
 /// - Mutate the project; return an [`Action`] instead.
@@ -2220,7 +2285,6 @@ pub(crate) fn show(ui: &mut Ui, env: &Env, view: &mut TreeView) -> Vec<Action> {
     view.hovered_row = None;
     header(ui, env, view, &all, &colours, &mut actions);
     let n = all.len();
-    keyboard(ui, env, view, &all, &mut actions);
     let mut scroll = egui::ScrollArea::vertical()
         .id_salt("layers-tree-scroll")
         .auto_shrink([false, false]);
@@ -2232,6 +2296,8 @@ pub(crate) fn show(ui: &mut Ui, env: &Env, view: &mut TreeView) -> Vec<Action> {
             scroll = scroll.vertical_scroll_offset((top - view.viewport / 2.0).max(0.0));
         }
     }
+    let tree_had_focus = view.has_focus;
+    let presses = take_row_presses(ui, view, &all);
     let mut has_focus = false;
     let spacing = ui.spacing().item_spacing.y;
     ui.spacing_mut().item_spacing.y = 0.0;
@@ -2259,6 +2325,11 @@ pub(crate) fn show(ui: &mut Ui, env: &Env, view: &mut TreeView) -> Vec<Action> {
         }
     }
     view.editing_drawn = false;
+    keep_cursor(view, &all, tree_had_focus);
+    keyboard(ui, env, view, &all, presses, &mut actions);
+    if ui.input(|i| i.time) - view.typeahead_at > TYPEAHEAD_SECONDS {
+        view.typeahead.clear();
+    }
     if n == 0 && !view.query.trim().is_empty() {
         ui.add_space(8.0);
         ui.label(
@@ -2277,8 +2348,10 @@ pub(crate) fn show(ui: &mut Ui, env: &Env, view: &mut TreeView) -> Vec<Action> {
 /// - Nets, stackup layers, machine layers and schematic pages other than Main.
 ///
 /// # Dependencies
-/// - `crates/engine/src/lib.rs` holds `net.rename`, `board.stackup_rename_layer`,
-///   `board.layer_rename` and `schematic.rename_sheet`.
+/// - `crates/engine/src/lib.rs` for `net.rename`
+/// - `crates/engine/src/lib.rs` for `board.stackup_rename_layer`
+/// - `crates/engine/src/lib.rs` for `board.layer_rename`
+/// - `crates/engine/src/lib.rs` for `schematic.rename_sheet`
 ///
 /// # Do not
 /// - Add a kind here before it has a typed rename command.
@@ -2951,6 +3024,20 @@ fn paint_row(
             } else {
                 painter.rect_filled(box_, 3.0, sw.gamma_multiply(dim));
             }
+            if let Some(cue) = &r.swatch_cue {
+                let ink = if colours.ink.gamma_multiply(dim).g() > 128 {
+                    Color32::BLACK
+                } else {
+                    Color32::WHITE
+                };
+                painter.text(
+                    icon_c,
+                    egui::Align2::CENTER_CENTER,
+                    cue,
+                    crate::fonts::Role::Caption.font(),
+                    ink,
+                );
+            }
         } else {
             let g = if r.kind == RowKind::Group {
                 group_glyph(&r.key)
@@ -3075,7 +3162,18 @@ fn paint_row(
         _ if !r.sub.is_empty() => format!("{}, {}", r.label, r.sub),
         _ => r.label.clone(),
     };
-    name_control(&resp, &state, Some(selected));
+    let tree_expanded = if r.expandable {
+        Some(view.expanded.contains(&r.key) || searching)
+    } else {
+        None
+    };
+    name_tree_row(
+        &resp,
+        &state,
+        selected,
+        r.depth.saturating_add(1),
+        tree_expanded,
+    );
     let tip = Some(explain(env.tab, r))
         .filter(|t| !t.is_empty())
         .unwrap_or_else(|| match r.kind {
@@ -3141,6 +3239,7 @@ enum RowAct {
     AddPowerPort,
     /// Remove on a fixed row of a page; the menu always shows it disabled.
     Remove,
+    ProtocolTemplate,
 }
 
 /// The kind name capture mode uses to open the first menu of this kind.
@@ -3180,7 +3279,7 @@ fn row_item(
 ///
 /// # Dependencies
 /// - crates/ui-egui/src/ui_kit/menu.rs (`Menu`, `Item`).
-/// - crates/text/strings/en.txt (`tree.menu.*`).
+/// - crates/text/strings/en.json (tree menu labels)
 ///
 /// # Do not
 /// - Call an action from here; return the row and let `run_row_act` do it.
@@ -3525,6 +3624,15 @@ fn row_menu_entries(
             )
             .into(),
         );
+        object.push(
+            row_item(
+                RowAct::ProtocolTemplate,
+                t!("tree.menu.protocol_template"),
+                t!("tree.menu.protocol_template.tip"),
+                glyph::LAYERS,
+            )
+            .into(),
+        );
     }
     object.push(
         row_item(
@@ -3740,6 +3848,12 @@ fn run_row_act(
                 actions.push(Action::HighlightNet(Some(net)));
             }
         }
+        RowAct::ProtocolTemplate => {
+            if let Some(net) = r.net {
+                let name = env.project.net_name(net).to_owned();
+                actions.push(Action::OpenProtocolTemplate(vec![name]));
+            }
+        }
         RowAct::ExportBom => actions.push(Action::ExportBom { selection: false }),
         RowAct::ExportBomSelection => actions.push(Action::ExportBom { selection: true }),
         RowAct::ToggleBomExclude => {
@@ -3804,7 +3918,7 @@ fn toggle(view: &mut TreeView, key: &str) {
 ///   `every_row_kind_explains_itself` walks a full tree to prove there is none.
 ///
 /// # Dependencies
-/// - `crates/text/strings/en.txt` holds the `tree.explain.*` strings.
+/// - `crates/text/strings/en.json` holds the `tree.explain.*` strings.
 ///
 /// # Do not
 /// - Describe the click action here; the action hints live on the controls.
@@ -3919,8 +4033,164 @@ fn activate(view: &mut TreeView, r: &Row, actions: &mut Vec<Action>) {
     }
 }
 
-fn keyboard(ui: &mut Ui, env: &Env, view: &mut TreeView, all: &[Row], actions: &mut Vec<Action>) {
-    if !view.has_focus || all.is_empty() {
+/// Move the cursor to the first visible row at or above the old key.
+fn keep_cursor(view: &mut TreeView, all: &[Row], tree_had_focus: bool) {
+    if all.is_empty() {
+        view.cursor = None;
+        return;
+    }
+    let Some(key) = view.cursor.clone() else {
+        return;
+    };
+    if all.iter().any(|r| r.key == key) {
+        return;
+    }
+    let focus = |view: &mut TreeView, key: String| {
+        if tree_had_focus {
+            view.focus_pending = Some(key.clone());
+        }
+        view.scroll_to = Some(key);
+    };
+    let mut rest = key.as_str();
+    while let Some(split) = rest.rfind('/') {
+        rest = &key[..split];
+        if all.iter().any(|r| r.key == rest) {
+            let rest = rest.to_owned();
+            view.cursor = Some(rest.clone());
+            focus(view, rest);
+            return;
+        }
+    }
+    let first = all[0].key.clone();
+    view.cursor = Some(first.clone());
+    focus(view, first);
+}
+
+/// Row index the next type-ahead match starts from.
+fn typeahead_row(all: &[Row], at: usize, typed: &str) -> Option<usize> {
+    let typed = typed.to_lowercase();
+    if typed.is_empty() {
+        return None;
+    }
+    let list: Vec<usize> = all
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| r.kind != RowKind::Divider)
+        .map(|(i, _)| i)
+        .collect();
+    if list.is_empty() {
+        return None;
+    }
+    let offset = if typed.chars().count() > 1 { 0 } else { 1 };
+    let start = list
+        .iter()
+        .position(|&i| i == at)
+        .map(|s| s + offset)
+        .unwrap_or(0);
+    (0..list.len())
+        .map(|k| list[(start + k) % list.len()])
+        .find(|&i| all[i].label.to_lowercase().starts_with(&typed))
+}
+
+fn typeahead_in_progress(view: &TreeView, now: f64) -> bool {
+    !view.typeahead.is_empty() && now - view.typeahead_at <= TYPEAHEAD_SECONDS
+}
+
+/// Add text from this frame to the type-ahead buffer.
+///
+/// A repeated single letter leaves the buffer at one character so the next
+/// match cycles through rows that share that prefix.
+fn push_typeahead(view: &mut TreeView, now: f64, typed: &str) {
+    if typed.is_empty() {
+        return;
+    }
+    if now - view.typeahead_at > TYPEAHEAD_SECONDS {
+        view.typeahead.clear();
+    }
+    if typed.chars().count() == 1 && view.typeahead == typed {
+        view.typeahead_at = now;
+        return;
+    }
+    view.typeahead.push_str(typed);
+    view.typeahead_at = now;
+}
+
+/// Drop text events that duplicate a shortcut key already handled this frame.
+fn drop_text_events(ui: &mut Ui, text: &str) {
+    let want = text.to_lowercase();
+    ui.input_mut(|i| {
+        i.events
+            .retain(|event| !matches!(event, Event::Text(t) if t.to_lowercase() == want));
+    });
+}
+
+fn take_typeahead(ui: &mut Ui) -> String {
+    ui.input_mut(|i| {
+        let mut typed = String::new();
+        for event in &i.events {
+            if let Event::Text(text) = event {
+                typed.push_str(&text.to_lowercase());
+            }
+        }
+        i.events.retain(|event| !matches!(event, Event::Text(_)));
+        typed
+    })
+}
+
+/// Enter and Space pressed on a focused row.
+#[derive(Clone, Copy, Default)]
+struct RowPresses {
+    enter: bool,
+    space: bool,
+}
+
+/// Take Enter and Space from the focused row before the rows are painted.
+///
+/// # Rules
+/// - egui reports a click on the focused widget for both keys. A key left in the
+///   input would pick the row once while painting and again in [`keyboard`].
+/// - The cursor follows the row that holds focus, so the key acts on that row.
+fn take_row_presses(ui: &mut Ui, view: &mut TreeView, all: &[Row]) -> RowPresses {
+    if view.rename.is_some()
+        || ui.input(|i| {
+            i.modifiers.any() && i.modifiers != Modifiers::SHIFT && i.modifiers != Modifiers::NONE
+        })
+    {
+        return RowPresses::default();
+    }
+    let Some(focused) = ui.memory(|m| m.focused()) else {
+        return RowPresses::default();
+    };
+    let Some(row) = all
+        .iter()
+        .find(|r| egui::Id::new(("layers-tree-row", &r.key)) == focused)
+    else {
+        return RowPresses::default();
+    };
+    let presses = ui.input_mut(|i| RowPresses {
+        enter: i.consume_key(Modifiers::NONE, egui::Key::Enter),
+        space: i.consume_key(Modifiers::NONE, egui::Key::Space),
+    });
+    if presses.enter || presses.space {
+        view.cursor = Some(row.key.clone());
+    }
+    presses
+}
+
+fn keyboard(
+    ui: &mut Ui,
+    env: &Env,
+    view: &mut TreeView,
+    all: &[Row],
+    presses: RowPresses,
+    actions: &mut Vec<Action>,
+) {
+    if !view.has_focus || all.is_empty() || view.rename.is_some() {
+        return;
+    }
+    if ui.input(|i| {
+        i.modifiers.any() && i.modifiers != Modifiers::SHIFT && i.modifiers != Modifiers::NONE
+    }) {
         return;
     }
     let current = view
@@ -3928,8 +4198,7 @@ fn keyboard(ui: &mut Ui, env: &Env, view: &mut TreeView, all: &[Row], actions: &
         .as_ref()
         .and_then(|k| all.iter().position(|r| &r.key == k))
         .unwrap_or(0);
-    let press =
-        |ui: &mut Ui, key: egui::Key| ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, key));
+    let press = |ui: &mut Ui, key: egui::Key| ui.input_mut(|i| i.consume_key(Modifiers::NONE, key));
     let go = |view: &mut TreeView, index: usize| {
         let index = index.min(all.len() - 1);
         let key = all[index].key.clone();
@@ -3938,33 +4207,42 @@ fn keyboard(ui: &mut Ui, env: &Env, view: &mut TreeView, all: &[Row], actions: &
         view.scroll_to = Some(key);
     };
     let row = &all[current];
+    let now = ui.input(|i| i.time);
+    let typing = typeahead_in_progress(view, now);
+    let mut moved = false;
     if press(ui, egui::Key::ArrowDown) {
         go(view, current + 1);
+        moved = true;
     } else if press(ui, egui::Key::ArrowUp) {
         go(view, current.saturating_sub(1));
+        moved = true;
     } else if press(ui, egui::Key::Home) {
         go(view, 0);
+        moved = true;
     } else if press(ui, egui::Key::End) {
         go(view, all.len() - 1);
+        moved = true;
     } else if press(ui, egui::Key::ArrowRight) {
         if row.expandable && !view.expanded.contains(&row.key) {
             view.expanded.insert(row.key.clone());
         } else if all.get(current + 1).is_some_and(|n| n.depth > row.depth) {
             go(view, current + 1);
         }
+        moved = true;
     } else if press(ui, egui::Key::ArrowLeft) {
         if row.expandable && view.expanded.contains(&row.key) {
             view.expanded.remove(&row.key);
         } else if let Some(parent) = all[..current].iter().rposition(|p| p.depth < row.depth) {
             go(view, parent);
         }
+        moved = true;
     } else if press(ui, egui::Key::F2) {
         if let Some(rename) = rename_for(env, row) {
             view.rename = Some(rename);
         }
-    } else if press(ui, egui::Key::Enter) {
+    } else if presses.enter {
         activate(view, row, actions);
-    } else if press(ui, egui::Key::Space) {
+    } else if !typing && presses.space {
         if let Some(ctl) = layer_of(all, current)
             && ctl.visibility != Visibility::None
         {
@@ -3983,20 +4261,40 @@ fn keyboard(ui: &mut Ui, env: &Env, view: &mut TreeView, all: &[Row], actions: &
                 }
                 Visibility::None => {}
             }
+            drop_text_events(ui, " ");
+            moved = true;
         }
-    } else if press(ui, egui::Key::L)
-        && let Some(ctl) = layer_of(all, current)
-        && !ctl.key.is_empty()
-    {
-        if !view.locked.remove(&ctl.key) {
-            view.locked.insert(ctl.key);
+    } else if !typing && press(ui, egui::Key::L) {
+        if let Some(ctl) = layer_of(all, current)
+            && !ctl.key.is_empty()
+        {
+            if !view.locked.remove(&ctl.key) {
+                view.locked.insert(ctl.key);
+            }
+            drop_text_events(ui, "l");
+            moved = true;
         }
-    } else if press(ui, egui::Key::F)
+    } else if !typing
+        && press(ui, egui::Key::F)
         && let Some(ctl) = layer_of(all, current)
         && ctl.focusable
     {
         let on = env.focus == Some(ctl.key.as_str());
         actions.push(Action::Focus(if on { None } else { Some(ctl.key) }));
+        drop_text_events(ui, "f");
+        moved = true;
+    }
+    if moved {
+        view.typeahead.clear();
+        return;
+    }
+    let typed = take_typeahead(ui);
+    if typed.is_empty() {
+        return;
+    }
+    push_typeahead(view, now, &typed);
+    if let Some(index) = typeahead_row(all, current, &view.typeahead) {
+        go(view, index);
     }
 }
 
@@ -4006,12 +4304,39 @@ fn layer_of(all: &[Row], index: usize) -> Option<LayerControls> {
     if let Some(own) = &all[index].controls {
         return Some(own.clone());
     }
-    all[..=index]
-        .iter()
-        .rev()
-        .take_while(|r| r.kind != RowKind::Section)
-        .find(|r| r.kind == RowKind::Layer && r.controls.is_some())
-        .and_then(|r| r.controls.clone())
+    // Only a parent lends its controls. A layer listed earlier beside this row does not.
+    let mut depth = all[index].depth;
+    for r in all[..index].iter().rev() {
+        if r.depth >= depth {
+            continue;
+        }
+        depth = r.depth;
+        if r.kind == RowKind::Section {
+            break;
+        }
+        if r.kind == RowKind::Layer && r.controls.is_some() {
+            return r.controls.clone();
+        }
+    }
+    None
+}
+
+/// Collect net names for Apply protocol template: context-menu row nets, the canvas net subject, and canvas selection nets.
+fn merge_protocol_net_names(app: &crate::App, row_names: &[String]) -> Vec<String> {
+    use std::collections::BTreeSet;
+    let mut names: BTreeSet<String> = row_names.iter().cloned().collect();
+    if let crate::selection::Selection::Net(net) = app.subject {
+        names.insert(app.project.net_name(net).to_owned());
+    }
+    for id in app.selection() {
+        if app.project.footprint(id).is_some() {
+            continue;
+        }
+        if let Some(net) = app.net_for_selection(id) {
+            names.insert(app.project.net_name(net).to_owned());
+        }
+    }
+    names.into_iter().collect()
 }
 
 impl crate::App {
@@ -4026,7 +4351,7 @@ impl crate::App {
     /// user did in it.
     ///
     /// # Dependencies
-    /// - `crates/ui-egui/src/layers_tree.rs` `show` builds and draws the rows.
+    /// - crates/ui-egui/src/layers_tree.rs `show` builds and draws the rows
     ///
     /// # Do not
     /// - Edit the project here except through `run` and engine commands.
@@ -4063,7 +4388,10 @@ impl crate::App {
                 Action::Select(id) => {
                     self.follow_object_page(id);
                     self.select(Some(id));
-                    if !matches!(self.tab, crate::Tab::Pcb | crate::Tab::Schematic) {
+                    if !matches!(
+                        self.tab,
+                        crate::Tab::Pcb | crate::Tab::Schematic | crate::Tab::Board3d
+                    ) {
                         self.change_tab(crate::Tab::Pcb);
                     }
                 }
@@ -4261,6 +4589,10 @@ impl crate::App {
                 Action::SelectSheetRow { page, row } => self.select_sheet_row(page, row),
                 Action::SelectAllInRow { page, row } => self.select_all_in_row(page, row),
                 Action::AddPowerPort(page) => self.add_power_port(page),
+                Action::OpenProtocolTemplate(nets) => {
+                    let names = merge_protocol_net_names(self, &nets);
+                    self.open_protocol_template_dialog(names);
+                }
                 Action::NewArtLayer => {
                     let name = t!(
                         "tree.new_layer_name",
@@ -4336,6 +4668,9 @@ impl crate::App {
                 self.art_layer_properties(ui, id);
             }
         } else if last.starts_with("net:") || key == "nets" {
+            if let Some(id) = last.strip_prefix("net:").and_then(|s| s.parse::<Id>().ok()) {
+                self.net_properties(ui, id);
+            }
             ui.label(crate::fonts::title(t!("tree.net_settings")));
             self.nets_tab(ui);
         } else {
@@ -4376,20 +4711,12 @@ impl crate::App {
             copper.first().copied()
         };
         let Some(rec) = rec.cloned() else {
-            ui.heading(t!("tree.stack.default"));
-            ui.label(
-                egui::RichText::new(t!("tree.stack.default.help"))
-                    .small()
-                    .color(self.muted()),
-            );
+            ui.label(crate::fonts::title(t!("tree.stack.default")));
+            ui.label(crate::fonts::caption(t!("tree.stack.default.help")).color(self.muted()));
             return;
         };
-        ui.heading(&rec.name);
-        ui.label(
-            egui::RichText::new(t!("tree.stack.help"))
-                .small()
-                .color(self.muted()),
-        );
+        ui.label(crate::fonts::title(&rec.name));
+        ui.label(crate::fonts::caption(t!("tree.stack.help")).color(self.muted()));
         ui.add_space(8.0);
         let key = egui::Id::new(("stack-edit", rec.name.clone()));
         let mut thickness: f64 = ui
@@ -4415,29 +4742,35 @@ impl crate::App {
             .add(crate::targets::text_field(&mut material).desired_width(f32::INFINITY))
             .on_hover_text(t!("tree.stack.material.tip"))
             .named(&t!("tree.stack.material"));
-        let commit = t_resp.drag_stopped() || t_resp.lost_focus() || m_resp.lost_focus();
-        if commit {
+        let cancelled = crate::number_entry::edit_cancelled(ui, &t_resp)
+            || crate::number_entry::edit_cancelled(ui, &m_resp);
+        let thickness_commit = t_resp.drag_stopped() || t_resp.lost_focus();
+        let material_commit = m_resp.lost_focus();
+        let commit = thickness_commit || material_commit;
+        if cancelled || commit {
             ui.data_mut(|d| {
                 d.remove::<f64>(key.with("t"));
                 d.remove::<String>(key.with("m"));
             });
+        }
+        if commit && !cancelled {
             let mut params = serde_json::json!({
                 "name": rec.name,
                 "kind": rec.kind,
                 "thickness": thickness,
             });
-            if !material.trim().is_empty() {
+            if material_commit && !material.trim().is_empty() {
                 params["material"] = serde_json::json!(material.trim());
             }
             if let Some(role) = &rec.copper_role {
                 params["copper_role"] = serde_json::json!(role);
             }
-            if thickness != rec.thickness
-                || material.trim() != rec.material.clone().unwrap_or_default()
-            {
+            let material_changed =
+                material_commit && material.trim() != rec.material.clone().unwrap_or_default();
+            if thickness != rec.thickness || material_changed {
                 self.run("board.set_layer_record", params);
             }
-        } else {
+        } else if !cancelled {
             ui.data_mut(|d| {
                 d.insert_temp(key.with("t"), thickness);
                 d.insert_temp(key.with("m"), material);
@@ -4760,6 +5093,188 @@ mod tests {
             .map(|r| r.label.clone())
             .collect();
         assert_eq!(shown.len(), 5, "Show empty lists all five: {shown:?}");
+    }
+
+    #[test]
+    fn typeahead_finds_the_next_row_by_label() {
+        let rows = vec![
+            Row {
+                key: "a".into(),
+                depth: 0,
+                level: 0,
+                kind: RowKind::Layer,
+                label: "Apple".into(),
+                sub: String::new(),
+                count: String::new(),
+                mono: false,
+                dim: false,
+                expandable: false,
+                select: None,
+                marks: false,
+                controls: None,
+                swatch: None,
+                round: false,
+                swatch_cue: None,
+                target: None,
+                net: None,
+                page: None,
+                stack: None,
+                sheet_row: None,
+            },
+            Row {
+                key: "b".into(),
+                depth: 0,
+                level: 0,
+                kind: RowKind::Net,
+                label: "Banana".into(),
+                sub: String::new(),
+                count: String::new(),
+                mono: false,
+                dim: false,
+                expandable: false,
+                select: None,
+                marks: false,
+                controls: None,
+                swatch: None,
+                round: false,
+                swatch_cue: None,
+                target: None,
+                net: None,
+                page: None,
+                stack: None,
+                sheet_row: None,
+            },
+            Row {
+                key: "c".into(),
+                depth: 0,
+                level: 0,
+                kind: RowKind::Net,
+                label: "Berry".into(),
+                sub: String::new(),
+                count: String::new(),
+                mono: false,
+                dim: false,
+                expandable: false,
+                select: None,
+                marks: false,
+                controls: None,
+                swatch: None,
+                round: false,
+                swatch_cue: None,
+                target: None,
+                net: None,
+                page: None,
+                stack: None,
+                sheet_row: None,
+            },
+        ];
+        assert_eq!(typeahead_row(&rows, 0, "b"), Some(1));
+        assert_eq!(typeahead_row(&rows, 1, "b"), Some(2));
+        assert_eq!(typeahead_row(&rows, 2, "b"), Some(1));
+    }
+
+    #[test]
+    fn a_repeated_letter_cycles_without_lengthening_the_prefix() -> Result<(), String> {
+        let rows = vec![
+            Row {
+                key: "a".into(),
+                depth: 0,
+                level: 0,
+                kind: RowKind::Net,
+                label: "Node one".into(),
+                sub: String::new(),
+                count: String::new(),
+                mono: false,
+                dim: false,
+                expandable: false,
+                select: None,
+                marks: false,
+                controls: None,
+                swatch: None,
+                round: false,
+                swatch_cue: None,
+                target: None,
+                net: None,
+                page: None,
+                stack: None,
+                sheet_row: None,
+            },
+            Row {
+                key: "b".into(),
+                depth: 0,
+                level: 0,
+                kind: RowKind::Net,
+                label: "Node two".into(),
+                sub: String::new(),
+                count: String::new(),
+                mono: false,
+                dim: false,
+                expandable: false,
+                select: None,
+                marks: false,
+                controls: None,
+                swatch: None,
+                round: false,
+                swatch_cue: None,
+                target: None,
+                net: None,
+                page: None,
+                stack: None,
+                sheet_row: None,
+            },
+        ];
+        let mut view = TreeView::default();
+        let now = 1.0;
+        push_typeahead(&mut view, now, "n");
+        assert_eq!(view.typeahead, "n");
+        let first = typeahead_row(&rows, 0, &view.typeahead)
+            .ok_or("typeahead must match a row after the first n")?;
+        view.cursor = Some(rows[first].key.clone());
+        push_typeahead(&mut view, now + 0.1, "n");
+        assert_eq!(view.typeahead, "n", "typing n twice must not search for nn");
+        assert_eq!(
+            typeahead_row(&rows, first, &view.typeahead),
+            Some(0),
+            "the second n must wrap back to the first n row"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn collapsing_a_branch_keeps_the_cursor_on_a_visible_row() {
+        let rows = vec![Row {
+            key: "group".into(),
+            depth: 0,
+            level: 0,
+            kind: RowKind::Group,
+            label: "Group".into(),
+            sub: String::new(),
+            count: String::new(),
+            mono: false,
+            dim: false,
+            expandable: true,
+            select: None,
+            marks: false,
+            controls: None,
+            swatch: None,
+            round: false,
+            swatch_cue: None,
+            target: None,
+            net: None,
+            page: None,
+            stack: None,
+            sheet_row: None,
+        }];
+        let mut view = TreeView {
+            cursor: Some("group/child".into()),
+            ..Default::default()
+        };
+        keep_cursor(&mut view, &rows, true);
+        assert_eq!(view.cursor.as_deref(), Some("group"));
+        assert_eq!(view.focus_pending.as_deref(), Some("group"));
+        view.focus_pending = None;
+        keep_cursor(&mut view, &rows, false);
+        assert_eq!(view.focus_pending, None);
     }
 
     #[test]

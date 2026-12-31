@@ -50,7 +50,8 @@ and zero unconnected items**. Reproduce:
 
 ```sh
 pcbcraft-cli run examples/led-indicator.json --save led.pcbcraft
-pcbcraft-cli run examples/route-led.json --project led.pcbcraft --save routed.pcbcraft --export routed.kicad_pcb
+pcbcraft-cli run examples/route-led.json --project led.pcbcraft \
+  --save routed.pcbcraft --export routed.kicad_pcb
 kicad-cli pcb drc routed.kicad_pcb --output drc.json --format json
 ```
 
@@ -94,6 +95,18 @@ yet skip with a plain message; bless with `PCBCRAFT_BLESS=1 cargo test -p
 pcbcraft-engine --test m6_artifact_goldens` or `cargo xtask bless-parity`.
 
 Gerber and drill output have no goldens yet: the writer is being fixed in #351.
+
+### Example files
+
+`crates/engine/tests/examples_current.rs` covers every file under `examples/`.
+A saved design or library collection must hold the fields a save writes today,
+report only the findings listed in the test, and export. A new file must be
+added to the test.
+
+After a format or writer change, run `cargo xtask showcase` for the two showcase
+files, then `PCBCRAFT_BLESS=1 cargo test -p pcbcraft-engine --test
+examples_current` for the other saved designs and the library collection.
+Command scripts are edited by hand.
 
 ## Limits
 

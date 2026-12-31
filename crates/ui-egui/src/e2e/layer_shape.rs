@@ -204,6 +204,48 @@ fn a_newcomer_gives_the_top_layer_its_own_shape_and_edits_only_that() -> Result<
 }
 
 #[test]
+fn a_newcomer_moves_a_side_on_an_owned_layer_shape() -> Result<(), String> {
+    let (ctx, mut app) = empty_board()?;
+    let row = text_at(&ctx, &mut app, "Layer 1 \u{b7} Top").ok_or("the top layer row")?;
+    right_click(&ctx, &mut app, row);
+    authoring::tests::tap(&ctx, &mut app, "Give this layer its own shape")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert!(
+        app.try_pick_outline(Point::new(36.0, 0.0), 20.0),
+        "the bottom side is picked: {}",
+        app.message
+    );
+    drag(&ctx, &mut app, Point::new(36.0, 0.0), Point::new(36.0, 6.0));
+    let own = app
+        .project
+        .board
+        .layer_shapes
+        .get("F.Cu")
+        .ok_or_else(|| format!("F.Cu keeps its shape: {}", app.message))?;
+    assert!(
+        own.outline.iter().filter(|p| p.y.abs() < 1e-6).count() < 2,
+        "the bottom edge moved off y=0: {:?} {}",
+        own.outline,
+        app.message
+    );
+    assert!(
+        own.outline.iter().any(|p| (p.y - 6.0).abs() < 1e-6),
+        "the bottom side sits at y=6: {:?}",
+        own.outline
+    );
+    undo(&mut app)?;
+    assert!(
+        app.project
+            .board
+            .layer_shapes
+            .get("F.Cu")
+            .is_some_and(|s| s.outline.iter().any(|p| p.y.abs() < 1e-6)),
+        "undo puts the side back"
+    );
+    Ok(())
+}
+
+#[test]
 fn a_newcomer_edits_the_board_shape_when_the_layer_follows_it() -> Result<(), String> {
     let (ctx, mut app) = empty_board()?;
     open_tree_row(&ctx, &mut app, "edge");
@@ -238,7 +280,7 @@ fn a_newcomer_edits_the_board_shape_when_the_layer_follows_it() -> Result<(), St
     authoring::tests::tap(&ctx, &mut app, "Add a corner")?;
     let added = app.project.board.outline.as_ref().map_or(0, Vec::len);
     assert_eq!(added, before + 1, "a corner was added: {}", app.message);
-    assert!(app.try_pick_outline(Point::new(45.0, 7.5), 20.0));
+    assert!(app.try_pick_outline(Point::new(30.0, 5.0), 20.0));
     authoring::tests::tap(&ctx, &mut app, "Remove this corner")?;
     let removed = app.project.board.outline.as_ref().map_or(0, Vec::len);
     assert_eq!(removed, before, "the corner was removed: {}", app.message);
@@ -376,5 +418,127 @@ fn a_newcomer_starts_from_a_rectangle_in_a_small_window() -> Result<(), String> 
     );
     tap_id(&ctx, &mut app, "button:Replace from SVG or DXF")?;
     assert!(app.edit.dialog.open, "the import window opens");
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_keeps_a_picked_layer_corner_when_removal_is_refused_after_an_external_edit()
+-> Result<(), String> {
+    let (ctx, mut app) = empty_board()?;
+    app.run(
+        "board.layer_shape_set",
+        json!({"layer": "F.Cu", "points": l_shape()}),
+    );
+    open_tree_row(&ctx, &mut app, "side:top");
+    let corners = |app: &App| {
+        app.project
+            .board
+            .layer_shapes
+            .get("F.Cu")
+            .map(|s| s.outline.len())
+    };
+    assert_eq!(corners(&app), Some(6), "the layer shape has six corners");
+    assert!(app.try_pick_outline(Point::new(40.0, 0.0), 20.0));
+    let picked = app
+        .outline_ui
+        .corner()
+        .ok_or("a layer corner should be picked")?;
+    let app_revision = app.revision;
+    edit_session_without_refresh(
+        &app,
+        "board.resize",
+        json!({
+            "width": app.project.board.width + 1.0,
+            "height": app.project.board.height
+        }),
+    )?;
+    assert_eq!(app.revision, app_revision, "the app view stays stale");
+    assert!(
+        app.remove_picked_corner(),
+        "removal runs before refresh picks up the edit: {}",
+        app.message
+    );
+    assert_eq!(
+        corners(&app),
+        Some(6),
+        "no corner was removed from the layer shape: {}",
+        app.message
+    );
+    assert!(
+        app.message.contains("stale revision"),
+        "the refusal is explained: {}",
+        app.message
+    );
+    assert_eq!(
+        app.outline_ui.corner(),
+        Some(picked),
+        "the pick stays on the layer corner: {}",
+        app.message
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_clears_the_layer_corner_pick_after_accepted_removal() -> Result<(), String> {
+    let (ctx, mut app) = empty_board()?;
+    app.run(
+        "board.layer_shape_set",
+        json!({"layer": "F.Cu", "points": l_shape()}),
+    );
+    open_tree_row(&ctx, &mut app, "side:top");
+    assert!(app.try_pick_outline(Point::new(40.0, 0.0), 20.0));
+    assert!(
+        app.outline_ui.corner().is_some(),
+        "a corner is picked before removal: {}",
+        app.message
+    );
+    key(&ctx, &mut app, egui::Key::Delete);
+    assert_eq!(
+        app.project
+            .board
+            .layer_shapes
+            .get("F.Cu")
+            .map(|s| s.outline.len()),
+        Some(5),
+        "a corner was removed: {}",
+        app.message
+    );
+    assert!(
+        app.outline_ui.corner().is_none(),
+        "the pick clears after a successful removal: {}",
+        app.message
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_adds_and_removes_a_corner_without_the_shape_moving() -> Result<(), String> {
+    let (ctx, mut app) = empty_board()?;
+    let start = [
+        Point::new(10.0, 5.0),
+        Point::new(50.0, 5.0),
+        Point::new(50.0, 35.0),
+        Point::new(10.0, 35.0),
+        Point::new(4.0, 20.0),
+    ];
+    let list: Vec<_> = start
+        .iter()
+        .map(|p| serde_json::json!({"x":p.x,"y":p.y}))
+        .collect();
+    app.run(
+        "board.set_outline",
+        serde_json::json!({"points":list,"keep_position":true}),
+    );
+    open_tree_row(&ctx, &mut app, "edge");
+    let outline = |app: &App| app.project.board.outline.clone().unwrap_or_default();
+    // The leftmost corner goes; the other four stay where they were.
+    assert!(app.try_pick_outline(Point::new(4.0, 20.0), 20.0));
+    authoring::tests::tap(&ctx, &mut app, "Remove this corner")?;
+    assert_eq!(outline(&app), start[..4].to_vec(), "{}", app.message);
+    assert!(app.try_pick_outline(Point::new(30.0, 5.0), 20.0));
+    authoring::tests::tap(&ctx, &mut app, "Add a corner")?;
+    let mut expected = start[..4].to_vec();
+    expected.insert(1, Point::new(30.0, 5.0));
+    assert_eq!(outline(&app), expected, "{}", app.message);
     Ok(())
 }

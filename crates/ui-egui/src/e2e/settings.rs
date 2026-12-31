@@ -28,7 +28,7 @@ fn a_newcomer_visits_settings_and_comes_back_to_the_same_zoom() -> Result<(), St
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
     app.pcb.zoom = 33.0;
-    for tab in [Tab::Settings, Tab::Rules, Tab::Pcb] {
+    for tab in [Tab::Settings, Tab::Analyze, Tab::Pcb] {
         app.change_tab(tab);
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
@@ -40,7 +40,8 @@ fn a_newcomer_visits_settings_and_comes_back_to_the_same_zoom() -> Result<(), St
 fn a_newcomer_reads_settings_with_room_around_the_text() -> Result<(), String> {
     let mut app = fresh();
     let ctx = egui::Context::default();
-    for tab in [Tab::Settings, Tab::Rules] {
+    for tab in [Tab::Settings, Tab::Analyze] {
+        app.analyze.entry = analyze::Entry::RuleSets;
         app.change_tab(tab);
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
         let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
@@ -146,18 +147,23 @@ fn a_newcomer_types_a_comma_decimal_into_the_impedance_panel_in_german() -> Resu
     let ctx = egui::Context::default();
     app.set_language(&ctx, "de");
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let allowed_miss_label = pcbcraft_text::lookup("board.impedance.allowed_miss", &[]);
     assert!(
-        scrolled_to_at(&ctx, &mut app, "Allowed miss", 1280.0)?,
-        "the impedance panel shows Allowed miss in German"
+        scrolled_to_at(&ctx, &mut app, &allowed_miss_label, 1280.0)?,
+        "the impedance panel shows the allowed-miss label in German"
     );
     app.impedance_ui.tune_tolerance = 1.0;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    type_into(&ctx, &mut app, "spinbutton:Allowed miss", "0,2")?;
+    let allowed_miss_spin = format!(
+        "spinbutton:{}",
+        pcbcraft_text::lookup("a11y.allowed_miss", &[])
+    );
+    type_into(&ctx, &mut app, &allowed_miss_spin, "0,2")?;
     assert!(
         (app.impedance_ui.tune_tolerance - 0.2).abs() < 1e-9,
         "typing 0,2 stores 0.2"
     );
-    type_into(&ctx, &mut app, "spinbutton:Allowed miss", "abc")?;
+    type_into(&ctx, &mut app, &allowed_miss_spin, "abc")?;
     assert!(
         (app.impedance_ui.tune_tolerance - 0.2).abs() < 1e-9,
         "abc leaves the last good value"
@@ -266,9 +272,10 @@ fn a_newcomer_resizes_the_board_and_cuts_a_round_hole() -> Result<(), String> {
         .get(holes)
         .ok_or_else(|| format!("one click adds one round hole: {}", app.message))?;
     assert!(
-        (hole.center.x - 20.0).abs() < 1e-9
-            && (hole.center.y - 25.0).abs() < 1e-9
-            && (hole.radius - 3.0).abs() < 1e-9,
+        hole.center()
+            .distance(pcbcraft_geom::Point::new(20.0, 25.0))
+            < 1e-9
+            && hole.as_circle().is_some_and(|c| (c.1 - 3.0).abs() < 1e-9),
         "the hole sits where it was typed: {:?} {} {}",
         hole,
         app.cut_x,
@@ -366,6 +373,7 @@ fn a_newcomer_makes_every_file_the_factory_asks_for() -> Result<(), String> {
         "button:Print art, bottom silkscreen",
     ] {
         tap_id(&ctx, &mut app, button)?;
+        super::export::confirm_fabrication_export_if_blocked(&ctx, &mut app)?;
         let now = files_in(&folder);
         assert!(now > seen, "{button} leaves new files: {}", app.message);
         seen = now;
@@ -509,7 +517,7 @@ fn a_newcomer_toggles_schematic_board_sync_in_settings() -> Result<(), String> {
 #[test]
 fn a_newcomer_reads_how_far_the_drawing_is_zoomed_from_the_status_bar() -> Result<(), String> {
     let (mut app, ctx) = sample_in_settings()?;
-    tap_id(&ctx, &mut app, "button:#%")?;
+    tap_id(&ctx, &mut app, "button:Zoom level")?;
     assert!(
         paints_text(&ctx, &mut app, "%")?,
         "the status bar always shows how far the drawing is zoomed"
@@ -699,6 +707,40 @@ fn a_newcomer_opens_the_design_setup_wizard_from_settings() -> Result<(), String
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     tap_id(&ctx, &mut app, "button:Open design setup wizard")?;
     assert!(app.setup_wizard.open, "the wizard opens: {}", app.message);
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_turns_single_keys_off_and_a_question_mark_binding_stays_quiet() -> Result<(), String>
+{
+    let mut app = fresh();
+    let ctx = egui::Context::default();
+    let chord = crate::keymap::KeyChord {
+        key: egui::Key::Questionmark,
+        ctrl: false,
+        shift: false,
+        alt: false,
+    };
+    app.preferences
+        .active_keymap_mut()
+        .set_binding(crate::keymap::KeyAction::WireTool, chord)
+        .map_err(|err| format!("rebind wire to question mark: {err}"))?;
+    app.preferences.single_key_shortcuts = false;
+    app.change_tab(Tab::Schematic);
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let press = egui::Event::Key {
+        key: egui::Key::Questionmark,
+        physical_key: Some(egui::Key::Questionmark),
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    };
+    frame(&ctx, &mut app, vec![press], egui::Modifiers::NONE);
+    assert!(
+        matches!(app.tool, Tool::Select),
+        "pressing ? with single-key shortcuts off leaves Select active: {:?}",
+        app.tool
+    );
     Ok(())
 }
 

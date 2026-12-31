@@ -63,6 +63,7 @@ fn stamp(mpn: &str, source: ListingSource, id: &str, manufacturer: &str) -> Foun
         datasheet_url: String::new(),
         product_url: String::new(),
         retrieved_at: 100,
+        package: String::new(),
     };
     let mut listing: PartListing = listing_from_result(&part, &Default::default());
     listing.source = source;
@@ -194,6 +195,84 @@ fn symbol_names_are_not_part_numbers_so_they_never_merge() -> Result<(), Boxed> 
     let rs: Vec<_> = out.hits.iter().filter(|h| h.listing.mpn == "R").collect();
     assert_eq!(rs.len(), 2, "project R and installed R both stay");
     Ok(())
+}
+
+#[test]
+fn a_query_word_matches_when_a_maker_name_word_starts_with_it() {
+    let hit = stamp(
+        "P-1",
+        ListingSource::Distributor,
+        "Shop",
+        "Example Components",
+    );
+    let hits = merge("Example", NOW, vec![hit]);
+    assert_eq!(hits[0].rank, Rank::Maker);
+}
+
+#[test]
+fn a_query_inside_the_middle_of_a_maker_name_word_does_not_get_maker_rank() {
+    let hit = stamp(
+        "P-1",
+        ListingSource::Distributor,
+        "Shop",
+        "Johnson Controls",
+    );
+    let hits = merge("on", NOW, vec![hit]);
+    assert_eq!(hits[0].rank, Rank::Other);
+}
+
+#[test]
+fn a_full_maker_name_still_gets_maker_rank() {
+    let hit = stamp(
+        "P-1",
+        ListingSource::Distributor,
+        "Shop",
+        "Example Components",
+    );
+    let hits = merge("Example Components", NOW, vec![hit]);
+    assert_eq!(hits[0].rank, Rank::Maker);
+}
+
+#[test]
+fn a_prefix_of_a_maker_name_word_still_gets_maker_rank() {
+    let hit = stamp(
+        "P-1",
+        ListingSource::Distributor,
+        "Shop",
+        "Example Components",
+    );
+    let hits = merge("Exam", NOW, vec![hit]);
+    assert_eq!(hits[0].rank, Rank::Maker);
+}
+
+#[test]
+fn maker_only_search_ranks_matching_maker_above_non_matches() {
+    let mixed = vec![
+        stamp("ZZ-9", ListingSource::Distributor, "Shop", "Other Corp"),
+        stamp(
+            "AA-1",
+            ListingSource::Distributor,
+            "Shop",
+            "Example Components",
+        ),
+    ];
+    let hits = merge("Example Components", NOW, mixed);
+    assert_eq!(hits.len(), 2);
+    assert_eq!(hits[0].listing.mpn, "AA-1");
+    assert_eq!(hits[0].rank, Rank::Maker);
+    assert_eq!(hits[1].rank, Rank::Other);
+}
+
+#[test]
+fn exact_part_number_still_ranks_first_when_maker_also_matches() {
+    let mixed = vec![
+        stamp("LM358", ListingSource::Distributor, "Shop", "TI"),
+        stamp("NE555", ListingSource::Distributor, "Shop", "TI"),
+    ];
+    let hits = merge("LM358", NOW, mixed);
+    assert_eq!(hits[0].listing.mpn, "LM358");
+    assert_eq!(hits[0].rank, Rank::ExactMpn);
+    assert_eq!(hits[1].rank, Rank::Other);
 }
 
 #[test]

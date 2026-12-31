@@ -54,10 +54,117 @@ pub(crate) fn in_format_list(
     scrolled_to_at(ctx, app, label, 450.0)
 }
 
+/// Scroll the options column of the open dialog until `label` shows.
+fn in_options_column(ctx: &egui::Context, app: &mut App, label: &str) -> Result<bool, String> {
+    scrolled_to_at(ctx, app, label, 560.0)
+}
+
+const SHORT_VIEW: (f32, f32) = (1280.0, 600.0);
+
+fn settle_short(ctx: &egui::Context, app: &mut App) {
+    for _ in 0..4 {
+        frame(ctx, app, vec![], egui::Modifiers::NONE);
+    }
+}
+
+/// Where the Export button of the dialog shows. The window title reads "Export"
+/// too, so only a match below the title bar counts.
+fn export_button(ctx: &egui::Context, output: &egui::FullOutput) -> Option<egui::Pos2> {
+    let window = ctx.memory(|m| m.area_rect(egui::Id::new("file-dialog")))?;
+    output.shapes.iter().find_map(|shape| {
+        let egui::Shape::Text(text) = &shape.shape else {
+            return None;
+        };
+        let center = text.pos + text.galley.size() / 2.0;
+        (text.galley.text() == "Export"
+            && shape.clip_rect.contains(center)
+            && window.contains(center)
+            && center.y > window.top() + 48.0)
+            .then_some(center)
+    })
+}
+
+/// Turn the wheel over the options column until the Export button shows.
+fn scroll_to_export_button(ctx: &egui::Context, app: &mut App) -> Option<egui::Pos2> {
+    for _ in 0..100 {
+        let output = frame(ctx, app, vec![], egui::Modifiers::NONE);
+        if let Some(at) = export_button(ctx, &output) {
+            return Some(at);
+        }
+        let wheel = egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, -40.0),
+            phase: egui::TouchPhase::Move,
+            modifiers: egui::Modifiers::NONE,
+        };
+        frame(
+            ctx,
+            app,
+            vec![egui::Event::PointerMoved(egui::pos2(640.0, 350.0)), wheel],
+            egui::Modifiers::NONE,
+        );
+    }
+    None
+}
+
+/// The export dialog window stays inside the screen at the given size.
+fn export_dialog_fits(ctx: &egui::Context, width: f32, height: f32) -> Result<(), String> {
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(width, height));
+    let rect = ctx
+        .memory(|m| m.area_rect(egui::Id::new("file-dialog")))
+        .ok_or("the export dialog should register an area")?;
+    if !screen.contains_rect(rect) {
+        return Err(format!(
+            "the dialog should fit inside a {width} by {height} window, but its area is {rect:?}"
+        ));
+    }
+    Ok(())
+}
+
+/// Run frames until the open dialog has kept one place and size for three
+/// frames. The window grows over a dozen frames after it opens and its Export
+/// button moves with it, so a press aimed at a frame in between misses it.
+fn dialog_at_rest(ctx: &egui::Context, app: &mut App) -> Result<(), String> {
+    let mut last = None;
+    let mut still = 0;
+    for _ in 0..120 {
+        frame(ctx, app, vec![], egui::Modifiers::NONE);
+        let rect = ctx.memory(|m| m.area_rect(egui::Id::new("file-dialog")));
+        if rect.is_some() && rect == last {
+            still += 1;
+            if still == 3 {
+                return Ok(());
+            }
+        } else {
+            still = 0;
+        }
+        last = rect;
+    }
+    Err("the export dialog never came to rest".into())
+}
+
 pub(crate) fn file_export(ctx: &egui::Context, app: &mut App, entry: &str) -> Result<(), String> {
     authoring::tests::tap(ctx, app, "File")?;
     authoring::tests::tap(ctx, app, "Export")?;
-    authoring::tests::tap(ctx, app, entry)
+    authoring::tests::tap(ctx, app, entry)?;
+    dialog_at_rest(ctx, app)
+}
+
+/// When fabrication export is blocked on the sample board, press Export anyway.
+pub(crate) fn confirm_fabrication_export_if_blocked(
+    ctx: &egui::Context,
+    app: &mut App,
+) -> Result<(), String> {
+    for _ in 0..4 {
+        frame(ctx, app, vec![], egui::Modifiers::NONE);
+    }
+    if app.fabrication_export_confirm.open {
+        tap_label(ctx, app, "Export anyway")?;
+        for _ in 0..4 {
+            frame(ctx, app, vec![], egui::Modifiers::NONE);
+        }
+    }
+    Ok(())
 }
 
 #[test]
@@ -268,6 +375,7 @@ fn a_newcomer_exports_from_a_common_item_with_the_dialog_preconfigured() -> Resu
         "the dialog opens on that format"
     );
     authoring::tests::tap(&ctx, &mut app, "Export")?;
+    confirm_fabrication_export_if_blocked(&ctx, &mut app)?;
     assert!(
         std::fs::read_dir(dir.path())
             .map_err(|e| e.to_string())?
@@ -308,6 +416,7 @@ fn a_newcomer_exports_the_placement_file_with_a_bottom_part() -> Result<(), Stri
     authoring::tests::tap(&ctx, &mut app, "Export")?;
     authoring::tests::tap(&ctx, &mut app, "Pick and place")?;
     authoring::tests::tap(&ctx, &mut app, "Export")?;
+    confirm_fabrication_export_if_blocked(&ctx, &mut app)?;
     let files: Vec<_> = std::fs::read_dir(dir.path())
         .map_err(|e| e.to_string())?
         .filter_map(|e| e.ok())
@@ -435,6 +544,163 @@ fn a_newcomer_gets_a_bring_up_checklist_for_the_board() -> Result<(), String> {
         csv.contains("header"),
         "the csv lists the header pins: {csv}"
     );
+    assert!(
+        md.contains("What to check if wrong"),
+        "the markdown plan names what to check when a reading is off: {md}"
+    );
+    assert!(
+        md.contains("Source"),
+        "the markdown plan labels where each expected voltage came from: {md}"
+    );
+    assert!(
+        csv.contains("If the reading is not near"),
+        "the csv lists what to check for each rail: {csv}"
+    );
+    Ok(())
+}
+
+fn design_with_uncovered_probe_net(shared: &pcbcraft_mcp::SharedSession) -> Result<Id, String> {
+    let geometry = pcbcraft_library::FootprintPad {
+        number: "1".into(),
+        pad_type: "smd".into(),
+        shape: "circle".into(),
+        position: pcbcraft_geom::Point::default(),
+        rotation: 0.0,
+        size: pcbcraft_geom::Point::new(0.6, 0.6),
+        layers: vec!["F.Cu".into()],
+        drill: None,
+        roundrect_ratio: None,
+        chamfer: None,
+        polygon: vec![],
+        raw_source: String::new(),
+    };
+    let mut s = shared.lock().map_err(|_| "session lock".to_string())?;
+    let net_id = 2_u64;
+    let part_id = 11_u64;
+    let fp_id = 21_u64;
+    s.project.nets.push(pcbcraft_doc::Net {
+        id: net_id,
+        name: "I2C_SDA".into(),
+        ..Default::default()
+    });
+    s.project.components.push(pcbcraft_doc::Component {
+        id: part_id,
+        reference: "U1".into(),
+        value: "U".into(),
+        kind: "library".into(),
+        position: pcbcraft_geom::Point::default(),
+        rotation: 0.0,
+        pins: vec![pcbcraft_doc::Pin {
+            number: "1".into(),
+            net: Some(net_id),
+            ..Default::default()
+        }],
+        units: vec![],
+        library_symbol: None,
+        library_footprint: Some(pcbcraft_doc::LibraryFootprint {
+            library: "test".into(),
+            definition: pcbcraft_library::FootprintDefinition {
+                name: "TP".into(),
+                pads: vec![geometry.clone()],
+                ..Default::default()
+            },
+        }),
+        fields: vec![],
+        sheet: 0,
+        compliance: Default::default(),
+        part: None,
+        sourcing: Default::default(),
+        instance: Default::default(),
+        prototype: Default::default(),
+        include_in_bom: true,
+        include_in_placement: true,
+    });
+    s.project.board.footprints.push(pcbcraft_doc::Footprint {
+        id: fp_id,
+        component: part_id,
+        position: pcbcraft_geom::Point::new(5.0, 5.0),
+        rotation: 0.0,
+        locked: None,
+        side: None,
+        pads: vec![pcbcraft_doc::Pad {
+            number: "1".into(),
+            offset: pcbcraft_geom::Point::default(),
+            diameter: 0.6,
+            net: Some(net_id),
+            castellated: None,
+            geometry: Some(geometry),
+        }],
+        preserved: Default::default(),
+    });
+    s.project.parameters.insert(
+        "probe_min_pad_mm".into(),
+        pcbcraft_doc::Parameter {
+            value: 0.8,
+            note: String::new(),
+        },
+    );
+    s.project.board.width = 60.0;
+    s.project.board.height = 40.0;
+    s.project.validate()?;
+    let project = s.project.clone();
+    s.replace(project).map_err(|e| e.to_string())?;
+    Ok(net_id)
+}
+
+#[test]
+fn a_newcomer_adds_a_test_point_for_an_uncovered_net() -> Result<(), String> {
+    let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared.clone(), Preferences::default(), None, None);
+    app.refresh();
+    let net_id = design_with_uncovered_probe_net(&shared)?;
+    app.refresh();
+    app.make_dir = dir.path().to_string_lossy().into_owned();
+    app.change_tab(Tab::PlotFiles);
+    let ctx = egui::Context::default();
+    for _ in 0..6 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    let summary = t!("props.testpoint_coverage.summary", covered = 0, total = 1);
+    assert!(
+        paints_text(&ctx, &mut app, &summary)?,
+        "Manufacture Properties lists probe coverage"
+    );
+    assert!(
+        paints_text(&ctx, &mut app, "I2C_SDA")?,
+        "the uncovered net is named in Properties"
+    );
+    let ids = super::support::controls_tall(&ctx, &mut app);
+    let add_pad_gate =
+        super::audit::fold_label(&t!("props.testpoint_add_pad.name", name = "I2C_SDA"));
+    assert!(
+        ids.iter().any(|id| id.contains(&add_pad_gate)),
+        "the button says which net it adds a pad to: {ids:?}"
+    );
+    authoring::tests::tap(&ctx, &mut app, "Add pad")?;
+    assert_eq!(app.tab, Tab::Pcb, "Add pad opens the Layout tab");
+    assert!(matches!(app.tool, Tool::Pad), "Add pad arms the Pad tool");
+    assert_eq!(
+        app.pad_draft.net,
+        Some(net_id),
+        "the pad draft is tied to the uncovered net"
+    );
+    let before = app.project.board.footprints.len();
+    app.canvas_click(pcbcraft_geom::Point::new(-20.0, -10.0), 1.0);
+    for _ in 0..4 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    assert!(
+        app.project.board.footprints.len() > before,
+        "a click on the board places the pad: {}",
+        app.message
+    );
+    let on_net = app.project.board.footprints.iter().any(|f| {
+        f.pads
+            .iter()
+            .any(|p| p.net == Some(net_id) && p.diameter >= 0.79)
+    });
+    assert!(on_net, "the new pad sits on I2C_SDA with probe size");
     Ok(())
 }
 
@@ -502,6 +768,7 @@ fn a_newcomer_picks_a_naming_style_and_sees_the_file_names() -> Result<(), Strin
     );
     authoring::tests::tap(&ctx, &mut app, "One file")?;
     authoring::tests::tap(&ctx, &mut app, "Export")?;
+    confirm_fabrication_export_if_blocked(&ctx, &mut app)?;
     for name in [format!("{stem}.GTL"), format!("{stem}.GBL")] {
         assert!(
             dir.path().join(&name).is_file(),
@@ -530,9 +797,7 @@ fn a_newcomer_exports_a_fab_package_from_export() -> Result<(), String> {
     }
     // The package is now picked but not exported; tap the Export button.
     authoring::tests::tap(&ctx, &mut app, "Export package")?;
-    for _ in 0..4 {
-        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    }
+    confirm_fabrication_export_if_blocked(&ctx, &mut app)?;
     let zip = std::fs::read_dir(dir.path())
         .map_err(|e| e.to_string())?
         .filter_map(Result::ok)
@@ -583,9 +848,7 @@ fn a_newcomer_sees_package_preview_in_dialog() -> Result<(), String> {
     assert!(zips.is_empty(), "no fab zip exists before exporting");
     // Now tap Export to actually write the package.
     authoring::tests::tap(&ctx, &mut app, "Export package")?;
-    for _ in 0..4 {
-        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    }
+    confirm_fabrication_export_if_blocked(&ctx, &mut app)?;
     let zip = std::fs::read_dir(dir.path())
         .map_err(|e| e.to_string())?
         .filter_map(Result::ok)
@@ -612,9 +875,7 @@ fn a_newcomer_exports_an_assembly_package() -> Result<(), String> {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
     authoring::tests::tap(&ctx, &mut app, "Export package")?;
-    for _ in 0..4 {
-        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    }
+    confirm_fabrication_export_if_blocked(&ctx, &mut app)?;
     let entries: Vec<_> = std::fs::read_dir(dir.path())
         .map_err(|e| e.to_string())?
         .filter_map(Result::ok)
@@ -640,9 +901,7 @@ fn a_newcomer_exports_the_bill_of_materials_as_a_spreadsheet() -> Result<(), Str
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
     authoring::tests::tap(&ctx, &mut app, "Export package")?;
-    for _ in 0..4 {
-        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    }
+    confirm_fabrication_export_if_blocked(&ctx, &mut app)?;
     let names: Vec<String> = std::fs::read_dir(dir.path())
         .map_err(|e| e.to_string())?
         .filter_map(Result::ok)
@@ -683,9 +942,7 @@ fn a_newcomer_exports_a_solder_paste_stencil_package() -> Result<(), String> {
         "the stencil package is picked"
     );
     authoring::tests::tap(&ctx, &mut app, "Export package")?;
-    for _ in 0..4 {
-        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    }
+    confirm_fabrication_export_if_blocked(&ctx, &mut app)?;
     let names: Vec<String> = std::fs::read_dir(dir.path())
         .map_err(|e| e.to_string())?
         .filter_map(Result::ok)
@@ -880,9 +1137,7 @@ fn a_newcomer_exports_a_complete_fab_package() -> Result<(), String> {
     }
     // The package is now picked but not exported; tap the Export button.
     authoring::tests::tap(&ctx, &mut app, "Export package")?;
-    for _ in 0..4 {
-        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    }
+    confirm_fabrication_export_if_blocked(&ctx, &mut app)?;
     let zip = std::fs::read_dir(dir.path())
         .map_err(|e| e.to_string())?
         .filter_map(Result::ok)
@@ -915,9 +1170,7 @@ fn a_newcomer_exports_a_complete_fab_package() -> Result<(), String> {
 fn export_complete_fab_package(ctx: &egui::Context, app: &mut App) -> Result<(), String> {
     pick_complete_fab_package(ctx, app)?;
     authoring::tests::tap(ctx, app, "Export package")?;
-    for _ in 0..4 {
-        frame(ctx, app, vec![], egui::Modifiers::NONE);
-    }
+    confirm_fabrication_export_if_blocked(ctx, app)?;
     Ok(())
 }
 
@@ -997,9 +1250,7 @@ fn a_newcomer_exports_twice_picks_the_first_package_and_finds_the_changed_part_i
     tap_id(&ctx, &mut app, "button:Use this package")?;
 
     authoring::tests::tap(&ctx, &mut app, "Export package")?;
-    for _ in 0..4 {
-        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    }
+    confirm_fabrication_export_if_blocked(&ctx, &mut app)?;
     let second = std::fs::read_dir(dir.path())
         .map_err(|e| e.to_string())?
         .filter_map(Result::ok)
@@ -1094,9 +1345,7 @@ fn a_newcomer_exports_the_board_to_solidcraft() -> Result<(), String> {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
     authoring::tests::tap(&ctx, &mut app, "Export")?;
-    for _ in 0..4 {
-        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    }
+    confirm_fabrication_export_if_blocked(&ctx, &mut app)?;
     let scraft = dir.path().join("board.solidcraft");
     assert!(
         scraft.exists(),
@@ -1111,6 +1360,281 @@ fn a_newcomer_exports_the_board_to_solidcraft() -> Result<(), String> {
     assert!(
         text.contains("org.pcbcraft"),
         "the file carries the PCBCraft metadata key"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_scrolls_bom_export_options_in_a_short_window() -> Result<(), String> {
+    let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let (ctx, mut app) = board(dir.path());
+    REPLAY_SCREEN.with(|cell| cell.set(Some(SHORT_VIEW)));
+    let result = (|| {
+        settle_short(&ctx, &mut app);
+        file_export(&ctx, &mut app, "Bill of materials")?;
+        settle_short(&ctx, &mut app);
+        export_dialog_fits(&ctx, SHORT_VIEW.0, SHORT_VIEW.1)?;
+        let before = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+        assert!(
+            export_button(&ctx, &before).is_none(),
+            "the export button starts below the fold in a short window"
+        );
+        let button = scroll_to_export_button(&ctx, &mut app)
+            .ok_or("the right column scrolls until the export button is reachable")?;
+        tap_at(&ctx, &mut app, button)?;
+        settle_short(&ctx, &mut app);
+        let text =
+            std::fs::read_to_string(dir.path().join("bom.csv")).map_err(|e| e.to_string())?;
+        assert!(
+            text.starts_with("Reference,Value,Footprint,MPN,Manufacturer,Quantity"),
+            "the bill of materials file was written after scrolling: {text}"
+        );
+        Ok(())
+    })();
+    REPLAY_SCREEN.with(|cell| cell.set(None));
+    result
+}
+
+#[test]
+fn a_newcomer_scrolls_a_package_export_in_a_short_window() -> Result<(), String> {
+    let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let (ctx, mut app) = board(dir.path());
+    REPLAY_SCREEN.with(|cell| cell.set(Some(SHORT_VIEW)));
+    let result = (|| {
+        settle_short(&ctx, &mut app);
+        file_export(&ctx, &mut app, "More…")?;
+        assert!(
+            in_format_list(&ctx, &mut app, "Prototype fab (Gerber + drill)")?,
+            "the fab package is listed under Packages"
+        );
+        authoring::tests::tap(&ctx, &mut app, "Prototype fab (Gerber + drill)")?;
+        settle_short(&ctx, &mut app);
+        export_dialog_fits(&ctx, SHORT_VIEW.0, SHORT_VIEW.1)?;
+        assert!(
+            in_options_column(&ctx, &mut app, "Export package")?,
+            "the right column scrolls until the package export button is reachable"
+        );
+        authoring::tests::tap(&ctx, &mut app, "Export package")?;
+        confirm_fabrication_export_if_blocked(&ctx, &mut app)?;
+        let found: Vec<String> = std::fs::read_dir(dir.path())
+            .map_err(|e| e.to_string())?
+            .filter_map(Result::ok)
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        assert!(
+            found.iter().any(|n| n.ends_with("-fab-A.zip")),
+            "the package zip was written after scrolling: {found:?} / {}",
+            app.message
+        );
+        Ok(())
+    })();
+    REPLAY_SCREEN.with(|cell| cell.set(None));
+    result
+}
+
+fn make_folder_entries(dir: &std::path::Path) -> Result<Vec<String>, String> {
+    Ok(std::fs::read_dir(dir)
+        .map_err(|e| e.to_string())?
+        .filter_map(Result::ok)
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect())
+}
+
+/// Scroll the Settings page to the make files section and press its copper and drill button.
+fn press_copper_and_drill(ctx: &egui::Context, app: &mut App) -> Result<(), String> {
+    assert!(
+        scrolled_to_at(ctx, app, "Copper & drill files", 700.0)?,
+        "the make files section offers the copper and drill files"
+    );
+    authoring::tests::tap(ctx, app, "Copper & drill files")?;
+    settle_short(ctx, app);
+    Ok(())
+}
+
+fn export_confirm_painted(ctx: &egui::Context, app: &mut App) -> Result<bool, String> {
+    Ok(app.fabrication_export_confirm.open
+        && paints_text(ctx, app, "Check findings before export")?)
+}
+
+#[test]
+fn a_newcomer_sees_fabrication_confirm_over_the_export_dialog() -> Result<(), String> {
+    let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let (ctx, mut app) = board(dir.path());
+    file_export(&ctx, &mut app, "Copper and drill files")?;
+    authoring::tests::tap(&ctx, &mut app, "Export")?;
+    settle_short(&ctx, &mut app);
+    assert!(
+        app.edit.dialog.open,
+        "the export dialog stays open while the confirm step shows"
+    );
+    assert!(
+        export_confirm_painted(&ctx, &mut app)?,
+        "the confirm step paints above the export dialog"
+    );
+    tap_label(&ctx, &mut app, "Go back")?;
+    settle_short(&ctx, &mut app);
+    assert!(
+        app.edit.dialog.open && !export_confirm_painted(&ctx, &mut app)?,
+        "go back closes the confirm step but keeps the export dialog"
+    );
+    assert!(
+        make_folder_entries(dir.path())?.is_empty(),
+        "go back writes nothing to the make folder"
+    );
+    authoring::tests::tap(&ctx, &mut app, "Export")?;
+    settle_short(&ctx, &mut app);
+    assert!(
+        export_confirm_painted(&ctx, &mut app)?,
+        "export can be offered again after go back"
+    );
+    tap_label(&ctx, &mut app, "Export anyway")?;
+    settle_short(&ctx, &mut app);
+    let names = make_folder_entries(dir.path())?;
+    assert!(
+        names
+            .iter()
+            .any(|n| n.ends_with(".gbr") || n.ends_with(".GTL") || n.ends_with(".drl")),
+        "export anyway from the dialog writes fabrication files: {names:?} / {}",
+        app.message
+    );
+    assert!(
+        !app.edit.dialog.open,
+        "a successful export anyway from the dialog closes it"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_can_back_out_of_package_export_confirm_in_the_dialog() -> Result<(), String> {
+    let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let (ctx, mut app) = board(dir.path());
+    file_export(&ctx, &mut app, "More…")?;
+    assert!(
+        in_format_list(&ctx, &mut app, "Prototype fab (Gerber + drill)")?,
+        "the fab package is listed"
+    );
+    authoring::tests::tap(&ctx, &mut app, "Prototype fab (Gerber + drill)")?;
+    settle_short(&ctx, &mut app);
+    authoring::tests::tap(&ctx, &mut app, "Export package")?;
+    settle_short(&ctx, &mut app);
+    assert!(
+        export_confirm_painted(&ctx, &mut app)?,
+        "package export waits on the confirm step"
+    );
+    tap_label(&ctx, &mut app, "Go back")?;
+    settle_short(&ctx, &mut app);
+    assert!(
+        !export_confirm_painted(&ctx, &mut app)?
+            && app.edit.dialog.open
+            && make_folder_entries(dir.path())?
+                .iter()
+                .all(|n| !n.ends_with("-fab-A.zip")),
+        "go back leaves the dialog open and writes no package"
+    );
+    authoring::tests::tap(&ctx, &mut app, "Export package")?;
+    settle_short(&ctx, &mut app);
+    tap_label(&ctx, &mut app, "Export anyway")?;
+    settle_short(&ctx, &mut app);
+    let zips: Vec<String> = make_folder_entries(dir.path())?
+        .into_iter()
+        .filter(|n| n.ends_with("-fab-A.zip"))
+        .collect();
+    assert_eq!(
+        zips.len(),
+        1,
+        "export anyway writes the package once: {zips:?} / {}",
+        app.message
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_exports_copper_after_confirm_when_the_make_folder_is_missing() -> Result<(), String> {
+    let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let make = dir.path().join("not_created_yet");
+    let (ctx, mut app) = board(dir.path());
+    app.make_dir = make.to_string_lossy().into_owned();
+    assert!(!make.exists(), "the make folder does not exist yet");
+    app.change_tab(Tab::Settings);
+    settle_short(&ctx, &mut app);
+    press_copper_and_drill(&ctx, &mut app)?;
+    tap_label(&ctx, &mut app, "Export anyway")?;
+    settle_short(&ctx, &mut app);
+    assert!(make.is_dir(), "export anyway creates the make folder");
+    let names = make_folder_entries(&make)?;
+    assert!(
+        names
+            .iter()
+            .any(|n| n.ends_with(".gbr") || n.ends_with(".drl")),
+        "copper and drill files land in the new folder: {names:?} / {}",
+        app.message
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_is_told_about_an_unrouted_net_before_export() -> Result<(), String> {
+    let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let (ctx, mut app) = board(dir.path());
+    app.change_tab(Tab::Settings);
+    settle_short(&ctx, &mut app);
+    press_copper_and_drill(&ctx, &mut app)?;
+    assert!(
+        paints_text(&ctx, &mut app, "Unrouted nets:")?,
+        "the confirm step names open nets"
+    );
+    assert!(
+        make_folder_entries(dir.path())
+            .unwrap_or_default()
+            .is_empty(),
+        "going no further yet writes nothing"
+    );
+    tap_label(&ctx, &mut app, "Go back")?;
+    settle_short(&ctx, &mut app);
+    assert!(
+        !export_confirm_painted(&ctx, &mut app)?,
+        "go back closes the confirm step"
+    );
+    press_copper_and_drill(&ctx, &mut app)?;
+    tap_label(&ctx, &mut app, "Export anyway")?;
+    settle_short(&ctx, &mut app);
+    let names = make_folder_entries(dir.path())?;
+    assert!(
+        names
+            .iter()
+            .any(|n| n.ends_with(".gbr") || n.ends_with(".drl")),
+        "export anyway writes fabrication files: {names:?} / {}",
+        app.message
+    );
+    Ok(())
+}
+
+#[test]
+fn a_clean_board_exports_at_once() -> Result<(), String> {
+    let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let path =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/showcase.pcbcraft");
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    app.tool_call("open", json!({"path": path.to_string_lossy()}));
+    app.make_dir = dir.path().to_string_lossy().into_owned();
+    let ctx = egui::Context::default();
+    settle_short(&ctx, &mut app);
+    app.change_tab(Tab::Settings);
+    settle_short(&ctx, &mut app);
+    press_copper_and_drill(&ctx, &mut app)?;
+    assert!(
+        !paints_text(&ctx, &mut app, "Check findings before export")?,
+        "a routed board exports without the confirm step"
+    );
+    let names = make_folder_entries(dir.path())?;
+    assert!(
+        names
+            .iter()
+            .any(|n| n.ends_with(".gbr") || n.ends_with(".drl")),
+        "the files were written immediately: {names:?} / {}",
+        app.message
     );
     Ok(())
 }

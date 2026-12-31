@@ -1,0 +1,18 @@
+# The user guide, in reading order. Section ids match the folders under docs/guide/en/.
+# The website publishes these pages (site/scripts/sync-docs.mjs).
+
+[start]
+title = "Start here"
+pages = ["getting-started.md", "first-board.md", "window.md"]
+
+[howto]
+title = "How to"
+pages = ["schematic.md", "layout.md", "checks.md", "simulation.md", "library.md", "files.md", "edit.md", "help.md", "board-factory.md", "assembly.md", "fiber-laser.md", "other-machines.md"]
+
+[reference]
+title = "Reference"
+pages = ["menus.md", "tools.md", "shortcuts.md", "checks.md", "settings.md", "commands.md", "file-formats.md"]
+
+[concepts]
+title = "Concepts"
+pages = []

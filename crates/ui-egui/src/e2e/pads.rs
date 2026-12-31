@@ -100,7 +100,7 @@ fn a_newcomer_adds_a_pad_to_the_board() -> Result<(), String> {
     );
     // The Layers tree lists the new part.
     app.region().left_tab = "layers".to_owned();
-    open_tree_row(&ctx, &mut app, "components");
+    open_tree_row(&ctx, &mut app, "side:top/components");
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     assert!(
         scrolled_to(&ctx, &mut app, &reference)?,
@@ -245,6 +245,69 @@ fn a_newcomer_places_a_test_pad_in_the_schematic() -> Result<(), String> {
         "the board pad is on the wired net"
     );
     assert!(members_text(&app, net).contains(&pad.reference));
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_turns_a_chamfered_pad_in_properties() -> Result<(), String> {
+    let (ctx, mut app) = sample_app(Tab::Pcb);
+    tap_strip(&ctx, &mut app, "button:Pad")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    app.canvas_click(Point::new(-25.0, -17.0), 1.0);
+    tap_strip(&ctx, &mut app, "button:Select")?;
+    let id = pad_part(&app).map(|f| f.id).ok_or("no pad part")?;
+    app.select(Some(id));
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    choose(&ctx, &mut app, "combobox:Shape", "Chamfered")?;
+    type_into(&ctx, &mut app, "spinbutton:Rotation", "45")?;
+    let g = pad_part(&app)
+        .and_then(|f| f.pads.first())
+        .and_then(|p| p.geometry.as_ref())
+        .ok_or("no geometry")?;
+    assert_eq!(g.shape, "chamfered", "{}", app.message);
+    assert!((g.rotation - 45.0).abs() < 1e-9, "{}", app.message);
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_places_a_pad_and_sees_bare_copper_with_no_part_fields() -> Result<(), String> {
+    let (ctx, mut app) = sample_app(Tab::Pcb);
+    tap_strip(&ctx, &mut app, "button:Pad")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    app.canvas_click(Point::new(-25.0, -17.0), 1.0);
+    tap_strip(&ctx, &mut app, "button:Select")?;
+    let f = pad_part(&app).ok_or_else(|| format!("no pad dropped: {}", app.message))?;
+    let (id, component) = (f.id, f.component);
+    app.select(Some(id));
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    for text in [
+        "Sourcing",
+        "SOURCING",
+        "Include in parts list",
+        "Include in placement file",
+        "Assign footprint in Library",
+    ] {
+        assert!(
+            !paints_text_tall(&ctx, &mut app, text)?,
+            "a bare pad's Properties has no {text}"
+        );
+    }
+    let reference = app
+        .project
+        .component(component)
+        .map(|c| c.reference.clone())
+        .ok_or("no part")?;
+    let c = app.project.component(component).ok_or("no part")?;
+    assert!(!c.in_placement(), "a bare pad is not in the placement file");
+    app.change_tab(Tab::Board3d);
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let mesh = pcbcraft_io::board_mesh(&app.project, pcbcraft_io::MeshLayers::default())?;
+    assert!(
+        mesh.parts
+            .iter()
+            .all(|m| m.kind != pcbcraft_io::PartKind::Body || m.name != reference),
+        "the 3D view draws no body over the pad"
+    );
     Ok(())
 }
 
@@ -396,6 +459,95 @@ fn a_newcomer_draws_a_notched_pad() -> Result<(), String> {
             .any(|finding| finding.code == "notch_feature" && finding.objects.contains(&id)),
         "a 0.06 mm slot is reported: {}",
         app.message
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_reads_what_a_numbered_pad_maps_to() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    assert!(app.open_showcase(), "the showcase opens");
+    app.change_tab(Tab::Pcb);
+    let ctx = egui::Context::default();
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let mcu = app
+        .project
+        .components
+        .iter()
+        .find(|c| c.reference == "U3")
+        .map(|c| c.id)
+        .ok_or("no MCU")?;
+    let f = app
+        .project
+        .board
+        .footprints
+        .iter()
+        .find(|f| f.component == mcu)
+        .ok_or("MCU not on the board")?
+        .clone();
+    let pad = f
+        .pads
+        .iter()
+        .find(|p| p.number == "27")
+        .ok_or("no pad 27")?;
+    app.needs_fit = false;
+    app.pcb.center = f.position;
+    app.pcb.zoom = 46.0;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    app.needs_fit = false;
+    app.pcb.center = f.position;
+    app.pcb.zoom = 46.0;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let at = app.pcb.screen(f.pad_world_position(pad), app.canvas_rect);
+    frame(
+        &ctx,
+        &mut app,
+        vec![egui::Event::PointerMoved(at)],
+        egui::Modifiers::NONE,
+    );
+    for words in ["U3 pin 27", "Name: UART_TX", "Net: "] {
+        assert!(
+            paints_text(&ctx, &mut app, words)?,
+            "resting on pad 27 should say {words}"
+        );
+    }
+    tap_at(&ctx, &mut app, at)?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let picked = |app: &App, number: &str| {
+        app.pin_focus
+            .as_ref()
+            .is_some_and(|p| p.component == mcu && p.number == number)
+    };
+    assert!(picked(&app, "27"), "clicking the pad picks its pin");
+    let tall = TallScope::enter();
+    for words in ["Two-way", "Power in"] {
+        assert!(
+            paints_text(&ctx, &mut app, words)?,
+            "Properties should list {words} for the part"
+        );
+    }
+    drop(tall);
+    // The last row of the table, pin 33.
+    tap_properties(&ctx, &mut app, "button:Pin #")?;
+    assert!(picked(&app, "33"), "a pin table row picks its pad");
+    app.change_tab(Tab::Schematic);
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert!(
+        picked(&app, "33") && app.pin_lit(mcu, "33"),
+        "the pin stays lit on the schematic"
+    );
+    let page = app
+        .project
+        .component(mcu)
+        .map(|c| c.sheet)
+        .ok_or("no MCU")?;
+    app.show_page(page);
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert!(
+        app.pin_lit(mcu, "33"),
+        "the pin is still lit after turning to its page"
     );
     Ok(())
 }

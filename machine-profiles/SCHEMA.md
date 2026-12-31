@@ -53,7 +53,9 @@ Only the section that matches `kind` may be populated. Other kind sections must 
 
 Table `[laser]` with optional `field_x_mm`, `field_y_mm`, `source_watts`, `wavelength_nm`.
 
-Array of tables `[[laser.operation]]` (at most 64 rows):
+Rivet sizes and how vias join the two board sides live on the board design rules, not in a machine profile. Older profiles may still list `[[laser.rivet]]` and `via_rivet`; loading a design moves those onto the board and clears them from project machines.
+
+Array of tables `[[laser.operation]]` (at most 64 rows). `source` is a link to where the values came from, or words for who set them; an operation without it is marked as needing a test grid.
 
 | Field | Type | Notes |
 | --- | --- | --- |
@@ -109,6 +111,5 @@ A machine of any other sort. It has a name, vendor, model, a work area and notes
 | `eufymake-e1` | uv printer |
 | `snapmaker-2-a350t-200w-cnc` | mill |
 | `snapmaker-artisan-200w-cnc` | mill |
-| `commarker-b6-mopa` | laser galvo |
-| `commarker-b6-mopa-150` | laser galvo (150 mm lens only) |
+| `commarker-b6-mopa` | laser galvo (60 W, 150 mm lens) |
 | `puhui-t-962a` | reflow oven (numbers from the maker's manual) |

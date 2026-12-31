@@ -423,6 +423,23 @@ fn shape_svg_mm(shape: &Shape, p: &Project, bleed: f64) -> Result<String, String
                 coords.join(" ")
             ))
         }
+        Shape::EvenOddRegion(rings) => {
+            let mut out = String::new();
+            for points in rings {
+                if points.len() < 3 {
+                    continue;
+                }
+                let coords: Vec<String> = points
+                    .iter()
+                    .map(|pt| format!("{:.4},{:.4}", pt.x + bleed, pt.y + bleed))
+                    .collect();
+                out.push_str(&format!(
+                    "<polygon fill=\"none\" stroke=\"black\" stroke-width=\"0.05\" points=\"{}\"/>\n",
+                    coords.join(" ")
+                ));
+            }
+            Ok(out)
+        }
     }
 }
 
@@ -512,6 +529,7 @@ mod tests {
             model: None,
             rules: None,
             box_body: None,
+            source: None,
             raw_source: String::new(),
             unsupported: vec![],
             retained: vec![],
@@ -659,8 +677,8 @@ mod tests {
                 library: "proj".into(),
                 definition: test_fp(vec![Graphic::Rectangle {
                     layer: "F.SilkS".into(),
-                    start: Point::new(10.0, 10.0),
-                    end: Point::new(20.0, 20.0),
+                    start: Point::new(10.0, -20.0),
+                    end: Point::new(20.0, -10.0),
                     width: 0.12,
                     fill: "solid".into(),
                 }]),

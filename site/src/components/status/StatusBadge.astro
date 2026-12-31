@@ -1,0 +1,34 @@
+---
+// Pills for one feature id, from status.json so pages never type a state word.
+// Rules: a default value gets no pill (see badgeLabelsForFeature); with nothing to say, render nothing.
+// An id not listed in features.yaml is a build error (featureForStatusBadge), not a silent empty badge.
+import { features, featureId } from '../../lib/features';
+import { badgeLabelsForFeature, featureForStatusBadge, loadStatusData } from '../../lib/status';
+import StateBadge from './StateBadge.astro';
+import MaturityBadge from './MaturityBadge.astro';
+
+interface Props {
+  id: string;
+}
+const { id } = Astro.props;
+const listedFeatureIds = new Set(features.map(featureId));
+const feature = featureForStatusBadge(loadStatusData(), id, listedFeatureIds);
+const labels = badgeLabelsForFeature(feature);
+---
+
+{(labels.maturity || labels.state || labels.proof) && (
+  <span class="status-badge" data-feature-id={id}>
+    {labels.maturity && <MaturityBadge value={feature!.maturity} />}
+    {labels.state && <StateBadge state={feature!.state} />}
+    {labels.proof && <MaturityBadge value={feature!.proof} />}
+  </span>
+)}
+
+<style>
+  .status-badge {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem;
+  }
+</style>

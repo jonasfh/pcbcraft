@@ -1,6 +1,6 @@
 # Pull request and main gate. Four stages, each job runs one `cargo xtask`
 # command (or one build), so any failure reproduces locally with the same
-# command. Stage 1 is the only stage a draft pull request runs. See docs/ci.md.
+# command. A draft pull request runs Changes and Lint only. See docs/ci.md.
 name: CI
 
 on:
@@ -12,6 +12,10 @@ on:
   workflow_dispatch:
 
 permissions: {}
+
+# Where the jobs run: a pull request, from this repository or a fork, runs on GitHub-hosted
+# runners only. On main the light jobs do too, and they write the caches pull requests read.
+# The heavy jobs of main run on the project's own runners, which are reserved for main.
 
 concurrency:
   # One run per pull request: a new push, or marking the pull request ready,
@@ -29,15 +33,21 @@ env:
 jobs:
   changes:
     name: Changes
-    # On main this runs on the runner reserved for main, so a main run never
-    # waits behind pull requests to start.
-    runs-on: ${{ github.ref == 'refs/heads/main' && fromJSON('["self-hosted","pcbcraft-main"]') || fromJSON('["self-hosted","pcbcraft"]') }}
+    # On main, the small runner reserved for main, so main never waits to start or finish.
+    runs-on: ${{ github.ref == 'refs/heads/main' && fromJSON('["self-hosted","pcbcraft-main"]') || 'ubuntu-24.04' }}
     permissions:
       contents: read
     outputs:
       rust: ${{ steps.filter.outputs.rust }}
       site: ${{ steps.filter.outputs.site }}
       deny: ${{ steps.filter.outputs.deny }}
+      # What a pull request tests and builds (cargo xtask ci-select). Empty on other
+      # events, which means everything.
+      plan: ${{ steps.select.outputs.plan }}
+      wasm: ${{ steps.select.outputs.wasm }}
+      stories: ${{ steps.select.outputs.stories }}
+      shards: ${{ steps.select.outputs.shards }}
+      baseline: ${{ steps.baseline.outputs.cache-matched-key }}
     steps:
       - name: Note the start time
         run: echo "PCB_JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
@@ -67,7 +77,9 @@ jobs:
             echo "deny=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          changed=$(git diff --name-only "$base" HEAD)
+          # Without rename detection a moved file is listed at both places.
+          changed=$(git diff --no-renames --name-only "$base" HEAD)
+          printf '%s\n' "$changed" > "$RUNNER_TEMP/changed.txt"
           printf 'Changed files:\n%s\n' "$changed"
           if printf '%s\n' "$changed" | grep -qE '^site/|^docs/|^\.github/workflows/ci\.yml$|^\.github/workflows/status\.yml$|^xtask/src/status_data'; then
             echo "site=true" >> "$GITHUB_OUTPUT"
@@ -82,20 +94,55 @@ jobs:
             echo "deny=false" >> "$GITHUB_OUTPUT"
           fi
           code=$(printf '%s\n' "$changed" | grep -vE '^$|\.md$|^docs/|^LICENSE-(APACHE|MIT)$|^NOTICE$|^\.github/ISSUE_TEMPLATE/' || true)
-          if [ -n "$code" ]; then
+          # The user guide is run against the app, so a change to it needs the tests.
+          if [ -n "$code" ] || printf '%s\n' "$changed" | grep -qE '^docs/(guide|shots)/'; then
             echo "rust=true" >> "$GITHUB_OUTPUT"
           else
             echo "Only documentation changed; skipping stages 2 to 4."
             echo "rust=false" >> "$GITHUB_OUTPUT"
           fi
+      # The control coverage gate of a run with only some stories adds the controls
+      # touched on main. Without that list, every story runs.
+      - name: Look for the controls touched on main
+        id: baseline
+        if: github.event_name == 'pull_request' && steps.filter.outputs.rust == 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/e2e-baseline/touched.log
+          key: e2e-touched-${{ github.event.pull_request.base.sha }}
+          restore-keys: e2e-touched-
+          lookup-only: true
+      - name: Use a job-private cargo home
+        if: github.event_name == 'pull_request' && steps.filter.outputs.rust == 'true'
+        run: echo "CARGO_HOME=$RUNNER_TEMP/cargo" >> "$GITHUB_ENV"
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        if: github.event_name == 'pull_request' && steps.filter.outputs.rust == 'true'
+        with:
+          toolchain: 1.99.1
+      - name: Choose what this pull request tests
+        id: select
+        if: github.event_name == 'pull_request' && steps.filter.outputs.rust == 'true'
+        env:
+          BASELINE: ${{ steps.baseline.outputs.cache-matched-key }}
+          FULL: ${{ contains(github.event.pull_request.labels.*.name, 'full-ci') }}
+        run: |
+          args=()
+          # The key ends in the main commit the list was made from. Stories changed since
+          # then run too.
+          if [ -n "$BASELINE" ] &&
+            git diff --no-renames --name-only "${BASELINE#e2e-touched-}" HEAD > "$RUNNER_TEMP/since.txt"; then
+            args+=(--baseline "$RUNNER_TEMP/since.txt")
+          fi
+          [ "$FULL" != true ] || args+=(--full)
+          cargo xtask ci-select "$RUNNER_TEMP/changed.txt" "${args[@]}"
       - name: Job summary
         if: ${{ always() }}
         uses: ./.github/actions/job-summary
 
-  # Stage 1: cheap checks, fail fast. Drafts run this stage only.
+  # Stage 1: cheap checks, fail fast. A draft runs only Lint of these.
   lint:
     name: Lint
-    runs-on: [self-hosted, pcbcraft-laptop]
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
     steps:
@@ -113,6 +160,10 @@ jobs:
         with:
           shared-key: lint
           save-if: ${{ github.ref == 'refs/heads/main' }}
+      # Before the first xtask step: the xtask alias builds without --locked and would rewrite a
+      # stale Cargo.lock, hiding it from every later --locked command.
+      - name: Cargo.lock is up to date
+        run: cargo update --workspace --locked
       - name: Lint
         run: cargo xtask lint --json
       # A pull request that changes the app, the engine or the site needs a change file, unless it
@@ -132,8 +183,8 @@ jobs:
   clippy:
     name: Clippy
     needs: changes
-    if: needs.changes.outputs.rust == 'true'
-    runs-on: [self-hosted, pcbcraft-laptop]
+    if: needs.changes.outputs.rust == 'true' && github.event.pull_request.draft != true
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
     steps:
@@ -160,8 +211,8 @@ jobs:
   deny:
     name: Licenses and advisories
     needs: changes
-    if: needs.changes.outputs.deny == 'true'
-    runs-on: [self-hosted, pcbcraft-laptop]
+    if: needs.changes.outputs.deny == 'true' && github.event.pull_request.draft != true
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
     steps:
@@ -186,16 +237,19 @@ jobs:
         with:
           cache-hit: ${{ steps.cache.outputs.cache-hit }}
 
-  # Stage 2: unit tests.
+  # Stage 2: unit tests. They and the stories do not wait for Lint and Clippy, so
+  # a pull request waits for the longest job, not for two in a row. A failure of
+  # either still fails CI result.
   unit:
     name: Unit tests
-    needs: [changes, lint, clippy]
+    needs: changes
     if: needs.changes.outputs.rust == 'true' && github.event.pull_request.draft != true
-    runs-on: [self-hosted, pcbcraft-heavy]
+    runs-on: ${{ github.ref == 'refs/heads/main' && fromJSON('["self-hosted","pcbcraft-main-heavy"]') || 'ubuntu-24.04' }}
     permissions:
       contents: read
     env:
       NEXTEST_PROFILE: ci
+      PCB_CI_PLAN: ${{ needs.changes.outputs.plan }}
     steps:
       - name: Note the start time
         run: echo "PCB_JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
@@ -230,7 +284,27 @@ jobs:
         with:
           shared-key: test
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: cargo xtask test
+      # The ui-egui stories run in the E2E jobs only. CI result checks that the test
+      # jobs together ran every test of this run once.
+      # The shot harness tests render on a software Vulkan driver.
+      - name: Install the software GPU driver
+        shell: bash
+        run: |
+          if ! ls /usr/share/vulkan/icd.d/lvp_icd*.json >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1
+          fi
+      - run: cargo xtask test --without-stories
+      - name: Upload the list of tests that ran
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tests-unit
+          path: |
+            target/partition/all.txt
+            target/partition/unit.txt
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 14
       - name: Upload test report
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -249,13 +323,13 @@ jobs:
         with:
           cache-hit: ${{ steps.cache.outputs.cache-hit }}
 
-  # Stage 3: builds. They need only the cheap checks (lint, clippy), so they
-  # run while the unit tests run. The wasm build comes first in priority.
+  # Stage 3: builds. The wasm jobs wait only for Changes: the bundle takes as long as the
+  # tests, so starting it after Lint made every pull request that much longer.
   check-wasm:
     name: Check (wasm)
-    needs: [changes, lint, clippy]
-    if: needs.changes.outputs.rust == 'true' && github.event.pull_request.draft != true
-    runs-on: [self-hosted, pcbcraft-laptop]
+    needs: changes
+    if: needs.changes.outputs.rust == 'true' && needs.changes.outputs.wasm != 'false' && github.event.pull_request.draft != true
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
     steps:
@@ -286,9 +360,9 @@ jobs:
 
   build-wasm:
     name: Build (wasm)
-    needs: [changes, lint, clippy]
-    if: needs.changes.outputs.rust == 'true' && github.event.pull_request.draft != true
-    runs-on: [self-hosted, pcbcraft-laptop]
+    needs: changes
+    if: needs.changes.outputs.rust == 'true' && needs.changes.outputs.wasm != 'false' && github.event.pull_request.draft != true
+    runs-on: ${{ github.ref == 'refs/heads/main' && fromJSON('["self-hosted","pcbcraft-main-heavy"]') || 'ubuntu-24.04' }}
     permissions:
       contents: read
     steps:
@@ -332,6 +406,12 @@ jobs:
       # optimized bundle is built by the nightly, release and deploy workflows),
       # and the headless browser first-frame smoke.
       - run: cargo xtask wasm-bundle
+      # The simulation engine must run as wasm, not only compile. The version
+      # matches the wasm-bindgen pinned in Cargo.lock.
+      - uses: taiki-e/install-action@86f7a0ffb25f40114606501a311ebcfaf882ea32 # v2.88.0
+        with:
+          tool: wasm-bindgen-cli@0.2.131
+      - run: cargo xtask sim-wasm
       - name: Upload the web bundle
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -350,7 +430,7 @@ jobs:
     name: Build (Linux x86_64)
     needs: [changes, lint, clippy]
     if: ${{ needs.changes.outputs.rust == 'true' && (github.event_name == 'push' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch') }}
-    runs-on: [self-hosted, pcbcraft-laptop]
+    runs-on: ${{ github.ref == 'refs/heads/main' && fromJSON('["self-hosted","pcbcraft-main-heavy"]') || 'ubuntu-24.04' }}
     permissions:
       contents: read
     steps:
@@ -386,7 +466,7 @@ jobs:
     name: Build (Windows x86_64)
     needs: [changes, unit]
     if: ${{ needs.changes.outputs.rust == 'true' && (github.event_name == 'push' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch') }}
-    runs-on: [self-hosted, pcbcraft-laptop]
+    runs-on: ${{ github.ref == 'refs/heads/main' && fromJSON('["self-hosted","pcbcraft-main-heavy"]') || 'ubuntu-24.04' }}
     permissions:
       contents: read
     env:
@@ -424,14 +504,22 @@ jobs:
         with:
           cache-hit: ${{ steps.cache.outputs.cache-hit }}
 
-  # Stage 4: end-to-end stories and the walk of every page. Needs only lint and clippy.
-  e2e:
-    name: E2E
-    needs: [changes, lint, clippy]
-    if: needs.changes.outputs.rust == 'true' && github.event.pull_request.draft != true
-    runs-on: [self-hosted, pcbcraft-heavy]
+  # Stage 4: end-to-end stories and the walk of every page. A pull request that runs
+  # every story splits them over two jobs; E2E below checks what they left.
+  e2e-shard:
+    name: E2E shard ${{ matrix.shard }}
+    needs: changes
+    if: needs.changes.outputs.rust == 'true' && needs.changes.outputs.stories != 'false' && github.event.pull_request.draft != true
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.changes.outputs.shards || '[1]') }}
+    runs-on: ${{ github.ref == 'refs/heads/main' && fromJSON('["self-hosted","pcbcraft-main-heavy"]') || 'ubuntu-24.04' }}
     permissions:
       contents: read
+    env:
+      NEXTEST_PROFILE: ci
+      PCB_CI_PLAN: ${{ needs.changes.outputs.plan }}
     steps:
       - name: Note the start time
         run: echo "PCB_JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
@@ -458,19 +546,30 @@ jobs:
             echo "build output on $big"
           fi
       - uses: ./.github/actions/rust-setup
+      - uses: taiki-e/install-action@86f7a0ffb25f40114606501a311ebcfaf882ea32 # v2.88.0
+        with:
+          tool: cargo-nextest
       - id: cache
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: e2e
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: cargo xtask e2e
-      - name: Upload the e2e report
-        if: ${{ !cancelled() }}
+      - run: cargo xtask e2e --shard ${{ matrix.shard }}/${{ strategy.job-total }}
+      - name: Upload the list of tests that ran
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: e2e-coverage
+          name: tests-e2e-${{ matrix.shard }}
+          path: target/partition/e2e-${{ matrix.shard }}.txt
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 14
+      - name: Upload the logs of the controls
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-shard-${{ matrix.shard }}
           path: target/e2e
           if-no-files-found: ignore
+          overwrite: true
           retention-days: 14
       - name: Remove the build output from the big disk
         if: ${{ always() }}
@@ -482,13 +581,82 @@ jobs:
         with:
           cache-hit: ${{ steps.cache.outputs.cache-hit }}
 
-  # The marketing site and user guide (Astro). Runs when site/, docs/ or this workflow changes.
+  # The one E2E check: every shard passed, and every painted control has a tooltip
+  # and a story. It succeeds at once when the change needs no story.
+  e2e:
+    name: E2E
+    needs: [changes, e2e-shard]
+    if: ${{ !cancelled() && needs.changes.outputs.rust == 'true' && github.event.pull_request.draft != true }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    env:
+      PCB_CI_PLAN: ${{ needs.changes.outputs.plan }}
+    steps:
+      - name: Note the start time
+        run: echo "PCB_JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
+      - name: Every shard passed
+        env:
+          SHARDS: ${{ needs.e2e-shard.result }}
+          STORIES: ${{ needs.changes.outputs.stories }}
+        run: |
+          if [ "$STORIES" = false ] && [ "$SHARDS" = skipped ]; then
+            echo "This change needs no story."
+          elif [ "$SHARDS" != success ]; then
+            echo "The story jobs ended as: $SHARDS"
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: needs.changes.outputs.stories != 'false'
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/rust-setup
+        if: needs.changes.outputs.stories != 'false'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.changes.outputs.stories != 'false'
+        with:
+          pattern: e2e-shard-*
+          path: target/e2e-shards
+      - name: Restore the controls touched on main
+        if: needs.changes.outputs.baseline != '' && needs.changes.outputs.stories != 'false'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/e2e-baseline/touched.log
+          key: ${{ needs.changes.outputs.baseline }}
+      - name: Check the controls
+        if: needs.changes.outputs.stories != 'false'
+        run: cargo xtask e2e --gate
+      - name: Upload the e2e report
+        if: ${{ !cancelled() && needs.changes.outputs.stories != 'false' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-coverage
+          path: target/e2e
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Keep the controls touched on main
+        if: github.ref == 'refs/heads/main'
+        run: mkdir -p target/e2e-baseline && cp target/e2e/touched.log target/e2e-baseline/
+      # The cache key also depends on the compression the runner has. Save this on the same kind
+      # of runner that looks it up in Changes, or every pull request runs every story.
+      - name: Save the controls touched on main
+        if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/e2e-baseline/touched.log
+          key: e2e-touched-${{ github.sha }}
+      - name: Job summary
+        if: ${{ always() && needs.changes.outputs.stories != 'false' }}
+        uses: ./.github/actions/job-summary
+
+  # The marketing site and user guide (Astro). Runs when site/, docs/ or this workflow changes,
+  # once the pull request is no longer a draft.
   # Every command is one npm script in site/package.json, so a failure reproduces locally.
   site:
     name: Site
     needs: changes
-    if: needs.changes.outputs.site == 'true'
-    runs-on: [self-hosted, pcbcraft]
+    if: needs.changes.outputs.site == 'true' && github.event.pull_request.draft != true
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
     defaults:
@@ -522,6 +690,8 @@ jobs:
       - run: npm run test:docs-map
       - run: npm run check
       - run: npm run build
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
       - run: npm run test:status
       - run: npm run test:links
       - run: npm run test:csp
@@ -534,7 +704,7 @@ jobs:
         run: |
           mkdir -p "$PW_DIR"
           (cd "$PW_DIR" && npm init -y >/dev/null && npm install --no-audit --no-fund playwright-core@1.50.1 axe-core@4.13.0)
-          (cd "$PW_DIR" && npx --yes playwright@1.50.1 install chromium)
+          (cd "$PW_DIR" && node node_modules/playwright-core/cli.js install chromium)
           node scripts/check-a11y.mjs
       - name: Job summary
         if: ${{ always() }}
@@ -544,11 +714,41 @@ jobs:
   result:
     name: CI result
     if: ${{ always() }}
-    needs: [changes, lint, clippy, deny, unit, check-wasm, build-wasm, build-linux-x64, build-windows, e2e, site]
-    # The runner reserved for main, as for Changes.
-    runs-on: ${{ github.ref == 'refs/heads/main' && fromJSON('["self-hosted","pcbcraft-main"]') || fromJSON('["self-hosted","pcbcraft"]') }}
+    needs: [changes, lint, clippy, deny, unit, check-wasm, build-wasm, build-linux-x64, build-windows, e2e-shard, e2e, site]
+    # On main, the small runner reserved for main, so main never waits to start or finish.
+    runs-on: ${{ github.ref == 'refs/heads/main' && fromJSON('["self-hosted","pcbcraft-main"]') || 'ubuntu-24.04' }}
     permissions: {}
     steps:
+      # The unit and E2E jobs split the tests. What they ran, taken together, must be
+      # the run's list: a test in none was skipped, a test in two ran twice. Only a
+      # pull request may have a list shorter than the whole workspace.
+      - name: Only a pull request runs a selection
+        if: github.event_name != 'pull_request'
+        env:
+          PLAN: ${{ needs.changes.outputs.plan }}
+        run: test -z "$PLAN"
+      - name: Download the lists of tests that ran
+        if: ${{ needs.unit.result == 'success' && needs.e2e.result == 'success' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: tests-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/tests
+      - name: Every test ran exactly once
+        if: ${{ needs.unit.result == 'success' && needs.e2e.result == 'success' }}
+        run: |
+          cd "$RUNNER_TEMP/tests"
+          test -s all.txt && test -s unit.txt
+          export LC_ALL=C
+          shopt -s nullglob
+          sort all.txt > expected
+          sort unit.txt e2e-*.txt > ran
+          if ! diff expected ran > difference; then
+            echo "Lines starting < ran in no job. Lines starting > ran twice or are not in the list."
+            head -50 difference
+            exit 1
+          fi
+          echo "$(wc -l < ran) tests, each ran once ($(wc -l < unit.txt) unit, $(($(wc -l < ran) - $(wc -l < unit.txt))) end to end)."
       - name: Fail when a job failed or was cancelled
         env:
           NEEDS: ${{ toJSON(needs) }}

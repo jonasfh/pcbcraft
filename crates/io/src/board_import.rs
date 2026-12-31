@@ -3,6 +3,7 @@
 //! - `project.import` format `board` accepts ordinal-net and named-net files.
 //! - The reader never panics. An odd construct is a notice in [`ImportReport`]. Only a non-board file is an error.
 //! - Fresh sequential ids. Source uuids stay as preserved text. The outline starts at the origin.
+//! - The file is y down and the board y up: `shift` converts every board-space point.
 //! # Dependencies
 //! - crates/library/src/reader.rs (reads each footprint definition)
 //! - crates/doc/src/lib.rs (target model and `Project::validate`)
@@ -284,7 +285,7 @@ impl ImportCtx {
     }
 
     fn shift(&self, p: Point) -> Point {
-        Point::new(p.x - self.origin.x, p.y - self.origin.y)
+        Point::new(p.x - self.origin.x, self.origin.y - p.y)
     }
 
     /// Keep an unknown subtree as preserved text, or count it as dropped when
@@ -376,28 +377,30 @@ impl ImportCtx {
         self.src.nets = names.len();
         self.src.layers = self.copper.len();
         self.build_outline();
-        // Origin: top-left of the outline, else of all footprints.
+        // Origin: the left edge and the lowest point (largest file y) of the
+        // outline, else of all footprints.
         let mut min: Option<Point> = None;
         if !self.outline_src.is_empty() {
             let points: Vec<Point> = self.outline_src.iter().map(|p| p.a).collect();
             let arcs: Vec<Option<Point>> = self.outline_src.iter().map(|p| p.mid).collect();
-            if let Some((lo, _)) = pcbcraft_doc::outline_extent(&points, &arcs) {
-                grow_min(&mut min, lo);
+            if let Some((lo, hi)) = pcbcraft_doc::outline_extent(&points, &arcs) {
+                grow_origin(&mut min, lo);
+                grow_origin(&mut min, hi);
             }
         }
         if self.outline_src.is_empty() {
             for piece in &self.edge {
-                grow_min(&mut min, piece.a);
-                grow_min(&mut min, piece.b);
+                grow_origin(&mut min, piece.a);
+                grow_origin(&mut min, piece.b);
                 if let Some(m) = piece.mid {
                     for q in arc_samples(piece.a, m, piece.b) {
-                        grow_min(&mut min, q);
+                        grow_origin(&mut min, q);
                     }
                 }
             }
             for (c, e) in &self.edge_circles {
                 let r = c.distance(*e);
-                grow_min(&mut min, Point::new(c.x - r, c.y - r));
+                grow_origin(&mut min, Point::new(c.x - r, c.y + r));
             }
         }
         if min.is_none() {
@@ -405,17 +408,17 @@ impl ImportCtx {
                 match child.name() {
                     "footprint" | "module" => {
                         if let Some(p) = child.child("at").and_then(|a| self.point_of(a)) {
-                            grow_min(&mut min, p);
+                            grow_origin(&mut min, p);
                         }
                     }
                     "segment" => {
                         if let Some(p) = self.xy(child, "start") {
-                            grow_min(&mut min, p);
+                            grow_origin(&mut min, p);
                         }
                     }
                     "via" => {
                         if let Some(p) = child.child("at").and_then(|a| self.point_of(a)) {
-                            grow_min(&mut min, p);
+                            grow_origin(&mut min, p);
                         }
                     }
                     _ => {}
@@ -749,22 +752,16 @@ impl ImportCtx {
         if !self.outline_src.is_empty() {
             let points: Vec<Point> = self.outline_src.iter().map(|p| p.a).collect();
             let arcs: Vec<Option<Point>> = self.outline_src.iter().map(|p| p.mid).collect();
-            if let Some((_, hi)) = pcbcraft_doc::outline_extent(&points, &arcs) {
-                grow(Point::new(hi.x - self.origin.x, hi.y - self.origin.y));
+            if let Some((lo, hi)) = pcbcraft_doc::outline_extent(&points, &arcs) {
+                grow(Point::new(hi.x - self.origin.x, self.origin.y - lo.y));
             }
         }
         for piece in self.edge.iter().filter(|_| self.outline_src.is_empty()) {
-            grow(Point::new(
-                piece.a.x - self.origin.x,
-                piece.a.y - self.origin.y,
-            ));
-            grow(Point::new(
-                piece.b.x - self.origin.x,
-                piece.b.y - self.origin.y,
-            ));
+            grow(self.shift(piece.a));
+            grow(self.shift(piece.b));
             if let Some(m) = piece.mid {
                 for q in arc_samples(piece.a, m, piece.b) {
-                    grow(Point::new(q.x - self.origin.x, q.y - self.origin.y));
+                    grow(self.shift(q));
                 }
             }
         }
@@ -774,7 +771,8 @@ impl ImportCtx {
             .filter(|_| self.outline_src.is_empty())
         {
             let r = c.distance(*e);
-            grow(Point::new(c.x + r - self.origin.x, c.y + r - self.origin.y));
+            let center = self.shift(*c);
+            grow(Point::new(center.x + r, center.y + r));
         }
         board.width = max.x.max(1.0);
         board.height = max.y.max(1.0);
@@ -984,7 +982,7 @@ impl ImportCtx {
             return;
         }
         let id = self.alloc();
-        board.cutouts.push(Cutout { id, center, radius });
+        board.cutouts.push(Cutout::circle(id, center, radius));
     }
 
     /// Copper layer for a name in this file, if it is a copper layer.
@@ -1027,6 +1025,7 @@ impl ImportCtx {
         self.nets.push(Net {
             id,
             name: stored.clone(),
+            private: false,
             target_length: None,
             length_tolerance: None,
             current: Default::default(),
@@ -1061,6 +1060,7 @@ impl ImportCtx {
         self.nets.push(Net {
             id,
             name: "unassigned".into(),
+            private: false,
             target_length: None,
             length_tolerance: None,
             current: Default::default(),
@@ -1225,7 +1225,22 @@ impl ImportCtx {
                 if let Some(stripped) = definition.name.strip_prefix("pcbcraft_") {
                     definition.name = stripped.to_owned();
                 }
-                match self.repair_definition(&mut definition, rotation, bottom) {
+                if let Some(rules) = &mut definition.rules {
+                    // A board file holds these corners in board space.
+                    for area in &mut rules.keepouts {
+                        for corner in &mut area.outline {
+                            *corner = self.shift(*corner);
+                        }
+                        pcbcraft_doc::keepout_to_footprint(
+                            area,
+                            position,
+                            rotation,
+                            bottom,
+                            self.copper.len() as u8,
+                        );
+                    }
+                }
+                match self.repair_definition(&mut definition, &pad_nets, rotation, bottom) {
                     Ok(placed_pads) => {
                         library = Some(definition);
                         placed = placed_pads;
@@ -1275,6 +1290,7 @@ impl ImportCtx {
                     geometry: Some(geometry.clone()),
                 });
             }
+            share_pin_nets(&mut built);
             pads = built;
             let pins = pins_from(&pads);
             if pins.is_empty() || pins.len() > 256 {
@@ -1313,13 +1329,14 @@ impl ImportCtx {
             });
         } else {
             let mut built: Vec<Pad> = Vec::new();
-            let mut seen: BTreeSet<String> = BTreeSet::new();
+            let mut nets = PinNets::default();
             for (i, pad_node) in pad_nodes.iter().enumerate() {
                 if matches!(pad_node.value(2), "np_thru_hole") {
                     continue;
                 }
                 let number = pad_node.value(1).to_owned();
-                if number.is_empty() || number.len() > 16 || !seen.insert(number.clone()) {
+                let net = pad_nets.get(i).copied().flatten();
+                if number.is_empty() || number.len() > 16 || !nets.join(&number, net) {
                     continue;
                 }
                 let size = self.xy(pad_node, "size").unwrap_or(Point::new(0.5, 0.5));
@@ -1329,7 +1346,7 @@ impl ImportCtx {
                     number,
                     offset,
                     diameter: if diameter > 0.0 { diameter } else { 0.1 },
-                    net: pad_nets.get(i).copied().flatten(),
+                    net,
                     castellated: None,
                     geometry: None,
                 });
@@ -1341,6 +1358,7 @@ impl ImportCtx {
                 );
                 return;
             }
+            share_pin_nets(&mut built);
             let pins = pins_from(&built);
             pads = built;
             let reference = self.unique_reference(&reference);
@@ -1369,7 +1387,17 @@ impl ImportCtx {
             });
         }
         self.keep_uuid(&mut preserved, node);
+        // Written again from the definition when every one of them was read.
+        let is_keepout = |n: &Node| n.name() == "zone" && n.child("keepout").is_some();
+        let read_keepouts = library
+            .as_ref()
+            .and_then(|l| l.rules.as_ref())
+            .map_or(0, |r| r.keepouts.len());
+        let keepouts_read = read_keepouts == node.children.iter().filter(|c| is_keepout(c)).count();
         for child in &node.children {
+            if keepouts_read && is_keepout(child) {
+                continue;
+            }
             if child.atom.is_none()
                 && !matches!(
                     child.name(),
@@ -1412,6 +1440,7 @@ impl ImportCtx {
     fn repair_definition(
         &mut self,
         definition: &mut FootprintDefinition,
+        pad_nets: &[Option<Id>],
         rotation: f64,
         bottom: bool,
     ) -> Result<Vec<FootprintPad>, String> {
@@ -1424,8 +1453,9 @@ impl ImportCtx {
         let mut renamed = 0usize;
         let mut fixed = 0usize;
         let mut seen: BTreeSet<String> = BTreeSet::new();
+        let mut nets = PinNets::default();
         let mut counter = 0usize;
-        for pad in &mut definition.pads {
+        for (index, pad) in definition.pads.iter_mut().enumerate() {
             // Pad angles in a board file include the part rotation.
             pad.rotation -= rotation;
             if bottom {
@@ -1494,7 +1524,11 @@ impl ImportCtx {
                 pad.number = format!("~{counter}");
                 renamed += 1;
             }
-            if !seen.insert(pad.number.clone()) {
+            // Pads that repeat a number are one pin and stay so, unless the
+            // file puts them on two nets.
+            let net = pad_nets.get(index).copied().flatten();
+            let split = !nets.join(&pad.number, net);
+            if !seen.insert(pad.number.clone()) && split {
                 let base = pad.number.clone();
                 let mut n = 2;
                 loop {
@@ -1536,7 +1570,7 @@ impl ImportCtx {
         }
         if renamed > 0 {
             self.notice(
-                "pads with repeated or missing numbers were renamed",
+                "pads with a missing number, or one number on two nets, were renamed",
                 &format!("{renamed} pads on {}", definition.name),
             );
         }
@@ -2006,10 +2040,12 @@ impl ImportCtx {
                 &format!("{} parts name a model", imported.models),
             );
         }
-        if self.origin != Point::default() {
+        // The origin is the lowest left corner in the file, where y runs down.
+        let moved = Point::new(-self.origin.x, project.board.height - self.origin.y);
+        if moved.x.abs() > JOIN_TOLERANCE || moved.y.abs() > JOIN_TOLERANCE {
             self.notice(
                 "the board was moved so its outline starts at the origin",
-                &format!("by {:.2} mm, {:.2} mm", -self.origin.x, -self.origin.y),
+                &format!("by {:.2} mm, {:.2} mm", moved.x, moved.y),
             );
         }
         let notices = self
@@ -2132,9 +2168,10 @@ fn clip_to_rect(poly: &[Point], w: f64, h: f64) -> Vec<Point> {
     out
 }
 
-fn grow_min(min: &mut Option<Point>, p: Point) {
-    *min = Some(match *min {
-        Some(m) => Point::new(m.x.min(p.x), m.y.min(p.y)),
+/// Widen the import origin: the smallest file x and the largest file y seen.
+fn grow_origin(origin: &mut Option<Point>, p: Point) {
+    *origin = Some(match *origin {
+        Some(m) => Point::new(m.x.min(p.x), m.y.max(p.y)),
         None => p,
     });
 }
@@ -2167,15 +2204,16 @@ fn pad_hole_fits(pad: &FootprintPad) -> bool {
         graphics: Vec::new(),
         model: None,
         rules: None,
+        box_body: Default::default(),
+        source: None,
         raw_source: String::new(),
         unsupported: Vec::new(),
-        box_body: Default::default(),
         retained: Default::default(),
     })
     .is_ok()
 }
 
-fn graphic_layer(g: &pcbcraft_library::Graphic) -> &str {
+pub(crate) fn graphic_layer(g: &pcbcraft_library::Graphic) -> &str {
     use pcbcraft_library::Graphic;
     match g {
         Graphic::Line { layer, .. }
@@ -2184,6 +2222,35 @@ fn graphic_layer(g: &pcbcraft_library::Graphic) -> &str {
         | Graphic::Arc { layer, .. }
         | Graphic::Polyline { layer, .. }
         | Graphic::Text { layer, .. } => layer,
+    }
+}
+
+/// The one net each pad number has been seen on.
+#[derive(Default)]
+struct PinNets(BTreeMap<String, Id>);
+
+impl PinNets {
+    /// Record a pad on `number`. False when the number already sits on another net.
+    fn join(&mut self, number: &str, net: Option<Id>) -> bool {
+        let Some(net) = net else { return true };
+        *self.0.entry(number.to_owned()).or_insert(net) == net
+    }
+}
+
+/// Give every copper pad of a pin the net any of them has, since a pin is on one net.
+fn share_pin_nets(pads: &mut [Pad]) {
+    let mut nets = PinNets::default();
+    for pad in pads.iter() {
+        nets.join(&pad.number, pad.net);
+    }
+    for pad in pads {
+        let bare = pad
+            .geometry
+            .as_ref()
+            .is_some_and(|g| g.pad_type == "unplated");
+        if !bare {
+            pad.net = nets.0.get(&pad.number).copied();
+        }
     }
 }
 

@@ -27,6 +27,9 @@ const SNAPSHOT_PATH: &str = "site/src/data/status-snapshot.json";
 const CACHE_PATH: &str = "site/src/data/status-cache.json";
 /// A snapshot older than this many days fails after a second refresh failure in a row.
 const STALE_FAIL_DAYS: u64 = 7;
+/// Merges before this instant named old-tracker numbers on `Issues:` lines; later merges use
+/// numbers from the home repository (issue #673).
+const ISSUES_CURRENT_NUMBERS_FROM: &str = "2026-11-09T00:00:00Z";
 /// Generated output, not committed.
 const OUT_PATH: &str = "site/src/data/status.json";
 /// The committed schema.
@@ -164,6 +167,8 @@ struct ApiReply {
     body: String,
     etag: Option<String>,
     rate_remaining: Option<u64>,
+    /// The raw `Link` header, which names the next page of a list.
+    link: Option<String>,
 }
 
 /// Counted request total and the last `x-ratelimit-remaining` seen.
@@ -236,6 +241,7 @@ impl ApiClient for CurlApi {
             etag: header_value(&headers, "etag"),
             rate_remaining: header_value(&headers, "x-ratelimit-remaining")
                 .and_then(|v| v.parse().ok()),
+            link: header_value(&headers, "link"),
         })
     }
 }
@@ -435,24 +441,41 @@ fn all_refs(text: &str) -> Vec<u64> {
     out
 }
 
+/// True when a merged pull's `Issues:` line should be read as home-repository numbers.
+fn merge_issues_use_current_numbers(merged_at: &str) -> bool {
+    merged_at >= ISSUES_CURRENT_NUMBERS_FROM
+}
+
 /// Turns a reference in old-tracker or fork numbering into a fork issue number.
 struct Resolver {
     /// Old tracker number to fork number (from the "Migrated from" line).
     migrated: HashMap<u64, u64>,
     /// Fork numbers present in the snapshot.
     known: BTreeSet<u64>,
-    /// References that matched an old number and a different fork number.
-    ambiguous: BTreeSet<u64>,
 }
 
 impl Resolver {
-    /// Old numbers win: merge messages written before the move use them.
+    /// Old numbers win for bodies, features and dependencies when the digit is both a live
+    /// issue and another issue's migration key.
     fn resolve(&mut self, n: u64) -> Option<u64> {
         match (self.migrated.get(&n).copied(), self.known.contains(&n)) {
-            (Some(fork), true) if fork != n => {
-                self.ambiguous.insert(n);
-                Some(fork)
+            (Some(fork), true) if fork != n => Some(fork),
+            (Some(fork), _) => Some(fork),
+            (None, true) => Some(n),
+            (None, false) => None,
+        }
+    }
+    /// Home-repository numbers win on `Issues:` lines when [`merge_issues_use_current_numbers`]
+    /// is true; otherwise resolution matches [`resolve`].
+    fn resolve_merge(&self, n: u64, current_numbers: bool) -> Option<u64> {
+        if current_numbers {
+            if self.known.contains(&n) {
+                return Some(n);
             }
+            return self.migrated.get(&n).copied();
+        }
+        match (self.migrated.get(&n).copied(), self.known.contains(&n)) {
+            (Some(fork), true) if fork != n => Some(fork),
             (Some(fork), _) => Some(fork),
             (None, true) => Some(n),
             (None, false) => None,
@@ -464,6 +487,23 @@ impl Resolver {
         let mut missed = 0;
         for n in list {
             match self.resolve(*n) {
+                Some(v) => {
+                    if !out.contains(&v) {
+                        out.push(v);
+                    }
+                }
+                None => missed += 1,
+            }
+        }
+        out.sort_unstable();
+        (out, missed)
+    }
+    /// Like [`resolve_all`] but uses [`resolve_merge`] for pull request `Issues:` lines.
+    fn resolve_merge_all(&self, list: &[u64], current_numbers: bool) -> (Vec<u64>, usize) {
+        let mut out = Vec::new();
+        let mut missed = 0;
+        for n in list {
+            match self.resolve_merge(*n, current_numbers) {
                 Some(v) => {
                     if !out.contains(&v) {
                         out.push(v);
@@ -530,17 +570,23 @@ fn s<'a>(v: &'a Value, key: &str) -> &'a str {
 /// Entry of the feature list.
 #[derive(Debug, Default, Clone)]
 pub struct FeatureEntry {
+    pub id: String,
     pub area: String,
     pub name: String,
     pub status: String,
+    pub maturity: String,
+    pub claim: String,
     pub evidence: Vec<String>,
     pub issues: Vec<u64>,
+    pub platforms: BTreeMap<String, String>,
 }
 
 /// Parses the flat `features.yaml` layout: `- area: x` starts an entry, two-space
-/// `key: value` lines follow, lists are written `[a, b]`.
+/// `key: value` lines follow. Lists are inline `[a, b]` or a block after `key:` with
+/// indented `- item` lines.
 pub fn parse_features(text: &str) -> Vec<FeatureEntry> {
     let mut out: Vec<FeatureEntry> = Vec::new();
+    let mut block_list: Option<&str> = None;
     let unquote = |v: &str| v.trim().trim_matches('"').trim_matches('\'').to_string();
     let list = |v: &str| -> Vec<String> {
         v.trim()
@@ -551,15 +597,72 @@ pub fn parse_features(text: &str) -> Vec<FeatureEntry> {
             .filter(|x| !x.is_empty())
             .collect()
     };
+    let push_block_item = |entry: &mut FeatureEntry, key: &str, item: &str| {
+        let item = unquote(item);
+        if item.is_empty() {
+            return;
+        }
+        match key {
+            "evidence" => entry.evidence.push(item),
+            "issues" => {
+                if let Ok(n) = item.trim_start_matches('#').parse::<u64>() {
+                    entry.issues.push(n);
+                }
+            }
+            "platforms" => {
+                if let Some((platform, tier)) = item.split_once(':') {
+                    entry
+                        .platforms
+                        .insert(platform.trim().to_string(), tier.trim().to_string());
+                }
+            }
+            _ => {}
+        }
+    };
+    let is_entry_field = |raw: &str| -> bool {
+        let Some(rest) = raw.strip_prefix("  ") else {
+            return false;
+        };
+        !rest.starts_with('-') && rest.contains(':')
+    };
     for raw in text.lines() {
         if raw.trim_start().starts_with('#') || raw.trim().is_empty() {
             continue;
+        }
+        if let Some(key) = block_list {
+            let trimmed = raw.trim_start();
+            if let Some(item) = trimmed.strip_prefix("- ") {
+                if !raw.starts_with("- ") {
+                    if let Some(entry) = out.last_mut() {
+                        push_block_item(entry, key, item);
+                    }
+                    continue;
+                }
+            } else if raw.starts_with("    ") && !trimmed.starts_with('-') {
+                if let Some(entry) = out.last_mut() {
+                    match key {
+                        "evidence" => {
+                            if let Some(last) = entry.evidence.last_mut() {
+                                last.push(' ');
+                                last.push_str(trimmed);
+                            }
+                        }
+                        "issues" | "platforms" => {}
+                        _ => {}
+                    }
+                }
+                continue;
+            }
+            if is_entry_field(raw) || raw.starts_with("- ") {
+                block_list = None;
+            }
         }
         let (starts, body) = match raw.strip_prefix("- ") {
             Some(b) => (true, b),
             None => (false, raw.trim_start()),
         };
         if starts {
+            block_list = None;
             out.push(FeatureEntry::default());
         }
         let Some((key, value)) = body.split_once(':') else {
@@ -569,20 +672,114 @@ pub fn parse_features(text: &str) -> Vec<FeatureEntry> {
             continue;
         };
         match key.trim() {
+            "id" => entry.id = unquote(value),
             "area" => entry.area = unquote(value),
-            "name" => entry.name = unquote(value),
+            "name" | "title" => {
+                if entry.name.is_empty() {
+                    entry.name = unquote(value);
+                }
+            }
             "status" => entry.status = unquote(value),
-            "evidence" => entry.evidence = list(value),
+            "maturity" => entry.maturity = unquote(value),
+            "claim" => entry.claim = unquote(value),
+            "evidence" => {
+                if value.trim().is_empty() {
+                    block_list = Some("evidence");
+                } else {
+                    block_list = None;
+                    entry.evidence = list(value);
+                }
+            }
             "issues" => {
-                entry.issues = list(value)
-                    .iter()
-                    .filter_map(|v| v.trim_start_matches('#').parse().ok())
-                    .collect()
+                if value.trim().is_empty() {
+                    block_list = Some("issues");
+                } else {
+                    block_list = None;
+                    entry.issues = list(value)
+                        .iter()
+                        .filter_map(|v| v.trim_start_matches('#').parse().ok())
+                        .collect();
+                }
+            }
+            "platforms" => {
+                if value.trim().is_empty() {
+                    block_list = Some("platforms");
+                } else {
+                    block_list = None;
+                    for item in list(value) {
+                        push_block_item(entry, "platforms", &item);
+                    }
+                }
             }
             _ => {}
         }
     }
     out
+}
+
+/// Stable id for a feature entry: explicit `id` or a slug of area and name.
+pub fn feature_id(entry: &FeatureEntry) -> String {
+    if !entry.id.is_empty() {
+        return entry.id.clone();
+    }
+    slug(&format!("{} {}", entry.area, entry.name))
+}
+
+/// Issue numbers that join a feature to tracker state: explicit `issues:` plus `issue:` evidence.
+fn listed_issue_numbers(entry: &FeatureEntry) -> Vec<u64> {
+    let mut ids = entry.issues.clone();
+    for e in &entry.evidence {
+        if let Some(("issue", v)) = e.split_once(':') {
+            ids.extend(all_refs(v));
+        }
+    }
+    ids
+}
+
+/// Default platform tiers for a marketing status mark when the entry sets none.
+///
+/// `browser` and `available` use tier 2 for the browser build (released but not fully tested).
+/// `desktop` and unknown marks keep the browser at tier 3 until the entry overrides it.
+fn default_platforms(status: &str) -> Value {
+    let (desktop, browser) = match status {
+        "browser" => ("tier-1", "tier-2"),
+        "available" => ("tier-1", "tier-2"),
+        "desktop" => ("tier-1", "tier-3"),
+        _ => ("tier-1", "tier-3"),
+    };
+    json!({ "desktop": desktop, "browser": browser })
+}
+
+/// Default tiers with named platforms from the entry replacing only their keys.
+fn merge_platforms(status: &str, overrides: &BTreeMap<String, String>) -> Value {
+    let mut platforms = default_platforms(status);
+    if let Some(obj) = platforms.as_object_mut() {
+        for (platform, tier) in overrides {
+            obj.insert(platform.clone(), json!(tier));
+        }
+    }
+    platforms
+}
+
+/// True when an issue row carries `kind:epic`.
+fn is_epic_issue(issue: &Value) -> bool {
+    issue
+        .get("tags")
+        .and_then(Value::as_array)
+        .is_some_and(|tags| tags.iter().any(|t| t.as_str() == Some("kind:epic")))
+}
+
+/// Ranks delivery states for comparisons. Lower is less advanced.
+fn state_rank(name: &str) -> u8 {
+    match name {
+        "planned" => 0,
+        "ready" => 1,
+        "in-progress" => 2,
+        "awaiting-test" => 3,
+        "built" => 4,
+        "released" => 5,
+        _ => 0,
+    }
 }
 
 /// Lower-case ASCII slug used as a feature id.
@@ -787,7 +984,6 @@ pub fn generate(
     let mut resolver = Resolver {
         migrated: HashMap::new(),
         known: BTreeSet::new(),
-        ambiguous: BTreeSet::new(),
     };
     for issue in &raw_issues {
         let n = issue["number"].as_u64().unwrap_or(0);
@@ -808,11 +1004,13 @@ pub fn generate(
     let mut merges_by_issue: BTreeMap<u64, Vec<Merge>> = BTreeMap::new();
     let (mut unnamed, mut unmatched) = (0usize, 0usize);
     for pull in &pulls {
-        let mut numbers = refs(s(pull, "issues_line").trim_start_matches("Issues:"));
-        if numbers.is_empty() {
-            numbers = all_refs(s(pull, "title"));
-        }
-        let (resolved, missed) = resolver.resolve_all(&numbers);
+        let from_issues = refs(s(pull, "issues_line").trim_start_matches("Issues:"));
+        let current_numbers = merge_issues_use_current_numbers(s(pull, "merged_at"));
+        let (resolved, missed) = if from_issues.is_empty() {
+            resolver.resolve_all(&all_refs(s(pull, "title")))
+        } else {
+            resolver.resolve_merge_all(&from_issues, current_numbers)
+        };
         unmatched += missed;
         if resolved.is_empty() {
             unnamed += 1;
@@ -896,13 +1094,18 @@ pub fn generate(
         let blocked_by: Vec<u64> = blocked_by.into_iter().filter(|b| *b != number).collect();
         *counts.entry(state.name()).or_default() += 1;
         state_of_issue.insert(number, state);
-        issues_out.push(json!({
+        let mut row = json!({
             "number": number, "title": s(issue, "title"), "url": s(issue, "url"),
             "state": state.name(), "blocked": tags.blocked(), "blocked_by": blocked_by,
             "owner_tested": !tags.owner_untested(),
             "milestone": tags.milestone.clone().map(Value::from).unwrap_or(Value::Null),
             "tags": tags.all, "merges": merges.iter().map(Merge::to_json).collect::<Vec<_>>(),
-        }));
+        });
+        // `check_feature_rules` reads this to resolve references as this function does.
+        if let Some(old) = issue["migrated_from"].as_u64() {
+            row["migrated_from"] = old.into();
+        }
+        issues_out.push(row);
     }
     if !no_tags.is_empty() {
         let shown: Vec<String> = no_tags.iter().take(10).map(|n| format!("#{n}")).collect();
@@ -918,29 +1121,38 @@ pub fn generate(
     if built_unproven > 0 {
         warnings.push(format!("{built_unproven} issues are tagged status:built without a merge on main and a green run"));
     }
-    for n in &resolver.ambiguous {
-        warnings.push(format!("reference #{n} matches an old-tracker number and a different issue; the old number was used"));
-    }
-
     // Features.
+    let issue_row =
+        |n: u64| -> Option<&Value> { issues_out.iter().find(|i| i["number"].as_u64() == Some(n)) };
     let least = |ns: &[u64]| -> Option<State> {
         ns.iter()
             .filter_map(|n| state_of_issue.get(n))
             .min()
             .copied()
     };
+    let least_non_epic = |ns: &[u64]| -> Option<State> {
+        let linked: Vec<u64> = ns
+            .iter()
+            .copied()
+            .filter(|n| issue_row(*n).is_none_or(|row| !is_epic_issue(row)))
+            .collect();
+        if linked.is_empty() {
+            None
+        } else {
+            least(&linked)
+        }
+    };
     let mut features_out: Vec<Value> = Vec::new();
     let mut seen_ids: BTreeSet<String> = BTreeSet::new();
     let (mut tested, mut untested) = (0u64, 0u64);
     for entry in parse_features(features_yaml) {
-        let mut ids = entry.issues.clone();
+        let ids = listed_issue_numbers(&entry);
         let (mut commands, mut mcp, mut wanted) = (Vec::new(), Vec::new(), Vec::new());
         for e in &entry.evidence {
             match e.split_once(':') {
                 Some(("command", v)) => commands.push(v.to_string()),
                 Some(("mcp", v)) => mcp.push(v.to_string()),
                 Some(("test", v)) => wanted.push(v.to_string()),
-                Some(("issue", v)) => ids.extend(all_refs(v)),
                 _ => {}
             }
         }
@@ -948,7 +1160,7 @@ pub fn generate(
         if missed > 0 {
             warnings.push(format!(
                 "feature `{}` lists {missed} issues that match no issue",
-                entry.name
+                feature_id(&entry)
             ));
         }
         let mut merges: BTreeMap<u64, Merge> = BTreeMap::new();
@@ -980,7 +1192,7 @@ pub fn generate(
         } else {
             tested += 1
         }
-        let mut id = slug(&format!("{} {}", entry.area, entry.name));
+        let mut id = feature_id(&entry);
         if !seen_ids.insert(id.clone()) {
             warnings.push(format!(
                 "feature id `{id}` is listed twice; the later entry got a suffix"
@@ -988,9 +1200,17 @@ pub fn generate(
             id = format!("{id}-2");
             seen_ids.insert(id.clone());
         }
+        let maturity = if entry.maturity.is_empty() {
+            "alpha".to_string()
+        } else {
+            entry.maturity.clone()
+        };
+        let platforms = merge_platforms(&entry.status, &entry.platforms);
         features_out.push(json!({
             "id": id, "area": entry.area, "title": entry.name, "listed_status": entry.status,
-            "state": least(&issue_numbers).map(State::name).unwrap_or("unlinked"),
+            "maturity": maturity,
+            "platforms": platforms,
+            "state": least_non_epic(&issue_numbers).map(State::name).unwrap_or("unlinked"),
             "issues": issue_numbers, "merges": merges.values().map(Merge::to_json).collect::<Vec<_>>(),
             "ci": ci.unwrap_or(Value::Null), "tests": found, "missing_tests": missing,
             "proof": proof, "commands": commands, "mcp_tools": mcp,
@@ -1161,13 +1381,20 @@ pub fn trim_run(item: &Value) -> Value {
            "conclusion": s(item, "conclusion"), "created_at": s(item, "created_at")})
 }
 
+/// The parsed body of a reply with the headers later requests need.
+struct Fetched {
+    body: Value,
+    etag: Option<String>,
+    link: Option<String>,
+}
+
 /// One GET. A 304 returns `Ok(None)` and does not increment `stats.counted`.
 fn api_get(
     client: &mut dyn ApiClient,
     stats: &mut RequestStats,
     path: &str,
     etag: Option<&str>,
-) -> Result<Option<(Value, Option<String>)>, String> {
+) -> Result<Option<Fetched>, String> {
     let reply = client.get(path, etag)?;
     if let Some(remaining) = reply.rate_remaining {
         stats.rate_remaining = Some(remaining);
@@ -1182,12 +1409,17 @@ fn api_get(
             reply.status
         ));
     }
-    if reply.body.is_empty() {
-        return Ok(Some((json!(null), reply.etag)));
-    }
-    serde_json::from_str(&reply.body)
-        .map(|v| Some((v, reply.etag)))
-        .map_err(|e| format!("GitHub API reply for {path}: {e}"))
+    let body = if reply.body.is_empty() {
+        json!(null)
+    } else {
+        serde_json::from_str(&reply.body)
+            .map_err(|e| format!("GitHub API reply for {path}: {e}"))?
+    };
+    Ok(Some(Fetched {
+        body,
+        etag: reply.etag,
+        link: reply.link,
+    }))
 }
 
 fn json_array(value: &Value) -> Vec<Value> {
@@ -1221,47 +1453,89 @@ fn record_issue_times(cache: &mut EtagCache, items: &[Value]) {
     }
 }
 
-/// Pages through a list endpoint, 100 items a page. Page 1 may send `etag`.
+/// Most pages one list may take before the refresh fails.
+const MAX_PAGES: usize = 100;
+
+/// Splits a `Link` header into link-value strings. Commas inside `<...>` stay part of the URL.
+fn link_header_entries(link: &str) -> Vec<&str> {
+    let mut entries = Vec::new();
+    let mut start = 0usize;
+    let mut in_uri = false;
+    for (i, byte) in link.bytes().enumerate() {
+        match byte {
+            b'<' => in_uri = true,
+            b'>' => in_uri = false,
+            b',' if !in_uri => {
+                entries.push(link[start..i].trim());
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    if start < link.len() {
+        entries.push(link[start..].trim());
+    }
+    entries.retain(|entry| !entry.is_empty());
+    entries
+}
+
+/// The path of the `rel="next"` entry of a `Link` header, without the API host.
+/// A next link to any other host is an error.
+fn next_path(link: &str) -> Result<Option<String>, String> {
+    for entry in link_header_entries(link) {
+        let entry = entry.trim();
+        let Some((target, params)) = entry.split_once(';') else {
+            continue;
+        };
+        if !params.split(';').any(|p| p.trim() == "rel=\"next\"") {
+            continue;
+        }
+        let url = target.trim().trim_start_matches('<').trim_end_matches('>');
+        return url
+            .strip_prefix("https://api.github.com/")
+            .map(|path| Some(path.to_string()))
+            .ok_or_else(|| format!("refused a next page link to another host: {url}"));
+    }
+    Ok(None)
+}
+
+/// Reads a list endpoint, 100 items a page, following `rel="next"`. Page 1 may send `etag`.
+/// Pagination stops when the `Link` header has no `rel="next"`, not when a page has fewer than
+/// 100 items. A list with more than [`MAX_PAGES`] pages is an error, never a short list.
 fn api_pages(
     client: &mut dyn ApiClient,
     stats: &mut RequestStats,
     path: &str,
     etag: Option<&str>,
 ) -> Result<(Option<Vec<Value>>, Option<String>), String> {
+    let separator = if path.contains('?') { "&" } else { "?" };
+    let mut request = format!("{path}{separator}per_page=100");
     let mut all = Vec::new();
     let mut new_etag = None;
-    for page in 1..=30 {
-        let page_etag = if page == 1 { etag } else { None };
-        let got = api_get(
-            client,
-            stats,
-            &format!(
-                "{path}{}per_page=100&page={page}",
-                if path.contains('?') { "&" } else { "?" }
-            ),
-            page_etag,
-        )?;
-        if page == 1 && got.is_none() {
-            return Ok((None, etag.map(str::to_string)));
+    for page in 0..MAX_PAGES {
+        let page_etag = if page == 0 { etag } else { None };
+        let Some(got) = api_get(client, stats, &request, page_etag)? else {
+            if page == 0 {
+                return Ok((None, etag.map(str::to_string)));
+            }
+            return Err(format!("GitHub API request for {request} returned 304"));
+        };
+        if page == 0 {
+            new_etag = got.etag;
         }
-        let (body, page_new_etag) = got.unwrap_or((json!([]), None));
-        if page == 1 {
-            new_etag = page_new_etag;
-        }
-        let items = json_array(&body);
-        let done = items.len() < 100;
-        all.extend(items);
-        if done {
-            break;
+        all.extend(json_array(&got.body));
+        match got.link.as_deref().map(next_path).transpose()?.flatten() {
+            Some(next) => request = next,
+            None => return Ok((Some(all), new_etag)),
         }
     }
-    Ok((Some(all), new_etag))
+    Err(format!("{path} has more than {MAX_PAGES} pages"))
 }
 
 /// Fetches a fresh snapshot of the tracker. Needs the network; tests pass a fixture client.
 ///
 /// # Rules
-/// - Reads only `repo`. About 10 requests on a cold cache.
+/// - Reads only `repo`. One request per 100 list items on a cold cache.
 /// - Sends `If-None-Match` when the cache has an ETag. A 304 is not counted.
 /// - After the first full pass, sends `since=<last generated_at>`.
 /// - The cache never decides state: a missing cache still rebuilds from the API.
@@ -1297,10 +1571,8 @@ fn fetch_snapshot(
             .map(|snap| json_array(&snap["issues"]))
             .unwrap_or_default();
         if let Some(since_ts) = cache.since().map(str::to_string) {
-            let since_path =
-                format!("repos/{repo}/issues?state=all&per_page=100&page=1&since={since_ts}");
-            if let Some((body, _)) = api_get(client, &mut stats, &since_path, None)? {
-                let items = json_array(&body);
+            let since_path = format!("repos/{repo}/issues?state=all&since={since_ts}");
+            if let (Some(items), _) = api_pages(client, &mut stats, &since_path, None)? {
                 record_issue_times(&mut cache, &items);
                 let trimmed: Vec<Value> = items.iter().filter_map(trim_issue).collect();
                 merged = merge_issues(&merged, &trimmed)?;
@@ -1333,7 +1605,7 @@ fn fetch_snapshot(
         "repos/{repo}/actions/workflows/ci.yml/runs?branch=main&status=completed&per_page=100"
     );
     let runs = match api_get(client, &mut stats, &runs_path, cache.runs_etag.as_deref())? {
-        Some((body, etag)) => {
+        Some(Fetched { body, etag, .. }) => {
             cache.runs_etag = etag.or(cache.runs_etag.clone());
             json_array(&body["workflow_runs"])
                 .iter()
@@ -1352,7 +1624,7 @@ fn fetch_snapshot(
         &format!("repos/{repo}/releases?per_page=30"),
         cache.releases_etag.as_deref(),
     )? {
-        Some((body, etag)) => {
+        Some(Fetched { body, etag, .. }) => {
             cache.releases_etag = etag.or(cache.releases_etag.clone());
             json_array(&body)
                 .iter()
@@ -1372,7 +1644,7 @@ fn fetch_snapshot(
         &format!("repos/{repo}/branches/main"),
         cache.main_etag.as_deref(),
     )? {
-        Some((body, etag)) => {
+        Some(Fetched { body, etag, .. }) => {
             cache.main_etag = etag.or(cache.main_etag.clone());
             body["commit"]["sha"].as_str().unwrap_or("").to_string()
         }
@@ -1494,14 +1766,134 @@ fn check_joins(root: &Path, doc: &Value) -> Result<(), String> {
             missing.push(entry.name);
         }
     }
-    if missing.is_empty() {
-        Ok(())
-    } else {
-        Err(format!(
+    if !missing.is_empty() {
+        return Err(format!(
             "status data is missing features.yaml joins: {}",
             missing.join(", ")
-        ))
+        ));
     }
+    for line in check_feature_rules(&yaml, doc)? {
+        eprintln!("warning: {line}");
+    }
+    Ok(())
+}
+
+/// Build-time rules for the features list and the generated status document.
+///
+/// # Rules
+/// - Issue references resolve like [`generate`], including old-tracker numbers from `migrated_from`.
+/// - `claim: available` needs delivery state built or released.
+/// - `maturity: beta` needs at least one linked non-epic issue; each must be built or released with `owner_tested`.
+/// - `maturity: stable` needs feature state `released`.
+/// - A built issue that no feature lists prints one warning line and does not fail.
+pub fn check_feature_rules(features_yaml: &str, doc: &Value) -> Result<Vec<String>, String> {
+    let mut resolver = Resolver {
+        migrated: HashMap::new(),
+        known: BTreeSet::new(),
+    };
+    for issue in doc["issues"].as_array().into_iter().flatten() {
+        let n = issue["number"].as_u64().unwrap_or(0);
+        resolver.known.insert(n);
+        if let Some(old) = issue["migrated_from"].as_u64() {
+            resolver.migrated.insert(old, n);
+        }
+    }
+    let by_id: BTreeMap<String, &Value> = doc["features"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|f| f["id"].as_str().map(|id| (id.to_string(), f)))
+        .collect();
+    let issue_row = |n: u64| -> Option<&Value> {
+        doc["issues"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|i| i["number"].as_u64() == Some(n))
+    };
+    let mut errors = Vec::new();
+    for entry in parse_features(features_yaml) {
+        let id = feature_id(&entry);
+        for number in &entry.issues {
+            if resolver.resolve(*number).is_none() {
+                errors.push(format!(
+                    "feature `{id}` lists issue #{number} missing from snapshot"
+                ));
+            }
+        }
+        let state = by_id
+            .get(&id)
+            .and_then(|f| f["state"].as_str())
+            .unwrap_or("unlinked");
+        if entry.claim == "available" && state_rank(state) < state_rank("built") {
+            errors.push(format!(
+                "feature `{id}` claims available but state is {state}"
+            ));
+        }
+        if entry.maturity == "beta" {
+            let ids = listed_issue_numbers(&entry);
+            let (resolved, missed) = resolver.resolve_all(&ids);
+            if missed > 0 {
+                errors.push(format!(
+                    "feature `{id}` lists {missed} issues that match no issue"
+                ));
+            }
+            let linked: Vec<u64> = resolved
+                .into_iter()
+                .filter(|n| issue_row(*n).is_none_or(|row| !is_epic_issue(row)))
+                .collect();
+            if linked.is_empty() && missed == 0 {
+                errors.push(format!(
+                    "feature `{id}` is beta but lists no linked non-epic issues"
+                ));
+            }
+            for number in linked {
+                let Some(row) = issue_row(number) else {
+                    errors.push(format!(
+                        "feature `{id}` lists issue #{number} missing from snapshot"
+                    ));
+                    continue;
+                };
+                let state = row["state"].as_str().unwrap_or("");
+                let owner_ok = row["owner_tested"].as_bool() == Some(true)
+                    && state_rank(state) >= state_rank("built");
+                if !owner_ok {
+                    errors.push(format!(
+                        "feature `{id}` is beta but issue #{number} is not owner-tested"
+                    ));
+                }
+            }
+        }
+        if entry.maturity == "stable" && state != "released" {
+            errors.push(format!(
+                "feature `{id}` is stable but state is {state}, not released"
+            ));
+        }
+    }
+    if !errors.is_empty() {
+        return Err(errors.join("\n"));
+    }
+    let mut warnings = Vec::new();
+    let mut listed_by_feature = BTreeSet::new();
+    for feature in doc["features"].as_array().into_iter().flatten() {
+        for n in feature["issues"].as_array().into_iter().flatten() {
+            if let Some(num) = n.as_u64() {
+                listed_by_feature.insert(num);
+            }
+        }
+    }
+    for issue in doc["issues"].as_array().into_iter().flatten() {
+        let Some(number) = issue["number"].as_u64() else {
+            continue;
+        };
+        let state = issue["state"].as_str().unwrap_or("");
+        if state == "built" && !listed_by_feature.contains(&number) {
+            warnings.push(format!(
+                "built issue #{number} is not listed by any feature"
+            ));
+        }
+    }
+    Ok(warnings)
 }
 
 fn write_job_summary(stats: &RequestStats, warnings: usize, stale: bool) {
@@ -1588,7 +1980,7 @@ fn apply_git_evidence(root: &Path, snap: &mut Value) -> Result<(), String> {
 /// - `--no-network` refuses `--refresh` and reads git plus the cached snapshot.
 /// - A snapshot with no CI runs proves nothing; no test fixture stands in for them.
 /// - A second failure in a row on a snapshot older than 7 days exits non-zero.
-/// - `--check FILE` validates the schema and the `features.yaml` joins.
+/// - `--check FILE` validates the schema, the `features.yaml` joins, and [`check_feature_rules`].
 pub fn run(args: &[String], root: &Path) -> Result<(), String> {
     run_with_client(args, root, &mut CurlApi)
 }

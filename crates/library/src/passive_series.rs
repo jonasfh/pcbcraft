@@ -2,7 +2,7 @@
 //!
 //! # Rules
 //! - Values are returned as f64 mantissas in the range [1.0, 10.0).
-//! - value_code uses the R/K/M and P/N/U marker system.
+//! - value_code uses the R/K/M and P/N/U/M marker system.
 
 /// Standard E-series used for passive components.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -71,7 +71,7 @@ pub fn values_between(series: ESeries, min: f64, max: f64) -> Result<Vec<f64>, S
 ///
 /// # Rules
 /// - Resistors use R/K/M markers.
-/// - Capacitors use P/N/U markers.
+/// - Capacitors use P/N/U/M markers.
 /// - Mantissa is scaled to [1, 1000) with at most 3 significant digits.
 pub fn value_code(value: f64, kind: PassiveKind) -> Result<String, String> {
     if value <= 0.0 {
@@ -80,6 +80,39 @@ pub fn value_code(value: f64, kind: PassiveKind) -> Result<String, String> {
     match kind {
         PassiveKind::Resistor => resistor_code(value),
         PassiveKind::Capacitor => capacitor_code(value),
+    }
+}
+
+/// Format an inductance value as an EIA code with an H suffix (for example 10UH).
+///
+/// # Rules
+/// - Uses n, u and m engineering steps with the same digit rules as passives.
+pub fn inductor_value_code(value: f64) -> Result<String, String> {
+    if value <= 0.0 {
+        return Err("value must be positive".into());
+    }
+    let (mantissa, exp) = scale_value(value);
+    let marker = match exp {
+        -9 => 'N',
+        -6 => 'U',
+        -3 => 'M',
+        _ => return Err(format!("unsupported inductance exponent {}", exp)),
+    };
+    let body = format_code(mantissa, marker)?;
+    Ok(format!("{body}H"))
+}
+
+/// True when `value` is one of the E-series values at its scale.
+pub fn value_in_series(series: ESeries, value: f64) -> Result<(), String> {
+    if value <= 0.0 {
+        return Err("value must be positive".into());
+    }
+    let decade = 10f64.powi(value.log10().floor() as i32);
+    let list = values_between(series, decade, decade * 9.999)?;
+    if list.iter().any(|v| (*v / value - 1.0).abs() < 1e-9) {
+        Ok(())
+    } else {
+        Err("value is not in the chosen series".into())
     }
 }
 
@@ -100,6 +133,7 @@ fn capacitor_code(value: f64) -> Result<String, String> {
         -12 => 'P',
         -9 => 'N',
         -6 => 'U',
+        -3 => 'M',
         _ => return Err(format!("unsupported exponent {}", exp)),
     };
     format_code(mantissa, marker)
@@ -125,9 +159,13 @@ fn format_code(mantissa: f64, marker: char) -> Result<String, String> {
         if frac.is_empty() {
             return Ok(format!("{}{}", whole, marker));
         }
-        let digit = frac.chars().next().unwrap_or('0');
+        let frac: String = frac.chars().take(2).collect();
+        let frac = frac.trim_end_matches('0');
+        if frac.is_empty() {
+            return Ok(format!("{}{}", whole, marker));
+        }
         // The marker takes the place of the decimal point: 4.7 k is 4K7.
-        return Ok(format!("{}{}{}", whole, marker, digit));
+        return Ok(format!("{}{}{}", whole, marker, frac));
     }
     if s.len() == 1 {
         // A single digit has no fraction: 1 M is 1M0.
@@ -207,10 +245,57 @@ mod tests {
     }
 
     #[test]
+    fn value_code_of_1000_microfarads_is_1m0() -> Result<(), String> {
+        let code = value_code(1000e-6, PassiveKind::Capacitor)?;
+        assert_eq!(code, "1M0");
+        Ok(())
+    }
+
+    #[test]
+    fn a_1000_microfarad_capacitor_generates_from_the_series_table() -> Result<(), String> {
+        let part = crate::passive_generator::generate_passive(
+            PassiveKind::Capacitor,
+            1000e-6,
+            "1206",
+            10,
+        )?;
+        assert_eq!(part.mpn, "CAP-1206-1M0-10");
+        Ok(())
+    }
+
+    #[test]
     fn value_code_of_one_megohm_is_1m0() -> Result<(), String> {
         let code = value_code(1e6, PassiveKind::Resistor)?;
         assert_eq!(code, "1M0");
         Ok(())
+    }
+
+    #[test]
+    fn inductor_value_code_of_ten_microhenries_is_10uh() -> Result<(), String> {
+        assert_eq!(inductor_value_code(10e-6)?, "10UH");
+        Ok(())
+    }
+
+    #[test]
+    fn e96_inductor_codes_in_one_microhenry_decade_are_distinct() -> Result<(), String> {
+        let exp = -6;
+        let scale = 10f64.powi(exp);
+        let mut codes = std::collections::BTreeSet::new();
+        for &mantissa in decade(ESeries::E96) {
+            let value = mantissa * scale;
+            let code = inductor_value_code(value)?;
+            assert!(
+                codes.insert(code.clone()),
+                "duplicate code {code} for {value}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn value_in_series_refuses_a_value_not_on_the_table() {
+        let err = value_in_series(ESeries::E24, 10.5e-6);
+        assert!(err.is_err());
     }
 
     #[test]

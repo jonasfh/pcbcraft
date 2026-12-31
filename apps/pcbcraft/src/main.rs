@@ -7,6 +7,8 @@
 //! - crates/engine/src/lib.rs
 //! - crates/mcp/src/lib.rs (`--control` bridge)
 //! - apps/pcbcraft/src/providers.rs
+//! - apps/pcbcraft/src/system_language.rs
+//! - crates/text/src/lib.rs
 
 // Release builds on Windows are a window program, so no console opens behind it.
 #![cfg_attr(
@@ -14,8 +16,10 @@
     windows_subsystem = "windows"
 )]
 
+mod collab_cloud;
 mod distributor_http;
 mod host;
+mod system_language;
 // The transport behind the Library tab's Online source. Its background read and
 // cache purge helpers are for the settings page and are not called yet.
 #[allow(dead_code)]
@@ -96,8 +100,16 @@ fn sheet_capture_flags(args: &[String]) -> (bool, Option<String>) {
     (open_bottom, page)
 }
 
+/// The `pcbcraft-cli` beside this program: the command AI assistants are given.
+fn command_line_tool() -> std::path::PathBuf {
+    let exe = std::env::current_exe().unwrap_or_default();
+    let exe = exe.canonicalize().unwrap_or(exe);
+    exe.with_file_name(format!("pcbcraft-cli{}", std::env::consts::EXE_SUFFIX))
+}
+
 /// Parses the arguments, starts the control bridge when asked and runs the window.
 fn main() -> eframe::Result {
+    system_language::apply_display_language_hint();
     let args: Vec<_> = std::env::args().skip(1).collect();
     let option = |key: &str| {
         args.iter()
@@ -114,9 +126,26 @@ fn main() -> eframe::Result {
     // A word that follows a flag is that flag's value, never the file.
     // Walking the list in order is what tells the two apart.
     let project = |key: &str| option(key).or_else(|| first_bare_word(&args));
+    #[cfg(feature = "shots")]
+    if args.iter().any(|a| a == "--shot-run") {
+        let repo = match std::env::current_dir() {
+            Ok(path) => path,
+            Err(err) => {
+                eprintln!("shot-run: {err}");
+                std::process::exit(1);
+            }
+        };
+        let out = option("--out").map(std::path::PathBuf::from);
+        let window = args.iter().any(|a| a == "--window");
+        if let Err(err) = pcbcraft_ui_egui::shots::run_cli(&repo, out, window) {
+            eprintln!("shot-run: {err}");
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
     if args.iter().any(|a| a == "--help" || a == "-h") {
         println!(
-            "PCBCraft — one-window Rust EDA\n\n--sample | --project FILE\n--control 127.0.0.1:7991\n--size WxH\n--tab files|schematic|pcb|analyze|rules|settings|libraries|project-library|symbol-editor|footprint-editor|checks|3d\n--light\n--capture /absolute/path.png\n--select REFERENCE\n--search WORDS\n--place-first-online\n--left library|layers\n--context-menu\n--show file-export|export-dialog|export-documentation-package|export-flavour|settings-board|settings-rules|settings-classes|settings-electrical|settings-machines|settings-title\n--menu tree-layer|tree-part|tree-net|library-card|finding|page-tab\n--sheet | --sheet PAGE\n--target silk|edge\n--add-tool part|label|power|port|noconnect|pad|via|hole\n--view3d top|front|side|bottom\n--assistant run|run-done|run-open|review|applied|next\n--presence-roster id:Name,id:Name"
+            "PCBCraft — one-window Rust EDA\n\n--sample | --project FILE\n--control 127.0.0.1:7991\n--size WxH\n--tab files|schematic|pcb|analyze|rules|settings|libraries|project-library|symbol-editor|footprint-editor|3d\n--light\n--capture /absolute/path.png\n--select REFERENCE\n--search WORDS\n--place-first-online\n--left library|layers\n--context-menu\n--show file-export|export-dialog|export-documentation-package|export-flavour|settings-board|settings-rules|settings-classes|settings-electrical|settings-machines|settings-title\n--menu tree-layer|tree-part|tree-net|library-card|finding|page-tab\n--sheet | --sheet PAGE\n--target silk|edge\n--add-tool part|label|power|port|noconnect|pad|via|hole\n--view3d top|front|side|bottom\n--assistant run|run-done|run-open|review|applied|next\n--presence-roster id:Name,id:Name"
         );
         return Ok(());
     }
@@ -169,6 +198,12 @@ fn main() -> eframe::Result {
     }
     let capture = option("--capture");
     let tab = option("--tab");
+    if let Some(ref name) = tab
+        && let Err(reason) = pcbcraft_ui_egui::reject_retired_startup_tab(Some(name.as_str()))
+    {
+        eprintln!("{reason}");
+        std::process::exit(1);
+    }
     let light = args.iter().any(|a| a == "--light");
     let project_path = project("--project");
     let select = option("--select");
@@ -204,9 +239,10 @@ fn main() -> eframe::Result {
         args.iter().any(|a| a == "--offline"),
     ));
     let distributors_offline = offline.clone();
-    let keys_file = pcbcraft_engine::user_config::UserConfig::from_environment()
-        .file("part-source-keys.json")
-        .ok();
+    let user_config = pcbcraft_engine::user_config::UserConfig::from_environment();
+    let keys_file = user_config.file("part-source-keys.json").ok();
+    let collab_url = collab_cloud::service_url_from_env();
+    let collab_config = user_config.clone();
     let options = eframe::NativeOptions {
         viewport: egui_viewport(option("--size").as_deref()),
         wgpu_options: wgpu_options(),
@@ -254,7 +290,21 @@ fn main() -> eframe::Result {
             if !presence_roster.is_empty() {
                 app.set_room_presence(presence_roster);
             }
-            Ok(Box::new(app.with_host(host::host())))
+            if let Some(url) = collab_url.clone() {
+                let (cloud, share) = collab_cloud::backends(&collab_config, &url);
+                let ctx = cc.egui_ctx.clone();
+                app = app
+                    .with_cloud_open_url(Box::new(move |url: &str| {
+                        ctx.open_url(eframe::egui::OpenUrl::new_tab(url));
+                    }))
+                    .with_cloud_service(cloud, share);
+            }
+            let homes = pcbcraft_engine::user_config::ClientHomes::from_environment();
+            Ok(Box::new(
+                app.with_host(host::host())
+                    .with_agent_access()
+                    .with_ai_apps(homes, &command_line_tool(), !cfg!(debug_assertions)),
+            ))
         }),
     )
 }
@@ -269,7 +319,7 @@ fn main() -> eframe::Result {
 /// - Never raises a limit; capable adapters get exactly eframe's stock request.
 ///
 /// # Dependencies
-/// - `apps/pcbcraft/src/main.rs` builds the eframe `WgpuConfiguration` (egui-wgpu `setup.rs`).
+/// - apps/pcbcraft/src/main.rs builds the eframe `WgpuConfiguration` from adapter limits.
 ///
 /// # Do not
 /// - Hard-code limits here; they must come from the adapter.

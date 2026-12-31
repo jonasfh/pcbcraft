@@ -30,7 +30,23 @@ export const STATUSES = {
 };
 
 const EVIDENCE = /^(command|mcp|test|issue|file):(\S.*)$/;
+
+/** Lower-case slug for a feature id. Matches `feature_id` in xtask status-data. */
+export function featureId(entry) {
+  if (typeof entry?.id === 'string' && entry.id.trim()) return entry.id.trim();
+  const text = `${entry.area ?? ''} ${entry.name ?? ''}`;
+  let out = '';
+  for (const c of text) {
+    if (/[a-z0-9]/i.test(c)) out += c.toLowerCase();
+    else if (!out.endsWith('-') && out.length > 0) out += '-';
+  }
+  return out.replace(/-+$/, '');
+}
 const BANNED = /\b(kicad|altium|eagle|easyeda|orcad|allegro|librepcb|diptrace|proteus|autodesk|fusion 360)\b/i;
+
+/** Summary wording that claims the browser build can change the design. */
+const DESIGN_CHANGE_CLAIM =
+  /\b(change\s+(the|your)\s+design|edit\s+(the|your)\s+board)\b/i;
 
 /** All Rust source text under crates/ and apps/, or null outside a full checkout. */
 function rustSource(repoRoot) {
@@ -83,6 +99,21 @@ export function parseFeatures(text, opts = {}) {
     if (e.key) keyCount[e.area] = (keyCount[e.area] ?? 0) + 1;
     if (BANNED.test(`${e.name} ${e.summary}`)) problems.push(`${where}: names another tool`);
     if (typeof e.summary === 'string' && /[–—]/.test(e.summary)) problems.push(`${where}: dash in summary`);
+    if (e.status === 'browser' && typeof e.summary === 'string' && DESIGN_CHANGE_CLAIM.test(e.summary)) {
+      // Accepts test: evidence when the name contains _in_the_browser and add_, change_, or design.
+      // It does not read the test body; a misnamed test could satisfy this gate.
+      const browserStory = (e.evidence ?? []).some(
+        (ev) =>
+          String(ev).startsWith('test:') &&
+          /_in_the_browser/.test(String(ev)) &&
+          /(add_|change_|design)/i.test(String(ev)),
+      );
+      if (!browserStory) {
+        problems.push(
+          `${where}: status browser but summary claims design changes without a browser story`,
+        );
+      }
+    }
     if (!Array.isArray(e.evidence) || e.evidence.length === 0) {
       problems.push(`${where}: no evidence`);
       return;

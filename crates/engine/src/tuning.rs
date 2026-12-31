@@ -1,31 +1,14 @@
 //! Impedance estimates, length-match groups and the meander length tuner.
-//!
-//! This module provides commands for estimating trace impedance from the
-//! board stackup, declaring length-match groups for differential pairs and
-//! buses, and inserting serpentine meanders to equalize net lengths or close
-//! skew. It also sets the width that meets a net's impedance target. It reads
-//! the board geometry and stackup but does not route or repurpose other copper.
-//!
 //! # Rules
-//!
-//! - Impedance uses the Hammerstad and Jensen 1980 microstrip model with
-//!   thickness correction; coupled pairs use the edge-coupled zero-thickness
-//!   model.
-//! - Length-match groups hold two to 256 distinct nets; DRC flags any group
-//!   whose routed lengths differ by more than its tolerance.
-//! - Meander tuning replaces one straight track at a time; it refuses curved
-//!   tracks, differential pair nets, and runs with no clear room.
-//! - Higher impedance needs a narrower track and lower impedance a wider one.
-//!   Differential pair nets need a gap change, so no width is applied to them.
-//! - All estimates count copper track length only; via barrels and pad
-//!   interiors are not included.
-//!
+//! - Microstrip: Hammerstad and Jensen 1980 with thickness correction. Pairs: edge-coupled zero-thickness.
+//! - Groups hold 2 to 256 distinct nets. Lengths omit vias and pads.
+//! - DRC flags a group whose routed lengths differ by more than its tolerance.
+//! - Meanders replace one straight track. Curves, pair nets and blocked runs are refused.
+//! - Pair nets need a gap change for impedance. apply_width skips them.
 //! # Dependencies
-//!
-//! - crates/geom/src/impedance.rs (closed-form impedance and width-solver functions)
-//! - crates/geom/src/meander.rs (serpentine shape generation and length accounting)
-//! - crates/rules/src/impedance_fix.rs (the width that meets a net's target)
-//!
+//! - crates/geom/src/impedance.rs (closed-form impedance and width-solver)
+//! - crates/geom/src/meander.rs (serpentine shape and length accounting)
+//! - crates/rules/src/impedance_fix.rs (width that meets a net's target)
 //! # Do not
 //! - Do not route or rewire nets; only insert copper to add length.
 //! - Do not tune a differential pair side alone; use track.tune_skew instead.
@@ -40,16 +23,8 @@ const DEFAULT_COPPER_MM: f64 = 0.035;
 const VIA_NOTE: &str =
     "Lengths count copper tracks only; via barrels and pad interiors are not included.";
 
-/// Register the tuning commands with the engine command table.
-///
-/// Returns specs for eight commands: net.impedance (estimate single-ended
-/// and differential impedance), impedance.calc (pure calculator),
-/// board.set_length_group and board.remove_length_group (declare and remove
-/// length-match groups), net.length_groups (report group skew),
-/// track.tune_length (insert a serpentine to reach a target length),
-/// track.tune_skew (close differential pair skew with serpentines) and
-/// impedance.apply_width (set the width that meets a net's impedance target).
-///
+/// Register the eight tuning commands with the engine command table.
+/// Specs cover impedance, length-match groups, meanders and apply_width.
 /// # Rules
 /// - Each spec carries an input schema that validates parameter ranges.
 /// - Descriptions are written for users.
@@ -77,9 +52,9 @@ pub(super) fn commands() -> Vec<CommandSpec> {
         },
         CommandSpec {
             id: "board.set_length_group",
-            description: "Declare a named length-match group of two to 32 nets whose routed lengths must stay within a tolerance of each other; the same name updates the group, and DRC reports a length_group_skew finding when the longest and shortest net differ by more than the tolerance",
+            description: "Declare a named length-match group of two to 256 nets whose routed lengths must stay within a tolerance of each other or of one reference net; optionally require each net to stay on one copper layer; the same name updates the group, and DRC reports length_group_skew or layer_change when the group breaks",
             input_schema: schema(
-                json!({"name":{"type":"string","maxLength":64},"nets":{"type":"array","minItems":2,"maxItems":32,"items":id_schema()},"tolerance":{"type":"number","minimum":0,"maximum":100,"description":"allowed spread between longest and shortest net, millimetres"},"id":id_schema()}),
+                json!({"name":{"type":"string","maxLength":64},"nets":{"type":"array","minItems":2,"maxItems":256,"items":id_schema()},"tolerance":{"type":"number","minimum":0,"maximum":1000,"description":"allowed length mismatch, millimetres"},"reference":id_schema(),"same_layer":{"type":"boolean"},"profile":{"type":"string","maxLength":64},"id":id_schema()}),
                 &["name", "nets", "tolerance"],
             ),
         },
@@ -275,20 +250,15 @@ struct MeanderOpts {
 const MAX_SKEW_MEANDERS: usize = 32;
 
 /// Dispatch a tuning command to its handler.
-///
-/// Matches the command id against the eight tuning commands and calls the
-/// corresponding handler function. Returns None for ids this module does not
-/// own, so the engine can try other command modules.
-///
+/// Returns None for ids this module does not own.
 /// # Rules
-/// - The dispatcher never panics. Handlers return Result<Value, Error>.
-/// - Handlers validate all inputs before mutating the project.
+/// - Handlers return Result<Value, Error> and validate inputs before mutating.
 /// # Dependencies
 /// - crates/engine/src/lib.rs (Project, Id, Value, Error)
-/// - crates/doc/src/lib.rs (length group state carried in Project.board)
+/// - crates/doc/src/lib.rs for length group state in Project.board
 /// # Do not
 /// - Do not add or remove match arms without updating commands().
-/// - Do not mutate the project on error; roll back or return before writing.
+/// - Do not mutate the project on error.
 pub(super) fn run(
     p: &mut Project,
     next: &mut Id,
@@ -413,18 +383,12 @@ struct ApplyWidthParams {
 const MAX_TRACK_WIDTH_MM: f64 = 100.0;
 
 /// Set each track of one net to the width that meets the net's impedance target.
-///
 /// # Rules
-///
 /// - Every width is solved before any track is written, so a refusal changes nothing.
 /// - Widths are rounded to 0.001 mm.
-///
 /// # Dependencies
-///
 /// - crates/rules/src/impedance_fix.rs (`suggested_width`)
-///
 /// # Do not
-///
 /// - Do not change the gap of a differential pair.
 fn apply_width(p: &mut Project, params: &Value) -> Result<Value, Error> {
     let a: ApplyWidthParams = parse(params)?;
@@ -684,7 +648,7 @@ fn group_report(p: &Project, params: &Value) -> Result<Value, Error> {
 /// - Groups with fewer than two nets after the change are discarded.
 /// # Dependencies
 /// - crates/engine/src/lib.rs (Project, Id)
-/// - crates/doc/src/lib.rs (Project.board.length_groups)
+/// - crates/doc/src/lib.rs for Project.board.length_groups
 /// # Do not
 /// - Do not call this for transient routing changes that preserve net identity.
 pub(super) fn forget_net(p: &mut Project, net: Id, replacement: Option<Id>) {
@@ -1588,6 +1552,189 @@ mod tests {
             None,
         )?;
         assert!(!codes(&s).contains(&"length_group_skew"));
+        Ok(())
+    }
+
+    #[test]
+    fn a_three_net_spread_group_names_the_long_net() -> T {
+        let (mut s, a, _) = fixture(40.0)?;
+        let b = id_of(&s.execute("net.create", json!({"name":"B"}), None)?)?;
+        let c = id_of(&s.execute("net.create", json!({"name":"C"}), None)?)?;
+        s.execute(
+            "track.add",
+            json!({"net":b,"start":{"x":10.0,"y":30.0},"end":{"x":50.0,"y":30.0},"width":0.3}),
+            None,
+        )?;
+        s.execute(
+            "track.add",
+            json!({"net":c,"start":{"x":10.0,"y":40.0},"end":{"x":53.0,"y":40.0},"width":0.3}),
+            None,
+        )?;
+        assert!(
+            s.execute(
+                "board.set_length_group",
+                json!({"name":"BUS","nets":[a,b,c],"tolerance":1.0,"reference":999}),
+                None
+            )
+            .is_err(),
+            "a reference outside the group is refused"
+        );
+        s.execute(
+            "board.set_length_group",
+            json!({"name":"BUS","nets":[a,b,c],"tolerance":1.0}),
+            None,
+        )?;
+        let codes = codes(&s);
+        assert!(
+            codes.contains(&"length_group_skew"),
+            "a three millimetre spread reports"
+        );
+        let checks = s.checks();
+        let message = checks["drc"]
+            .as_array()
+            .and_then(|a| {
+                a.iter()
+                    .find(|f| f["code"] == "length_group_skew")
+                    .and_then(|f| f["message"].as_str())
+            })
+            .ok_or_else(missing)?;
+        assert!(
+            message.contains("C"),
+            "the message names the long net, got {message}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn length_groups_and_ceilings_round_trip_through_save() -> T {
+        let (mut s, net, _) = fixture(60.0)?;
+        let spare = id_of(&s.execute("net.create", json!({"name":"DM"}), None)?)?;
+        let third = id_of(&s.execute("net.create", json!({"name":"ID"}), None)?)?;
+        let fourth = id_of(&s.execute("net.create", json!({"name":"VBUS"}), None)?)?;
+        let class = s.execute(
+            "netclass.add",
+            json!({"name":"usb2","clearance":0.2,"width":0.25,"nets":[net]}),
+            None,
+        )?["result"]["id"]
+            .as_u64()
+            .ok_or_else(missing)?;
+        s.execute(
+            "netclass.length_rules",
+            json!({"class":class,"max_length":100.0}),
+            None,
+        )?;
+        s.execute("net.set_length", json!({"id":net,"max_length":150.0}), None)?;
+        s.execute(
+            "board.set_length_group",
+            json!({"name":"lanes","nets":[net,spare],"tolerance":1.5,"same_layer":true}),
+            None,
+        )?;
+        s.execute(
+            "board.set_length_group",
+            json!({"name":"strobes","nets":[third,fourth],"tolerance":0.5,"reference":third}),
+            None,
+        )?;
+        let saved = serde_json::to_value(&s.project).map_err(|e| e.to_string())?;
+        let reloaded: pcbcraft_doc::Project =
+            serde_json::from_value(saved.clone()).map_err(|e| e.to_string())?;
+        assert_eq!(
+            reloaded.board.length_groups.len(),
+            2,
+            "both length groups survive a save and reload"
+        );
+        assert!(
+            reloaded
+                .board
+                .length_groups
+                .iter()
+                .any(|g| { g.name == "lanes" && g.same_layer && g.reference.is_none() }),
+            "the group options travel with the design"
+        );
+        assert!(
+            reloaded
+                .board
+                .length_groups
+                .iter()
+                .any(|g| g.name == "strobes" && g.reference == Some(third)),
+            "the reference net travels with the design"
+        );
+        assert_eq!(
+            reloaded
+                .net_classes
+                .iter()
+                .find(|c| c.id == class)
+                .and_then(|c| c.max_length),
+            Some(100.0)
+        );
+        assert_eq!(
+            reloaded
+                .nets
+                .iter()
+                .find(|n| n.id == net)
+                .and_then(|n| n.max_length),
+            Some(150.0)
+        );
+        let mut old = saved;
+        if let Some(rows) = old["net_classes"].as_array_mut() {
+            for row in rows.iter_mut() {
+                if let Some(map) = row.as_object_mut() {
+                    map.remove("max_length");
+                }
+            }
+        }
+        if let Some(board) = old.get_mut("board")
+            && let Some(map) = board.as_object_mut()
+        {
+            map.remove("length_groups");
+        }
+        if let Some(rows) = old["nets"].as_array_mut() {
+            for row in rows.iter_mut() {
+                if let Some(map) = row.as_object_mut() {
+                    map.remove("max_length");
+                }
+            }
+        }
+        let older: pcbcraft_doc::Project =
+            serde_json::from_value(old).map_err(|e| e.to_string())?;
+        assert!(
+            older.net_classes.iter().all(|c| c.max_length.is_none())
+                && older.nets.iter().all(|n| n.max_length.is_none()),
+            "a design saved before ceilings loads unchanged"
+        );
+        assert!(
+            older.board.length_groups.is_empty(),
+            "a design saved before length groups loads unchanged"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_net_ceiling_can_be_set_without_a_target() -> T {
+        let (mut s, net, track) = fixture(120.0)?;
+        s.execute("net.set_length", json!({"id":net,"max_length":100.0}), None)?;
+        let findings: Vec<String> = s.checks()["drc"].as_array().map_or_else(Vec::new, |a| {
+            a.iter()
+                .filter(|f| f["code"] == "track_length")
+                .filter_map(|f| f["message"].as_str().map(str::to_string))
+                .collect()
+        });
+        assert_eq!(findings.len(), 1);
+        assert!(
+            findings[0].contains("at most 100.000 mm"),
+            "got {}",
+            findings[0]
+        );
+        s.execute(
+            "track.set_end",
+            json!({"id":track,"end":"end","position":{"x":100.0,"y":40.0}}),
+            None,
+        )?;
+        assert!(
+            s.checks()["drc"]
+                .as_array()
+                .is_none_or(|a| !a.iter().any(|f| f["code"] == "track_length")),
+            "a shorter route clears the ceiling finding"
+        );
         Ok(())
     }
 

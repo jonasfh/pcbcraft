@@ -19,6 +19,7 @@ use pcbcraft_geom::impedance as imp;
 use pcbcraft_geom::{Point, segment_distance};
 
 use crate::Finding;
+use crate::FindingMarkers;
 
 const DEFAULT_COPPER_MM: f64 = 0.035;
 /// Sine of the largest angle still treated as parallel.
@@ -103,6 +104,39 @@ fn parallel_overlap(a: Point, b: Point, c: Point, d: Point) -> Option<f64> {
     let lo = seg1.0.max(seg2.0);
     let hi = seg1.1.min(seg2.1);
     if hi - lo > 1e-6 { Some(hi - lo) } else { None }
+}
+
+/// End points of the parallel section along track `a`, in board millimetres.
+fn parallel_segment_on_track(a: &Track, b: &Track) -> Option<[[f64; 2]; 2]> {
+    let abx = a.end.x - a.start.x;
+    let aby = a.end.y - a.start.y;
+    let len_ab = abx.hypot(aby);
+    if len_ab < 1e-9 {
+        return None;
+    }
+    let cdx = b.end.x - b.start.x;
+    let cdy = b.end.y - b.start.y;
+    let len_cd = cdx.hypot(cdy);
+    if len_cd < 1e-9 {
+        return None;
+    }
+    let cross = abx * cdy - aby * cdx;
+    if cross.abs() > PARALLEL_SIN * len_ab * len_cd {
+        return None;
+    }
+    let ux = abx / len_ab;
+    let uy = aby / len_ab;
+    let proj = |p: Point| (p.x - a.start.x) * ux + (p.y - a.start.y) * uy;
+    let t_c = proj(b.start);
+    let t_d = proj(b.end);
+    let lo = 0.0_f64.max(t_c.min(t_d));
+    let hi = len_ab.min(t_c.max(t_d));
+    if hi - lo <= 1e-6 {
+        return None;
+    }
+    let p0 = Point::new(a.start.x + ux * lo, a.start.y + uy * lo);
+    let p1 = Point::new(a.start.x + ux * hi, a.start.y + uy * hi);
+    Some([[p0.x, p0.y], [p1.x, p1.y]])
 }
 
 fn coupling_estimate(project: &Project, gap: f64, width: f64, layer: Layer) -> Option<(f64, f64)> {
@@ -202,6 +236,10 @@ pub(crate) fn parallel_crosstalk_findings(project: &Project) -> Vec<Finding> {
                     hint: Some(
                         "Move the two tracks farther apart or shorten the side by side run.".into(),
                     ),
+                    markers: FindingMarkers {
+                        parallel_mm: parallel_segment_on_track(a, b),
+                        ..FindingMarkers::default()
+                    },
                 });
             }
         }
@@ -245,6 +283,7 @@ pub(crate) fn parallel_crosstalk_findings(project: &Project) -> Vec<Finding> {
             ),
             objects: vec![net],
             hint: Some("Shorten the route or add a series termination.".into()),
+            markers: FindingMarkers::default(),
         });
     }
     result
@@ -254,7 +293,7 @@ pub(crate) fn parallel_crosstalk_findings(project: &Project) -> Vec<Finding> {
 mod tests {
     use super::*;
     use crate::drc;
-    use pcbcraft_doc::{LayerRecord, Net, NetClass, Project, Track};
+    use pcbcraft_doc::{LayerRecord, Net, NetClass, Project, RuleRegion, Track};
 
     /// Two 40 mm runs: a 1 ns edge is about 170 mm long on this stackup, so a
     /// parallel run must exceed about 29 mm (a sixth of that) to be reported.
@@ -375,6 +414,22 @@ mod tests {
     }
 
     #[test]
+    fn parallel_run_finding_carries_parallel_mm_markers() -> Result<(), String> {
+        let p = clock_pair(0.2)?;
+        let findings = parallel_findings(&p);
+        let finding = findings.first().ok_or("one parallel finding")?;
+        let seg = finding
+            .markers
+            .parallel_mm
+            .ok_or("parallel_mm for the canvas bracket")?;
+        assert!(
+            seg[0][0] < seg[1][0],
+            "markers run along the shared direction"
+        );
+        Ok(())
+    }
+
+    #[test]
     fn three_width_gap_parallel_run_passes() -> Result<(), String> {
         let p = clock_pair(0.6)?;
         assert!(parallel_findings(&p).is_empty());
@@ -389,6 +444,25 @@ mod tests {
         p.validate().map_err(|e| format!("{}: {e:?}", "valid"))?;
         assert!(!long_findings(&p).is_empty());
         assert!(long_findings(&p)[0].message.contains("electrically long"));
+        Ok(())
+    }
+
+    #[test]
+    fn exclude_region_hides_a_net_electrically_long_finding() -> Result<(), String> {
+        let mut p = clock_pair(0.2)?;
+        assert_eq!(long_findings(&p).len(), 2);
+        p.rule_regions.insert(
+            "net_electrically_long".into(),
+            vec![RuleRegion {
+                x: -1.0,
+                y: -0.1,
+                width: 50.0,
+                height: 0.3,
+            }],
+        );
+        let long = long_findings(&p);
+        assert_eq!(long.len(), 1, "only the net outside the band remains");
+        assert_eq!(long[0].objects, vec![2]);
         Ok(())
     }
 

@@ -9,13 +9,20 @@
 //! kept for the session, once for the Parts tab and once for the other tabs, and the
 //! collapse chevron still folds it to the strip and reopens it at that height.
 //!
-//! Local rules: all words come from `crates/text/strings/en.txt`; every
+//! Local rules: all words come from `crates/text/strings/en.json`; every
 //! control carries a tooltip; findings are read from `App::checks` and
 //! changed only through engine commands (`rules.exclude`,
 //! `rules.exclude_region`).
 
 use super::finding_set::{Counts, FindingSet, Loudness, Row};
 use super::*;
+use pcbcraft_doc::Id;
+use pcbcraft_rules::is_signal_integrity;
+
+#[path = "plot/mod.rs"]
+mod plot;
+#[path = "simulation_tab.rs"]
+mod simulation_tab;
 
 /// What a row of a finding's right-click menu does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -68,10 +75,37 @@ pub(crate) enum SeverityFilter {
     Notes,
 }
 
+/// A batch export of artifact files shown on the Output tab.
+#[derive(Clone, Debug)]
+pub(crate) struct OutputRun {
+    directory: String,
+    total: usize,
+    done: usize,
+    ids: Vec<Id>,
+    cancelled: bool,
+}
+
 /// State of the bottom sheet.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct SheetState {
     pub(crate) filter: SeverityFilter,
+    pub(crate) group: si_findings::FindingsGroup,
+    /// Simulation tab: plot settings, run rows and the selected rail.
+    pub(crate) simulation: simulation_tab::SimulationTabState,
+    /// While set, one artifact is written per frame on the Output tab.
+    pub(crate) output_run: Option<OutputRun>,
+    /// Console tab: show tool commands and other technical lines.
+    pub(crate) console_detail: bool,
+    /// Recent fabrication runs on the Output tab, newest last.
+    pub(crate) output_lines: Vec<SheetOutputLine>,
+}
+
+/// One finished fabrication run shown on the Output tab.
+#[derive(Clone, Debug)]
+pub(crate) struct SheetOutputLine {
+    pub(crate) at_secs: u64,
+    pub(crate) status: crate::ui_kit::rows::OutputLineStatus,
+    pub(crate) text: String,
 }
 
 impl App {
@@ -94,6 +128,114 @@ impl App {
         let region = self.region();
         region.bottom_open = true;
         region.bottom_tab = tab.id().to_owned();
+    }
+
+    /// Starts writing stale artifact files into `directory`, one per frame.
+    ///
+    /// # Rules
+    /// - Opens the bottom sheet on Output. `tick_sheet_output_run` does the work.
+    pub(crate) fn begin_sheet_output_run(&mut self, ids: Vec<Id>, directory: String) {
+        if ids.is_empty() {
+            return;
+        }
+        let total = ids.len();
+        self.sheet.output_run = Some(OutputRun {
+            directory,
+            total,
+            done: 0,
+            ids,
+            cancelled: false,
+        });
+        self.open_sheet(SheetTab::Output);
+    }
+
+    /// Drops a batch export that was still writing when the open design changes.
+    ///
+    /// # Rules
+    /// - Called when the shell replaces the open design (close, open, or new).
+    pub(crate) fn drop_sheet_output_run(&mut self) {
+        self.sheet.output_run = None;
+    }
+
+    /// Writes the next artifact file or finishes the batch started by
+    /// [`begin_sheet_output_run`].
+    ///
+    /// # Rules
+    /// - Runs on the first layout pass only: a frame that is laid out again still writes one file.
+    /// - Leaves the selection as it was, also when a file cannot be written.
+    pub(crate) fn tick_sheet_output_run(&mut self, ctx: &egui::Context) {
+        if ctx.current_pass_index() > 0 {
+            return;
+        }
+        if matches!(
+            self.sheet.output_run.as_ref(),
+            Some(run) if run.cancelled
+        ) {
+            self.message = t!("sheet.output_cancelled");
+            self.sheet.output_run = None;
+            return;
+        }
+        if matches!(
+            self.sheet.output_run.as_ref(),
+            Some(run) if run.done >= run.total
+        ) {
+            self.sheet.output_run = None;
+            return;
+        }
+        let Some(run) = self.sheet.output_run.as_ref() else {
+            return;
+        };
+        let index = run.done;
+        let id = run.ids[index];
+        let directory = run.directory.clone();
+        let total = run.total;
+        let revision = self.revision;
+        // The command reports the record id, which `run` takes for a picked object.
+        let kept = (self.selected, self.selected_unit);
+        self.run(
+            "artifact.export",
+            serde_json::json!({"id": id, "directory": &directory}),
+        );
+        (self.selected, self.selected_unit) = kept;
+        if self.revision == revision {
+            self.sheet.output_run = None;
+            return;
+        }
+        let Some(run) = self.sheet.output_run.as_mut() else {
+            return;
+        };
+        run.done = index + 1;
+        if run.done < total {
+            ctx.request_repaint();
+            return;
+        }
+        let directory = run.directory.clone();
+        self.sheet.output_run = None;
+        self.sheet.output_lines.push(SheetOutputLine {
+            at_secs: crate::wall_clock::unix_secs_now(),
+            status: crate::ui_kit::rows::OutputLineStatus::Ok,
+            text: t!("sheet.output_finished", done = total, directory = directory),
+        });
+        if self.sheet.output_lines.len() > 20 {
+            let drop = self.sheet.output_lines.len() - 20;
+            self.sheet.output_lines.drain(0..drop);
+        }
+        self.message = t!("menu.file.generate_fabrication.done", count = total);
+    }
+
+    /// Opens the make folder in the system file manager when the host allows it.
+    pub(crate) fn open_make_folder(&mut self) {
+        let directory = self.make_directory();
+        if directory.trim().is_empty() {
+            self.message = t!("sheet.open_folder.no_folder");
+            return;
+        }
+        match open_folder_in_file_manager(&directory) {
+            Ok(()) => self.message = t!("sheet.open_folder.done"),
+            Err(reason) => {
+                self.message = t!("sheet.open_folder.failed", reason = reason);
+            }
+        }
     }
 
     /// Draws the sheet at the bottom of the centre area.
@@ -149,21 +291,24 @@ impl App {
 
     fn sheet_tab_strip(&mut self, ui: &mut egui::Ui, count: Counts, open: bool, current: SheetTab) {
         use crate::ui_kit::{
-            button::{Size, icon_button, secondary_button},
+            button::{Size, icon_button},
             chip::BadgeKind,
             icons as kit_icons,
-            tab_bar::{TabItem, TabSize, tab_bar},
+            tab_bar::{TabBarExtras, TabItem, TabSize, tab_bar},
         };
         let tabs = self.workspace().bottom_tabs();
         let labels: Vec<(SheetTab, String, String)> = tabs
             .iter()
             .map(|t| (SheetTab::from_id(t.id), (t.label)(), (t.tip)()))
             .collect();
+        let findings_header = open && current == SheetTab::Findings;
+        // Below 480 points the run and filter controls move to a second row so the tab labels fit.
+        let narrow = findings_header && ui.available_width() < 480.0;
         let items: Vec<TabItem<'_>> = labels
             .iter()
             .map(|(tab, label, tip)| {
                 let mut item = TabItem::new(label, tip);
-                if *tab == SheetTab::Findings && count.total() > 0 {
+                if *tab == SheetTab::Findings && count.total() > 0 && !narrow {
                     let kind = if count.errors > 0 {
                         BadgeKind::Error
                     } else {
@@ -176,7 +321,7 @@ impl App {
             .collect();
         let mut index = labels.iter().position(|(t, ..)| *t == current).unwrap_or(0);
         // The tab bar takes the width left after the buttons at the right.
-        let right_w = if open && current == SheetTab::Findings {
+        let right_w = if findings_header && !narrow {
             300.0
         } else {
             40.0
@@ -188,24 +333,25 @@ impl App {
             .map(|t| tour::anchor::region_tab_id(ws, t.id))
             .collect();
         let region_refs: Vec<&str> = region_ids.iter().map(String::as_str).collect();
-        let response = ui
-            .allocate_ui(egui::vec2(bar_w, TabSize::Sheet.height()), |ui| {
+        let mut paint_tabs = |ui: &mut egui::Ui| {
+            ui.allocate_ui(egui::vec2(bar_w, TabSize::Sheet.height()), |ui| {
+                let mut pick = None;
                 tab_bar(
                     ui,
                     "bottom-sheet-tabs",
                     &mut index,
                     &items,
                     TabSize::Sheet,
-                    Some(&region_refs),
+                    TabBarExtras {
+                        tour_anchors: Some(&region_refs),
+                        context_pick: &mut pick,
+                        context_menu: None,
+                    },
                 )
             })
-            .inner;
-        if response.changed()
-            && let Some((tab, ..)) = labels.get(index)
-        {
-            self.open_sheet(*tab);
-        }
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            .inner
+        };
+        let collapse_clicked = |ui: &mut egui::Ui| {
             let (icon, name, tip) = if open {
                 (
                     kit_icons::CHEVRON_DOWN,
@@ -219,52 +365,116 @@ impl App {
                     t!("sheet.expand.tip"),
                 )
             };
-            if icon_button(ui, icon, &name, &tip, Size::Normal, true).clicked() {
-                self.region().bottom_open = !open;
-            }
-            if open && current == SheetTab::Findings {
-                let run = t!("sheet.run_checks");
-                if secondary_button(
-                    ui,
-                    None,
-                    &run,
-                    &t!("sheet.run_checks.tip"),
-                    Size::Normal,
-                    true,
-                )
-                .clicked()
-                {
-                    // Checks are recomputed from the session whenever its
-                    // revision differs from ours, so a mismatch forces a rerun.
-                    self.revision = self.revision.wrapping_add(1);
-                    self.message = t!("sheet.checks_ran");
+            icon_button(ui, icon, &name, &tip, Size::Normal, true).clicked()
+        };
+        let response = if narrow {
+            let mut tab_response = None;
+            ui.vertical(|ui| {
+                ui.horizontal(|ui| {
+                    tab_response = Some(paint_tabs(ui));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if collapse_clicked(ui) {
+                            self.region().bottom_open = !open;
+                        }
+                    });
+                });
+                ui.horizontal(|ui| {
+                    self.sheet_findings_toolbar(
+                        ui,
+                        (ui.available_width() * 0.55).clamp(96.0, 160.0),
+                    );
+                });
+            });
+            tab_response.unwrap_or_else(|| paint_tabs(ui))
+        } else {
+            let tab_response = paint_tabs(ui);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if collapse_clicked(ui) {
+                    self.region().bottom_open = !open;
                 }
-                let options = [
-                    SeverityFilter::All,
-                    SeverityFilter::Errors,
-                    SeverityFilter::Warnings,
-                    SeverityFilter::Notes,
-                ];
-                let labels: Vec<String> = options.iter().map(|f| Self::filter_label(*f)).collect();
-                let names: Vec<&str> = labels.iter().map(String::as_str).collect();
-                let mut idx = options
-                    .iter()
-                    .position(|f| *f == self.sheet.filter)
-                    .unwrap_or(0);
-                crate::ui_kit::select::select(
-                    ui,
-                    "sheet-severity",
-                    &mut idx,
-                    &names,
-                    &t!("sheet.filter.name"),
-                    &t!("sheet.filter.tip"),
-                    140.0,
-                );
-                if let Some(f) = options.get(idx) {
-                    self.sheet.filter = *f;
+                if findings_header {
+                    self.sheet_findings_toolbar(ui, 140.0);
                 }
-            }
-        });
+            });
+            tab_response
+        };
+        if response.changed()
+            && let Some((tab, ..)) = labels.get(index)
+        {
+            self.open_sheet(*tab);
+        }
+    }
+
+    /// Run checks and the severity filter on the Findings tab header.
+    fn sheet_findings_toolbar(&mut self, ui: &mut egui::Ui, filter_width: f32) {
+        use crate::ui_kit::button::{Size, secondary_button};
+        self.tour_panel_hints(ui);
+        let run = t!("sheet.run_checks");
+        if secondary_button(
+            ui,
+            None,
+            &run,
+            &t!("sheet.run_checks.tip"),
+            Size::Normal,
+            true,
+        )
+        .clicked()
+        {
+            // Checks are recomputed from the session whenever its
+            // revision differs from ours, so a mismatch forces a rerun.
+            self.revision = self.revision.wrapping_add(1);
+            self.message = t!("sheet.checks_ran");
+        }
+        let options = [
+            SeverityFilter::All,
+            SeverityFilter::Errors,
+            SeverityFilter::Warnings,
+            SeverityFilter::Notes,
+        ];
+        let labels: Vec<String> = options.iter().map(|f| Self::filter_label(*f)).collect();
+        let names: Vec<&str> = labels.iter().map(String::as_str).collect();
+        let mut idx = options
+            .iter()
+            .position(|f| *f == self.sheet.filter)
+            .unwrap_or(0);
+        crate::ui_kit::select::select(
+            ui,
+            "sheet-severity",
+            &mut idx,
+            &names,
+            &t!("sheet.filter.name"),
+            &t!("sheet.filter.tip"),
+            filter_width,
+        );
+        if let Some(f) = options.get(idx) {
+            self.sheet.filter = *f;
+        }
+    }
+
+    /// The check family the Findings tab lists.
+    fn sheet_group_select(&mut self, ui: &mut egui::Ui, width: f32) {
+        let options = [
+            si_findings::FindingsGroup::All,
+            si_findings::FindingsGroup::SignalIntegrity,
+        ];
+        let labels: Vec<String> = options.iter().map(|g| App::si_group_label(*g)).collect();
+        let names: Vec<&str> = labels.iter().map(String::as_str).collect();
+        let mut idx = options
+            .iter()
+            .position(|g| *g == self.sheet.group)
+            .unwrap_or(0);
+        crate::ui_kit::select::select(
+            ui,
+            "sheet-group",
+            &mut idx,
+            &names,
+            &t!("sheet.group.name"),
+            &t!("sheet.group.tip"),
+            width,
+        );
+        if let Some(g) = options.get(idx) {
+            self.sheet.group = *g;
+        }
     }
 
     fn filter_label(f: SeverityFilter) -> String {
@@ -279,12 +489,19 @@ impl App {
     fn sheet_findings(&mut self, ui: &mut egui::Ui, findings: &FindingSet) {
         let filter = self.sheet.filter;
         self.checks_view(ui);
-        let rows: Vec<Row> = findings.visible(filter).cloned().collect();
+        // In the body: the header row has no room for it on a narrow window.
+        ui.horizontal_wrapped(|ui| self.sheet_group_select(ui, 140.0));
+        self.si_group_kinds_line(ui);
+        let rows: Vec<Row> = findings
+            .visible(filter)
+            .filter(|r| self.sheet.group.allows(&r.code))
+            .cloned()
+            .collect();
         if findings.counts().total() == 0 {
             empty_state(ui, EMPTY_CHECKS, self.muted());
             ui.label(
                 egui::RichText::new(t!("checks.checks_view.no_problems"))
-                    .size(Self::BODY)
+                    .font(crate::fonts::Role::Body.font())
                     .color(self.accent()),
             );
         }
@@ -292,6 +509,56 @@ impl App {
             ui.push_id(i, |ui| self.sheet_row(ui, row));
         }
         ui.add_space(8.0);
+        self.about_these_checks(ui);
+    }
+
+    /// Scope text for the built-in checks, tucked under a closed disclosure.
+    fn about_these_checks(&mut self, ui: &mut egui::Ui) {
+        let muted = self.muted();
+        let header = egui::CollapsingHeader::new(t!("sheet.about_these_checks"))
+            .id_salt("about-these-checks")
+            .default_open(false)
+            .show(ui, |ui| {
+                ui.label(
+                    egui::RichText::new(t!("checks.checks_view.electrical"))
+                        .strong()
+                        .color(muted),
+                );
+                ui.label(t!("checks.checks_view.whether_the_wiring_makes_electrical"));
+                ui.label(t!("checks.checks_view.electrical_does_not_cover"));
+                ui.add_space(8.0);
+                ui.label(
+                    egui::RichText::new(t!("checks.checks_view.board"))
+                        .strong()
+                        .color(muted),
+                );
+                ui.label(t!("checks.checks_view.whether_the_copper_can_actually"));
+                ui.label(t!("checks.checks_view.board_does_not_cover"));
+            });
+        header
+            .header_response
+            .on_hover_text(t!("sheet.about_these_checks.tip"));
+    }
+
+    /// The width Show, Hide and Mute take side by side on a finding row.
+    fn finding_buttons_width(ui: &egui::Ui) -> f32 {
+        use crate::ui_kit::button::{Kind, Look, Size, measure};
+        let width = |kind, label: String| {
+            measure(
+                ui,
+                &Look {
+                    kind,
+                    size: Size::Small,
+                    icon: None,
+                    label: &label,
+                },
+            )
+            .x
+        };
+        width(Kind::Secondary, t!("sheet.show"))
+            + width(Kind::Ghost, t!("sheet.hide"))
+            + width(Kind::Ghost, t!("sheet.mute"))
+            + 2.0 * ui.spacing().item_spacing.x
     }
 
     fn sheet_row(&mut self, ui: &mut egui::Ui, row: Row) {
@@ -301,7 +568,7 @@ impl App {
                 ui.available_width(),
                 crate::ui_kit::rows::FINDING_COMPACT_HEIGHT,
             ),
-            egui::Sense::click(),
+            egui::Sense::hover(),
         );
         if let Some(act) =
             crate::ui_kit::menu::context(&area_response, "finding", || Self::finding_menu(&row))
@@ -315,101 +582,156 @@ impl App {
                 FindingAct::Mute => self.mute_area(&row),
             }
         }
-        let mut inner = ui.new_child(
+        // The buttons keep their room at the right; the message takes what is left.
+        let buttons_width = Self::finding_buttons_width(ui);
+        let split = (area.right() - buttons_width).max(area.left());
+        let mut words = area;
+        words.set_right((split - ui.spacing().item_spacing.x).max(area.left()));
+        let mut buttons = area;
+        buttons.set_left(split);
+        let (colour, word) = match row.loudness {
+            Loudness::Error => (Color32::from_rgb(225, 90, 80), t!("sheet.severity_error")),
+            Loudness::Warning => (
+                Color32::from_rgb(230, 170, 60),
+                t!("sheet.severity_warning"),
+            ),
+            Loudness::Note => (self.muted(), t!("sheet.severity_note")),
+        };
+        let net = row
+            .objects
+            .first()
+            .map(|&first| self.project.net_name(first).to_owned())
+            .filter(|net| net != "unassigned");
+        let chip_width = net.as_ref().map_or(0.0, |net| {
+            ui.painter()
+                .layout_no_wrap(
+                    net.clone(),
+                    crate::fonts::Role::Caption.font(),
+                    Color32::PLACEHOLDER,
+                )
+                .size()
+                .x
+                + ui.spacing().item_spacing.x
+        });
+        let tip = if row.hint.is_empty() {
+            t!("sheet.show.tip")
+        } else {
+            // Library findings carry their fix in the tooltip, which
+            // keeps the row on one line beside its buttons.
+            t!("library.library_checks_section.fix_hint", hint = row.hint)
+        };
+        let gap = ui.spacing().item_spacing.x;
+        let dot_rect = egui::Rect::from_center_size(
+            egui::pos2(words.min.x + 7.0, words.center().y),
+            egui::vec2(14.0, 14.0),
+        );
+        let dot_response = ui.allocate_rect(dot_rect, egui::Sense::hover());
+        ui.painter().circle_filled(dot_rect.center(), 5.0, colour);
+        let heading = custom_heading(&self.project, &row.code);
+        dot_response.on_hover_text(t!(
+            "sheet.finding_dot.tip",
+            severity = word.as_str(),
+            heading = heading.as_str()
+        ));
+        let chip_left = (words.right() - chip_width).max(words.left());
+        let message_rect = egui::Rect::from_min_max(
+            egui::pos2((dot_rect.right() + gap).min(chip_left), words.top()),
+            egui::pos2(chip_left, words.bottom()),
+        );
+        // Pointer users open the finding from the message; keyboard users use Show.
+        // The click target stays out of AccessKit so Tab follows Show, Hide, Mute only.
+        let message_response = ui.allocate_rect(message_rect, egui::Sense::click());
+        ui.ctx()
+            .accesskit_node_builder(message_response.id, |node| {
+                node.set_hidden();
+            });
+        let ink = ui.style().visuals.text_color();
+        let mut job = egui::text::LayoutJob::simple_singleline(
+            row.message.clone(),
+            crate::fonts::Role::Body.font(),
+            ink,
+        );
+        let room = message_rect.width().max(0.0);
+        if room > 0.0 {
+            job.wrap = egui::text::TextWrapping::truncate_at_width(room);
+        }
+        let galley = ui.painter().layout_job(job);
+        let cy = message_rect.center().y;
+        ui.painter().galley(
+            egui::pos2(message_rect.min.x, cy - galley.size().y / 2.0),
+            galley,
+            ink,
+        );
+        if message_response.on_hover_text(tip).clicked() {
+            self.show_finding(&row);
+        }
+        if let Some(net) = net {
+            let chip_rect = egui::Rect::from_min_max(
+                egui::pos2(chip_left, words.top()),
+                egui::pos2(words.right(), words.bottom()),
+            );
+            let mut chip_ui = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(chip_rect)
+                    .layout(egui::Layout::left_to_right(egui::Align::Center)),
+            );
+            chip_ui
+                .label(
+                    egui::RichText::new(net)
+                        .font(crate::fonts::Role::Caption.font())
+                        .background_color(self.colours().icon_fill),
+                )
+                .on_hover_text(t!("sheet.net_chip.tip"));
+        }
+        // Added left to right, so Tab visits Show, Hide, Mute as they read.
+        let mut buttons_ui = ui.new_child(
             egui::UiBuilder::new()
-                .max_rect(area)
+                .max_rect(buttons)
                 .layout(egui::Layout::left_to_right(egui::Align::Center)),
         );
-        let ui = &mut inner;
         {
-            let (colour, word) = match row.loudness {
-                Loudness::Error => (Color32::from_rgb(225, 90, 80), t!("sheet.severity_error")),
-                Loudness::Warning => (
-                    Color32::from_rgb(230, 170, 60),
-                    t!("sheet.severity_warning"),
-                ),
-                Loudness::Note => (self.muted(), t!("sheet.severity_note")),
-            };
-            let (dot, response) =
-                ui.allocate_exact_size(egui::vec2(14.0, 14.0), egui::Sense::hover());
-            ui.painter().circle_filled(dot.center(), 5.0, colour);
-            response.on_hover_text(format!(
-                "{word} {}",
-                custom_heading(&self.project, &row.code)
-            ));
-            if ui
-                .add(
-                    egui::Button::new(crate::fonts::text(
-                        crate::fonts::Role::Body,
-                        row.message.clone(),
-                    ))
-                    .frame(false),
-                )
-                .on_hover_text(if row.hint.is_empty() {
-                    t!("sheet.show.tip")
-                } else {
-                    // Library findings carry their fix in the tooltip, which
-                    // keeps the row on one line beside its buttons.
-                    t!("library.library_checks_section.fix_hint", hint = row.hint)
-                })
-                .clicked()
+            let ui = &mut buttons_ui;
+            let has = !row.objects.is_empty();
+            use crate::ui_kit::button::{Size, ghost_button, secondary_button};
+            if secondary_button(
+                ui,
+                None,
+                &t!("sheet.show"),
+                &t!("sheet.show.tip"),
+                Size::Small,
+                has,
+            )
+            .clicked()
             {
                 self.show_finding(&row);
             }
-            if let Some(&first) = row.objects.first() {
-                let net = self.project.net_name(first);
-                if net != "unassigned" {
-                    ui.label(
-                        egui::RichText::new(net)
-                            .size(Self::CAPTION)
-                            .background_color(self.colours().icon_fill),
-                    )
-                    .on_hover_text(t!("sheet.net_chip.tip"));
-                }
+            if ghost_button(
+                ui,
+                None,
+                &t!("sheet.hide"),
+                &t!("sheet.hide.tip"),
+                Size::Small,
+                has,
+            )
+            .clicked()
+            {
+                self.run(
+                    "rules.exclude",
+                    json!({"code": row.code, "ids": row.objects.clone()}),
+                );
             }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let has = !row.objects.is_empty();
-                use crate::ui_kit::button::{Size, ghost_button, secondary_button};
-                if ghost_button(
-                    ui,
-                    None,
-                    &t!("sheet.mute"),
-                    &t!("sheet.mute.tip"),
-                    Size::Small,
-                    has,
-                )
-                .clicked()
-                {
-                    self.mute_area(&row);
-                }
-                if ghost_button(
-                    ui,
-                    None,
-                    &t!("sheet.hide"),
-                    &t!("sheet.hide.tip"),
-                    Size::Small,
-                    has,
-                )
-                .clicked()
-                {
-                    self.run(
-                        "rules.exclude",
-                        json!({"code": row.code, "ids": row.objects.clone()}),
-                    );
-                }
-                if secondary_button(
-                    ui,
-                    None,
-                    &t!("sheet.show"),
-                    &t!("sheet.show.tip"),
-                    Size::Small,
-                    has,
-                )
-                .clicked()
-                {
-                    self.show_finding(&row);
-                }
-            });
+            if ghost_button(
+                ui,
+                None,
+                &t!("sheet.mute"),
+                &t!("sheet.mute.tip"),
+                Size::Small,
+                has,
+            )
+            .clicked()
+            {
+                self.mute_area(&row);
+            }
         }
     }
 
@@ -460,9 +782,13 @@ impl App {
                 .find(|d| d.name == *name)
                 .cloned()
             {
-                self.library.editor.draft = Some(authoring::Draft::Footprint(def));
+                self.library.editor.draft = Some(authoring::Draft::footprint(def));
                 self.library_show_editor();
             }
+            return;
+        }
+        // A finding with no net to focus (a zone, say) is shown like any other.
+        if is_signal_integrity(&row.code) && self.focus_signal_integrity_finding(row) {
             return;
         }
         if let Some(id) = row.objects.first().copied() {
@@ -472,16 +798,51 @@ impl App {
                 Tab::Pcb
             });
             self.select(Some(id));
+            if let Some(net) = self.net_for_finding_object(id) {
+                self.highlight_net = Some(net);
+            }
         }
     }
 
-    /// Asks the check to leave the box around this finding's objects alone.
-    pub(crate) fn mute_area(&mut self, row: &Row) {
-        let spots: Vec<Point> = row
+    /// Board points used to build the mute region for one finding row.
+    pub(crate) fn mute_spots_for_finding(&self, row: &Row) -> Vec<Point> {
+        let mut spots: Vec<Point> = row
             .objects
             .iter()
             .filter_map(|o| self.project.object_position(*o))
             .collect();
+        if let Some([x, y]) = row.markers.gap_mm {
+            spots.push(Point::new(x, y));
+        }
+        if let Some([x, y]) = row.markers.stitch_mm {
+            spots.push(Point::new(x, y));
+        }
+        if let Some([[ax, ay], [bx, by]]) = row.markers.parallel_mm {
+            spots.push(Point::new(ax, ay));
+            spots.push(Point::new(bx, by));
+        }
+        if spots.is_empty() {
+            for object in &row.objects {
+                if self.project.nets.iter().any(|n| n.id == *object) {
+                    spots.extend(self.project.board.tracks.iter().filter_map(|t| {
+                        if t.net == *object {
+                            Some(Point::new(
+                                (t.start.x + t.end.x) / 2.0,
+                                (t.start.y + t.end.y) / 2.0,
+                            ))
+                        } else {
+                            None
+                        }
+                    }));
+                }
+            }
+        }
+        spots
+    }
+
+    /// Asks the check to leave the box around this finding's objects alone.
+    pub(crate) fn mute_area(&mut self, row: &Row) {
+        let spots = self.mute_spots_for_finding(row);
         if spots.is_empty() {
             return;
         }
@@ -504,6 +865,34 @@ impl App {
     }
 
     fn sheet_output(&mut self, ui: &mut egui::Ui) {
+        use crate::ui_kit::button::{Size, ghost_button, secondary_button};
+        let tokens = theme::tokens(ui.ctx());
+        if let Some(run) = &self.sheet.output_run {
+            let progress = if run.total == 0 {
+                0.0
+            } else {
+                (run.done as f32 / run.total as f32).clamp(0.0, 1.0)
+            };
+            ui.label(crate::fonts::strong(t!("sheet.output_generating")));
+            ui.add(
+                egui::ProgressBar::new(progress)
+                    .desired_width(ui.available_width())
+                    .fill(tokens.copper),
+            );
+            ui.label(t!(
+                "sheet.output_progress",
+                done = run.done,
+                total = run.total
+            ));
+            let cancel = t!("sheet.output_cancel");
+            let cancel_tip = t!("sheet.output_cancel.tip");
+            if ghost_button(ui, None, &cancel, &cancel_tip, Size::Normal, true).clicked()
+                && let Some(r) = self.sheet.output_run.as_mut()
+            {
+                r.cancelled = true;
+            }
+            return;
+        }
         let counts = self.findings().counts();
         ui.label(t!(
             "sheet.output_summary",
@@ -511,85 +900,134 @@ impl App {
             warnings = counts.warnings,
             notes = counts.notes
         ));
+        for line in &self.sheet.output_lines {
+            crate::ui_kit::rows::output_log_row(
+                ui,
+                &crate::ui_kit::rows::OutputLogLine {
+                    at_secs: line.at_secs,
+                    status: line.status,
+                    text: &line.text,
+                },
+            );
+        }
         if !self.message.is_empty() {
             ui.label(egui::RichText::new(&self.message).color(self.muted()));
+        }
+        let open_label = t!("sheet.output_open_folder");
+        let open_tip = t!("sheet.output_open_folder.tip");
+        if secondary_button(
+            ui,
+            None,
+            &open_label,
+            &open_tip,
+            Size::Normal,
+            !self.make_directory().trim().is_empty(),
+        )
+        .clicked()
+        {
+            self.open_make_folder();
         }
     }
 
     fn sheet_console(&mut self, ui: &mut egui::Ui) {
-        ui.label(
-            egui::RichText::new(t!("sheet.console_revision", revision = self.revision))
-                .color(self.muted()),
-        );
-        ui.label(egui::RichText::new(&self.message).color(self.muted()));
+        ui.horizontal(|ui| {
+            ui.label(
+                egui::RichText::new(t!("sheet.console_revision", revision = self.revision))
+                    .color(self.muted()),
+            );
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let label = t!("sheet.console_detail");
+                ui.checkbox(&mut self.sheet.console_detail, label)
+                    .on_hover_text(t!("sheet.console_detail.tip"));
+            });
+        });
+        if !self.message.is_empty() {
+            ui.label(egui::RichText::new(&self.message).color(self.muted()));
+        }
+        let detail = self.sheet.console_detail;
+        let tail = self.assistant.transcript.items.len().saturating_sub(8);
+        for item in self.assistant.transcript.items.iter().skip(tail) {
+            for line in console_lines(item, detail) {
+                ui.label(egui::RichText::new(line).color(self.muted()));
+            }
+        }
     }
 
     fn sheet_simulation(&mut self, ui: &mut egui::Ui) {
-        use crate::ui_kit::button::{Size, secondary_button};
-        use crate::ui_kit::card::card;
-        use crate::ui_kit::empty_state::empty_state;
-        use crate::ui_kit::icons::BOLT;
+        let muted = self.muted();
+        let simulation = &mut self.sheet.simulation;
+        simulation_tab::simulation_tab_frame_ui(ui, simulation, muted);
+    }
+}
 
-        // Left side: run list
-        card(
-            ui,
-            &t!("sheet.sim.runs"),
-            Some(&t!("sheet.sim.runs.caption")),
-            |_| {},
-            |ui| {
-                ui.add_space(8.0);
-                ui.horizontal(|ui| {
-                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                        let run_all = t!("sheet.sim.run_all");
-                        let run_all_tip = t!("sheet.sim.run_all.tip");
-                        secondary_button(ui, None, &run_all, &run_all_tip, Size::Normal, false);
-                        ui.add_space(4.0);
-                        let run_sel = t!("sheet.sim.run_selected");
-                        let run_sel_tip = t!("sheet.sim.run_selected.tip");
-                        secondary_button(ui, None, &run_sel, &run_sel_tip, Size::Normal, false);
-                    });
-                });
-                ui.add_space(8.0);
-                ui.separator();
-                ui.add_space(8.0);
-                ui.label(egui::RichText::new(t!("sheet.sim.no_runs")).color(self.muted()));
-                ui.add_space(8.0);
-            },
-        );
-        ui.add_space(12.0);
+fn console_lines(item: &pcbcraft_assistant::Item, detail: bool) -> Vec<String> {
+    use pcbcraft_assistant::Item;
+    match item {
+        Item::User { text } => vec![format!("> {text}")],
+        Item::Assistant { text } => vec![text.clone()],
+        Item::Note { text, .. } => vec![text.clone()],
+        Item::Queued { text, .. } => vec![text.clone()],
+        Item::Step {
+            title,
+            result,
+            commands,
+            ..
+        } if detail => {
+            let mut lines = vec![format!("{title}: {result}")];
+            for cmd in commands {
+                lines.push(format!("  {cmd}"));
+            }
+            lines
+        }
+        Item::Step { title, result, .. } => vec![format!("{title}: {result}")],
+        Item::ToolCall { title, content, .. } if detail => {
+            let mut lines = vec![title.clone()];
+            if let Some(body) = content {
+                lines.push(body.clone());
+            }
+            lines
+        }
+        Item::ToolCall { title, .. } => vec![title.clone()],
+        _ => vec![],
+    }
+}
 
-        // Right side: impedance plot
-        card(
-            ui,
-            &t!("sheet.sim.impedance"),
-            Some(&t!("sheet.sim.impedance.caption")),
-            |_| {},
-            |ui| {
-                ui.add_space(8.0);
-                empty_state(
-                    ui,
-                    BOLT,
-                    &t!("sheet.sim.plot.empty"),
-                    &t!("sheet.sim.plot.message"),
-                    &t!("sheet.sim.run_all"),
-                    &t!("sheet.sim.run_all.tip"),
-                );
-                ui.add_space(8.0);
-            },
-        );
-        ui.add_space(12.0);
-
-        // Rail properties
-        card(
-            ui,
-            &t!("sheet.sim.rail"),
-            Some(&t!("sheet.sim.rail.caption")),
-            |_| {},
-            |ui| {
-                ui.add_space(8.0);
-                ui.label(egui::RichText::new(t!("sheet.sim.rail.not_set")).color(self.muted()));
-                ui.add_space(8.0);
-            },
-        );
+fn open_folder_in_file_manager(directory: &str) -> Result<(), String> {
+    let path = std::path::Path::new(directory);
+    if !path.is_dir() {
+        return Err(t!("sheet.open_folder.no_folder"));
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = path;
+        Err(t!("sheet.open_folder.browser"))
+    }
+    #[cfg(all(not(target_arch = "wasm32"), target_os = "linux"))]
+    let ok = std::process::Command::new("xdg-open")
+        .arg(path)
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+    #[cfg(all(not(target_arch = "wasm32"), target_os = "macos"))]
+    let ok = std::process::Command::new("open")
+        .arg(path)
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+    #[cfg(all(
+        not(target_arch = "wasm32"),
+        not(target_os = "linux"),
+        not(target_os = "macos")
+    ))]
+    let ok = std::process::Command::new("explorer")
+        .arg(path)
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+    #[cfg(not(target_arch = "wasm32"))]
+    if ok {
+        Ok(())
+    } else {
+        Err(t!("sheet.open_folder.unavailable"))
     }
 }

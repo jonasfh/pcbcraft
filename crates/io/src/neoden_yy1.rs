@@ -578,6 +578,7 @@ mod tests {
                     model: None,
                     rules: None,
                     box_body: None,
+                    source: None,
                     raw_source: String::new(),
                     unsupported: vec![],
                     retained: vec![],
@@ -764,6 +765,7 @@ mod tests {
             name: "Lean".into(),
             note: None,
             dnp: vec![2],
+            omitted_parts: Default::default(),
             footprints: vec![],
         });
         let mut opts = native();

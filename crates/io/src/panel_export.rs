@@ -67,7 +67,7 @@ fn translate_hole(h: &Hole, dx: f64, dy: f64, copy_index: usize) -> Hole {
 fn translate_cutout(c: &Cutout, dx: f64, dy: f64, copy_index: usize) -> Cutout {
     let mut out = c.clone();
     out.id = remap_id(c.id, copy_index);
-    out.center = translate_point(c.center, dx, dy);
+    out.translate(dx, dy);
     out
 }
 
@@ -120,6 +120,9 @@ fn add_tooling_holes(board: &mut Board, layout: &PanelLayout, next_id: &mut u64)
             position: Point::new(x, y),
             diameter: TOOLING_DIAMETER,
             end: None,
+            screw_head_diameter: None,
+            washer_diameter: None,
+            standoff_diameter: None,
         });
     }
 }
@@ -151,6 +154,9 @@ fn add_mouse_bite_holes(
                 position: Point::new(x, y),
                 diameter: MOUSE_BITE_DIAMETER,
                 end: None,
+                screw_head_diameter: None,
+                washer_diameter: None,
+                standoff_diameter: None,
             });
             y += step;
         }
@@ -172,6 +178,9 @@ fn add_mouse_bite_holes(
                 position: Point::new(x, y),
                 diameter: MOUSE_BITE_DIAMETER,
                 end: None,
+                screw_head_diameter: None,
+                washer_diameter: None,
+                standoff_diameter: None,
             });
             x += step;
         }

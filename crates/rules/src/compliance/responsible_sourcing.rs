@@ -16,6 +16,7 @@ use super::{
     ComplianceFinding, ComplianceRuleSpec, declaration_of, is_unknown, load_failure,
     load_list_snapshot, load_rule_set, push_hit,
 };
+use crate::FindingMarkers;
 use pcbcraft_doc::{ComplianceListSnapshot, DeclarationStatus, PartRole, Project};
 use std::collections::BTreeSet;
 
@@ -84,11 +85,9 @@ fn manufacturers_on_bom(project: &Project) -> BTreeSet<String> {
         if !component.in_bom() {
             continue;
         }
-        if let Some(name) = component.field("Manufacturer") {
-            let trimmed = name.trim();
-            if !trimmed.is_empty() {
-                names.insert(trimmed.to_string());
-            }
+        let trimmed = component.manufacturer().trim();
+        if !trimmed.is_empty() {
+            names.insert(trimmed.to_string());
         }
     }
     names
@@ -99,7 +98,7 @@ fn manufacturer_needs_emrt(project: &Project, manufacturer: &str) -> bool {
         if !component.in_bom() {
             continue;
         }
-        if component.field("Manufacturer") != Some(manufacturer) {
+        if component.manufacturer() != manufacturer {
             continue;
         }
         if component.compliance.role == Some(PartRole::Battery) {
@@ -259,6 +258,7 @@ fn push_scoped_unknown(
         citation: rule.citation.clone(),
         objects: vec![component_id],
         manufacturer: None,
+        markers: FindingMarkers::default(),
     });
 }
 
@@ -344,5 +344,6 @@ fn push_manufacturer(
         citation: rule.citation.clone(),
         objects: vec![],
         manufacturer: Some(manufacturer.to_string()),
+        markers: FindingMarkers::default(),
     });
 }

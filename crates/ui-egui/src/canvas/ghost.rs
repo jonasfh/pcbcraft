@@ -14,13 +14,17 @@
 //!
 //! # Dependencies
 //! - crates/ui-egui/src/library.rs (the preview painters)
+//! - crates/ui-egui/src/library_dock.rs (`Card`, cached symbol paths)
 //! - crates/ui-egui/src/canvas/sheet.rs (power symbols)
-//! - crates/ui-egui/src/pad_tool.rs, via_tool.rs, pour_panel.rs (board ghosts)
+//! - crates/ui-egui/src/pad_tool.rs
+//! - crates/ui-egui/src/via_tool.rs
+//! - crates/ui-egui/src/pour_panel.rs
 //!
 //! # Do not
 //! - Copy a painter here; call the one the real item uses.
 use super::*;
 use crate::library::{library_geometry_paths, paint_library_paths};
+use crate::library_dock::Card;
 
 /// Which item the armed Add tool is about to place.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -99,6 +103,8 @@ pub(crate) fn placement_ghost(
         Tool::NoConnect if sheet => GhostKind::NoConnect,
         Tool::SheetText if sheet => GhostKind::Text,
         Tool::SheetShape(_) if sheet => GhostKind::Shape,
+        Tool::SheetDimension if sheet => GhostKind::Shape,
+        Tool::SheetPartTable if sheet => GhostKind::Shape,
         Tool::Pad if sheet || board => GhostKind::Pad,
         Tool::Via if board => GhostKind::Via,
         Tool::Hole if board => GhostKind::Hole,
@@ -284,18 +290,119 @@ impl App {
                     stroke,
                 );
             }
-            GhostKind::Cutout => {
-                if pcbcraft_geom::positive(self.cutout_radius) {
-                    painter.circle_stroke(spot, self.cutout_radius as f32 * camera.zoom, stroke);
-                }
-            }
+            GhostKind::Cutout => self.paint_cutout_pointer(painter, spot, camera, stroke),
         }
     }
 }
 
 impl App {
+    /// The Cutout tool's pointer: a crosshair for the exact point, a mark on the
+    /// snapped spot and a scissors badge. A circle is the one shape one click
+    /// cuts, so only it is outlined here; the others preview from their first
+    /// click.
+    fn paint_cutout_pointer(
+        &self,
+        painter: &egui::Painter,
+        spot: egui::Pos2,
+        camera: Camera,
+        stroke: Stroke,
+    ) {
+        painter.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
+        for arm in [Vec2::new(4.0, 0.0), Vec2::new(0.0, 4.0)] {
+            painter.line_segment([spot - arm, spot + arm], stroke);
+        }
+        let badge = Rect::from_min_size(spot + Vec2::splat(9.0), Vec2::splat(16.0));
+        crate::icons::paint_icon(painter, badge, "scissors", self.accent());
+        if self.cutout_ui.kind == crate::cutout_edit::CutoutKind::Circle
+            && pcbcraft_geom::positive(self.cutout_radius)
+        {
+            painter.circle_stroke(spot, self.cutout_radius as f32 * camera.zoom, stroke);
+        }
+    }
+
     /// The translucent colour every ghost is painted in.
     pub(crate) fn ghost_tint(&self) -> Color32 {
         self.accent().gamma_multiply(0.6)
+    }
+
+    /// True when [`Self::paint_library_dock_drag_ghost`] would draw for this card.
+    pub(crate) fn library_dock_schematic_ghost_will_paint(&self, card: &Card) -> bool {
+        match card {
+            Card::BuiltIn(kind, _) => {
+                pcbcraft_doc::component_template(kind, 1, "preview".into(), Point::new(0.0, 0.0))
+                    .is_some()
+            }
+            Card::Project(d) => !library_geometry_paths(Some(d), None, 1).is_empty(),
+            Card::Installed(i) => {
+                let key = format!("installed/{}/{}", i.path, i.name);
+                self.dock
+                    .drawing(&key)
+                    .is_some_and(|paths| !paths.is_empty())
+            }
+            Card::Record(_) => false,
+            Card::Online(p, _) => {
+                let key = format!("online/{}", p.sku);
+                self.dock
+                    .drawing(&key)
+                    .is_some_and(|paths| !paths.is_empty())
+            }
+        }
+    }
+
+    /// Paint the symbol outline for a library card being dragged over the
+    /// schematic, centred on the grid-snapped drop point.
+    ///
+    /// # Rules
+    /// - Uses the same paths and painters as the armed placement ghost.
+    /// - Draws nothing when the symbol is not ready yet.
+    ///
+    /// # Dependencies
+    /// - crates/ui-egui/src/library.rs (`library_geometry_paths`, `paint_library_paths`)
+    /// - crates/ui-egui/src/library_dock.rs (`Dock::drawing`, `Card`)
+    pub(crate) fn paint_library_dock_drag_ghost(
+        &self,
+        painter: &egui::Painter,
+        rect: Rect,
+        camera: Camera,
+        card: &Card,
+        at: Point,
+    ) {
+        let tint = self.ghost_tint();
+        match card {
+            Card::BuiltIn(kind, _) => {
+                if let Some(c) = pcbcraft_doc::component_template(kind, 1, "preview".into(), at) {
+                    self.symbol(painter, rect, camera, &c, false, true);
+                }
+            }
+            Card::Project(d) => {
+                let paths = library_geometry_paths(Some(d), None, 1);
+                let moved: Vec<Vec<Point>> = paths
+                    .iter()
+                    .map(|path| path.iter().map(|p| p.offset(at)).collect())
+                    .collect();
+                paint_library_paths(painter, rect, camera, &moved, tint);
+            }
+            Card::Installed(i) => {
+                let key = format!("installed/{}/{}", i.path, i.name);
+                if let Some(paths) = self.dock.drawing(&key) {
+                    let moved: Vec<Vec<Point>> = paths
+                        .iter()
+                        .map(|path| path.iter().map(|p| p.offset(at)).collect())
+                        .collect();
+                    paint_library_paths(painter, rect, camera, &moved, tint);
+                }
+            }
+            Card::Record(_) => {}
+            Card::Online(p, _) => {
+                let key = format!("online/{}", p.sku);
+                if let Some(paths) = self.dock.drawing(&key) {
+                    let moved: Vec<Vec<Point>> = paths
+                        .iter()
+                        .map(|path| path.iter().map(|p| p.offset(at)).collect())
+                        .collect();
+                    paint_library_paths(painter, rect, camera, &moved, tint);
+                }
+            }
+        }
     }
 }

@@ -29,6 +29,9 @@ fn library_open() -> (egui::Context, App) {
 /// The id of the browser card of the built-in resistor.
 const RESISTOR_CARD: &str = "button:Resistor, Built in \u{b7} MIT OR Apache-#.#";
 
+/// Stable card key for the built-in resistor row.
+const RESISTOR_KEY: &str = "built-in/resistor";
+
 /// Every line of text painted this frame, for failure messages.
 fn painted(ctx: &egui::Context, app: &mut App) -> String {
     let output = frame(ctx, app, vec![], egui::Modifiers::NONE);
@@ -110,21 +113,20 @@ fn a_newcomer_opens_a_part_from_the_browser_into_the_library_tab() -> Result<(),
         vec![egui::Event::PointerMoved(card)],
         egui::Modifiers::NONE,
     );
-    let seen = super::audit::controls(&ctx, &app);
-    let open = seen
-        .iter()
-        .find(|c| {
-            c.id.as_deref()
-                .is_some_and(|id| id.contains("Open this part"))
-        })
-        .map(|c| c.rect.center())
+    let open_id = format!("library-card-open-{RESISTOR_KEY}");
+    let open = app
+        .icon_rects()
+        .get(&open_id)
+        .copied()
+        .map(|r| r.center())
         .ok_or_else(|| {
-            let near: Vec<_> = seen
-                .iter()
-                .filter(|c| c.rect.contains(card) || c.rect.center().distance(card) < 120.0)
-                .filter_map(|c| c.id.clone())
+            let near: Vec<_> = app
+                .icon_rects()
+                .keys()
+                .filter(|id| id.starts_with("library-card-open-"))
+                .cloned()
                 .collect();
-            format!("the hovered card shows an open-in-Library button; controls near it: {near:?}")
+            format!("the hovered card shows {open_id}; open icons on screen: {near:?}")
         })?;
     tap_at(&ctx, &mut app, open)?;
     assert_eq!(app.tab, Tab::Library, "the button opens the Library tab");
@@ -278,7 +280,13 @@ fn a_newcomer_compares_two_parts_and_sees_their_differences() -> Result<(), Stri
         painted(&ctx, &mut app)
     );
     tap_id(&ctx, &mut app, "tab:Compare")?;
-    for text in ["Compare parts", "PARAMETER", "Differs", "Not listed"] {
+    for text in [
+        "Compare parts",
+        "Footprint and 3D previews",
+        "PARAMETER",
+        "Differs",
+        "Not listed",
+    ] {
         assert!(
             paints_text(&ctx, &mut app, text)?,
             "the compare table shows {text}: {}",
@@ -290,6 +298,79 @@ fn a_newcomer_compares_two_parts_and_sees_their_differences() -> Result<(), Stri
     assert_ne!(
         app.libws.compare_only_diff, before,
         "Only differences hides the rows that match"
+    );
+    Ok(())
+}
+
+/// Footprint with two round pads `half_span` millimetres from the centre line.
+fn footprint_with_span(name: &str, half_span_mm: f64) -> pcbcraft_library::FootprintDefinition {
+    let mut fp = authoring::new_footprint();
+    fp.name = name.into();
+    let pad = |number: &str, x: f64| pcbcraft_library::FootprintPad {
+        number: number.into(),
+        pad_type: "thru_hole".into(),
+        shape: "circle".into(),
+        position: pcbcraft_geom::Point::new(x, 0.0),
+        rotation: 0.0,
+        size: pcbcraft_geom::Point::new(1.0, 1.0),
+        layers: vec!["*.Cu".into()],
+        drill: None,
+        roundrect_ratio: None,
+        chamfer: None,
+        polygon: Vec::new(),
+        raw_source: String::new(),
+    };
+    fp.pads = vec![pad("1", -half_span_mm), pad("2", half_span_mm)];
+    fp
+}
+
+fn open_project_part(ctx: &egui::Context, app: &mut App, sym: pcbcraft_library::SymbolDefinition) {
+    app.tool_call("library.symbol.upsert", json!({"definition": sym.clone()}));
+    app.refresh();
+    app.library_open_part(ctx, &library_dock::Card::Project(Box::new(sym)));
+    for _ in 0..3 {
+        frame(ctx, app, vec![], egui::Modifiers::NONE);
+    }
+}
+
+#[test]
+fn compare_previews_scale_to_the_larger_footprint() -> Result<(), String> {
+    let (ctx, mut app) = library_open();
+    app.tool_call(
+        "library.footprint.upsert",
+        json!({"definition": footprint_with_span("Span_Small", 2.0)}),
+    );
+    app.tool_call(
+        "library.footprint.upsert",
+        json!({"definition": footprint_with_span("Span_Large", 10.0)}),
+    );
+    let mut small = authoring::new_symbol();
+    small.name = "Span small".into();
+    small.footprint = "Span_Small".into();
+    let mut large = authoring::new_symbol();
+    large.name = "Span large".into();
+    large.footprint = "Span_Large".into();
+    open_project_part(&ctx, &mut app, small);
+    open_project_part(&ctx, &mut app, large);
+    let small_key = "project/Span small";
+    let large_key = "project/Span large";
+    tap_id(&ctx, &mut app, "tab:Compare")?;
+    for _ in 0..6 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    let ratio_small = app
+        .libws
+        .compare_3d
+        .span_ratio_for(small_key)
+        .ok_or("the small footprint preview should record a scale ratio")?;
+    let ratio_large = app
+        .libws
+        .compare_3d
+        .span_ratio_for(large_key)
+        .ok_or("the large footprint preview should record a scale ratio")?;
+    assert!(
+        ratio_small > ratio_large * 1.5,
+        "a smaller pad span uses a closer camera than a larger one: small {ratio_small}, large {ratio_large}"
     );
     Ok(())
 }

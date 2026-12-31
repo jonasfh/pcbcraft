@@ -6,10 +6,10 @@
     allow(dead_code, unused_imports, unused_variables)
 )]
 use crate::board_edge::write_dxf_edge;
-use pcbcraft_doc::{Project, ProjectLibrary};
+use pcbcraft_doc::{Project, ProjectLibrary, Variant};
 use pcbcraft_geom::Point;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::Read;
 #[cfg(not(target_arch = "wasm32"))]
 use std::io::Write;
@@ -40,8 +40,13 @@ mod mesh_material;
 mod migrate;
 mod model_preview;
 mod model_vendor_zip;
+mod orientation;
 mod parametric_body;
 mod placement_flavour;
+#[cfg(not(target_arch = "wasm32"))]
+mod replace;
+#[cfg(not(target_arch = "wasm32"))]
+pub use replace::replace_with_backup;
 #[cfg(feature = "plugin-firmware-target")]
 pub mod plugins;
 mod silk_font;
@@ -55,6 +60,7 @@ mod stencil_laser;
 pub use board_mesh::bench_project_600_parts;
 mod large_board_bench;
 pub use large_board_bench::bench_project_10k_pads;
+mod capture_import;
 mod compliance_list;
 mod datasheet_cache;
 mod diff;
@@ -63,6 +69,8 @@ mod drawn;
 mod export_validate;
 mod fab_drawing;
 mod fab_export;
+mod fab_layers;
+mod fiber_laser;
 mod generate;
 mod gerber;
 mod gerber_arc;
@@ -72,7 +80,6 @@ mod idf;
 mod import_cache;
 mod interface_profile;
 mod ipc2581_export;
-mod laser;
 mod layers;
 mod library_render;
 mod machine_library;
@@ -93,11 +100,13 @@ mod raster;
 mod registry;
 mod schematic_import;
 mod schematic_sim;
+mod scope_export;
 mod si_export;
 mod spice_netlist;
 mod step_merge;
 mod step_read;
 pub use part_bodies::part_boxes;
+mod spice_raw;
 mod uv_print;
 mod vrml_read;
 mod wave_csv;
@@ -110,6 +119,7 @@ pub use bitmap_trace::{
 /// - crates/io/src/bitmap_trace.rs
 pub use schematic_import::{
     import_summary, read_schematic_interchange, read_schematic_interchange_path,
+    read_schematic_interchange_text,
 };
 mod cam;
 mod cam_drill;
@@ -132,8 +142,9 @@ pub use board_import::{
 };
 pub use board_mesh::{
     BoardMesh, COPPER_THICKNESS, MASK_THICKNESS, MAX_TRIANGLES, MeshLayers, MeshPart, ModelLookup,
-    ModelPlacement, ModelStatus, PartKind, SILK_THICKNESS, apply_matrix, board_mesh,
-    board_mesh_with_dir, model_matrix, with_models,
+    ModelPlacement, ModelStatus, PartKind, SILK_THICKNESS, apply_matrix,
+    board_carved_outline_rings, board_mesh, board_mesh_with_dir, board_outer_ring, model_matrix,
+    with_models,
 };
 pub use bom_flavour::{
     BomColumn, BomLimits, BomProfile, BomTable, DERIVED_TOKENS, ExportOptions, MissingField,
@@ -153,10 +164,13 @@ pub use cam_drill::{
     drill_gcode, drill_tools, outline_gcode,
 };
 pub use cam_shapes::{LayerShape, layer_shapes as cam_layer_shapes};
+pub use capture_import::{CaptureChannel, ImportedCapture, import_capture};
 pub use companion_cad::{
-    COMPANION_METADATA_KEY, COMPANION_SCHEMA, companion_cache_token, content_sha256_hex,
-    is_companion_project_path, model_reference, resolve_step_bytes, write_board_sink,
-    write_footprint_body,
+    COMPANION_FORMAT_STAMP, COMPANION_METADATA_KEY, COMPANION_SCHEMA, companion_cache_token,
+    companion_integrity_hash, companion_step_sidecar_recheck_paths, content_sha256_hex,
+    is_companion_interop_stub, is_companion_project_path, load_companion_stub_model,
+    model_reference, parse_stub, read_companion_project_file, resolve_step_bytes,
+    restamp_companion_integrity, write_board_sink, write_footprint_body,
 };
 pub use compliance_list::{
     EntityMatch, EntityMatchConfidence, ListUpdateSummary, builtin_compliance_list,
@@ -168,7 +182,6 @@ pub use compliance_report::{
     ComplianceReportFormat, ComplianceReportOptions, RuleSetLine, SnapshotLine, WaiverLine,
     compliance_report_bytes, compliance_report_markdown,
 };
-#[cfg(not(target_arch = "wasm32"))]
 #[cfg(not(target_arch = "wasm32"))]
 pub use datasheet::HttpDatasheetTransport;
 pub use datasheet_cache::{DatasheetCacheResult, fetch_datasheet_cache};
@@ -199,6 +212,12 @@ pub use export_validate::{
 };
 pub use fab_drawing::{fab_drawing_pdf, fab_drawing_svg};
 pub use fab_export::{DrillFunction, via_mask_opening, via_mask_opening_on_face};
+/// The fiber laser package.
+/// # Dependencies
+/// - crates/io/src/fiber_laser.rs
+pub use fiber_laser::{
+    FIBER_CUT_NOTE, FIBER_LASER_STEPS, FiberLaserOptions, FiberLaserPackage, fiber_laser_package,
+};
 pub use firmware_target::{firmware_config_compare, firmware_target_files};
 pub use gcode_stats::{GcodeStats, ToolpathSegment, gcode_stats, gcode_toolpath};
 pub use generate::{
@@ -222,14 +241,6 @@ pub use image::RgbaImage;
 pub use import_cache::{ImportCache, default_import_cache_dir};
 pub use interface_profile::{
     interface_profile_content_hash, interface_profile_from_toml, interface_profile_to_toml,
-};
-/// Laser marking job types, profiles, and export functions.
-/// # Dependencies
-/// - crates/io/src/laser.rs
-pub use laser::{
-    LaserGalvoProfile, LaserJobExportOptions, MirrorAxis, commarker_b6_mopa_profile,
-    laser_galvo_builtin_profile, laser_galvo_profile_for_export, laser_job_lcproj, laser_job_svg,
-    laser_job_validate_work_area, laser_job_work_area_mm,
 };
 /// Layer shape types and functions for extracting shapes from project layers.
 /// # Dependencies
@@ -268,7 +279,8 @@ pub use model_compact::{
 pub use model_load::{
     LOADER_VERSION, LoadedModel, MAX_MODEL_BYTES, MAX_MODEL_FACES, MAX_MODEL_VERTICES,
     ModelCacheKey, ModelError, SharedModel, companion_model_cache_key, load_model,
-    load_model_with_part, model_cache_key, model_extension_supported,
+    load_model_with_part, model_cache_key, model_cache_key_solidcraft_path,
+    model_extension_supported,
 };
 pub use model_preview::{MODEL_PREVIEW_SIZE, ModelPreviewOptions, preview_loaded_model};
 pub use model_resolve::{resolve_library_path, resolve_model_path};
@@ -281,9 +293,9 @@ pub use neoden_yy1::{
 /// # Dependencies
 /// - crates/io/src/package.rs
 pub use package::{
-    MANIFEST_NAME, MAX_PACKAGE_FILES, MAX_PREVIOUS_PACKAGE_BYTES, PACKAGE_CREATION_DATE,
-    PackageEntry, attach_revision_notes_entry, package_manifest, package_revision_notes,
-    package_stored_zip_entries, package_zip, previous_bom_from_package,
+    ExportFindingCounts, MANIFEST_NAME, MAX_PACKAGE_FILES, MAX_PREVIOUS_PACKAGE_BYTES,
+    PACKAGE_CREATION_DATE, PackageEntry, attach_revision_notes_entry, package_manifest,
+    package_revision_notes, package_stored_zip_entries, package_zip, previous_bom_from_package,
 };
 /// Panel fabrication file and placement text generation.
 /// # Dependencies
@@ -314,10 +326,16 @@ pub use raster::{
     layer_raster, raster_bmp, raster_job_pngs, raster_png, raster_svg, rasterize_shapes,
 };
 pub use registry::{build_catalogue, generate_index_html, rebuild_site, verify_registry_manifest};
-pub use schematic_sim::{SchematicNetlist, build_schematic_netlist, sim_pins, spice_netlist};
+pub use schematic_sim::{
+    SchematicNetlist, build_schematic_netlist, build_schematic_netlist_for_dc, sim_pins,
+    spice_netlist,
+};
+pub use scope_export::{ScopePngOptions, render_scope_png, write_scope_csv};
 pub use si_export::{impedance_table_csv, si_net_results_csv, touchstone_text};
 pub use snapmaker::{
-    SnapmakerSettings, snapmaker_cnc_profile, snapmaker_files, snapmaker_finalize,
+    ResolvedMillTool, SnapmakerSettings, drill_mill_tool, drill_tool_ids_from_settings,
+    mill_drill_cam_profile, mill_spindle_rpm, mill_tool_change_mode, resolve_mill_tool,
+    snapmaker_cnc_profile, snapmaker_drill_cam_profile, snapmaker_files, snapmaker_finalize,
     snapmaker_settings, spindle_percent, spindle_percent_for_tool,
 };
 /// SolidCraft board export and interchange test helpers.
@@ -342,17 +360,24 @@ pub use solidcraft_format::{
     read_solidcraft, read_solidcraft_container, read_solidcraft_json, write_solidcraft_container,
     write_solidcraft_json,
 };
+/// SPICE netlist writer, transient card, and plain exponent number formatting.
+/// # Dependencies
+/// - crates/io/src/spice_netlist.rs
 pub use spice_netlist::{TranCard, spice_number, write_spice_netlist};
+/// SPICE raw plot limits, parsed plot types, and `read_spice_raw`.
+/// # Dependencies
+/// - crates/io/src/spice_raw.rs
+pub use spice_raw::{
+    MAX_HEADER_LINES, MAX_POINTS, MAX_QUOTED_ERROR_LINE_BYTES, MAX_RAW_BYTES, MAX_VARIABLES,
+    SpiceRawPlot, SpiceRawSample, SpiceRawVariable, read_spice_raw,
+};
 pub use starter_models::{cache_subdir, materialize, resolve_path};
 pub use stencil::{
-    AreaRatioWarning, StencilManifest, StencilOptions, area_ratio_warnings, paste_gerber_files,
-    stencil_cut_svg, stencil_files, stencil_manifest_text, stencil_options_from_settings,
-    validate_stencil_options,
+    AreaRatioWarning, StencilCutFile, StencilManifest, StencilOptions, area_ratio_warnings,
+    paste_gerber_files, stencil_cut_files, stencil_cut_svg, stencil_files, stencil_manifest_text,
+    stencil_options_from_settings, validate_stencil_kerf_mm, validate_stencil_options,
 };
-pub use stencil_laser::{
-    LaserBoardCutOptions, StencilPlotOptions, laser_board_cut_dxf, laser_board_cut_svg,
-    stencil_aperture_rings, stencil_plot_dxf, stencil_plot_svg,
-};
+pub use stencil_laser::{LaserBoardCutOptions, laser_board_cut_dxf, laser_board_cut_svg};
 pub use step_read::STEP_TOLERANCE_MM;
 /// UV printing types, profiles, and job file generation functions.
 /// # Dependencies
@@ -402,26 +427,30 @@ pub fn load_for_open(path: &Path) -> Result<Project, String> {
 /// # Do not
 /// - Touch the file system here; this runs in the browser build.
 pub fn load_text_for_open(text: &str) -> Result<Project, String> {
-    let root: serde_json::Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
     // The document model reads copper layer names against the stackup itself
     // (legacy files without the naming marker keep their index-derived names).
-    let mut project: Project = serde_json::from_value(root).map_err(|e| e.to_string())?;
+    let mut project = migrate::parse_project(text)?;
     migrate_loaded_project(&mut project)?;
     Ok(project)
 }
 /// Read a text file at the given path, enforcing the 8 MiB size limit.
+/// # Rules
+/// - Reads raw bytes up to the limit plus one, rejects by byte length, then checks UTF-8.
+///
 /// # Do not
 /// - Call with paths to binary files
 pub fn read_text(path: &Path) -> Result<String, String> {
     let file = std::fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let mut text = String::new();
+    let mut bytes = Vec::new();
     file.take(MAX_FILE_BYTES + 1)
-        .read_to_string(&mut text)
+        .read_to_end(&mut bytes)
         .map_err(|e| e.to_string())?;
-    if text.len() as u64 > MAX_FILE_BYTES {
+    if bytes.len() as u64 > MAX_FILE_BYTES {
         return Err("project exceeds 8 MiB".into());
     }
-    Ok(text)
+    std::str::from_utf8(&bytes)
+        .map(|text| text.to_owned())
+        .map_err(|e| e.to_string())
 }
 /// Read a binary file at the given path, enforcing the 8 MiB size limit.
 pub fn read_bytes(path: &Path) -> Result<Vec<u8>, String> {
@@ -460,11 +489,28 @@ pub fn atomic_write(_path: &Path, _bytes: &[u8]) -> Result<(), String> {
     Err("host filesystem writes are unavailable in the browser; download support is planned".into())
 }
 /// Save a project to a JSON file at the given path.
+///
+/// When `previous_path` names another file and the new path sits in a different folder, each
+/// referenced companion model file and its STEP sidecars are copied beside the new design so
+/// folder-relative companion model paths keep working.
 /// # Rules
 /// - Validates the project before saving
 /// - Uses atomic write to prevent corruption
-pub fn save(project: &Project, path: &Path) -> Result<(), String> {
+pub fn save_project(
+    project: &Project,
+    path: &Path,
+    previous_path: Option<&Path>,
+) -> Result<(), String> {
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(previous) = previous_path {
+        companion_cad::copy_companion_folder_for_relocated_save(project, previous, path)?;
+    }
     atomic_write(path, &save_bytes(project)?)
+}
+
+/// Save a project without relocating companion CAD sidecars.
+pub fn save(project: &Project, path: &Path) -> Result<(), String> {
+    save_project(project, path, None)
 }
 
 /// Serialize a validated project to JSON bytes for upload and download round-trips.
@@ -554,7 +600,7 @@ pub fn open_document(bytes: &[u8], filename_hint: &str) -> Result<OpenKind, Stri
             file.library.validate()?;
             return Ok(OpenKind::Library(Box::new(file.library)));
         }
-        if let Ok(mut project) = serde_json::from_str::<Project>(text)
+        if let Ok(mut project) = migrate::parse_project(text)
             && migrate_loaded_project(&mut project).is_ok()
             && project.validate().is_ok()
         {
@@ -577,6 +623,19 @@ pub fn zip_named(entries: &[(String, Vec<u8>)]) -> Result<Vec<u8>, String> {
 }
 fn quote(value: &str) -> String {
     serde_json::to_string(value).unwrap_or_else(|_| "\"\"".into())
+}
+
+/// The pin name of one pad in a design file. Router files need a name per pad,
+/// so a repeat of a number is written `39@1`, `39@2` and so on.
+fn specctra_pin(footprint: &pcbcraft_doc::Footprint, index: usize) -> String {
+    let number = footprint
+        .pads
+        .get(index)
+        .map_or("", |pad| pad.number.as_str());
+    match footprint.pad_ordinal(index) {
+        0 => number.to_owned(),
+        repeat => format!("{number}@{repeat}"),
+    }
 }
 
 fn specctra_layer_id(p: &Project, layer: pcbcraft_doc::Layer) -> String {
@@ -810,8 +869,9 @@ pub fn archive_project(bytes: &[u8]) -> Result<Project, String> {
     }
     let design = design.ok_or_else(|| "archive holds no design.json".to_string())?;
     let text = std::str::from_utf8(design).map_err(|_| "design.json is not UTF-8".to_string())?;
-    let project: Project =
-        serde_json::from_str(text).map_err(|e| format!("design.json is invalid: {e}"))?;
+    let mut project =
+        migrate::parse_project(text).map_err(|e| format!("design.json is invalid: {e}"))?;
+    project.prune_variant_component_refs();
     project
         .validate()
         .map_err(|e| format!("archived design is invalid: {e}"))?;
@@ -974,14 +1034,14 @@ pub fn design_block_read(bytes: &[u8]) -> Result<DesignBlock, String> {
 /// A small vector PDF writer: the drawing is collected as path and text
 /// operations in page space (PostScript points, origin bottom left) and
 /// assembled into a one-page document without any external dependency.
-struct PdfPage {
-    ops: String,
+pub(crate) struct PdfPage {
+    pub(crate) ops: String,
     count: usize,
     scale: f64,
     origin_x: f64,
     origin_y: f64,
     /// True emits PDF font resources; false emits PostScript font setup.
-    pdf_font: bool,
+    pub(crate) pdf_font: bool,
 }
 /// Any surface that can receive the shared view drawing: path outlines,
 /// circles and text, in millimetre design coordinates.
@@ -990,6 +1050,7 @@ struct PdfPage {
 /// - crates/io/src/lib.rs
 /// - crates/io/src/drawing_frame.rs
 /// - crates/io/src/assembly_drawing.rs
+/// - crates/io/src/fab_drawing.rs
 pub trait DrawPage {
     fn path(&mut self, points: &[Point], rgb: [f64; 3], w: f64, fill: bool) -> Result<(), String>;
     fn circle(
@@ -1038,7 +1099,7 @@ impl PdfPage {
     fn fit(&mut self, min: Point, max: Point) {
         self.fit_to(842.0, 595.0, 28.0, min, max);
     }
-    fn fit_to(&mut self, page_w: f64, page_h: f64, margin: f64, min: Point, max: Point) {
+    pub(crate) fn fit_to(&mut self, page_w: f64, page_h: f64, margin: f64, min: Point, max: Point) {
         let design_w = (max.x - min.x).max(1.0);
         let design_h = (max.y - min.y).max(1.0);
         let fit_w = (page_w - 2.0 * margin) / (design_w * PDF_K);
@@ -1074,7 +1135,7 @@ impl PdfPage {
             .replace('(', r"\(")
             .replace(')', r"\)")
     }
-    fn op(&mut self, text: &str) -> Result<(), String> {
+    pub(crate) fn op(&mut self, text: &str) -> Result<(), String> {
         self.count += 1;
         if self.count > PDF_MAX_OPS {
             return Err("the drawing is too complex for one PDF page".into());
@@ -1083,7 +1144,7 @@ impl PdfPage {
         self.ops.push('\n');
         Ok(())
     }
-    fn color(&mut self, rgb: [f64; 3], stroke: bool) -> Result<(), String> {
+    pub(crate) fn color(&mut self, rgb: [f64; 3], stroke: bool) -> Result<(), String> {
         let [r, g, b] = rgb;
         self.op(&format!(
             "{} {} {} {}",
@@ -1207,10 +1268,8 @@ impl PdfPage {
 fn pdf_graphic(
     page: &mut impl DrawPage,
     g: &pcbcraft_library::Graphic,
-    at: Point,
-    rotation: f64,
+    spin: impl Fn(Point) -> Point,
 ) -> Result<(), String> {
-    let spin = |p: Point| at.offset(p.rotate(-rotation));
     if let pcbcraft_library::Graphic::Text {
         position,
         size,
@@ -1279,7 +1338,17 @@ pub(crate) fn pdf_draw(page: &mut impl DrawPage, p: &Project, view: &str) -> Res
             }
         }
         for c in &p.board.cutouts {
-            page.circle(c.center, c.radius, [1.0, 1.0, 1.0], 0.1, true)?;
+            match c.as_circle() {
+                Some((center, radius)) => {
+                    page.circle(center, radius, [1.0, 1.0, 1.0], 0.1, true)?
+                }
+                None => page.path(
+                    &c.ring(pcbcraft_doc::CUTOUT_CHORD_ERROR),
+                    [1.0, 1.0, 1.0],
+                    0.1,
+                    true,
+                )?,
+            }
         }
         for z in &p.board.zones {
             let rgb = if z.layer == pcbcraft_doc::Layer::Front {
@@ -1363,20 +1432,20 @@ pub(crate) fn pdf_draw(page: &mut impl DrawPage, p: &Project, view: &str) -> Res
                             .replace("%R", &c.reference)
                             .replace("%V", &c.value);
                     }
-                    pdf_graphic(page, &g, f.position, f.rotation)?;
+                    pdf_graphic(page, &g, |local| f.place(local))?;
                 }
             }
             for pad in &f.pads {
                 let points: Vec<Point> = pad
                     .outline_points()
                     .into_iter()
-                    .map(|pos| f.position.offset(pos.rotate(-f.rotation)))
+                    .map(|pos| f.place(pos))
                     .collect();
                 page.path(&points, pad_gold, 0.0, true)?;
                 let drill: Vec<Point> = pad
                     .drill_outline_points()
                     .into_iter()
-                    .map(|pos| f.position.offset(pos.rotate(-f.rotation)))
+                    .map(|pos| f.place(pos))
                     .collect();
                 if !drill.is_empty() {
                     page.path(&drill, [1.0, 1.0, 1.0], 0.0, true)?;
@@ -1386,9 +1455,7 @@ pub(crate) fn pdf_draw(page: &mut impl DrawPage, p: &Project, view: &str) -> Res
                 let (min, max) = footprint_bounds(p, f);
                 let label_x = (min.x + max.x) / 2.0;
                 for (label, y) in [(&c.reference, min.y - 1.2), (&c.value, max.y + 1.2)] {
-                    let point = f
-                        .position
-                        .offset(Point::new(label_x, y).rotate(-f.rotation));
+                    let point = f.place(Point::new(label_x, y));
                     page.text(point, 1.0, ink, label)?;
                 }
             }
@@ -1442,7 +1509,9 @@ pub(crate) fn pdf_draw(page: &mut impl DrawPage, p: &Project, view: &str) -> Res
                     .iter()
                     .filter(|g| (g.unit == 0 || g.unit == library.unit) && g.body_style <= 1)
                 {
-                    pdf_graphic(page, &g.primitive, c.position, c.rotation)?;
+                    pdf_graphic(page, &g.primitive, |local| {
+                        c.position.offset(local.rotate(-c.rotation))
+                    })?;
                 }
                 for pin in library.definition.pins.iter().filter(|pin| {
                     (pin.unit == 0 && library.unit == 1 || pin.unit == library.unit)
@@ -1651,7 +1720,7 @@ pub fn pdf_plain_text_document(body: &str) -> Result<Vec<u8>, String> {
 pub fn postscript(p: &Project, view: &str) -> Result<String, String> {
     p.validate()?;
     if view == "fab" {
-        return Err("fab view is available as PDF and SVG only".into());
+        return fab_drawing::fab_postscript(p);
     }
     if !vector_plot_view_allowed(view) {
         return Err("view must be pcb, schematic, assembly-top, or assembly-bottom".into());
@@ -1710,15 +1779,15 @@ pub fn postscript(p: &Project, view: &str) -> Result<String, String> {
 /// one pen-down polyline in plotter units, circles become 32-segment
 /// polygons, fills plot as outlines and text becomes a box of its own
 /// approximate width so label positions still reach the paper.
-struct Hpgl {
-    body: String,
+pub(crate) struct Hpgl {
+    pub(crate) body: String,
     ops: usize,
     scale: f64,
     ox: f64,
     oy: f64,
 }
 impl Hpgl {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             body: String::new(),
             ops: 0,
@@ -1727,7 +1796,7 @@ impl Hpgl {
             oy: 0.0,
         }
     }
-    fn fit(&mut self, min: Point, max: Point) {
+    pub(crate) fn fit(&mut self, min: Point, max: Point) {
         let w = (max.x - min.x).max(0.001);
         let h = (max.y - min.y).max(0.001);
         self.scale = (950.0 / w).min(700.0 / h);
@@ -1802,7 +1871,7 @@ impl DrawPage for Hpgl {
 pub fn hpgl_plot(p: &Project, view: &str) -> Result<String, String> {
     p.validate()?;
     if view == "fab" {
-        return Err("fab view is available as PDF and SVG only".into());
+        return fab_drawing::fab_hpgl(p);
     }
     if !vector_plot_view_allowed(view) {
         return Err("view must be pcb, schematic, assembly-top, or assembly-bottom".into());
@@ -1840,6 +1909,7 @@ pub fn hpgl_plot(p: &Project, view: &str) -> Result<String, String> {
 /// dependency.
 pub fn odb_package(p: &Project) -> Result<Vec<u8>, String> {
     p.validate()?;
+    fab_layers::ensure_odb_features_stems_distinct(p)?;
     const MAX_FEATURES: usize = 100_000;
     const MAX_SYMBOLS: usize = 256;
     const MAX_COMPONENTS: usize = 5_000;
@@ -1982,30 +2052,50 @@ pub fn odb_package(p: &Project) -> Result<Vec<u8>, String> {
             Ok(())
         }
     }
-    let mut top = Feat::new();
-    let mut bottom = Feat::new();
+    let copper_layers = p.copper_layers();
+    let mut copper_feats: BTreeMap<String, Feat> = BTreeMap::new();
+    for layer in &copper_layers {
+        let key = fab_layers::odb_features_key(p, *layer);
+        let layer_name = p.layer_name(*layer);
+        if copper_feats.contains_key(&key) {
+            return Err(format!(
+                "odb export cannot map copper layer \"{layer_name}\" to features/{key}: another layer already uses that key"
+            ));
+        }
+        copper_feats.insert(key, Feat::new());
+    }
+    fn copper_feat<'a>(
+        copper_feats: &'a mut BTreeMap<String, Feat>,
+        project: &Project,
+        layer: pcbcraft_doc::Layer,
+    ) -> Result<&'a mut Feat, String> {
+        let key = fab_layers::odb_features_key(project, layer);
+        copper_feats
+            .get_mut(&key)
+            .ok_or_else(|| format!("odb copper layer {key} is missing"))
+    }
     let mut misc = Feat::new();
     for z in &p.board.zones {
         if !z.filled {
             continue;
         }
-        let back = z.layer == pcbcraft_doc::Layer::Back;
-        let file = if back { &mut bottom } else { &mut top };
-        let outline: Vec<(f64, f64)> = z.outline.iter().map(|q| (mirror(q.x, back), q.y)).collect();
+        let flip = fab_layers::copper_mirror_for_fabrication(p, z.layer);
+        let file = copper_feat(&mut copper_feats, p, z.layer)?;
+        let outline: Vec<(f64, f64)> = z.outline.iter().map(|q| (mirror(q.x, flip), q.y)).collect();
         let holes: Vec<Vec<(f64, f64)>> = z
             .cutouts
             .iter()
-            .map(|ring| ring.iter().map(|q| (mirror(q.x, back), q.y)).collect())
+            .map(|ring| ring.iter().map(|q| (mirror(q.x, flip), q.y)).collect())
             .collect();
         file.surface(&outline, &holes)?;
     }
     for t in &p.board.tracks {
-        let back = t.layer == pcbcraft_doc::Layer::Back;
-        let file = if back { &mut bottom } else { &mut top };
-        let (x1, y1) = (mirror(t.start.x, back), t.start.y);
-        let (x2, y2) = (mirror(t.end.x, back), t.end.y);
+        let flip = fab_layers::copper_mirror_for_fabrication(p, t.layer);
+        let file = copper_feat(&mut copper_feats, p, t.layer)?;
+        let (x1, y1) = (mirror(t.start.x, flip), t.start.y);
+        let (x2, y2) = (mirror(t.end.x, flip), t.end.y);
         if let Some(arc) = t.curve() {
-            let cw = if back {
+            let cw = if flip {
                 arc.sweep > 0.0
             } else {
                 arc.sweep < 0.0
@@ -2014,7 +2104,7 @@ pub fn odb_package(p: &Project) -> Result<Vec<u8>, String> {
                 t.width,
                 (x1, y1),
                 (x2, y2),
-                (mirror(arc.center.x, back), arc.center.y),
+                (mirror(arc.center.x, flip), arc.center.y),
                 cw,
             )?;
         } else {
@@ -2058,17 +2148,12 @@ pub fn odb_package(p: &Project) -> Result<Vec<u8>, String> {
                 pad.number,
                 i + 1,
                 if back { -pad.offset.x } else { pad.offset.x },
-                pad.offset.y
+                -pad.offset.y
             ));
         }
         side.push_str("\tEndComponent\n");
         for pad in &f.pads {
-            let world = f.position.offset(pad.offset.rotate(-f.rotation));
-            let through = pad
-                .geometry
-                .as_ref()
-                .is_some_and(|g| g.drill.is_some() || g.pad_type.starts_with("thru_hole"));
-            let on_back = f.board_side() == pcbcraft_doc::Layer::Back;
+            let world = f.place(pad.offset);
             let name = match &pad.geometry {
                 Some(g) => {
                     let w = um(g.size.x);
@@ -2094,23 +2179,44 @@ pub fn odb_package(p: &Project) -> Result<Vec<u8>, String> {
                     true,
                 )?,
             };
-            if through || !on_back {
-                top.symbol(&name, world.x, world.y, spin(f.rotation, false))?;
-            }
-            if through || on_back {
-                bottom.symbol(
+            for layer in &copper_layers {
+                if !fab_layers::pad_on_copper_layer(p, f, pad, *layer) {
+                    continue;
+                }
+                let flip = fab_layers::copper_mirror_for_fabrication(p, *layer);
+                let file = copper_feat(&mut copper_feats, p, *layer)?;
+                file.symbol(
                     &name,
-                    mirror(world.x, true),
+                    mirror(world.x, flip),
                     world.y,
-                    spin(f.rotation, true),
+                    spin(f.rotation, flip),
                 )?;
             }
         }
     }
     for v in &p.board.vias {
         let name = symbol(format!("C{}", um(v.diameter)), v.diameter, v.diameter, true)?;
-        top.symbol(&name, v.position.x, v.position.y, 0.0)?;
-        bottom.symbol(&name, mirror(v.position.x, true), v.position.y, 0.0)?;
+        for layer in p.via_span_layers(v) {
+            if !p.via_conducting_layers(v).contains(&layer) {
+                continue;
+            }
+            if p.remove_unused_inner_pads_enabled()
+                && !p.copper_layer_is_end(layer)
+                && !pcbcraft_doc::fill::plated_item_connected_on_layer(
+                    p,
+                    v.net,
+                    v.position,
+                    v.diameter / 2.0,
+                    layer,
+                    pcbcraft_doc::fill::PlatedConnectKind::Via,
+                )
+            {
+                continue;
+            }
+            let flip = fab_layers::copper_mirror_for_fabrication(p, layer);
+            let file = copper_feat(&mut copper_feats, p, layer)?;
+            file.symbol(&name, mirror(v.position.x, flip), v.position.y, 0.0)?;
+        }
     }
     let edge = board_edge_points(p);
     if let Some(first) = edge.last().copied() {
@@ -2121,23 +2227,35 @@ pub fn odb_package(p: &Project) -> Result<Vec<u8>, String> {
         }
     }
     for c in &p.board.cutouts {
-        for i in 0..32 {
-            let a1 = std::f64::consts::TAU * i as f64 / 32.0;
-            let a2 = std::f64::consts::TAU * (i + 1) as f64 / 32.0;
-            misc.line(
-                0.1,
-                c.center.x + c.radius * a1.cos(),
-                c.center.y + c.radius * a1.sin(),
-                c.center.x + c.radius * a2.cos(),
-                c.center.y + c.radius * a2.sin(),
-            )?;
+        let ring = match c.as_circle() {
+            Some((center, radius)) => (0..32)
+                .map(|i| {
+                    let a = std::f64::consts::TAU * f64::from(i) / 32.0;
+                    Point::new(center.x + radius * a.cos(), center.y + radius * a.sin())
+                })
+                .collect(),
+            None => c.ring(pcbcraft_doc::CUTOUT_CHORD_ERROR),
+        };
+        for (from, to) in pcbcraft_geom::polygon_edges(&ring) {
+            misc.line(0.1, from.x, from.y, to.x, to.y)?;
         }
     }
+    let mut matrix_layers = String::new();
+    for (i, layer) in copper_layers.iter().enumerate() {
+        let row = i + 1;
+        let name = fab_layers::odb_features_key(p, *layer);
+        let suffix = fab_layers::odb_layer_suffix(p, *layer);
+        matrix_layers.push_str(&format!(
+            "\t\t.Layer {name} {suffix} {row} 0 0 Polarity\n\t\t.EndLayer\n"
+        ));
+    }
+    let misc_row = copper_layers.len() + 1;
+    matrix_layers.push_str(&format!(
+        "\t\t.Layer MISC GML {misc_row} 0 0 Polarity\n\t\t.EndLayer\n"
+    ));
     let matrix = format!(
         ".Extract 0\n.Header\n\t.Creator PCBCraft\n\t.Title {job}\n.EndHeader\n.Matrix\n\t.\
-         Job {job} 0 1\n\t.Step STEP1 0\n\t\t.Layer L1 GTL 1 0 0 Polarity\n\t\t.EndLayer\n\t\t.\
-         Layer L2 GBL 2 0 0 Polarity\n\t\t.EndLayer\n\t\t.Layer MISC GML 3 0 0 Polarity\n\t\t.\
-         EndLayer\n\t.EndStep\n.EndMatrix\n"
+         Job {job} 0 1\n\t.Step STEP1 0\n{matrix_layers}\t.EndStep\n.EndMatrix\n"
     );
     let mut symbols_text = String::from("UnitsType=MM\n");
     for (name, points) in &symbols {
@@ -2155,43 +2273,77 @@ pub fn odb_package(p: &Project) -> Result<Vec<u8>, String> {
     };
     let components =
         |body: &str| -> String { format!("UnitsType=MM\n.Components\n{body}\t.EndComponents\n") };
-    let entries = vec![
+    let mut entries = vec![
         (format!("{job}/matrix/matrix"), matrix.into_bytes()),
         (format!("{job}/symbols/symbols"), symbols_text.into_bytes()),
-        (
-            format!("{job}/features/top"),
-            features("copper on the front side", &top).into_bytes(),
-        ),
-        (
-            format!("{job}/features/bottom"),
-            features("copper on the back side", &bottom).into_bytes(),
-        ),
-        (
-            format!("{job}/features/misc"),
-            features("board outline and cutouts", &misc).into_bytes(),
-        ),
-        (
-            format!("{job}/components/top"),
-            components(&comps_top).into_bytes(),
-        ),
-        (
-            format!("{job}/components/bottom"),
-            components(&comps_bottom).into_bytes(),
-        ),
     ];
+    for layer in copper_layers {
+        let key = fab_layers::odb_features_key(p, layer);
+        let feat = copper_feats
+            .get(&key)
+            .ok_or_else(|| format!("odb features for {key} are missing"))?;
+        let label = fab_layers::copper_fabrication_label(p, layer);
+        entries.push((
+            format!("{job}/features/{key}"),
+            features(&format!("copper on the {label} side"), feat).into_bytes(),
+        ));
+    }
+    entries.push((
+        format!("{job}/features/misc"),
+        features("board outline and cutouts", &misc).into_bytes(),
+    ));
+    entries.push((
+        format!("{job}/components/top"),
+        components(&comps_top).into_bytes(),
+    ));
+    entries.push((
+        format!("{job}/components/bottom"),
+        components(&comps_bottom).into_bytes(),
+    ));
     zip_entries(&entries)
 }
 
 /// A minimal AP214 (STEP) writer. The board outline and every placed pad
-/// outline become closed prisms (two caps and one planar side face per edge)
-/// in one shape representation. Coordinates are millimetres on the board
-/// plane; Z spans the board thickness. Written by hand, no dependency.
+/// outline become closed prism solids (each in its own closed shell) in one
+/// shape representation. Coordinates are millimetres on the board plane; Z
+/// spans the board thickness. Written by hand, no dependency.
 const STEP_MAX_ENTITIES: u32 = 60_000;
 /// Polygon rings are thinned to at most this many corners so rounded pads
-/// stay affordable in one file.
+/// stay affordable in one file. Dense board outlines use
+/// [`thin_board_outline_for_step`].
 const STEP_MAX_RING: usize = 32;
+/// Board prism entities per outline vertex with shared edges between faces.
+const STEP_BOARD_PRISM_ENTITIES_PER_VERTEX: u32 = 29;
+/// Room in one file for headers, pads, parts, and merged vendor bodies.
+const STEP_BOARD_NON_OUTLINE_ENTITY_BUDGET: u32 = 25_000;
+/// Vertex cap for a board outline in [`Project::validate`].
+const STEP_BOARD_MAX_OUTLINE_VERTICES: usize = 64;
 
 type Coords = (f64, f64, f64);
+
+struct PrismEdgeShare<'a> {
+    cache: &'a mut HashMap<(u32, u32), u32>,
+    use_count: &'a mut HashMap<u32, i32>,
+}
+
+struct PrismEdgeSegment {
+    v_from: u32,
+    v_to: u32,
+    p_from: u32,
+    p_to: u32,
+    c_from: Coords,
+    c_to: Coords,
+}
+
+struct RingGeom {
+    ring: Vec<Point>,
+    z0: f64,
+    z1: f64,
+    bottom_pt: Vec<u32>,
+    top_pt: Vec<u32>,
+    bottom_v: Vec<u32>,
+    top_v: Vec<u32>,
+}
 
 struct StepDoc {
     lines: Vec<String>,
@@ -2220,6 +2372,18 @@ impl step_merge::StepWriter for StepDoc {
         }
         self.lines.push(line);
         self.next = id + 1;
+        Ok(())
+    }
+    fn entity_body(&self, id: u32) -> Option<String> {
+        let line = self.lines.get(id as usize - 1)?;
+        let body = line.split_once('=')?.1.trim();
+        Some(body.trim_end_matches(';').to_string())
+    }
+    fn set_entity(&mut self, id: u32, body: &str) -> Result<(), String> {
+        if id == 0 || id as usize > self.lines.len() {
+            return Err("entity id is out of range".into());
+        }
+        self.set(id, body);
         Ok(())
     }
     fn point(&mut self, c: (f64, f64, f64)) -> Result<u32, String> {
@@ -2284,63 +2448,127 @@ impl StepDoc {
             Self::n(length.max(0.0001))
         ))
     }
-    /// One planar face bounded by a closed loop over the given corners, with
-    /// the plane normal and an in-plane reference direction.
-    fn face(
+    fn oriented_edge(&mut self, edge: u32, forward: bool) -> Result<u32, String> {
+        let sense = if forward { ".T." } else { ".F." };
+        self.add(&format!("ORIENTED_EDGE('',*,*,#{edge},{sense})"))
+    }
+    fn edge_curve_between(
         &mut self,
-        corners: &[Coords],
+        v_start: u32,
+        v_end: u32,
+        point_start: u32,
+        from: Coords,
+        to: Coords,
+    ) -> Result<u32, String> {
+        let delta = (to.0 - from.0, to.1 - from.1, to.2 - from.2);
+        let length = (delta.0 * delta.0 + delta.1 * delta.1 + delta.2 * delta.2).sqrt();
+        if length < 1e-12 {
+            return Err("degenerate edge in a STEP solid".into());
+        }
+        let dir = self.direction(delta)?;
+        let vec = self.vector(dir, length)?;
+        let line = self.add(&format!("LINE('',#{point_start},#{vec})"))?;
+        self.add(&format!("EDGE_CURVE('',#{v_start},#{v_end},#{line},.T.)"))
+    }
+    /// Add one oriented edge, sharing geometry with the opposite face when possible.
+    fn shared_oriented_edge(
+        &mut self,
+        share: &mut PrismEdgeShare<'_>,
+        segment: PrismEdgeSegment,
+    ) -> Result<u32, String> {
+        let PrismEdgeSegment {
+            v_from,
+            v_to,
+            p_from,
+            p_to,
+            c_from,
+            c_to,
+        } = segment;
+        let key = if v_from < v_to {
+            (v_from, v_to)
+        } else {
+            (v_to, v_from)
+        };
+        let edge = if let Some(&id) = share.cache.get(&key) {
+            id
+        } else {
+            let (v_lo, v_hi, p_lo, c_lo, c_hi) = if v_from < v_to {
+                (v_from, v_to, p_from, c_from, c_to)
+            } else {
+                (v_to, v_from, p_to, c_to, c_from)
+            };
+            let id = self.edge_curve_between(v_lo, v_hi, p_lo, c_lo, c_hi)?;
+            share.cache.insert(key, id);
+            id
+        };
+        let forward = v_from == key.0 && v_to == key.1;
+        let oriented = self.oriented_edge(edge, forward)?;
+        *share.use_count.entry(edge).or_insert(0) += if forward { 1 } else { -1 };
+        Ok(oriented)
+    }
+    fn advanced_face_from_loop(
+        &mut self,
+        oriented: &[u32],
+        plane_origin: u32,
         normal: Coords,
         reference: Coords,
     ) -> Result<u32, String> {
-        let count = corners.len();
-        let mut points = Vec::new();
-        for c in corners {
-            points.push(self.point(*c)?);
-        }
-        let mut vertices = Vec::new();
-        for p in &points {
-            vertices.push(self.add(&format!("VERTEX_POINT('',#{p})"))?);
-        }
-        let mut oriented = Vec::new();
-        for index in 0..count {
-            let next = (index + 1) % count;
-            let a = corners[index];
-            let b = corners[next];
-            let delta = (b.0 - a.0, b.1 - a.1, b.2 - a.2);
-            let length = (delta.0 * delta.0 + delta.1 * delta.1 + delta.2 * delta.2).sqrt();
-            let dir = self.direction(delta)?;
-            let vec = self.vector(dir, length)?;
-            let line = self.add(&format!("LINE('',#{},#{vec})", points[index]))?;
-            let edge = self.add(&format!(
-                "EDGE_LINE('',#{line},#{},#{})",
-                vertices[index], vertices[next]
-            ))?;
-            oriented.push(self.add(&format!("ORIENTED_EDGE('',*,*,#{edge},.T.)"))?);
-        }
         let listed: Vec<String> = oriented.iter().map(|e| format!("#{e}")).collect();
         let loop_id = self.add(&format!("EDGE_LOOP('',({}))", listed.join(",")))?;
         let bound = self.add(&format!("FACE_OUTER_BOUND('',#{loop_id},.T.)"))?;
         let axis = self.direction(normal)?;
         let ref_dir = self.direction(reference)?;
         let placement = self.add(&format!(
-            "AXIS2_PLACEMENT_3D('',#{},#{axis},#{ref_dir})",
-            points[0]
+            "AXIS2_PLACEMENT_3D('',#{plane_origin},#{axis},#{ref_dir})"
         ))?;
         let plane = self.add(&format!("PLANE('',#{placement})"))?;
-        self.add(&format!("ADVANCED_FACE((),(#{bound}),#{plane},.T.)"))
+        self.add(&format!("ADVANCED_FACE('',(#{bound}),#{plane},.T.)"))
     }
     /// Extrude a closed polygon from z=0 to z=depth, returning the advanced
     /// face ids that close the prism.
-    fn prism(&mut self, ring: &[Point], depth: f64) -> Result<Vec<u32>, String> {
-        self.prism_between(ring, 0.0, depth)
+    fn prism(&mut self, ring: &[Point], depth: f64, thin: bool) -> Result<Vec<u32>, String> {
+        self.prism_between(ring, 0.0, depth, thin)
     }
-    /// Extrude a closed polygon from z0 to z1.
-    fn prism_between(&mut self, ring: &[Point], z0: f64, z1: f64) -> Result<Vec<u32>, String> {
-        let ring = thin_ring(ring);
+    /// Extrude a closed polygon from z0 to z1 with shared edges between faces.
+    fn prism_between(
+        &mut self,
+        ring: &[Point],
+        z0: f64,
+        z1: f64,
+        thin: bool,
+    ) -> Result<Vec<u32>, String> {
+        let mut ring = if thin {
+            thin_ring(ring)
+        } else {
+            prepare_ring(ring)
+        };
+        if ring_signed_area(&ring) < 0.0 {
+            ring.reverse();
+        }
         let count = ring.len();
         if count < 3 {
             return Ok(Vec::new());
         }
+        let mut bottom_pt = Vec::with_capacity(count);
+        let mut top_pt = Vec::with_capacity(count);
+        let mut bottom_v = Vec::with_capacity(count);
+        let mut top_v = Vec::with_capacity(count);
+        for p in &ring {
+            let b = (p.x, p.y, z0);
+            let t = (p.x, p.y, z1);
+            let bp = self.point(b)?;
+            let tp = self.point(t)?;
+            bottom_pt.push(bp);
+            top_pt.push(tp);
+            bottom_v.push(self.add(&format!("VERTEX_POINT('',#{bp})"))?);
+            top_v.push(self.add(&format!("VERTEX_POINT('',#{tp})"))?);
+        }
+        let mut edge_cache: HashMap<(u32, u32), u32> = HashMap::new();
+        let mut edge_use: HashMap<u32, i32> = HashMap::new();
+        let mut share = PrismEdgeShare {
+            cache: &mut edge_cache,
+            use_count: &mut edge_use,
+        };
         let mut faces = Vec::new();
         for index in 0..count {
             let next = (index + 1) % count;
@@ -2352,30 +2580,391 @@ impl StepDoc {
             if length < 1e-9 {
                 continue;
             }
-            let corners = [
-                (a.x, a.y, z0),
-                (b.x, b.y, z0),
-                (b.x, b.y, z1),
-                (a.x, a.y, z1),
+            let ux = dx / length;
+            let uy = dy / length;
+            let (nx, ny) = (uy, -ux);
+            let bi = bottom_v[index];
+            let bj = bottom_v[next];
+            let ti = top_v[index];
+            let tj = top_v[next];
+            let c_bi = (a.x, a.y, z0);
+            let c_bj = (b.x, b.y, z0);
+            let c_ti = (a.x, a.y, z1);
+            let c_tj = (b.x, b.y, z1);
+            let oriented = [
+                self.shared_oriented_edge(
+                    &mut share,
+                    PrismEdgeSegment {
+                        v_from: bi,
+                        v_to: bj,
+                        p_from: bottom_pt[index],
+                        p_to: bottom_pt[next],
+                        c_from: c_bi,
+                        c_to: c_bj,
+                    },
+                )?,
+                self.shared_oriented_edge(
+                    &mut share,
+                    PrismEdgeSegment {
+                        v_from: bj,
+                        v_to: tj,
+                        p_from: bottom_pt[next],
+                        p_to: top_pt[next],
+                        c_from: c_bj,
+                        c_to: c_tj,
+                    },
+                )?,
+                self.shared_oriented_edge(
+                    &mut share,
+                    PrismEdgeSegment {
+                        v_from: tj,
+                        v_to: ti,
+                        p_from: top_pt[next],
+                        p_to: top_pt[index],
+                        c_from: c_tj,
+                        c_to: c_ti,
+                    },
+                )?,
+                self.shared_oriented_edge(
+                    &mut share,
+                    PrismEdgeSegment {
+                        v_from: ti,
+                        v_to: bi,
+                        p_from: top_pt[index],
+                        p_to: bottom_pt[index],
+                        c_from: c_ti,
+                        c_to: c_bi,
+                    },
+                )?,
             ];
-            faces.push(self.face(
-                &corners,
-                (dy / length, -dx / length, 0.0),
-                (dx / length, dy / length, 0.0),
+            faces.push(self.advanced_face_from_loop(
+                &oriented,
+                bottom_pt[index],
+                (nx, ny, 0.0),
+                (ux, uy, 0.0),
             )?);
         }
-        let bottom: Vec<Coords> = ring.iter().map(|p| (p.x, p.y, z0)).collect();
-        let mut top: Vec<Coords> = ring.iter().map(|p| (p.x, p.y, z1)).collect();
-        top.reverse();
-        faces.push(self.face(&bottom, (0.0, 0.0, -1.0), (1.0, 0.0, 0.0))?);
-        faces.push(self.face(&top, (0.0, 0.0, 1.0), (1.0, 0.0, 0.0))?);
+        let bottom_first = count - 1;
+        let mut bottom_oriented = Vec::with_capacity(count);
+        for i in (0..count).rev() {
+            let j = if i == 0 { count - 1 } else { i - 1 };
+            let c_i = (ring[i].x, ring[i].y, z0);
+            let c_j = (ring[j].x, ring[j].y, z0);
+            bottom_oriented.push(self.shared_oriented_edge(
+                &mut share,
+                PrismEdgeSegment {
+                    v_from: bottom_v[i],
+                    v_to: bottom_v[j],
+                    p_from: bottom_pt[i],
+                    p_to: bottom_pt[j],
+                    c_from: c_i,
+                    c_to: c_j,
+                },
+            )?);
+        }
+        faces.push(self.advanced_face_from_loop(
+            &bottom_oriented,
+            bottom_pt[bottom_first],
+            (0.0, 0.0, -1.0),
+            (1.0, 0.0, 0.0),
+        )?);
+        let mut top_oriented = Vec::with_capacity(count);
+        for i in 0..count {
+            let j = (i + 1) % count;
+            let c_i = (ring[i].x, ring[i].y, z1);
+            let c_j = (ring[j].x, ring[j].y, z1);
+            top_oriented.push(self.shared_oriented_edge(
+                &mut share,
+                PrismEdgeSegment {
+                    v_from: top_v[i],
+                    v_to: top_v[j],
+                    p_from: top_pt[i],
+                    p_to: top_pt[j],
+                    c_from: c_i,
+                    c_to: c_j,
+                },
+            )?);
+        }
+        faces.push(self.advanced_face_from_loop(
+            &top_oriented,
+            top_pt[0],
+            (0.0, 0.0, 1.0),
+            (1.0, 0.0, 0.0),
+        )?);
+        for use_count in edge_use.values() {
+            if *use_count != 0 {
+                return Err("a STEP solid edge is not shared by two faces".into());
+            }
+        }
+        Ok(faces)
+    }
+
+    fn build_ring_geom(&mut self, ring: &[Point], z0: f64, z1: f64) -> Result<RingGeom, String> {
+        let count = ring.len();
+        let mut bottom_pt = Vec::with_capacity(count);
+        let mut top_pt = Vec::with_capacity(count);
+        let mut bottom_v = Vec::with_capacity(count);
+        let mut top_v = Vec::with_capacity(count);
+        for p in ring {
+            let b = (p.x, p.y, z0);
+            let t = (p.x, p.y, z1);
+            let bp = self.point(b)?;
+            let tp = self.point(t)?;
+            bottom_pt.push(bp);
+            top_pt.push(tp);
+            bottom_v.push(self.add(&format!("VERTEX_POINT('',#{bp})"))?);
+            top_v.push(self.add(&format!("VERTEX_POINT('',#{tp})"))?);
+        }
+        Ok(RingGeom {
+            ring: ring.to_vec(),
+            z0,
+            z1,
+            bottom_pt,
+            top_pt,
+            bottom_v,
+            top_v,
+        })
+    }
+
+    fn prism_side_walls(
+        &mut self,
+        share: &mut PrismEdgeShare<'_>,
+        geom: &RingGeom,
+    ) -> Result<Vec<u32>, String> {
+        let count = geom.ring.len();
+        let z0 = geom.z0;
+        let z1 = geom.z1;
+        let mut faces = Vec::new();
+        for index in 0..count {
+            let next = (index + 1) % count;
+            let a = geom.ring[index];
+            let b = geom.ring[next];
+            let dx = b.x - a.x;
+            let dy = b.y - a.y;
+            let length = (dx * dx + dy * dy).sqrt();
+            if length < 1e-9 {
+                continue;
+            }
+            let ux = dx / length;
+            let uy = dy / length;
+            let (nx, ny) = (uy, -ux);
+            let bi = geom.bottom_v[index];
+            let bj = geom.bottom_v[next];
+            let ti = geom.top_v[index];
+            let tj = geom.top_v[next];
+            let c_bi = (a.x, a.y, z0);
+            let c_bj = (b.x, b.y, z0);
+            let c_ti = (a.x, a.y, z1);
+            let c_tj = (b.x, b.y, z1);
+            let oriented = [
+                self.shared_oriented_edge(
+                    share,
+                    PrismEdgeSegment {
+                        v_from: bi,
+                        v_to: bj,
+                        p_from: geom.bottom_pt[index],
+                        p_to: geom.bottom_pt[next],
+                        c_from: c_bi,
+                        c_to: c_bj,
+                    },
+                )?,
+                self.shared_oriented_edge(
+                    share,
+                    PrismEdgeSegment {
+                        v_from: bj,
+                        v_to: tj,
+                        p_from: geom.bottom_pt[next],
+                        p_to: geom.top_pt[next],
+                        c_from: c_bj,
+                        c_to: c_tj,
+                    },
+                )?,
+                self.shared_oriented_edge(
+                    share,
+                    PrismEdgeSegment {
+                        v_from: tj,
+                        v_to: ti,
+                        p_from: geom.top_pt[next],
+                        p_to: geom.top_pt[index],
+                        c_from: c_tj,
+                        c_to: c_ti,
+                    },
+                )?,
+                self.shared_oriented_edge(
+                    share,
+                    PrismEdgeSegment {
+                        v_from: ti,
+                        v_to: bi,
+                        p_from: geom.top_pt[index],
+                        p_to: geom.bottom_pt[index],
+                        c_from: c_ti,
+                        c_to: c_bi,
+                    },
+                )?,
+            ];
+            faces.push(self.advanced_face_from_loop(
+                &oriented,
+                geom.bottom_pt[index],
+                (nx, ny, 0.0),
+                (ux, uy, 0.0),
+            )?);
+        }
+        Ok(faces)
+    }
+
+    fn cap_oriented_loop(
+        &mut self,
+        share: &mut PrismEdgeShare<'_>,
+        geom: &RingGeom,
+        top: bool,
+        forward: bool,
+    ) -> Result<Vec<u32>, String> {
+        let count = geom.ring.len();
+        let z = if top { geom.z1 } else { geom.z0 };
+        let (vertices, points) = if top {
+            (&geom.top_v, &geom.top_pt)
+        } else {
+            (&geom.bottom_v, &geom.bottom_pt)
+        };
+        let mut oriented = Vec::with_capacity(count);
+        for i in 0..count {
+            let j = if forward {
+                (i + 1) % count
+            } else {
+                (i + count - 1) % count
+            };
+            let c_i = (geom.ring[i].x, geom.ring[i].y, z);
+            let c_j = (geom.ring[j].x, geom.ring[j].y, z);
+            oriented.push(self.shared_oriented_edge(
+                share,
+                PrismEdgeSegment {
+                    v_from: vertices[i],
+                    v_to: vertices[j],
+                    p_from: points[i],
+                    p_to: points[j],
+                    c_from: c_i,
+                    c_to: c_j,
+                },
+            )?);
+        }
+        Ok(oriented)
+    }
+
+    fn advanced_face_with_holes(
+        &mut self,
+        outer_oriented: &[u32],
+        inner_oriented: &[Vec<u32>],
+        plane_origin: u32,
+        normal: Coords,
+        reference: Coords,
+    ) -> Result<u32, String> {
+        let listed_outer: Vec<String> = outer_oriented.iter().map(|e| format!("#{e}")).collect();
+        let loop_id = self.add(&format!("EDGE_LOOP('',({}))", listed_outer.join(",")))?;
+        let outer_bound = self.add(&format!("FACE_OUTER_BOUND('',#{loop_id},.T.)"))?;
+        let mut bounds = vec![outer_bound];
+        for inner in inner_oriented {
+            let listed: Vec<String> = inner.iter().map(|e| format!("#{e}")).collect();
+            let hole_loop = self.add(&format!("EDGE_LOOP('',({}))", listed.join(",")))?;
+            bounds.push(self.add(&format!("FACE_INNER_BOUND('',#{hole_loop},.T.)"))?);
+        }
+        let listed_bounds: Vec<String> = bounds.iter().map(|b| format!("#{b}")).collect();
+        let axis = self.direction(normal)?;
+        let ref_dir = self.direction(reference)?;
+        let placement = self.add(&format!(
+            "AXIS2_PLACEMENT_3D('',#{plane_origin},#{axis},#{ref_dir})"
+        ))?;
+        let plane = self.add(&format!("PLANE('',#{placement})"))?;
+        self.add(&format!(
+            "ADVANCED_FACE('',({}),#{plane},.T.)",
+            listed_bounds.join(",")
+        ))
+    }
+
+    /// Extrude a counter-clockwise outer ring with clockwise holes from z0 to z1.
+    fn prism_with_holes(
+        &mut self,
+        outer: &[Point],
+        holes: &[Vec<Point>],
+        z0: f64,
+        z1: f64,
+    ) -> Result<Vec<u32>, String> {
+        let mut outer = prepare_ring(outer);
+        if ring_signed_area(&outer) < 0.0 {
+            outer.reverse();
+        }
+        let hole_rings: Vec<Vec<Point>> = holes
+            .iter()
+            .map(|hole| {
+                let mut ring = prepare_ring(hole);
+                if ring_signed_area(&ring) > 0.0 {
+                    ring.reverse();
+                }
+                ring
+            })
+            .filter(|ring| ring.len() >= 3)
+            .collect();
+        if outer.len() < 3 {
+            return Ok(Vec::new());
+        }
+        let mut edge_cache: HashMap<(u32, u32), u32> = HashMap::new();
+        let mut edge_use: HashMap<u32, i32> = HashMap::new();
+        let mut share = PrismEdgeShare {
+            cache: &mut edge_cache,
+            use_count: &mut edge_use,
+        };
+        let mut faces = Vec::new();
+        let outer_geom = self.build_ring_geom(&outer, z0, z1)?;
+        faces.extend(self.prism_side_walls(&mut share, &outer_geom)?);
+        let mut hole_geoms = Vec::with_capacity(hole_rings.len());
+        for ring in &hole_rings {
+            let geom = self.build_ring_geom(ring, z0, z1)?;
+            faces.extend(self.prism_side_walls(&mut share, &geom)?);
+            hole_geoms.push(geom);
+        }
+        let top_outer = self.cap_oriented_loop(&mut share, &outer_geom, true, true)?;
+        let top_inner: Vec<Vec<u32>> = hole_geoms
+            .iter()
+            .map(|geom| self.cap_oriented_loop(&mut share, geom, true, true))
+            .collect::<Result<_, _>>()?;
+        faces.push(self.advanced_face_with_holes(
+            &top_outer,
+            &top_inner,
+            outer_geom.top_pt[0],
+            (0.0, 0.0, 1.0),
+            (1.0, 0.0, 0.0),
+        )?);
+        let bottom_outer = self.cap_oriented_loop(&mut share, &outer_geom, false, false)?;
+        let bottom_inner: Vec<Vec<u32>> = hole_geoms
+            .iter()
+            .map(|geom| self.cap_oriented_loop(&mut share, geom, false, false))
+            .collect::<Result<_, _>>()?;
+        faces.push(self.advanced_face_with_holes(
+            &bottom_outer,
+            &bottom_inner,
+            outer_geom.bottom_pt[outer_geom.bottom_pt.len() - 1],
+            (0.0, 0.0, -1.0),
+            (1.0, 0.0, 0.0),
+        )?);
+        for use_count in edge_use.values() {
+            if *use_count != 0 {
+                return Err("a STEP solid edge is not shared by two faces".into());
+            }
+        }
         Ok(faces)
     }
 }
 
-/// Drop the duplicated closing vertex and thin long rings so rounded pads
-/// stay affordable.
-fn thin_ring(points: &[Point]) -> Vec<Point> {
+fn ring_signed_area(ring: &[Point]) -> f64 {
+    let mut sum = 0.0;
+    for index in 0..ring.len() {
+        let next = (index + 1) % ring.len();
+        sum += ring[index].x * ring[next].y - ring[next].x * ring[index].y;
+    }
+    sum * 0.5
+}
+
+/// Drop the duplicated closing vertex and consecutive duplicates from a ring.
+fn prepare_ring(points: &[Point]) -> Vec<Point> {
     let mut ring: Vec<Point> = points.to_vec();
     if let (Some(first), Some(last)) = (ring.first().copied(), ring.last().copied())
         && ring.len() > 1
@@ -2384,7 +2973,44 @@ fn thin_ring(points: &[Point]) -> Vec<Point> {
     {
         ring.pop();
     }
+    let mut deduped: Vec<Point> = Vec::with_capacity(ring.len());
+    for point in ring {
+        if let Some(last) = deduped.last()
+            && (point.x - last.x).abs() < 1e-9
+            && (point.y - last.y).abs() < 1e-9
+        {
+            continue;
+        }
+        deduped.push(point);
+    }
+    if deduped.len() > 1
+        && let (Some(first), Some(last)) = (deduped.first().copied(), deduped.last().copied())
+        && (first.x - last.x).abs() < 1e-9
+        && (first.y - last.y).abs() < 1e-9
+    {
+        deduped.pop();
+    }
+    deduped
+}
+
+/// Thin long pad rings so rounded pads stay affordable.
+fn thin_ring(points: &[Point]) -> Vec<Point> {
+    let mut ring = prepare_ring(points);
     while ring.len() > STEP_MAX_RING {
+        ring = ring.into_iter().step_by(2).collect();
+    }
+    ring
+}
+
+/// Halve a dense board outline until its prism fits the STEP entity budget.
+fn thin_board_outline_for_step(points: &[Point]) -> Vec<Point> {
+    let mut ring = prepare_ring(points);
+    let budget = STEP_MAX_ENTITIES.saturating_sub(STEP_BOARD_NON_OUTLINE_ENTITY_BUDGET);
+    while ring.len() > 3 {
+        let prism_entities = 16 + STEP_BOARD_PRISM_ENTITIES_PER_VERTEX * ring.len() as u32;
+        if prism_entities <= budget && ring.len() <= STEP_BOARD_MAX_OUTLINE_VERTICES {
+            break;
+        }
         ring = ring.into_iter().step_by(2).collect();
     }
     ring
@@ -2446,8 +3072,9 @@ fn step_path_is_exchange(path: &str) -> bool {
     )
 }
 
-/// Export the board as an AP214 STEP file: the outline and every placed pad
-/// as a solid prism, plus one box solid per placed part, in millimetres.
+/// Export the board as an AP214 STEP file: one solid for the board outline,
+/// one solid per placed pad prism, plus one box solid per placed part, in
+/// millimetres.
 pub fn step_board(p: &Project) -> Result<String, String> {
     Ok(step_board_with_models(p, &|_| None)?.text)
 }
@@ -2458,10 +3085,14 @@ pub fn step_board_with_models(
     p: &Project,
     loader: &dyn Fn(&str) -> Option<Vec<u8>>,
 ) -> Result<StepExport, String> {
-    p.validate()?;
+    let mut for_validate = p.clone();
+    if let Some(outline) = for_validate.board.outline.as_mut() {
+        *outline = thin_board_outline_for_step(outline);
+    }
+    for_validate.validate()?;
     let depth = p.board.thickness;
     let outline: Vec<Point> = match &p.board.outline {
-        Some(o) if o.len() >= 3 => o.clone(),
+        Some(o) if o.len() >= 3 => thin_board_outline_for_step(o),
         _ => vec![
             Point::new(0.0, 0.0),
             Point::new(p.board.width, 0.0),
@@ -2476,7 +3107,7 @@ pub fn step_board_with_models(
     let board_product_definition = doc.add("PRODUCT_DEFINITION('design','',#2,#3)")?;
     doc.add("PRODUCT_DEFINITION_SHAPE('','',#4)")?;
     let shape = doc.add("SHAPE_REPRESENTATION('board',(#14,#15),#7)")?;
-    doc.add("(GEOMETRIC_REPRESENTATION_CONTEXT(3)GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#16))GLOBAL_UNIT_ASSIGNED_CONTEXT((#8,#9,#10))REPRESENTATION_CONTEXT('','',''))")?;
+    doc.add("(GEOMETRIC_REPRESENTATION_CONTEXT(3)GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#11))GLOBAL_UNIT_ASSIGNED_CONTEXT((#8,#9,#10))REPRESENTATION_CONTEXT('','',''))")?;
     doc.add("(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.)LENGTH_MEASURE())")?;
     doc.add("(NAMED_UNIT(*)PLANE_ANGLE_UNIT()SI_UNIT($,.RADIAN.))")?;
     doc.add("(NAMED_UNIT(*)SI_UNIT($,.STERADIAN.)SOLID_ANGLE_MEASURE())")?;
@@ -2488,21 +3119,50 @@ pub fn step_board_with_models(
         "AXIS2_PLACEMENT_3D('',#{origin},#{axis},#{reference})"
     ))?;
     doc.add("SHAPE_DEFINITION_REPRESENTATION(#5,#6)")?;
+    let refs: BTreeMap<u64, &pcbcraft_doc::Component> =
+        p.components.iter().map(|c| (c.id, c)).collect();
     let mut items = vec![base];
-    items.extend(doc.prism(&outline, depth)?);
+    let surfaces = board_mesh::step_board_surfaces_for_solid(&outline, &p.board.cutouts)?;
+    // A cutout can split the board. Each piece is its own closed shell, so it is its own solid.
+    for (piece_outer, piece_holes) in surfaces {
+        let faces = if piece_holes.is_empty() {
+            doc.prism(&piece_outer, depth, false)?
+        } else {
+            doc.prism_with_holes(&piece_outer, &piece_holes, 0.0, depth)?
+        };
+        if faces.is_empty() {
+            continue;
+        }
+        let listed: Vec<String> = faces.iter().map(|f| format!("#{f}")).collect();
+        let shell = doc.add(&format!("CLOSED_SHELL('',({}))", listed.join(",")))?;
+        items.push(doc.add(&format!("MANIFOLD_SOLID_BREP('BOARD',#{shell})"))?);
+    }
     for footprint in &p.board.footprints {
+        let part_name = refs
+            .get(&footprint.component)
+            .map(|c| c.reference.as_str())
+            .unwrap_or("?");
         for pad in &footprint.pads {
             let ring: Vec<Point> = pad
                 .outline_points()
                 .into_iter()
-                .map(|pos| footprint.position.offset(pos.rotate(-footprint.rotation)))
+                .map(|pos| footprint.place(pos))
                 .collect();
-            items.extend(doc.prism(&ring, depth)?);
+            let faces = doc.prism(&ring, depth, true)?;
+            if faces.is_empty() {
+                continue;
+            }
+            let listed: Vec<String> = faces.iter().map(|f| format!("#{f}")).collect();
+            let shell = doc.add(&format!("CLOSED_SHELL('',({}))", listed.join(",")))?;
+            let label = format!(
+                "PAD_{}_{}",
+                part_name.replace('\'', "''"),
+                pad.number.replace('\'', "''")
+            );
+            items.push(doc.add(&format!("MANIFOLD_SOLID_BREP('{label}',#{shell})"))?);
         }
     }
     let mut notes = Vec::new();
-    let refs: BTreeMap<u64, &pcbcraft_doc::Component> =
-        p.components.iter().map(|c| (c.id, c)).collect();
     for body in part_bodies::part_boxes(p) {
         let mut placed_vendor = false;
         if let Some(fp) = p.board.footprints.iter().find(|f| {
@@ -2524,10 +3184,8 @@ pub fn step_board_with_models(
                     let text = String::from_utf8_lossy(&bytes).into_owned();
                     match step_merge::parse_exchange(&text) {
                         Ok(exchange) => {
-                            let mut model = model.clone();
-                            model.offset = [0.0; 3];
                             let matrix = model_matrix(
-                                &model,
+                                model,
                                 fp.position,
                                 fp.rotation,
                                 part_bodies::is_bottom_side(fp),
@@ -2535,23 +3193,29 @@ pub fn step_board_with_models(
                             );
                             match step_merge::append_body(&mut doc, exchange, &body.name) {
                                 Ok(links) => {
-                                    if step_merge::write_occurrence(
+                                    let board_assembly = step_merge::BoardAssemblyContext {
+                                        product_definition: board_product_definition,
+                                        shape_representation: shape,
+                                        axis,
+                                        reference,
+                                    };
+                                    match step_merge::write_occurrence(
                                         &mut doc,
-                                        board_product_definition,
+                                        &board_assembly,
                                         &links,
                                         &matrix,
                                         &body.name,
-                                        axis,
-                                        reference,
-                                    )
-                                    .is_ok()
-                                    {
-                                        placed_vendor = true;
-                                    } else {
-                                        notes.push(format!(
-                                            "{}: the model could not be placed on the board",
-                                            body.name
-                                        ));
+                                    ) {
+                                        Ok(board_placement) => {
+                                            items.push(board_placement);
+                                            placed_vendor = true;
+                                        }
+                                        Err(_) => {
+                                            notes.push(format!(
+                                                "{}: the model could not be placed on the board",
+                                                body.name
+                                            ));
+                                        }
                                     }
                                 }
                                 Err(reason) => {
@@ -2572,7 +3236,7 @@ pub fn step_board_with_models(
         if placed_vendor {
             continue;
         }
-        let faces = doc.prism_between(&body.ring, body.z0, body.z1)?;
+        let faces = doc.prism_between(&body.ring, body.z0, body.z1, true)?;
         if faces.is_empty() {
             continue;
         }
@@ -2634,7 +3298,7 @@ pub fn vrml_board(p: &Project) -> Result<String, String> {
             rings.push((
                 pad.outline_points()
                     .into_iter()
-                    .map(|pos| footprint.position.offset(pos.rotate(-footprint.rotation)))
+                    .map(|pos| footprint.place(pos))
                     .collect(),
                 0.0,
                 depth,
@@ -2722,13 +3386,38 @@ fn f64s(v: f64) -> String {
     if r == 0.0 { "0".into() } else { format!("{r}") }
 }
 
+/// Layer rows for the note layers the placed footprints draw on. A board that uses none
+/// lists none.
+fn kicad_note_layers(p: &Project) -> String {
+    let used: BTreeSet<&str> = p
+        .board
+        .footprints
+        .iter()
+        .filter_map(|f| p.component(f.component)?.library_footprint.as_ref())
+        .flat_map(|l| l.definition.graphics.iter())
+        .map(board_import::graphic_layer)
+        .collect();
+    [
+        (40, "Dwgs.User"),
+        (41, "Cmts.User"),
+        (42, "Eco1.User"),
+        (43, "Eco2.User"),
+    ]
+    .iter()
+    .filter(|(_, name)| used.contains(name))
+    .map(|(row, name)| format!(" ({row} \"{name}\" user)"))
+    .collect()
+}
+
 /// Export the board as a KiCad PCB file, with nets, pads, tracks, vias,
 /// silkscreen, solder mask, paste, and courtyard geometry.
 pub fn kicad_board(p: &Project) -> Result<String, String> {
     p.validate()?;
     let b = &p.board;
+    // Board files are y down; footprint-local geometry is already in that space.
+    let down = |point: Point| Point::new(point.x, b.height - point.y);
     let mut s = format!(
-        "(kicad_pcb (version 20240108) (generator \"pcbcraft\")\n (general (thickness {})){}\n (layers{} (34 \"B.Paste\" user) (35 \"F.Paste\" user) (36 \"B.SilkS\" user \"b.silkscreen\") (37 \"F.SilkS\" user \"f.silkscreen\") (38 \"B.Mask\" user) (39 \"F.Mask\" user) (44 \"Edge.Cuts\" user) (46 \"B.CrtYd\" user) (47 \"F.CrtYd\" user) (48 \"B.Fab\" user) (49 \"F.Fab\" user))\n (setup{} (pad_to_mask_clearance 0))\n (net 0 \"\")\n",
+        "(kicad_pcb (version 20240108) (generator \"pcbcraft\")\n (general (thickness {})){}\n (layers{} (34 \"B.Paste\" user) (35 \"F.Paste\" user) (36 \"B.SilkS\" user \"b.silkscreen\") (37 \"F.SilkS\" user \"f.silkscreen\") (38 \"B.Mask\" user) (39 \"F.Mask\" user){} (44 \"Edge.Cuts\" user) (46 \"B.CrtYd\" user) (47 \"F.CrtYd\" user) (48 \"B.Fab\" user) (49 \"F.Fab\" user))\n (setup{} (pad_to_mask_clearance 0))\n (net 0 \"\")\n",
         f64s(b.thickness),
         // A page size kept from the source file is written back by the
         // preserved nodes below; only a fresh board gets the default.
@@ -2738,6 +3427,7 @@ pub fn kicad_board(p: &Project) -> Result<String, String> {
             " (paper \"A4\")"
         },
         kicad_copper_layers(p),
+        kicad_note_layers(p),
         kicad_stackup(p)
     );
     write_preserved(&mut s, &b.preserved);
@@ -2779,7 +3469,7 @@ pub fn kicad_board(p: &Project) -> Result<String, String> {
         let label_x = (min.x + max.x) / 2.0;
         let reference_y = min.y - 1.2;
         let value_y = max.y + 1.2;
-        s.push_str(&format!(" (footprint {} (layer \"{}\") {} (at {} {} {})\n (property \"Reference\" {} (at {label_x} {reference_y} {}) (layer \"F.SilkS\") (effects (font (size 1 1) (thickness 0.15))))\n (property \"Value\" {} (at {label_x} {value_y} {}) (layer \"F.SilkS\") (effects (font (size 1 1) (thickness 0.15))))\n (attr {attr})\n",quote(&name),if f.board_side() == pcbcraft_doc::Layer::Back { "B.Cu" } else { "F.Cu" },uuid_node(&f.preserved, f.id, 1),f64s(f.position.x),f64s(f.position.y),f64s(f.rotation),quote(&c.reference),f64s(f.rotation),quote(&c.value),f64s(f.rotation)));
+        s.push_str(&format!(" (footprint {} (layer \"{}\") {} (at {} {} {})\n (property \"Reference\" {} (at {label_x} {reference_y} {}) (layer \"F.SilkS\") (effects (font (size 1 1) (thickness 0.15))))\n (property \"Value\" {} (at {label_x} {value_y} {}) (layer \"F.SilkS\") (effects (font (size 1 1) (thickness 0.15))))\n (attr {attr})\n",quote(&name),if f.board_side() == pcbcraft_doc::Layer::Back { "B.Cu" } else { "F.Cu" },uuid_node(&f.preserved, f.id, 1),f64s(f.position.x),f64s(down(f.position).y),f64s(f.rotation),quote(&c.reference),f64s(f.rotation),quote(&c.value),f64s(f.rotation)));
         if let Some(library) = &c.library_footprint {
             if let Some(m) = &library.definition.model {
                 s.push_str(&format!(
@@ -2805,6 +3495,13 @@ pub fn kicad_board(p: &Project) -> Result<String, String> {
                 }
                 if let Some(v) = r.paste_margin {
                     s.push_str(&format!(" (solder_paste_margin {v})\n"));
+                }
+                // A board file holds these corners in board space, not in footprint space.
+                for area in &r.keepouts {
+                    let outline: Vec<Point> =
+                        f.keepout_outline(area).into_iter().map(down).collect();
+                    let layers = f.keepout_layers(area, p.copper_layer_count());
+                    s.push_str(&keepout_node(area, &layers, &outline));
                 }
             }
             for graphic in &library.definition.graphics {
@@ -2891,11 +3588,11 @@ pub fn kicad_board(p: &Project) -> Result<String, String> {
                 s.push_str(&format!(
                     " (arc (start {} {}) (mid {} {}) (end {} {}) (width {}) (layer {}) (net {}) {}",
                     t.start.x,
-                    t.start.y,
+                    down(t.start).y,
                     mid.x,
-                    mid.y,
+                    down(mid).y,
                     t.end.x,
-                    t.end.y,
+                    down(t.end).y,
                     t.width,
                     quote(&p.layer_name(t.layer)),
                     ordinal(Some(t.net)),
@@ -2908,9 +3605,9 @@ pub fn kicad_board(p: &Project) -> Result<String, String> {
                 s.push_str(&format!(
                     " (segment (start {} {}) (end {} {}) (width {}) (layer {}) (net {}) {}",
                     t.start.x,
-                    t.start.y,
+                    down(t.start).y,
                     t.end.x,
-                    t.end.y,
+                    down(t.end).y,
                     t.width,
                     quote(&p.layer_name(t.layer)),
                     ordinal(Some(t.net)),
@@ -2926,7 +3623,7 @@ pub fn kicad_board(p: &Project) -> Result<String, String> {
         s.push_str(&format!(
             " (via (at {} {}) (size {}) (drill {}) (layers {} {}) (net {}) {}",
             v.position.x,
-            v.position.y,
+            down(v.position).y,
             v.diameter,
             v.drill,
             quote(&p.layer_name(top)),
@@ -2958,7 +3655,7 @@ pub fn kicad_board(p: &Project) -> Result<String, String> {
             if z.filled { "yes" } else { "no" }
         ));
         for pt in z.outline.iter().take(z.outline.len().saturating_sub(1)) {
-            s.push_str(&format!(" (xy {} {})", pt.x, pt.y));
+            s.push_str(&format!(" (xy {} {})", pt.x, down(*pt).y));
         }
         s.push_str("))\n");
         write_preserved_inline(&mut s, &z.preserved);
@@ -2971,22 +3668,29 @@ pub fn kicad_board(p: &Project) -> Result<String, String> {
             Some(l) => format!("(layer {})", quote(&p.layer_name(l))),
             None => "(layers \"F&B.Cu\")".to_string(),
         };
-        let r = &a.region;
+        let Some(corners) = p.rule_area_board_corners(a) else {
+            continue;
+        };
+        let corners: Vec<String> = corners
+            .into_iter()
+            .rev()
+            .map(|c| format!("(xy {} {})", c.x, down(c).y))
+            .collect();
         s.push_str(&format!(
-            " (zone (net 0) (net_name \"\") {layer} (uuid {}) (hatch edge 0.508) (keepout (tracks {}) (vias {}) (pads {}) (copperpour {}) (footprints allowed))\n  (polygon (pts (xy {} {}) (xy {} {}) (xy {} {}) (xy {} {}))))\n",
+            " (zone (net 0) (net_name \"\") {layer} (uuid {}) (hatch edge 0.508) (keepout (tracks {}) (vias {}) (pads {}) (copperpour {}) (footprints allowed))\n  (polygon (pts {})))\n",
             quote(&uuid(a.id, 3)),
             allowed(k.tracks),
             allowed(k.vias),
             allowed(k.pads),
             allowed(k.zones),
-            r.x, r.y, r.x + r.width, r.y, r.x + r.width, r.y + r.height, r.x, r.y + r.height
+            corners.join(" ")
         ));
     }
     match &b.outline {
         Some(o) => {
             s.push_str(" (gr_poly (pts");
             for pt in o {
-                s.push_str(&format!(" (start {} {})", f64s(pt.x), f64s(pt.y)));
+                s.push_str(&format!(" (start {} {})", f64s(pt.x), f64s(down(*pt).y)));
             }
             s.push_str(
                 ") (stroke (width 0.05) (type solid)) (fill none) (layer \"Edge.Cuts\"))\n",
@@ -2999,14 +3703,43 @@ pub fn kicad_board(p: &Project) -> Result<String, String> {
         )),
     }
     for c in &b.cutouts {
-        s.push_str(&format!(
-            " (gr_circle (center {} {}) (end {} {}) (stroke (width 0.05) (type solid)) (fill none) (layer \"Edge.Cuts\") (uuid {}))\n",
-            f64s(c.center.x),
-            f64s(c.center.y),
-            f64s(c.center.x + c.radius),
-            f64s(c.center.y),
-            uuid(c.id, 1)
-        ));
+        if let Some((center, radius)) = c.as_circle() {
+            let center = down(center);
+            s.push_str(&format!(
+                " (gr_circle (center {} {}) (end {} {}) (stroke (width 0.05) (type solid)) (fill none) (layer \"Edge.Cuts\") (uuid {}))\n",
+                f64s(center.x),
+                f64s(center.y),
+                f64s(center.x + radius),
+                f64s(center.y),
+                uuid(c.id, 1)
+            ));
+            continue;
+        }
+        let at = |name: &str, p: Point| {
+            let p = down(p);
+            format!("({name} {} {})", f64s(p.x), f64s(p.y))
+        };
+        for (i, segment) in board_edge::cutout_segments(c).iter().enumerate() {
+            let (shape, ends) = match segment {
+                board_edge::EdgeSegment::Line { from, to } => (
+                    "gr_line",
+                    format!("{} {}", at("start", *from), at("end", *to)),
+                ),
+                board_edge::EdgeSegment::Arc { from, to, arc } => (
+                    "gr_arc",
+                    format!(
+                        "{} {} {}",
+                        at("start", *from),
+                        at("mid", arc.point_at(0.5)),
+                        at("end", *to)
+                    ),
+                ),
+            };
+            s.push_str(&format!(
+                " ({shape} {ends} (stroke (width 0.05) (type solid)) (layer \"Edge.Cuts\") (uuid {}))\n",
+                uuid(c.id, 100 + i)
+            ));
+        }
     }
     s.push_str(")\n");
     Ok(s)
@@ -3311,7 +4044,7 @@ fn project_drill_hits(p: &Project) -> Result<Vec<ProjectDrillHit>, String> {
             }
             let span = ((wide - narrow) * 1_000.0).round() as u64;
             let local = pad.offset.offset(drill.offset.rotate(-g.rotation));
-            let world = f.position.offset(local.rotate(-f.rotation));
+            let world = f.place(local);
             let (ux, uy) = if span == 0 {
                 (0.0, 0.0)
             } else {
@@ -3320,7 +4053,7 @@ fn project_drill_hits(p: &Project) -> Result<Vec<ProjectDrillHit>, String> {
                 } else {
                     Point::new(0.0, (wide - narrow) / 2.0)
                 };
-                let dir = axis.rotate(-(g.rotation + f.rotation));
+                let dir = f.turn(axis.rotate(-g.rotation));
                 (dir.x, dir.y)
             };
             push(
@@ -3650,6 +4383,14 @@ fn gerber_files_core(
             ));
             Ok(())
         }
+        /// A clear-polarity flash. Write it before any dark copper, so it names
+        /// a gap in the pour and erases nothing.
+        fn flash_clear(&mut self, code: u32, x: f64, y: f64) -> Result<(), String> {
+            self.body.push_str("%LPC*%\n");
+            self.flash(code, x, y)?;
+            self.body.push_str("%LPD*%\n");
+            Ok(())
+        }
         fn stroke(&mut self, code: u32, points: &[(f64, f64)], closed: bool) -> Result<(), String> {
             self.ops += points.len();
             if self.ops > self.limit {
@@ -3842,6 +4583,13 @@ fn gerber_files_core(
     for (index, zones) in pours {
         let file = &mut copper[index];
         let code = file.code(Ap::Circle(1))?;
+        // Antipad and relief discs come before every pour of the layer: a disc
+        // written later could cut a neighbouring zone or the thermal spokes.
+        for (_, at, diameter, function) in plane_flashes.iter().filter(|f| f.0 == index) {
+            let w = (diameter * 1_000.0).round() as u64;
+            let disc = file.code_fn(Ap::Circle(w.max(1)), Some(*function))?;
+            file.flash_clear(disc, at.x, at.y)?;
+        }
         // Every zone of the layer is thinned and checked against the layer
         // budget on its own, so one oversized pour cannot sink the rest.
         let mut layer_pieces: Vec<pcbcraft_geom::poly::Piece> = Vec::new();
@@ -3889,11 +4637,6 @@ fn gerber_files_core(
                 }
             }
         }
-    }
-    for (index, at, diameter, function) in plane_flashes {
-        let w = (diameter * 1_000.0).round() as u64;
-        let code = copper[index].code_fn(Ap::Circle(w.max(1)), Some(function))?;
-        copper[index].flash(code, at.x, at.y)?;
     }
     for t in &p.board.tracks {
         let index = usize::from(t.layer.index()).min(bottom);
@@ -3958,6 +4701,22 @@ fn gerber_files_core(
         let d = (v.diameter * 1_000.0).round() as u64;
         let ap = Ap::Via(d.max(1));
         for layer in p.via_span_layers(v) {
+            if !p.via_conducting_layers(v).contains(&layer) {
+                continue;
+            }
+            if p.remove_unused_inner_pads_enabled()
+                && !p.copper_layer_is_end(layer)
+                && !pcbcraft_doc::fill::plated_item_connected_on_layer(
+                    p,
+                    v.net,
+                    v.position,
+                    v.diameter / 2.0,
+                    layer,
+                    pcbcraft_doc::fill::PlatedConnectKind::Via,
+                )
+            {
+                continue;
+            }
             let index = usize::from(layer.index()).min(bottom);
             let code = copper[index].code(ap.clone())?;
             copper[index].flash(code, v.position.x, v.position.y)?;
@@ -4005,6 +4764,27 @@ fn gerber_files_core(
         outline.stroke(edge_code, &board_edge_points(p), true)?;
     }
     for c in &p.board.cutouts {
+        let Some((center, radius)) = c.as_circle() else {
+            if opts.arcs {
+                let (draws, ops) =
+                    board_edge::gerber_segments(scale, &board_edge::cutout_segments(c))?;
+                outline.ops += ops;
+                if outline.ops > MAX_OPS {
+                    return Err("gerber export exceeds the object limit".into());
+                }
+                outline.arcs.push_str(&draws);
+                report.record_written();
+            } else {
+                let ring: Vec<(f64, f64)> = c
+                    .ring(pcbcraft_doc::CUTOUT_CHORD_ERROR)
+                    .iter()
+                    .map(|q| (q.x, q.y))
+                    .collect();
+                outline.stroke(edge_code, &ring, true)?;
+                report.record_flattened(pcbcraft_doc::CUTOUT_CHORD_ERROR);
+            }
+            continue;
+        };
         if opts.arcs {
             outline.ops += 1;
             if outline.ops > MAX_OPS {
@@ -4012,10 +4792,10 @@ fn gerber_files_core(
             }
             outline.arcs.push_str(&format!(
                 "G75*\nX{x}Y{y}D02*\nG02*\nX{x}Y{y}I{}J{}D01*\nG01*\n",
-                coordinate(c.radius * scale),
+                coordinate(radius * scale),
                 0,
-                x = coordinate((c.center.x - c.radius) * scale),
-                y = coordinate(c.center.y * scale),
+                x = coordinate((center.x - radius) * scale),
+                y = coordinate(center.y * scale),
             ));
             report.record_written();
         } else {
@@ -4023,39 +4803,35 @@ fn gerber_files_core(
             let ring: Vec<(f64, f64)> = (0..=n)
                 .map(|i| {
                     let a = std::f64::consts::TAU * i as f64 / n as f64;
-                    (
-                        c.center.x + c.radius * a.cos(),
-                        c.center.y + c.radius * a.sin(),
-                    )
+                    (center.x + radius * a.cos(), center.y + radius * a.sin())
                 })
                 .collect();
             outline.stroke(edge_code, &ring, false)?;
-            report.record_flattened(c.radius * (1.0 - (std::f64::consts::PI / n as f64).cos()));
+            report.record_flattened(radius * (1.0 - (std::f64::consts::PI / n as f64).cos()));
         }
     }
     let hits = project_drill_hits(p)?;
     let origin = p.board.drill_origin;
     let plated_drill = excellon_drill_file(&hits, origin, inch, scale, Some(true))?;
     let npth_drill = excellon_drill_file(&hits, origin, inch, scale, Some(false))?;
-    let drill_map = fab_export::drill_map_plot(p)?;
+    let drill_map = fab_export::drill_map_plot_at(p, creation)?;
     let mut files = BTreeMap::new();
     for (index, file) in copper.iter().enumerate() {
-        let (side, comment) = if index == 0 {
-            ("Top", "front copper layer".to_owned())
+        let layer = pcbcraft_doc::Layer::from_index(index as u8)?;
+        let file_function = fab_layers::copper_gerber_file_function(p, layer);
+        let comment = if p.copper_layer_count() <= 2 && index == 0 {
+            "front copper layer".to_owned()
         } else if index == bottom {
-            ("Bot", "back copper layer".to_owned())
+            "back copper layer".to_owned()
         } else {
-            ("Inr", format!("inner copper layer {}", file.name))
+            format!(
+                "{} copper layer",
+                fab_layers::copper_fabrication_label(p, layer).to_ascii_lowercase()
+            )
         };
         files.insert(
             format!("pcb-{}.gbr", file.name),
-            file.finish(
-                creation,
-                &comment,
-                &format!("Copper,L{},{side}", index + 1),
-                "Positive",
-                true,
-            ),
+            file.finish(creation, &comment, &file_function, "Positive", true),
         );
     }
     // Mask and paste come from the one fabrication writer in `fab_export`
@@ -4066,7 +4842,7 @@ fn gerber_files_core(
     ] {
         files.insert(
             format!("pcb-{name}.SilkS.gbr"),
-            gerber::gerber_silk(p, layer)?,
+            gerber::gerber_silk_at(p, layer, creation)?,
         );
     }
     files.insert(
@@ -4082,7 +4858,9 @@ fn gerber_files_core(
     for (name, text) in assembly_profiles::gerber_component_layers(p, None)? {
         files.insert(name, text);
     }
-    let extras = fab_export::gerber_files(p)?;
+    let stack_masks = gerber_fidelity::mask_stack_gerber_files_at(p, creation)?;
+    let skip_fab_masks = gerber_fidelity::fab_soldermask_keys_superseded_by_stack(p);
+    let extras = fab_export::gerber_files_at(p, creation)?;
     for key in [
         "pcb-F.Mask.gbr",
         "pcb-B.Mask.gbr",
@@ -4092,6 +4870,9 @@ fn gerber_files_core(
         "pcb-NPTH.drl",
         "pcb-Rout.drl",
     ] {
+        if skip_fab_masks.contains(&key) {
+            continue;
+        }
         if let Some(text) = extras.get(key) {
             files.insert(key.to_string(), text.clone());
         }
@@ -4107,13 +4888,13 @@ fn gerber_files_core(
     if !files.contains_key("pcb-Plated.drl") {
         files.insert("pcb-Plated.drl".into(), plated_drill);
     }
-    for (name, text) in gerber_fidelity::mask_stack_gerber_files(p)? {
+    for (name, text) in stack_masks {
         files.insert(name, text);
     }
     if gerber_fidelity::board_needs_viafill(p) {
         files.insert(
             "pcb-Viafill.gbr".into(),
-            gerber_fidelity::gerber_viafill(p)?,
+            gerber_fidelity::gerber_viafill_at(p, creation)?,
         );
     }
     // One design origin for every layer: the drill writers already subtract
@@ -4169,16 +4950,34 @@ pub fn fab_readme_text(
 /// With no request, the columns the project defines print under their labels.
 /// # Rules
 /// - Same columns as the Export dialog default flavour.
-/// - Parts the variant marks DNP are skipped.
+/// - Parts the variant marks DNP are skipped; use [`bom_artifact_csv`] to list them.
 /// - Property keys must be 1 to 64 bytes. At most 16 keys.
 /// # Dependencies
 /// - crates/io/src/bom_sheet.rs (rows, columns, reference ranges)
 /// # Do not
 /// - Add summary or DNP section lines here. `bom_artifact_csv` owns that flavour.
 pub fn bom_csv(p: &Project, fields: &[String], variant: Option<&str>) -> Result<String, String> {
-    // The same row collection and columns as the Export dialog's default
-    // flavour and the engine's bill export; with no requested keys, the
-    // columns the project itself defines are printed under their labels.
+    bom_csv_with_dnp(p, fields, variant, BomDnp::Exclude)
+}
+
+/// Generic CSV bill of materials with explicit DNP handling.
+///
+/// # Rules
+/// - Same columns and grouping as [`bom_csv`].
+/// - Only [`BomDnp::Exclude`] is supported; [`BomDnp::List`] is refused.
+/// - To list DNP parts in their own section, use [`bom_artifact_csv`].
+pub fn bom_csv_with_dnp(
+    p: &Project,
+    fields: &[String],
+    variant: Option<&str>,
+    dnp: BomDnp,
+) -> Result<String, String> {
+    if dnp == BomDnp::List {
+        return Err(
+            "dnp: list is not supported for the plain bill CSV; use bom_artifact_csv or a grouped package"
+                .into(),
+        );
+    }
     let keys: Vec<String> = if fields.is_empty() {
         p.bom_fields.iter().map(|f| f.key.clone()).collect()
     } else {
@@ -4191,6 +4990,7 @@ pub fn bom_csv(p: &Project, fields: &[String], variant: Option<&str>) -> Result<
             variant: variant.map(str::to_owned),
             ids: vec![],
             group: true,
+            skip_variant_dnp: matches!(dnp, BomDnp::Exclude),
         },
     )
 }
@@ -4212,7 +5012,7 @@ pub fn bom_csv(p: &Project, fields: &[String], variant: Option<&str>) -> Result<
 /// - No panic paths: all arithmetic is checked or saturating.
 ///
 /// # Dependencies
-/// - `crates/doc/src/lib.rs` for `Component` and `Project`.
+/// - crates/doc/src/lib.rs for `Component` and `Project`
 ///
 /// # Do not
 /// - Do not reformat references here; `bom_reference_ranges` does that.
@@ -4234,6 +5034,12 @@ pub struct BomLine {
     pub distributor_pns: Vec<String>,
     /// Values for the extra property columns, in the order of the columns.
     pub property_values: Vec<String>,
+    /// Why the build leaves this part off, when the row is in the DNP section.
+    pub omit_reason: String,
+    /// The first value to try, when the row is in the DNP section.
+    pub omit_first_value: String,
+    /// Risk if the wrong choice is fitted, when the row is in the DNP section.
+    pub omit_risk: String,
 }
 
 /// How to treat parts the variant marks as DNP.
@@ -4279,7 +5085,7 @@ pub enum BomDnp {
 /// - `part_count` is the sum of quantities over `lines`.
 ///
 /// # Dependencies
-/// - `crates/doc/src/lib.rs` for `Component` and `Project`.
+/// - crates/doc/src/lib.rs for `Component` and `Project`
 ///
 /// # Do not
 /// - Do not mutate this after construction; it is immutable by convention.
@@ -4390,8 +5196,8 @@ fn split_reference(r: &str) -> (String, u64) {
 /// - No panic paths: all arithmetic is checked or saturating.
 ///
 /// # Dependencies
-/// - `crates/io/src/bom_sheet.rs` for validation and variant resolution.
-/// - `crates/doc/src/lib.rs` for `Component` and `Project`.
+/// - crates/io/src/bom_sheet.rs for validation and variant resolution
+/// - crates/doc/src/lib.rs for `Component` and `Project`
 ///
 /// # Do not
 /// - Do not change the grouping rule; it is part of the API.
@@ -4399,6 +5205,35 @@ pub fn bom_rows(
     p: &Project,
     fields: &[String],
     variant: Option<&str>,
+) -> Result<BomArtifact, String> {
+    bom_rows_grouped(p, fields, variant, true)
+}
+
+/// Compute the bill of materials rows for a project, optionally leaving each
+/// component on its own line when `group` is false.
+///
+/// # What
+/// Collects assembled and DNP rows, either grouped by value, footprint, MPN
+/// and requested properties, or one row per component.
+///
+/// # Why
+/// Artifact settings can turn grouping off to list one row per reference.
+///
+/// # Rules
+/// - Same validation, variant resolution and field limits as `bom_rows`.
+/// - When `group` is false, each component becomes its own line with quantity 1.
+///
+/// # Dependencies
+/// - crates/io/src/bom_sheet.rs for validation and variant resolution
+/// - crates/doc/src/lib.rs for `Component` and `Project`
+///
+/// # Do not
+/// - Do not change the grouped key for populated rows when `group` is true.
+pub fn bom_rows_grouped(
+    p: &Project,
+    fields: &[String],
+    variant: Option<&str>,
+    group: bool,
 ) -> Result<BomArtifact, String> {
     p.validate()?;
     if fields.len() > 16 {
@@ -4418,8 +5253,9 @@ pub fn bom_rows(
     } else {
         fields.to_vec()
     };
-    let mut groups: BTreeMap<(String, String, String, Vec<String>), BomGroup> = BTreeMap::new();
-    let mut dnp_groups: BTreeMap<(String, String, String, Vec<String>), BomGroup> = BTreeMap::new();
+    type BomRowKey = (String, String, String, Vec<String>, String);
+    let mut groups: BTreeMap<BomRowKey, BomGroup> = BTreeMap::new();
+    let mut dnp_groups: BTreeMap<BomRowKey, BomGroup> = BTreeMap::new();
     for c in &p.components {
         if !c.in_bom() {
             continue;
@@ -4429,31 +5265,44 @@ pub fn bom_rows(
         let mpn = c.bom_value("MPN");
         let distributor_pn = c.bom_value("Distributor PN");
         let property_values: Vec<String> = keys.iter().map(|key| c.bom_value(key)).collect();
-        let is_dnp = variant.is_some_and(|v| v.dnp.contains(&c.id))
-            || c.fields.iter().any(|f| {
-                let name = f.key.to_lowercase();
-                (name == "dnp" || name == "exclude from bom")
-                    && matches!(
-                        f.value.trim().to_lowercase().as_str(),
-                        "yes" | "y" | "true" | "x" | "dnp" | "1"
-                    )
-            });
-        let key = (c.value.clone(), footprint, mpn, property_values);
-        let group = if is_dnp {
+        let is_dnp = variant.is_some_and(|v| v.dnp.contains(&c.id)) || c.field_marks_left_off();
+        let apart = if group {
+            if is_dnp {
+                variant
+                    .and_then(|v| v.omitted_parts.get(&c.id))
+                    .filter(|rec| !rec.is_empty())
+                    .map(|rec| {
+                        format!(
+                            "{}\0{}\0{}",
+                            rec.reason.as_deref().unwrap_or(""),
+                            rec.first_value.as_deref().unwrap_or(""),
+                            rec.risk.as_deref().unwrap_or("")
+                        )
+                    })
+                    .unwrap_or_default()
+            } else {
+                String::new()
+            }
+        } else {
+            format!("{}\0{}", c.reference, c.id)
+        };
+        let key = (c.value.clone(), footprint, mpn, property_values, apart);
+        let entry = if is_dnp {
             dnp_groups.entry(key).or_default()
         } else {
             groups.entry(key).or_default()
         };
-        if !manufacturer.is_empty() && group.manufacturer.is_empty() {
-            group.manufacturer = manufacturer;
+        if !manufacturer.is_empty() && entry.manufacturer.is_empty() {
+            entry.manufacturer = manufacturer;
         }
         if !distributor_pn.is_empty() {
-            group.distributor_pns.insert(distributor_pn);
+            entry.distributor_pns.insert(distributor_pn);
         }
-        group.references.push(c.reference.clone());
+        entry.references.push(c.reference.clone());
+        entry.component_ids.push(c.id);
     }
-    let lines = build_bom_lines(groups);
-    let dnp_lines = build_bom_lines(dnp_groups);
+    let lines = build_bom_lines(groups, variant, false);
+    let dnp_lines = build_bom_lines(dnp_groups, variant, true);
     let part_count = lines
         .iter()
         .fold(0usize, |acc, line| acc.saturating_add(line.quantity));
@@ -4468,18 +5317,26 @@ pub fn bom_rows(
 #[derive(Default)]
 struct BomGroup {
     references: Vec<String>,
+    component_ids: Vec<u64>,
     manufacturer: String,
     distributor_pns: BTreeSet<String>,
 }
 
 fn build_bom_lines(
-    groups: BTreeMap<(String, String, String, Vec<String>), BomGroup>,
+    groups: BTreeMap<(String, String, String, Vec<String>, String), BomGroup>,
+    variant: Option<&Variant>,
+    attach_omit_fields: bool,
 ) -> Vec<BomLine> {
     let mut lines: Vec<BomLine> = Vec::new();
-    for ((value, footprint, mpn, property_values), group) in groups {
+    for ((value, footprint, mpn, property_values, _), group) in groups {
         let mut references = group.references;
         references.sort_by(|a, b| natural_key(a, b));
         let quantity = references.len();
+        let (omit_reason, omit_first_value, omit_risk) = if attach_omit_fields {
+            omitted_part_strings(variant, &group.component_ids)
+        } else {
+            (String::new(), String::new(), String::new())
+        };
         lines.push(BomLine {
             references,
             quantity,
@@ -4489,9 +5346,32 @@ fn build_bom_lines(
             mpn,
             distributor_pns: group.distributor_pns.into_iter().collect(),
             property_values,
+            omit_reason,
+            omit_first_value,
+            omit_risk,
         });
     }
     lines
+}
+
+fn omitted_part_strings(
+    variant: Option<&Variant>,
+    component_ids: &[u64],
+) -> (String, String, String) {
+    let Some(v) = variant else {
+        return (String::new(), String::new(), String::new());
+    };
+    let Some(id) = component_ids.first() else {
+        return (String::new(), String::new(), String::new());
+    };
+    let Some(rec) = v.omitted_parts.get(id) else {
+        return (String::new(), String::new(), String::new());
+    };
+    (
+        rec.reason.clone().unwrap_or_default(),
+        rec.first_value.clone().unwrap_or_default(),
+        rec.risk.clone().unwrap_or_default(),
+    )
 }
 
 fn natural_key(a: &str, b: &str) -> std::cmp::Ordering {
@@ -4522,6 +5402,20 @@ fn split_reference_key(r: &str) -> (String, u64, String) {
     (prefix, digits, r.to_string())
 }
 
+fn bom_artifact_row(line: &BomLine) -> Vec<String> {
+    let mut row = vec![
+        bom_reference_ranges(&line.references),
+        line.quantity.to_string(),
+        line.value.clone(),
+        line.footprint.clone(),
+        line.manufacturer.clone(),
+        line.mpn.clone(),
+        line.distributor_pns.join("; "),
+    ];
+    row.extend(line.property_values.iter().cloned());
+    row
+}
+
 /// Build the header and body rows shared by the CSV and workbook writers.
 ///
 /// The header is the fixed columns plus every property label from the project
@@ -4535,11 +5429,14 @@ fn split_reference_key(r: &str) -> (String, u64, String) {
 /// - The header and body are returned as separate vectors so callers can
 ///   serialize them in different formats.
 /// - Property columns use the same key selection rule as bom_rows.
+/// - Reason, first value and risk columns appear only when DNP rows are listed
+///   and at least one omitted part has text for them.
 ///
 /// # Dependencies
 ///
-/// - crates/io/src/bom_sheet.rs for bom_rows and bom_reference_ranges.
-/// - crates/doc/src/lib.rs for Project and BomDnp.
+/// - crates/io/src/bom_sheet.rs for bom_rows
+/// - crates/io/src/lib.rs for `bom_reference_ranges` and `BomDnp`
+/// - crates/doc/src/lib.rs for `Project`
 ///
 /// # Do not
 ///
@@ -4550,7 +5447,31 @@ pub fn bom_artifact_table(
     variant: Option<&str>,
     dnp: BomDnp,
 ) -> Result<(Vec<String>, Vec<Vec<String>>), String> {
-    let artifact = bom_rows(p, fields, variant)?;
+    bom_artifact_table_grouped(p, fields, variant, dnp, true)
+}
+
+/// Build the header and body rows shared by the CSV and workbook writers,
+/// optionally leaving each component on its own row when `group` is false.
+///
+/// # Rules
+/// - Same columns, DNP handling and summary row as `bom_artifact_table`.
+/// - Passes `group` through to `bom_rows_grouped`.
+///
+/// # Dependencies
+/// - crates/io/src/bom_sheet.rs for bom_rows_grouped
+/// - crates/io/src/lib.rs for `bom_reference_ranges` and `BomDnp`
+/// - crates/doc/src/lib.rs for `Project`
+///
+/// # Do not
+/// - Add formatting or escaping; callers do that per their format.
+pub fn bom_artifact_table_grouped(
+    p: &Project,
+    fields: &[String],
+    variant: Option<&str>,
+    dnp: BomDnp,
+    group: bool,
+) -> Result<(Vec<String>, Vec<Vec<String>>), String> {
+    let artifact = bom_rows_grouped(p, fields, variant, group)?;
     let columns = bom_field_columns(p, fields)?;
     let mut header = vec![
         "Designator".to_string(),
@@ -4564,33 +5485,36 @@ pub fn bom_artifact_table(
     for (_, label) in &columns {
         header.push(label.clone());
     }
+    let include_omit_columns = dnp == BomDnp::List
+        && artifact.dnp_lines.iter().any(|line| {
+            !line.omit_reason.is_empty()
+                || !line.omit_first_value.is_empty()
+                || !line.omit_risk.is_empty()
+        });
+    if include_omit_columns {
+        header.push("Reason".into());
+        header.push("First value to try".into());
+        header.push("Risk".into());
+    }
     let mut rows = Vec::new();
     for line in &artifact.lines {
-        let mut row = vec![
-            bom_reference_ranges(&line.references),
-            line.quantity.to_string(),
-            line.value.clone(),
-            line.footprint.clone(),
-            line.manufacturer.clone(),
-            line.mpn.clone(),
-            line.distributor_pns.join("; "),
-        ];
-        row.extend(line.property_values.iter().cloned());
+        let mut row = bom_artifact_row(line);
+        if include_omit_columns {
+            row.push(String::new());
+            row.push(String::new());
+            row.push(String::new());
+        }
         rows.push(row);
     }
     if dnp == BomDnp::List && !artifact.dnp_lines.is_empty() {
         rows.push(vec!["DNP".to_string()]);
         for line in &artifact.dnp_lines {
-            let mut row = vec![
-                bom_reference_ranges(&line.references),
-                line.quantity.to_string(),
-                line.value.clone(),
-                line.footprint.clone(),
-                line.manufacturer.clone(),
-                line.mpn.clone(),
-                line.distributor_pns.join("; "),
-            ];
-            row.extend(line.property_values.iter().cloned());
+            let mut row = bom_artifact_row(line);
+            if include_omit_columns {
+                row.push(line.omit_reason.clone());
+                row.push(line.omit_first_value.clone());
+                row.push(line.omit_risk.clone());
+            }
             rows.push(row);
         }
     }
@@ -4615,8 +5539,9 @@ pub fn bom_artifact_table(
 ///
 /// # Dependencies
 ///
-/// - crates/io/src/bom_sheet.rs for bom_rows and bom_reference_ranges.
-/// - crates/doc/src/lib.rs for Project and BomDnp.
+/// - crates/io/src/bom_sheet.rs for bom_rows
+/// - crates/io/src/lib.rs for `bom_reference_ranges` and `BomDnp`
+/// - crates/doc/src/lib.rs for `Project`
 ///
 /// # Do not
 ///
@@ -4627,7 +5552,30 @@ pub fn bom_artifact_csv(
     variant: Option<&str>,
     dnp: BomDnp,
 ) -> Result<String, String> {
-    let (header, rows) = bom_artifact_table(p, fields, variant, dnp)?;
+    bom_artifact_csv_grouped(p, fields, variant, dnp, true)
+}
+
+/// Write the bill of materials as a CSV string, optionally leaving each
+/// component on its own row when `group` is false.
+///
+/// # Rules
+/// - Same quoting, DNP section and summary line as `bom_artifact_csv`.
+///
+/// # Dependencies
+/// - crates/io/src/bom_sheet.rs for bom_rows_grouped
+/// - crates/io/src/lib.rs for `bom_reference_ranges` and `BomDnp`
+/// - crates/doc/src/lib.rs for `Project`
+///
+/// # Do not
+/// - Add a BOM or change the line ending.
+pub fn bom_artifact_csv_grouped(
+    p: &Project,
+    fields: &[String],
+    variant: Option<&str>,
+    dnp: BomDnp,
+    group: bool,
+) -> Result<String, String> {
+    let (header, rows) = bom_artifact_table_grouped(p, fields, variant, dnp, group)?;
     let mut out = String::new();
     out.push_str(
         &header
@@ -4662,8 +5610,9 @@ pub fn bom_artifact_csv(
 ///
 /// # Dependencies
 ///
-/// - crates/io/src/bom_sheet.rs for bom_rows and bom_reference_ranges.
-/// - crates/doc/src/lib.rs for Project and BomDnp.
+/// - crates/io/src/bom_sheet.rs for bom_rows
+/// - crates/io/src/lib.rs for `bom_reference_ranges` and `BomDnp`
+/// - crates/doc/src/lib.rs for `Project`
 ///
 /// # Do not
 ///
@@ -4674,7 +5623,30 @@ pub fn bom_xlsx(
     variant: Option<&str>,
     dnp: BomDnp,
 ) -> Result<Vec<u8>, String> {
-    let (header, rows) = bom_artifact_table(p, fields, variant, dnp)?;
+    bom_xlsx_grouped(p, fields, variant, dnp, true)
+}
+
+/// Write the bill of materials as an XLSX workbook, optionally leaving each
+/// component on its own row when `group` is false.
+///
+/// # Rules
+/// - Same sheet limits, inline strings and zip entries as `bom_xlsx`.
+///
+/// # Dependencies
+/// - crates/io/src/bom_sheet.rs for bom_rows_grouped
+/// - crates/io/src/lib.rs for `bom_reference_ranges` and `BomDnp`
+/// - crates/doc/src/lib.rs for `Project`
+///
+/// # Do not
+/// - Add compression or change the zip entry order.
+pub fn bom_xlsx_grouped(
+    p: &Project,
+    fields: &[String],
+    variant: Option<&str>,
+    dnp: BomDnp,
+    group: bool,
+) -> Result<Vec<u8>, String> {
+    let (header, rows) = bom_artifact_table_grouped(p, fields, variant, dnp, group)?;
     if header.len() > 702 || rows.len() > 65_536 {
         return Err("the bill of materials workbook exceeds the sheet limits".into());
     }
@@ -4837,7 +5809,7 @@ pub fn parts_table_csv(
     let columns = bom_field_columns(p, fields)?;
     let mut rows: Vec<(&pcbcraft_doc::Component, String)> = Vec::new();
     for c in &p.components {
-        if variant.is_some_and(|v| v.dnp.contains(&c.id)) {
+        if c.is_bare_pad() || variant.is_some_and(|v| v.dnp.contains(&c.id)) {
             continue;
         }
         rows.push((c, component_footprint_export(c, variant)));
@@ -4857,7 +5829,7 @@ pub fn parts_table_csv(
         out.push_str(&csv_cell(&footprint));
         for (key, _) in &columns {
             out.push(',');
-            out.push_str(&csv_cell(c.field(key).unwrap_or("")));
+            out.push_str(&csv_cell(&c.bom_value(key)));
         }
         out.push('\n');
     }
@@ -4878,7 +5850,7 @@ pub fn parts_table_csv_layout(p: &Project, variant: Option<&str>) -> Result<Stri
         let c = refs
             .get(&f.component)
             .ok_or("footprint references an unknown component")?;
-        if variant.is_some_and(|v| v.dnp.contains(&c.id)) {
+        if c.is_bare_pad() || variant.is_some_and(|v| v.dnp.contains(&c.id)) {
             continue;
         }
         let package = match &c.library_footprint {
@@ -5235,15 +6207,7 @@ pub fn manufacturability_lines(p: &Project) -> Vec<String> {
 /// drill tolerance, so a drill press operator can pick tools at a glance.
 pub fn drill_chart_csv(p: &Project) -> Result<String, String> {
     p.validate()?;
-    const MAX_TOOLS: usize = 64;
-    let hits = project_drill_hits(p)?;
-    let mut tools: BTreeMap<(u64, u64, bool), usize> = BTreeMap::new();
-    for hit in hits {
-        *tools.entry((hit.d, hit.span, hit.plated)).or_default() += 1;
-    }
-    if tools.len() > MAX_TOOLS {
-        return Err("drill chart needs 64 or fewer distinct drill tools".into());
-    }
+    let tools = fab_export::drill_tool_counts(p)?;
     let total: usize = tools.values().sum();
     let title = if p.name.trim().is_empty() {
         "untitled board"
@@ -5262,7 +6226,7 @@ pub fn drill_chart_csv(p: &Project) -> Result<String, String> {
             *d as f64 / 1_000.0,
             *span as f64 / 1_000.0,
             if *plated { "yes" } else { "no" },
-            hits
+            hits,
         ));
     }
     out.push_str(&format!("TOTAL,,,,{total}\n"));
@@ -5411,6 +6375,19 @@ pub fn stackup_text(p: &Project) -> Result<String, String> {
             out.push_str(&format!("{name},{role}\n"));
         }
     }
+    if !p.board.layer_records.is_empty() {
+        out.push_str("\nCopper layers for fabrication:\nPOSITION,LABEL,NAME,GERBER_FUNCTION\n");
+        for layer in p.copper_layers() {
+            let position = layer.index() as u32 + 1;
+            let label = fab_layers::copper_fabrication_label(p, layer);
+            let name = p.layer_name(layer);
+            let function = fab_layers::copper_gerber_file_function(p, layer);
+            out.push_str(&format!(
+                "{position},{label},{name},{}\n",
+                csv_cell(&function)
+            ));
+        }
+    }
     if let Some(m) = &p.board.machining {
         out.push_str("\nMachining notes:\n");
         if let Some(v) = m.edge_plating {
@@ -5544,7 +6521,7 @@ pub fn ipc356_netlist(p: &Project) -> Result<String, String> {
                 Some(n) => *numbers.get(&n).ok_or("pad references an unknown net")?,
                 None => 0,
             };
-            let world = f.position.offset(pad.offset.rotate(-f.rotation));
+            let world = f.place(pad.offset);
             if !world.x.is_finite() || !world.y.is_finite() {
                 return Err("pad position is not a number".into());
             }
@@ -5632,7 +6609,7 @@ pub fn testpoints_csv(p: &Project) -> Result<String, String> {
         let back = f.board_side() == pcbcraft_doc::Layer::Back;
         let side = if back { "bottom" } else { "top" };
         for pad in &f.pads {
-            let world = f.position.offset(pad.offset.rotate(-f.rotation));
+            let world = f.place(pad.offset);
             if !world.x.is_finite() || !world.y.is_finite() {
                 return Err("pad position is not a number".into());
             }
@@ -5729,7 +6706,7 @@ pub fn plot_csv(p: &Project) -> Result<String, String> {
             let Some(geometry) = &pad.geometry else {
                 continue;
             };
-            let centre = f.position.offset(geometry.position.rotate(-f.rotation));
+            let centre = f.place(geometry.position);
             let points = [(centre.x, centre.y)];
             for layer in f.pad_geometry_layers(pad) {
                 let name = match layer.as_str() {
@@ -5853,7 +6830,7 @@ pub fn cmp_text(p: &Project) -> Result<String, String> {
             .ok_or("footprint references an unknown component")?;
         for pad in &f.pads {
             let back = f.board_side() == pcbcraft_doc::Layer::Back;
-            let at = f.position.offset(pad.offset.rotate(-f.rotation));
+            let at = f.place(pad.offset);
             components.push(format!(
                 "$CD {}\t{}\t{}\t{}\t{}\t{}\t0",
                 c.reference,
@@ -5947,7 +6924,7 @@ pub fn gencad_text(p: &Project) -> Result<String, String> {
             if records > MAX_RECORDS {
                 return Err("interchange file exceeds the record limit".into());
             }
-            let at = f.position.offset(pad.offset.rotate(-f.rotation));
+            let at = f.place(pad.offset);
             let back = f.board_side() == pcbcraft_doc::Layer::Back;
             let shape = match pad
                 .geometry
@@ -6019,7 +6996,8 @@ pub use idf::{idf_board, idf_library};
 /// Board as a Specctra-style board file for external autorouters: the board
 /// boundary, layer stack with a through via type, net classes, every net with
 /// its pins, component and pin placements, track wires (arcs sampled into
-/// segments), vias, zone pours and rectangular rule areas as keepouts.
+/// segments), vias, zone pours, rectangular rule areas as keepouts and the keepout
+/// outlines that belong to placed parts.
 /// Coordinates are whole micrometres at a resolution of 1000 per millimetre.
 pub fn specctra_dsn(p: &Project) -> Result<String, String> {
     p.validate()?;
@@ -6070,9 +7048,13 @@ pub fn specctra_dsn(p: &Project) -> Result<String, String> {
             let c = refs
                 .get(&f.component)
                 .ok_or("footprint references an unknown component")?;
-            for pad in &f.pads {
+            for (index, pad) in f.pads.iter().enumerate() {
                 if pad.net == Some(net.id) {
-                    pins.push(format!("{}.{}", quote(&c.reference), quote(&pad.number)));
+                    pins.push(format!(
+                        "{}.{}",
+                        quote(&c.reference),
+                        quote(&specctra_pin(f, index))
+                    ));
                 }
             }
         }
@@ -6144,13 +7126,13 @@ pub fn specctra_dsn(p: &Project) -> Result<String, String> {
             f.rotation.rem_euclid(360.0),
             point(&f.position)?
         ));
-        for pad in &f.pads {
+        for (index, pad) in f.pads.iter().enumerate() {
             bump(&mut count)?;
-            let world = f.position.offset(pad.offset.rotate(-f.rotation));
+            let world = f.place(pad.offset);
             out.push_str(&format!(
                 "    (pin (name {}.{}) (length 0) (at {}) (shape (circle (path (0 0)) (width {}))) (number {}))\n",
                 quote(&c.reference),
-                quote(&pad.number),
+                quote(&specctra_pin(f, index)),
                 point(&world)?,
                 um(pad.diameter.max(0.1))?,
                 quote(&pad.number)
@@ -6202,7 +7184,34 @@ pub fn specctra_dsn(p: &Project) -> Result<String, String> {
             path?.join(" ")
         ));
     }
-    for area in &p.board.rule_areas {
+    // Areas that move with a part are outlines at any angle, in board space.
+    for area in pcbcraft_doc::keepout_shapes(p) {
+        if area.owner.is_none() {
+            continue;
+        }
+        let kind = match (area.keepout.tracks, area.keepout.vias) {
+            (true, true) => "keepout",
+            (true, false) => "wire_keepout",
+            (false, true) => "via_keepout",
+            // The file has no word for an area that only stops pours or pads.
+            (false, false) => continue,
+        };
+        let path: Result<Vec<String>, String> = area.outline.iter().map(point).collect();
+        let path = path?.join(" ");
+        for layer in &area.layers {
+            bump(&mut count)?;
+            out.push_str(&format!(
+                "    ({kind} (layer {}) (net 0) (polygon {path}))\n",
+                p.layer_name(*layer)
+            ));
+        }
+    }
+    for area in p
+        .board
+        .rule_areas
+        .iter()
+        .filter(|a| a.footprint_ref.is_none())
+    {
         bump(&mut count)?;
         let layers: Vec<String> = match area.layer {
             Some(l) => vec![p.layer_name(l)],
@@ -6260,6 +7269,32 @@ pub fn board_text(p: &Project, t: &pcbcraft_doc::BoardText) -> String {
             out = out.replace(&token, &field.value);
         }
     }
+    for key in [
+        "Manufacturer",
+        "MPN",
+        "Description",
+        "Datasheet",
+        "Lifecycle",
+        "Suppliers",
+        "Moisture level",
+        "RoHS",
+        "REACH",
+        "Halogen free",
+        "Packaging",
+        "Stock",
+    ] {
+        let token = format!("${{{key}}}");
+        if out.contains(&token) {
+            out = out.replace(&token, &c.bom_value(key));
+        }
+    }
+    for sp in &c.sourcing.suppliers {
+        let key = format!("Supplier:{}", sp.supplier);
+        let token = format!("${{{key}}}");
+        if out.contains(&token) {
+            out = out.replace(&token, sp.part_number.as_str());
+        }
+    }
     out
 }
 
@@ -6278,7 +7313,7 @@ pub(crate) struct DxfWriter {
 }
 impl DxfWriter {
     /// An empty drawing whose extents grow with the first entity.
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             entities: String::new(),
             count: 0,
@@ -6413,7 +7448,7 @@ pub fn dxf_board(p: &Project) -> Result<String, String> {
     let mut w = DxfWriter::new();
     write_dxf_edge(&mut w, p)?;
     for c in &p.board.cutouts {
-        w.circle("Edge", c.center.x, c.center.y, c.radius)?;
+        board_edge::write_dxf_cutout(&mut w, c)?;
     }
     for t in &p.board.tracks {
         let layer = if t.layer == pcbcraft_doc::Layer::Back {
@@ -6449,7 +7484,7 @@ pub fn dxf_board(p: &Project) -> Result<String, String> {
     }
     for f in &p.board.footprints {
         for pad in &f.pads {
-            let world = f.position.offset(pad.offset.rotate(-f.rotation));
+            let world = f.place(pad.offset);
             let back = f.board_side() == pcbcraft_doc::Layer::Back;
             let layer = if back { "B_Pads" } else { "F_Pads" };
             let geometry = match &pad.geometry {
@@ -6883,7 +7918,17 @@ pub fn svg(p: &Project, view: &str) -> Result<String, String> {
             None => s.push_str(&format!("<rect width=\"{}\" height=\"{}\" rx=\"0.4\" fill=\"#193a36\" stroke=\"#5ae0bc\" stroke-width=\"0.15\"/>",p.board.width,p.board.height)),
         }
         for c in &p.board.cutouts {
-            s.push_str(&format!("<circle cx=\"{}\" cy=\"{}\" r=\"{}\" fill=\"#131c29\" stroke=\"#5ae0bc\" stroke-width=\"0.1\"/>",c.center.x,c.center.y,c.radius));
+            match c.as_circle() {
+                Some((center, radius)) => s.push_str(&format!("<circle cx=\"{}\" cy=\"{}\" r=\"{radius}\" fill=\"#131c29\" stroke=\"#5ae0bc\" stroke-width=\"0.1\"/>",center.x,center.y)),
+                None => {
+                    let points: Vec<String> = c
+                        .ring(pcbcraft_doc::CUTOUT_CHORD_ERROR)
+                        .iter()
+                        .map(|pt| format!("{} {}", pt.x, pt.y))
+                        .collect();
+                    s.push_str(&format!("<polygon points=\"{}\" fill=\"#131c29\" stroke=\"#5ae0bc\" stroke-width=\"0.1\"/>", points.join(" ")));
+                }
+            }
         }
         for z in &p.board.zones {
             let color = if z.layer == pcbcraft_doc::Layer::Front {
@@ -7000,8 +8045,8 @@ pub fn svg(p: &Project, view: &str) -> Result<String, String> {
                 .and_then(|c| c.library_footprint.as_ref())
             {
                 s.push_str(&format!(
-                    "<g transform=\"translate({} {}) rotate({})\">",
-                    f.position.x, f.position.y, -f.rotation
+                    "<g transform=\"translate({} {}) rotate({}) scale(1 -1)\">",
+                    f.position.x, f.position.y, f.rotation
                 ));
                 for g in &library.definition.graphics {
                     let mut g = g.clone();
@@ -7022,13 +8067,13 @@ pub fn svg(p: &Project, view: &str) -> Result<String, String> {
                 let points = pad
                     .outline_points()
                     .into_iter()
-                    .map(|pos| f.position.offset(pos.rotate(-f.rotation)))
+                    .map(|pos| f.place(pos))
                     .collect::<Vec<_>>();
                 s.push_str(&svg_path(&points, "#e6c27d", 0.0, "#e6c27d"));
                 let drill = pad
                     .drill_outline_points()
                     .into_iter()
-                    .map(|pos| f.position.offset(pos.rotate(-f.rotation)))
+                    .map(|pos| f.place(pos))
                     .collect::<Vec<_>>();
                 if !drill.is_empty() {
                     s.push_str(&format!(
@@ -7042,9 +8087,7 @@ pub fn svg(p: &Project, view: &str) -> Result<String, String> {
                 let (min, max) = footprint_bounds(p, f);
                 let label_x = (min.x + max.x) / 2.0;
                 for (label, y) in [(&c.reference, min.y - 1.2), (&c.value, max.y + 1.2)] {
-                    let point = f
-                        .position
-                        .offset(Point::new(label_x, y).rotate(-f.rotation));
+                    let point = f.place(Point::new(label_x, y));
                     s.push_str(&format!("<text x=\"{}\" y=\"{}\" text-anchor=\"middle\" dominant-baseline=\"middle\" font-size=\"1\" transform=\"rotate({} {} {})\">{}</text>",point.x,point.y,-f.rotation,point.x,point.y,escape(label)));
                 }
             }
@@ -7898,12 +8941,19 @@ pub fn preview_png(p: &Project, view: &str) -> Result<Vec<u8>, String> {
             }
         }
         for c in &p.board.cutouts {
-            disk(
-                &mut image,
-                to_pixel(c.center),
-                c.radius * scale,
-                [19, 28, 41],
-            );
+            match c.as_circle() {
+                Some((center, radius)) => {
+                    disk(&mut image, to_pixel(center), radius * scale, [19, 28, 41])
+                }
+                None => {
+                    let points: Vec<Point> = c
+                        .ring(pcbcraft_doc::CUTOUT_CHORD_ERROR)
+                        .iter()
+                        .map(|pt| to_pixel(*pt))
+                        .collect();
+                    fill_polygon(&mut image, &points, [19, 28, 41]);
+                }
+            }
         }
         for z in &p.board.zones {
             let color = if z.layer == pcbcraft_doc::Layer::Front {
@@ -7984,25 +9034,20 @@ pub fn preview_png(p: &Project, view: &str) -> Result<Vec<u8>, String> {
                 .and_then(|c| c.library_footprint.as_ref())
             {
                 for g in &library.definition.graphics {
-                    png_graphic(
-                        &mut image,
-                        g,
-                        |point| to_pixel(f.position.offset(point.rotate(-f.rotation))),
-                        scale,
-                    );
+                    png_graphic(&mut image, g, |point| to_pixel(f.place(point)), scale);
                 }
             }
             for pad in &f.pads {
                 let points = pad
                     .outline_points()
                     .into_iter()
-                    .map(|pos| to_pixel(f.position.offset(pos.rotate(-f.rotation))))
+                    .map(|pos| to_pixel(f.place(pos)))
                     .collect::<Vec<_>>();
                 polygon(&mut image, &points, [230, 194, 125]);
                 let drill = pad
                     .drill_outline_points()
                     .into_iter()
-                    .map(|pos| to_pixel(f.position.offset(pos.rotate(-f.rotation))))
+                    .map(|pos| to_pixel(f.place(pos)))
                     .collect::<Vec<_>>();
                 polygon(&mut image, &drill, [19, 28, 41]);
             }
@@ -8025,6 +9070,20 @@ pub fn preview_png(p: &Project, view: &str) -> Result<Vec<u8>, String> {
             }
         }
         for g in p.graphics.iter().filter(|g| g.layer == "schematic") {
+            if g.shape == "text" && !g.text.is_empty() {
+                let anchor = g.points.first().copied().unwrap_or_default();
+                let size = g.width.max(0.5);
+                for (a, b) in silk_font::text_strokes(&g.text, anchor, size, 0.0) {
+                    line(
+                        &mut image,
+                        to_pixel(a),
+                        to_pixel(b),
+                        0.15 * scale,
+                        [90, 224, 188],
+                    );
+                }
+                continue;
+            }
             for pair in g.outline().unwrap_or_default().windows(2) {
                 if let (Some(a), Some(b)) = (pair.first(), pair.get(1)) {
                     line(&mut image, to_pixel(*a), to_pixel(*b), 1.0, [90, 224, 188]);
@@ -8405,6 +9464,37 @@ fn model_source_is_current(model: &pcbcraft_library::Model3D) -> bool {
     a == b
 }
 
+/// One keepout area of a footprint as a source node, with the given layer names and corners.
+fn keepout_node(
+    area: &pcbcraft_library::FootprintKeepout,
+    layers: &[String],
+    outline: &[Point],
+) -> String {
+    let rule = |forbidden: bool| if forbidden { "not_allowed" } else { "allowed" };
+    // A turned part leaves noise in the last digits; a nanometre is enough. `+ 0.0` drops -0.
+    let fine = |v: f64| (v * 1e6).round() / 1e6 + 0.0;
+    let layers: Vec<String> = layers.iter().map(|l| lib_text(l)).collect();
+    let name = if area.name.is_empty() {
+        String::new()
+    } else {
+        format!(" (name {})", lib_text(&area.name))
+    };
+    let corners: Vec<String> = outline
+        .iter()
+        .map(|p| format!("(xy {} {})", fine(p.x), fine(p.y)))
+        .collect();
+    format!(
+        "  (zone (layers {}){name} (hatch full 0.508) (connect_pads (clearance 0)) (min_thickness 0.254) (keepout (tracks {}) (vias {}) (pads {}) (copperpour {}) (footprints {})) (fill (thermal_gap 0.508) (thermal_bridge_width 0.508)) (polygon (pts {})))\n",
+        layers.join(" "),
+        rule(area.tracks),
+        rule(area.vias),
+        rule(area.pads),
+        rule(area.copper_pour),
+        rule(area.footprints),
+        corners.join(" ")
+    )
+}
+
 /// Format one footprint definition as a footprint library text file. The
 /// result re-parses to the same pads, artwork, model reference and rule
 /// overrides; placed footprint and board state are untouched. Pads and the
@@ -8502,6 +9592,9 @@ pub fn footprint_library_text(
         }
         if let Some(value) = rules.paste_margin {
             out.push_str(&format!("  (solder_paste_margin {value})\n"));
+        }
+        for area in &rules.keepouts {
+            out.push_str(&keepout_node(area, &area.layers, &area.outline));
         }
     }
     append_retained_nodes(&mut out, &footprint.retained, "  ");
@@ -8632,14 +9725,13 @@ pub fn symbols_library_file_text(
     Ok(out)
 }
 
-/// Write project-library symbols or footprints to library text on disk.
-#[cfg(not(target_arch = "wasm32"))]
-pub fn export_library_definitions(
+/// Build project-library symbol or footprint exports as named byte blobs for download.
+pub fn library_export_downloads(
     library: &ProjectLibrary,
     kind: &str,
     path: &Path,
     names: &[String],
-) -> Result<serde_json::Value, String> {
+) -> Result<Vec<(String, Vec<u8>)>, String> {
     library.validate()?;
     if names.is_empty() || names.len() > 64 {
         return Err("export needs 1 to 64 library names".into());
@@ -8673,16 +9765,14 @@ pub fn export_library_definitions(
             } else {
                 symbols_library_file_text(&symbols)?
             };
-            atomic_write(path, text.as_bytes())?;
             let file = path
                 .file_name()
                 .and_then(|n| n.to_str())
                 .map(str::to_string)
                 .ok_or_else(|| "path must name a file".to_string())?;
-            Ok(serde_json::json!({"path": path.to_string_lossy(), "files": [file]}))
+            Ok(vec![(file, text.into_bytes())])
         }
         "footprint" => {
-            let mut files = Vec::new();
             if names.len() == 1 && path.extension().and_then(|e| e.to_str()) == Some("kicad_mod") {
                 let name = &names[0];
                 let item = library
@@ -8691,22 +9781,21 @@ pub fn export_library_definitions(
                     .find(|f| f.name == *name)
                     .ok_or_else(|| format!("unknown project-library footprint: {name}"))?;
                 let text = footprint_library_text(item)?;
-                atomic_write(path, text.as_bytes())?;
                 let file = path
                     .file_name()
                     .and_then(|n| n.to_str())
                     .map(str::to_string)
                     .ok_or_else(|| "path must name a file".to_string())?;
-                files.push(file);
-                return Ok(serde_json::json!({"path": path.to_string_lossy(), "files": files}));
+                return Ok(vec![(file, text.into_bytes())]);
             }
+            #[cfg(not(target_arch = "wasm32"))]
             if path.exists() && !path.is_dir() {
                 return Err(
                     "footprint export needs a folder path unless writing one .kicad_mod file"
                         .into(),
                 );
             }
-            std::fs::create_dir_all(path).map_err(|e| e.to_string())?;
+            let mut files = Vec::with_capacity(names.len());
             for name in names {
                 let item = library
                     .footprints
@@ -8714,31 +9803,52 @@ pub fn export_library_definitions(
                     .find(|f| f.name == *name)
                     .ok_or_else(|| format!("unknown project-library footprint: {name}"))?;
                 let text = footprint_library_text(item)?;
-                let file = format!("{name}.kicad_mod");
-                atomic_write(&path.join(&file), text.as_bytes())?;
-                files.push(file);
+                files.push((format!("{name}.kicad_mod"), text.into_bytes()));
             }
-            Ok(serde_json::json!({"path": path.to_string_lossy(), "files": files}))
+            Ok(files)
         }
         _ => Err("export kind must be symbol or footprint".into()),
     }
 }
 
-/// On wasm32 this shared export path reports that host filesystem writes
-/// are unavailable in the browser, which keeps the engine library.export
-/// command callable everywhere with one bounded, typed error instead of a
-/// second code path.
-///
-/// # Rules
-/// Returns an error naming the browser download plan, never panics, callers
-/// see the same error shape as the desktop variant.
-///
-/// # Dependencies
-/// Mirrors the desktop export_library_definitions above it in
-/// crates/io/src/lib.rs.
-///
-/// # Do not
-/// Do not attempt host file writes from wasm here.
+/// Write project-library symbols or footprints to library text on disk.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn export_library_definitions(
+    library: &ProjectLibrary,
+    kind: &str,
+    path: &Path,
+    names: &[String],
+) -> Result<serde_json::Value, String> {
+    let downloads = library_export_downloads(library, kind, path, names)?;
+    match kind {
+        "symbol" => {
+            let [(file, bytes)] = downloads.as_slice() else {
+                return Err("symbol export produces one file".into());
+            };
+            atomic_write(path, bytes)?;
+            Ok(serde_json::json!({"path": path.to_string_lossy(), "files": [file]}))
+        }
+        "footprint" => {
+            if names.len() == 1 && path.extension().and_then(|e| e.to_str()) == Some("kicad_mod") {
+                let [(file, bytes)] = downloads.as_slice() else {
+                    return Err("footprint export produces one file".into());
+                };
+                atomic_write(path, bytes)?;
+                return Ok(serde_json::json!({"path": path.to_string_lossy(), "files": [file]}));
+            }
+            std::fs::create_dir_all(path).map_err(|e| e.to_string())?;
+            let mut names_out = Vec::with_capacity(downloads.len());
+            for (file, bytes) in downloads {
+                atomic_write(&path.join(&file), &bytes)?;
+                names_out.push(file);
+            }
+            Ok(serde_json::json!({"path": path.to_string_lossy(), "files": names_out}))
+        }
+        _ => Err("export kind must be symbol or footprint".into()),
+    }
+}
+
+/// Refuses in the browser; project hosts download through `library_export_downloads` instead.
 #[cfg(target_arch = "wasm32")]
 pub fn export_library_definitions(
     _library: &ProjectLibrary,
@@ -8746,7 +9856,7 @@ pub fn export_library_definitions(
     _path: &Path,
     _names: &[String],
 ) -> Result<serde_json::Value, String> {
-    Err("host filesystem writes are unavailable in the browser; download support is planned".into())
+    Err("this export cannot be used in the browser yet".into())
 }
 
 /// Render one library footprint as a standalone SVG preview: copper pads
@@ -9225,7 +10335,7 @@ pub fn step_footprint_package(
     doc.add("PRODUCT_DEFINITION('design','',#2,#3)")?;
     doc.add("PRODUCT_DEFINITION_SHAPE('','',#4)")?;
     let shape = doc.add("SHAPE_REPRESENTATION('package',(#14,#15),#7)")?;
-    doc.add("(GEOMETRIC_REPRESENTATION_CONTEXT(3)GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#16))GLOBAL_UNIT_ASSIGNED_CONTEXT((#8,#9,#10))REPRESENTATION_CONTEXT('','',''))")?;
+    doc.add("(GEOMETRIC_REPRESENTATION_CONTEXT(3)GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#11))GLOBAL_UNIT_ASSIGNED_CONTEXT((#8,#9,#10))REPRESENTATION_CONTEXT('','',''))")?;
     doc.add("(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.)LENGTH_MEASURE())")?;
     doc.add("(NAMED_UNIT(*)PLANE_ANGLE_UNIT()SI_UNIT($,.RADIAN.))")?;
     doc.add("(NAMED_UNIT(*)SI_UNIT($,.STERADIAN.)SOLID_ANGLE_MEASURE())")?;
@@ -9238,11 +10348,14 @@ pub fn step_footprint_package(
     ))?;
     doc.add("SHAPE_DEFINITION_REPRESENTATION(#5,#6)")?;
     let mut items = vec![base];
-    let faces = doc.prism_between(&ring, 0.0, height)?;
+    let faces = doc.prism_between(&ring, 0.0, height, false)?;
     if faces.is_empty() {
         return Err("The footprint outline could not be turned into a solid.".into());
     }
-    items.extend(faces);
+    // Loose faces are not a solid: readers look for a shell inside a manifold brep.
+    let listed: Vec<String> = faces.iter().map(|i| format!("#{i}")).collect();
+    let shell = doc.add(&format!("CLOSED_SHELL('',({}))", listed.join(",")))?;
+    items.push(doc.add(&format!("MANIFOLD_SOLID_BREP('package',#{shell})"))?);
     let listed: Vec<String> = items.iter().map(|i| format!("#{i}")).collect();
     doc.set(
         shape,
@@ -9334,6 +10447,24 @@ fn zip_bytes(entries: &[(String, Vec<u8>)]) -> Result<Vec<u8>, String> {
 mod tests {
 
     use super::*;
+    #[test]
+    fn examples_have_sound_schematic_wiring() -> Result<(), String> {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+        for entry in std::fs::read_dir(&dir).map_err(|e| e.to_string())? {
+            let path = entry.map_err(|e| e.to_string())?.path();
+            if path.extension().is_some_and(|e| e == "pcbcraft") {
+                let project = load(&path)?;
+                let breaks = pcbcraft_doc::schematic_wiring_breaks(&project);
+                assert!(
+                    breaks.is_empty(),
+                    "{} should have no schematic wiring breaks: {breaks:?}",
+                    path.file_name().and_then(|n| n.to_str()).unwrap_or("?")
+                );
+            }
+        }
+        Ok(())
+    }
+
     #[test]
     fn design_block_round_trip_preserves_template_sheet() -> Result<(), String> {
         let mut project = Project::default();
@@ -9555,6 +10686,85 @@ mod tests {
     }
 
     #[cfg(not(target_arch = "wasm32"))]
+    fn oversized_non_ascii_temp_path(suffix: &str) -> Result<std::path::PathBuf, String> {
+        let dir = std::env::temp_dir().join(format!(
+            "pcbcraft-io-oversized-{suffix}-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        Ok(dir.join("payload.txt"))
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn write_oversized_file_with_split_multibyte(path: &Path) -> Result<(), String> {
+        let mut bytes = vec![b'a'; MAX_FILE_BYTES as usize - 1];
+        bytes.extend_from_slice(&[0xe2, 0x82, 0xac]);
+        bytes.push(b'z');
+        std::fs::write(path, &bytes).map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn oversized_non_ascii_cut_returns_size_limit_not_utf8() -> Result<(), String> {
+        let path = oversized_non_ascii_temp_path("limit")?;
+        write_oversized_file_with_split_multibyte(&path)?;
+        let err = read_text(&path).err().ok_or("oversized file should fail")?;
+        assert_eq!(
+            err, "project exceeds 8 MiB",
+            "size limit must win over UTF-8 decode: {err}"
+        );
+        let parent = path
+            .parent()
+            .ok_or("temp path should have a parent directory")?;
+        let _ = std::fs::remove_dir_all(parent);
+        Ok(())
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn within_limit_invalid_utf8_still_returns_utf8_error() -> Result<(), String> {
+        let path = oversized_non_ascii_temp_path("utf8")?;
+        std::fs::write(&path, [0xff, 0xfe]).map_err(|e| e.to_string())?;
+        let err = read_text(&path).err().ok_or("invalid UTF-8 should fail")?;
+        assert_ne!(
+            err, "project exceeds 8 MiB",
+            "small invalid UTF-8 is not a size error: {err}"
+        );
+        let parent = path
+            .parent()
+            .ok_or("temp path should have a parent directory")?;
+        let _ = std::fs::remove_dir_all(parent);
+        Ok(())
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn oversized_multi_byte_across_cut_is_regression_covered() -> Result<(), String> {
+        use std::io::Read;
+        let path = oversized_non_ascii_temp_path("split")?;
+        write_oversized_file_with_split_multibyte(&path)?;
+        let file = std::fs::File::open(&path).map_err(|e| e.to_string())?;
+        let mut probe = Vec::new();
+        file.take(MAX_FILE_BYTES + 1)
+            .read_to_end(&mut probe)
+            .map_err(|e| e.to_string())?;
+        assert!(
+            std::str::from_utf8(&probe).is_err(),
+            "the limit-plus-one cut should split a multibyte character"
+        );
+        let err = read_text(&path)
+            .err()
+            .ok_or("oversized split multibyte file should fail")?;
+        assert_eq!(err, "project exceeds 8 MiB", "got: {err}");
+        let parent = path
+            .parent()
+            .ok_or("temp path should have a parent directory")?;
+        let _ = std::fs::remove_dir_all(parent);
+        Ok(())
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn read_bytes_round_trips_binary_data() -> Result<(), String> {
         let dir = std::env::temp_dir().join(format!("pcbcraft-io-bytes-{}", std::process::id()));
@@ -9564,6 +10774,41 @@ mod tests {
         std::fs::write(&path, &bytes).map_err(|e| e.to_string())?;
         assert_eq!(read_bytes(&path)?, bytes);
         let _ = std::fs::remove_dir_all(&dir);
+        Ok(())
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    #[test]
+    fn export_library_definitions_refuses_in_the_browser() -> Result<(), String> {
+        use pcbcraft_engine::{Error, Session};
+        use serde_json::json;
+        let mut session = Session::default();
+        session
+            .execute(
+                "library.footprint.generate",
+                json!({
+                    "family": "chip_2terminal",
+                    "name": "R_browser_export",
+                    "pitch": 1.0,
+                    "pin_count": 2,
+                    "body_x": 2.0,
+                    "body_y": 1.25,
+                    "body_z": 0.5
+                }),
+                None,
+            )
+            .map_err(|e: Error| e.to_string())?;
+        let library = &session.project.library;
+        let refused = export_library_definitions(
+            library,
+            "footprint",
+            Path::new("R_browser_export.kicad_mod"),
+            &[String::from("R_browser_export")],
+        );
+        assert!(
+            refused.is_err(),
+            "must not report success when nothing is handed to the host"
+        );
         Ok(())
     }
 
@@ -9596,6 +10841,7 @@ mod tests {
                 raw_source: String::new(),
                 unsupported: vec![],
                 box_body: Default::default(),
+                source: None,
                 retained: Default::default(),
             },
         });
@@ -9617,6 +10863,31 @@ mod tests {
             board_text(&p, &bound),
             "R5 10k R_0805 Acme",
             "tokens expand from the bound component"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn board_text_resolves_typed_sourcing_tokens_without_properties() -> Result<(), String> {
+        let mut p = Project::default();
+        let mut c = pcbcraft_doc::component_template("resistor", 2, "R5".into(), Point::default())
+            .ok_or("template missing")?;
+        c.sourcing.manufacturer = "Yageo".into();
+        c.sourcing.mpn = "RC0603".into();
+        p.components.push(c);
+        let bound = pcbcraft_doc::BoardText {
+            id: 2,
+            text: "${Manufacturer} ${MPN}".into(),
+            position: Point::default(),
+            rotation: 0.0,
+            size: 1.0,
+            layer: pcbcraft_doc::Layer::Front,
+            component: Some(2),
+        };
+        assert_eq!(
+            board_text(&p, &bound),
+            "Yageo RC0603",
+            "export previews must expand typed sourcing tokens"
         );
         Ok(())
     }
@@ -9707,6 +10978,7 @@ mod tests {
         project.nets.push(pcbcraft_doc::Net {
             id: 1,
             name: "GND".into(),
+            private: false,
             ..Default::default()
         });
         project.labels.push(pcbcraft_doc::Label {
@@ -9779,6 +11051,9 @@ mod tests {
             position: Point::new(5.0, 5.0),
             diameter: 3.2,
             end: None,
+            screw_head_diameter: None,
+            washer_diameter: None,
+            standoff_diameter: None,
         });
         project.board.tracks.push(pcbcraft_doc::Track {
             id: 503,
@@ -9977,6 +11252,9 @@ mod tests {
             position: Point::new(1.5, 1.5),
             diameter: 3.2,
             end: None,
+            screw_head_diameter: None,
+            washer_diameter: None,
+            standoff_diameter: None,
         });
         project.board.machining = Some(pcbcraft_doc::MachiningNotes {
             edge_plating: None,
@@ -10016,18 +11294,27 @@ mod tests {
             position: Point::new(10.0, 10.0),
             diameter: 1.0,
             end: Some(Point::new(14.0, 10.0)),
+            screw_head_diameter: None,
+            washer_diameter: None,
+            standoff_diameter: None,
         });
         project.board.holes.push(pcbcraft_doc::Hole {
             id: 511,
             position: Point::new(10.0, 20.0),
             diameter: 1.0,
             end: Some(Point::new(14.0, 20.0)),
+            screw_head_diameter: None,
+            washer_diameter: None,
+            standoff_diameter: None,
         });
         project.board.holes.push(pcbcraft_doc::Hole {
             id: 512,
             position: Point::new(30.0, 10.0),
             diameter: 1.0,
             end: None,
+            screw_head_diameter: None,
+            washer_diameter: None,
+            standoff_diameter: None,
         });
         project.validate()?;
         let text = drill_chart_csv(&project)?;
@@ -10050,6 +11337,9 @@ mod tests {
             position: Point::new(10.0, 10.0),
             diameter: 1.0,
             end: Some(Point::new(14.0, 10.0)),
+            screw_head_diameter: None,
+            washer_diameter: None,
+            standoff_diameter: None,
         });
         project.validate()?;
         let files = gerber_files(&project)?;
@@ -10235,8 +11525,8 @@ mod tests {
             "the tree carries matrix, symbols, feature and component files"
         );
         assert!(
-            text.contains(".Layer L1 GTL") && text.contains(".Layer L2 GBL"),
-            "both copper layers are listed in the matrix"
+            text.contains(".Layer top GTL") && text.contains(".Layer bottom GBL"),
+            "matrix row names match the copper feature paths"
         );
         assert!(
             text.contains(".Symbol C600") && text.contains(".EndSymbol"),
@@ -10254,6 +11544,401 @@ mod tests {
             text.contains(".Component \"R1\"") && text.contains(".Feature \"1\""),
             "the placed resistor and its pad stack are listed"
         );
+        Ok(())
+    }
+
+    fn four_layer_sig_gnd_fixture() -> Result<Project, String> {
+        let mut project = Project::default();
+        project.board.layer_records = vec![
+            pcbcraft_doc::LayerRecord {
+                name: "F.Cu".into(),
+                kind: "copper".into(),
+                thickness: 0.035,
+                copper_role: Some("signal".into()),
+                ..Default::default()
+            },
+            pcbcraft_doc::LayerRecord {
+                name: "In1.Cu".into(),
+                kind: "copper".into(),
+                thickness: 0.0175,
+                copper_role: Some("plane".into()),
+                ..Default::default()
+            },
+            pcbcraft_doc::LayerRecord {
+                name: "In2.Cu".into(),
+                kind: "copper".into(),
+                thickness: 0.0175,
+                copper_role: None,
+                ..Default::default()
+            },
+            pcbcraft_doc::LayerRecord {
+                name: "B.Cu".into(),
+                kind: "copper".into(),
+                thickness: 0.035,
+                copper_role: Some("signal".into()),
+                ..Default::default()
+            },
+        ];
+        project.nets.push(pcbcraft_doc::Net {
+            id: 1,
+            name: "SIG".into(),
+            ..Default::default()
+        });
+        project.board.tracks.push(pcbcraft_doc::Track {
+            id: 100,
+            net: 1,
+            start: Point::new(0.0, 0.0),
+            end: Point::new(10.0, 0.0),
+            width: 0.25,
+            layer: pcbcraft_doc::Layer::from_index(1)?,
+            arc: None,
+            preserved: Default::default(),
+        });
+        project.validate()?;
+        Ok(project)
+    }
+
+    #[test]
+    fn two_layer_gerber_keeps_pcb_f_cu_and_pcb_b_cu_filenames() -> Result<(), String> {
+        let project = Project::default();
+        project.validate()?;
+        let files = gerber_files(&project)?;
+        assert!(files.contains_key("pcb-F.Cu.gbr"));
+        assert!(files.contains_key("pcb-B.Cu.gbr"));
+        assert!(files.len() >= 2, "other fabrication layers still export");
+        Ok(())
+    }
+
+    #[test]
+    fn four_layer_gerber_emits_four_copper_files_with_file_function_attributes()
+    -> Result<(), String> {
+        let project = four_layer_sig_gnd_fixture()?;
+        let files = gerber_files(&project)?;
+        for key in [
+            "pcb-F.Cu.gbr",
+            "pcb-In1.Cu.gbr",
+            "pcb-In2.Cu.gbr",
+            "pcb-B.Cu.gbr",
+        ] {
+            assert!(files.contains_key(key), "missing copper plot {key}");
+        }
+        assert!(files["pcb-F.Cu.gbr"].contains("%TF.FileFunction,Copper,L1,Top*%"));
+        assert!(files["pcb-In1.Cu.gbr"].contains("%TF.FileFunction,Copper,L2,Inr,Plane*%"));
+        assert!(files["pcb-In2.Cu.gbr"].contains("%TF.FileFunction,Copper,L3,Inr,Signal*%"));
+        assert!(files["pcb-B.Cu.gbr"].contains("%TF.FileFunction,Copper,L4,Bot*%"));
+        assert!(
+            files["pcb-In1.Cu.gbr"].contains("D01*"),
+            "inner-layer track must land on its plot"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn four_layer_odb_matrix_lists_copper_layers_in_stack_order() -> Result<(), String> {
+        let project = four_layer_sig_gnd_fixture()?;
+        let package = odb_package(&project)?;
+        validate_odb_package(&package)?;
+        let names = stored_zip_entry_names(&package)?;
+        let prefix = names[0]
+            .split('/')
+            .next()
+            .filter(|s| !s.is_empty())
+            .ok_or("ODB package has no job folder")?;
+        let matrix_path = format!("{prefix}/matrix/matrix");
+        let matrix =
+            String::from_utf8(stored_zip_entry(&package, &matrix_path).map_err(|e| e.to_string())?)
+                .map_err(|_| "matrix file is not UTF-8".to_string())?;
+        assert!(
+            matrix.contains(".Layer f_cu GTL")
+                && matrix.contains(".Layer in1_cu GP")
+                && matrix.contains(".Layer in2_cu SG")
+                && matrix.contains(".Layer b_cu GBL"),
+            "matrix row names and types match each copper feature file"
+        );
+        let in1 = String::from_utf8(
+            stored_zip_entry(&package, &format!("{prefix}/features/in1_cu"))
+                .map_err(|e| e.to_string())?,
+        )
+        .map_err(|_| "in1_cu features are not UTF-8".to_string())?;
+        assert!(
+            in1.contains(".Line 0.250000"),
+            "the inner plane track is written in the in1_cu feature file"
+        );
+        for other in ["f_cu", "in2_cu", "b_cu"] {
+            let text = String::from_utf8(
+                stored_zip_entry(&package, &format!("{prefix}/features/{other}"))
+                    .map_err(|e| e.to_string())?,
+            )
+            .map_err(|_| format!("{other} features are not UTF-8"))?;
+            assert!(
+                !text.contains(".Line 0.250000"),
+                "the inner plane track must only appear in the in1_cu feature file, not {other}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn three_copper_layers_with_slash_in_layer_name_odb_export_single_features_tree()
+    -> Result<(), String> {
+        let mut project = Project::default();
+        project.board.layer_records = vec![
+            pcbcraft_doc::LayerRecord {
+                name: "F.Cu".into(),
+                kind: "copper".into(),
+                ..Default::default()
+            },
+            pcbcraft_doc::LayerRecord {
+                name: "GND/PWR".into(),
+                kind: "copper".into(),
+                ..Default::default()
+            },
+            pcbcraft_doc::LayerRecord {
+                name: "B.Cu".into(),
+                kind: "copper".into(),
+                ..Default::default()
+            },
+        ];
+        project.nets.push(pcbcraft_doc::Net {
+            id: 1,
+            name: "NET1".into(),
+            ..Default::default()
+        });
+        project.board.tracks.push(pcbcraft_doc::Track {
+            id: 100,
+            net: 1,
+            start: Point::new(0.0, 0.0),
+            end: Point::new(5.0, 0.0),
+            width: 0.25,
+            layer: pcbcraft_doc::Layer::from_index(1)?,
+            arc: None,
+            preserved: Default::default(),
+        });
+        project.validate()?;
+        let package = odb_package(&project)?;
+        validate_odb_package(&package)?;
+        let names = stored_zip_entry_names(&package)?;
+        let prefix = names[0]
+            .split('/')
+            .next()
+            .filter(|s| !s.is_empty())
+            .ok_or("ODB package has no job folder")?;
+        assert!(
+            names
+                .iter()
+                .any(|n| n == &format!("{prefix}/features/gnd_pwr")),
+            "inner slash layer must land in one features file, not a nested folder"
+        );
+        assert!(
+            !names.iter().any(|n| n.contains("/features/gnd/pwr")),
+            "slash in the layer name must not create nested feature folders"
+        );
+        let matrix_path = format!("{prefix}/matrix/matrix");
+        let matrix =
+            String::from_utf8(stored_zip_entry(&package, &matrix_path).map_err(|e| e.to_string())?)
+                .map_err(|_| "matrix file is not UTF-8".to_string())?;
+        assert!(
+            matrix.contains(".Layer gnd_pwr GP") || matrix.contains(".Layer gnd_pwr SG"),
+            "matrix row must use the same key as the features file"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn odb_export_refuses_two_copper_layers_that_share_a_features_key_after_rewrite()
+    -> Result<(), String> {
+        let mut project = Project::default();
+        project.board.layer_records = vec![
+            pcbcraft_doc::LayerRecord {
+                name: "F.Cu".into(),
+                kind: "copper".into(),
+                ..Default::default()
+            },
+            pcbcraft_doc::LayerRecord {
+                name: "a/b".into(),
+                kind: "copper".into(),
+                ..Default::default()
+            },
+            pcbcraft_doc::LayerRecord {
+                name: "a b".into(),
+                kind: "copper".into(),
+                ..Default::default()
+            },
+            pcbcraft_doc::LayerRecord {
+                name: "B.Cu".into(),
+                kind: "copper".into(),
+                ..Default::default()
+            },
+        ];
+        project.validate()?;
+        let err = odb_package(&project)
+            .err()
+            .ok_or("two rewritten layer names must not share one features key")?;
+        assert!(
+            err.contains("a b") || err.contains("a/b"),
+            "refusal must name the layer: {err}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn four_layer_odb_package_passes_when_inner_copper_name_contains_spaces() -> Result<(), String>
+    {
+        let mut project = four_layer_sig_gnd_fixture()?;
+        for rec in &mut project.board.layer_records {
+            if rec.name == "In1.Cu" {
+                rec.name = "Inner GND".into();
+                break;
+            }
+        }
+        project.validate()?;
+        let package = odb_package(&project)?;
+        validate_odb_package(&package)?;
+        let names = stored_zip_entry_names(&package)?;
+        let prefix = names[0]
+            .split('/')
+            .next()
+            .filter(|s| !s.is_empty())
+            .ok_or("ODB package has no job folder")?;
+        let matrix_path = format!("{prefix}/matrix/matrix");
+        let matrix =
+            String::from_utf8(stored_zip_entry(&package, &matrix_path).map_err(|e| e.to_string())?)
+                .map_err(|_| "matrix file is not UTF-8".to_string())?;
+        assert!(
+            matrix.contains(".Layer inner_gnd GP"),
+            "matrix type token must stay one word when the layer name has spaces"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn odb_package_places_back_mounted_surface_pads_on_bottom_copper_only() -> Result<(), String> {
+        let smd_pad = pcbcraft_doc::Pad {
+            number: "1".into(),
+            offset: Point::new(0.0, 0.0),
+            diameter: 1.0,
+            net: None,
+            castellated: None,
+            geometry: Some(pcbcraft_library::FootprintPad {
+                number: "1".into(),
+                pad_type: "smd".into(),
+                shape: "rect".into(),
+                position: Point::new(0.0, 0.0),
+                rotation: 0.0,
+                size: Point::new(1.0, 1.0),
+                layers: vec!["F.Cu".into()],
+                drill: None,
+                roundrect_ratio: None,
+                chamfer: None,
+                polygon: vec![],
+                raw_source: String::new(),
+            }),
+        };
+        let mut project = Project::default();
+        project.components.push(pcbcraft_doc::Component {
+            id: 1,
+            reference: "U1".into(),
+            value: "part".into(),
+            kind: "ic".into(),
+            position: Point::default(),
+            rotation: 0.0,
+            pins: vec![],
+            units: vec![],
+            library_symbol: None,
+            library_footprint: None,
+            fields: vec![],
+            compliance: Default::default(),
+            include_in_bom: true,
+            include_in_placement: true,
+            instance: Default::default(),
+            part: None,
+            prototype: Default::default(),
+            sheet: Default::default(),
+            sourcing: Default::default(),
+        });
+        project.board.footprints.push(pcbcraft_doc::Footprint {
+            id: 2,
+            component: 1,
+            position: Point::new(5.0, 5.0),
+            rotation: 0.0,
+            locked: None,
+            side: Some(pcbcraft_doc::Layer::Back),
+            pads: vec![smd_pad],
+            preserved: Default::default(),
+        });
+        crate::test_support::embed_pad_geometry(&mut project);
+        project.validate()?;
+        let package = odb_package(&project)?;
+        validate_odb_package(&package)?;
+        let names = stored_zip_entry_names(&package)?;
+        let prefix = names[0]
+            .split('/')
+            .next()
+            .filter(|s| !s.is_empty())
+            .ok_or("ODB package has no job folder")?;
+        let top = String::from_utf8(
+            stored_zip_entry(&package, &format!("{prefix}/features/top"))
+                .map_err(|e| e.to_string())?,
+        )
+        .map_err(|_| "top copper features are not UTF-8")?;
+        let bottom = String::from_utf8(
+            stored_zip_entry(&package, &format!("{prefix}/features/bottom"))
+                .map_err(|e| e.to_string())?,
+        )
+        .map_err(|_| "bottom copper features are not UTF-8")?;
+        let comps_bottom = String::from_utf8(
+            stored_zip_entry(&package, &format!("{prefix}/components/bottom"))
+                .map_err(|e| e.to_string())?,
+        )
+        .map_err(|_| "bottom components file is not UTF-8")?;
+        assert!(
+            bottom.contains(".Symbol S1000x1000"),
+            "the back-mounted pad lands in bottom copper features"
+        );
+        assert!(
+            !top.contains(".Symbol S1000x1000"),
+            "top copper must not plot a back-mounted surface pad"
+        );
+        assert!(
+            comps_bottom.contains(".Component \"U1\""),
+            "back-mounted parts list under components/bottom"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn four_layer_ipc2581_lists_copper_layers_and_stackup_section() -> Result<(), String> {
+        let project = four_layer_sig_gnd_fixture()?;
+        let ipc = ipc2581_text(&project)?;
+        validate_ipc2581_document(&ipc)?;
+        for name in ["F.Cu", "In1.Cu", "In2.Cu", "B.Cu"] {
+            assert!(
+                ipc.contains(&format!("<LayerRef name=\"{name}\"/>")),
+                "content names copper layer {name}"
+            );
+        }
+        assert!(ipc.contains("<Stackup name=\"primary\""));
+        assert!(ipc.contains("<LayerFeature layerRef=\"In1.Cu\">"));
+        Ok(())
+    }
+
+    #[test]
+    fn stackup_text_includes_position_and_kind_for_each_copper_row() -> Result<(), String> {
+        let project = four_layer_sig_gnd_fixture()?;
+        let stackup = stackup_text(&project)?;
+        assert!(stackup.contains("POSITION,LABEL,NAME,GERBER_FUNCTION"));
+        assert!(stackup.contains("2,Inner 1,In1.Cu,\"Copper,L2,Inr,Plane\""));
+        assert!(stackup.contains("4,Bottom,B.Cu,\"Copper,L4,Bot\""));
+        Ok(())
+    }
+
+    #[test]
+    fn kicad_board_lists_inner_copper_in_layer_table() -> Result<(), String> {
+        let project = four_layer_sig_gnd_fixture()?;
+        let board = kicad_board(&project)?;
+        assert!(board.contains("(1 \"In1.Cu\" signal)"));
+        assert!(board.contains("(2 \"In2.Cu\" signal)"));
+        assert!(board.contains("(31 \"B.Cu\" signal)"));
         Ok(())
     }
 
@@ -10300,6 +11985,7 @@ mod tests {
         project.nets.push(pcbcraft_doc::Net {
             id: 1,
             name: "GND".into(),
+            private: false,
             ..Default::default()
         });
         project.labels.push(pcbcraft_doc::Label {
@@ -10377,8 +12063,10 @@ mod tests {
             let hpgl = hpgl_plot(&project, view)?;
             assert!(hpgl.starts_with("IN;SP1;"), "{view} HP-GL opens");
         }
-        assert!(postscript(&project, "fab").is_err());
-        assert!(hpgl_plot(&project, "fab").is_err());
+        let fab_ps = postscript(&project, "fab")?;
+        assert!(fab_ps.starts_with("%!PS-Adobe-3.0"), "fab PostScript opens");
+        let fab_hpgl = hpgl_plot(&project, "fab")?;
+        assert!(fab_hpgl.starts_with("IN;SP1;"), "fab HP-GL opens");
         assert!(pdf_document(&project, "layout").is_err());
         assert!(pdf_document(&Project::default(), "pcb")?.starts_with(b"%PDF-1.4"));
         Ok(())
@@ -10498,12 +12186,30 @@ mod tests {
             "every reference names a defined entity"
         );
         let faces = data.matches("ADVANCED_FACE(").count();
-        let loops = data.matches("EDGE_LOOP(").count();
-        assert_eq!(faces, loops, "every face has exactly one outer bound");
+        let outer_bounds = data.matches("FACE_OUTER_BOUND(").count();
+        assert_eq!(
+            faces, outer_bounds,
+            "every face has exactly one outer bound"
+        );
         assert!(
             faces >= 18,
             "the outline and both pads close at least six faces each"
         );
+        assert_eq!(
+            data.matches("MANIFOLD_SOLID_BREP(").count(),
+            4,
+            "board solid, part box, and one solid per pad"
+        );
+        assert_eq!(
+            data.matches("CLOSED_SHELL(").count(),
+            4,
+            "every manifold solid has its own closed shell"
+        );
+        assert!(data.contains("MANIFOLD_SOLID_BREP('PAD_R1_1',"));
+        assert!(data.contains("MANIFOLD_SOLID_BREP('PAD_R1_2',"));
+        assert!(!data.contains("EDGE_LINE("), "curves use EDGE_CURVE");
+        assert_step_shell_edges_balanced(&step)?;
+        assert_step_uncertainty_reference(&step)?;
         assert!(data.contains("CARTESIAN_POINT('',(0.0000,0.0000,0.0000))"));
         let ring = vec![Point::new(0.0, 0.0); 100];
         assert!(
@@ -10569,6 +12275,25 @@ mod tests {
         (lo, hi)
     }
 
+    /// Count board and part manifold solids, not per-pad prisms.
+    fn step_board_and_part_solid_count(step: &str) -> usize {
+        let Ok(data) = step_data_section(step) else {
+            return 0;
+        };
+        step_entity_map(data)
+            .values()
+            .filter(|body| {
+                let Some(rest) = body.strip_prefix("MANIFOLD_SOLID_BREP('") else {
+                    return false;
+                };
+                let Some((name, _)) = rest.split_once('\'') else {
+                    return false;
+                };
+                name == "BOARD" || !name.starts_with("PAD_")
+            })
+            .count()
+    }
+
     fn fixture_bytes(name: &str) -> Vec<u8> {
         std::fs::read(
             Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -10576,6 +12301,452 @@ mod tests {
                 .join(name),
         )
         .unwrap_or_default()
+    }
+
+    fn assert_step_uncertainty_reference(step: &str) -> Result<(), String> {
+        let data = step_data_section(step)?;
+        let marker = "GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#";
+        let start = data.find(marker).ok_or("uncertainty context is missing")? + marker.len();
+        let end = data[start..]
+            .find(')')
+            .ok_or("uncertainty reference is malformed")?
+            + start;
+        let id: u32 = data[start..end]
+            .parse()
+            .map_err(|_| "uncertainty reference is malformed")?;
+        let map = step_entity_map(data);
+        let body = map.get(&id).ok_or("uncertainty entity is missing")?;
+        assert!(
+            body.starts_with("UNCERTAINTY_MEASURE_WITH_UNIT("),
+            "the uncertainty context must point at a measure entity, not {body}"
+        );
+        Ok(())
+    }
+
+    fn assert_step_shell_edges_balanced(step: &str) -> Result<(), String> {
+        let data = step_data_section(step)?;
+        let map = step_entity_map(data);
+        let mut balance = BTreeMap::<u32, i32>::new();
+        for body in map.values() {
+            if !body.starts_with("ORIENTED_EDGE(") {
+                continue;
+            }
+            let refs = step_entity_refs(body);
+            let Some(&edge) = refs.last() else {
+                return Err("oriented edge record is missing its curve".into());
+            };
+            let forward = body.contains(".T.)");
+            let backward = body.contains(".F.)");
+            if forward == backward {
+                return Err("oriented edge record has an ambiguous sense".into());
+            }
+            *balance.entry(edge).or_insert(0) += if forward { 1 } else { -1 };
+        }
+        for (edge, net) in &balance {
+            if *net != 0 {
+                return Err(format!(
+                    "edge #{edge} is not shared by two faces with opposite orientation"
+                ));
+            }
+        }
+        let curves = map
+            .values()
+            .filter(|body| body.starts_with("EDGE_CURVE("))
+            .count();
+        if balance.len() != curves {
+            return Err("some edge curves are not referenced twice in the shell".into());
+        }
+        Ok(())
+    }
+
+    fn step_data_section(step: &str) -> Result<&str, String> {
+        let after_data = step
+            .split_once("DATA;\n")
+            .ok_or_else(|| "data section missing".to_string())?
+            .1;
+        after_data
+            .split_once("ENDSEC;")
+            .ok_or_else(|| "data section unterminated".to_string())
+            .map(|(body, _)| body)
+    }
+
+    fn step_entity_map(data: &str) -> BTreeMap<u32, String> {
+        let mut map = BTreeMap::new();
+        for line in data.lines() {
+            let Some(rest) = line.strip_prefix('#') else {
+                continue;
+            };
+            let (id_text, body) = match rest.split_once(' ') {
+                Some(pair) => pair,
+                None => continue,
+            };
+            let Ok(id) = id_text.parse::<u32>() else {
+                continue;
+            };
+            let body = body.strip_prefix('=').unwrap_or(body).trim();
+            let body = body.strip_suffix(';').unwrap_or(body);
+            map.insert(id, body.to_string());
+        }
+        map
+    }
+
+    /// Every `#id` in `body` where `id` ends at a comma or closing parenthesis.
+    fn step_entity_refs(body: &str) -> Vec<u32> {
+        let mut refs = Vec::new();
+        let bytes = body.as_bytes();
+        let mut index = 0usize;
+        while index < bytes.len() {
+            if bytes[index] == b'#' {
+                let start = index + 1;
+                let mut end = start;
+                while end < bytes.len() && bytes[end].is_ascii_digit() {
+                    end += 1;
+                }
+                if end > start
+                    && let Ok(id) = body[start..end].parse::<u32>()
+                {
+                    let next = bytes.get(end).copied();
+                    if matches!(next, Some(b',') | Some(b')')) {
+                        refs.push(id);
+                    }
+                }
+                index = end;
+            } else {
+                index += 1;
+            }
+        }
+        refs
+    }
+
+    fn step_coords_triple(body: &str) -> Result<[f64; 3], String> {
+        for segment in body.rsplit('(') {
+            let Some(close) = segment.find(')') else {
+                continue;
+            };
+            let triple = segment[..close].trim();
+            let parts: Vec<&str> = triple.split(',').map(str::trim).collect();
+            if parts.len() != 3 {
+                continue;
+            }
+            let mut values = [0.0; 3];
+            let mut ok = true;
+            for (slot, text) in values.iter_mut().zip(parts) {
+                match text.parse::<f64>() {
+                    Ok(v) => *slot = v,
+                    Err(_) => {
+                        ok = false;
+                        break;
+                    }
+                }
+            }
+            if ok {
+                return Ok(values);
+            }
+        }
+        Err("coordinates missing".into())
+    }
+
+    type StepAxis2Placement = ([f64; 3], [f64; 3], [f64; 3]);
+
+    fn step_axis_triple(map: &BTreeMap<u32, String>, id: u32) -> Result<[f64; 3], String> {
+        let body = map.get(&id).ok_or("axis entity missing")?;
+        if body.starts_with("VERTEX_POINT(") {
+            let point = step_entity_refs(body)
+                .into_iter()
+                .next()
+                .ok_or("vertex point reference missing")?;
+            return step_axis_triple(map, point);
+        }
+        step_coords_triple(body)
+    }
+
+    fn step_ref_after(body: &str) -> Result<u32, String> {
+        let start = body.find('#').ok_or("reference missing")? + 1;
+        let digits: String = body[start..]
+            .chars()
+            .take_while(|c| c.is_ascii_digit())
+            .collect();
+        digits
+            .parse()
+            .map_err(|_| "bad reference after hash".to_string())
+    }
+
+    fn step_axis2_placement(
+        map: &BTreeMap<u32, String>,
+        id: u32,
+    ) -> Result<StepAxis2Placement, String> {
+        let body = map.get(&id).ok_or("placement entity missing")?;
+        let point = step_ref_after(body)?;
+        let after_point = body
+            .split_once(&format!("#{point}"))
+            .ok_or("placement point missing")?
+            .1;
+        let z_axis = step_ref_after(after_point)?;
+        let after_z = after_point
+            .split_once(&format!("#{z_axis}"))
+            .ok_or("placement axis missing")?
+            .1;
+        let x_axis = step_ref_after(after_z)?;
+        Ok((
+            step_axis_triple(map, point)?,
+            step_axis_triple(map, z_axis)?,
+            step_axis_triple(map, x_axis)?,
+        ))
+    }
+
+    fn step_occurrence_local_placement(
+        step: &str,
+        part: &str,
+    ) -> Result<StepAxis2Placement, String> {
+        let data = step_data_section(step)?;
+        let map = step_entity_map(data);
+        let marker = format!("NEXT_ASSEMBLY_USAGE_OCCURRENCE('{part}'");
+        let (occurrence_id, occurrence_body) = map
+            .iter()
+            .find(|(_, body)| body.starts_with(&marker))
+            .map(|(id, body)| (*id, body.as_str()))
+            .ok_or("occurrence missing")?;
+        let pd_refs: Vec<u32> = step_entity_refs(occurrence_body);
+        if pd_refs.len() != 2 {
+            return Err("occurrence must relate two product definitions".into());
+        }
+        let occurrence_shape_id = map
+            .iter()
+            .find(|(_, body)| {
+                body.starts_with("PRODUCT_DEFINITION_SHAPE(")
+                    && step_entity_refs(body) == vec![occurrence_id]
+            })
+            .map(|(id, _)| *id)
+            .ok_or("occurrence product definition shape missing")?;
+        let context_body = map
+            .values()
+            .find(|body| {
+                body.starts_with("CONTEXT_DEPENDENT_SHAPE_REPRESENTATION(")
+                    && step_entity_refs(body)
+                        .last()
+                        .is_some_and(|pds| *pds == occurrence_shape_id)
+            })
+            .ok_or("context dependent shape representation missing")?;
+        let relation = step_entity_refs(context_body)
+            .first()
+            .copied()
+            .ok_or("representation relation missing")?;
+        let relation_body = map.get(&relation).ok_or("relation entity missing")?;
+        let marker = "REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION(#";
+        let transform_pos = relation_body
+            .find(marker)
+            .ok_or("transform in relation missing")?
+            + marker.len();
+        let transform_digits: String = relation_body[transform_pos..]
+            .chars()
+            .take_while(|c| c.is_ascii_digit())
+            .collect();
+        let transform: u32 = transform_digits
+            .parse()
+            .map_err(|_| "bad transform reference")?;
+        let transform_body = map.get(&transform).ok_or("transform entity missing")?;
+        if !transform_body.starts_with("ITEM_DEFINED_TRANSFORMATION(") {
+            return Err("transform entity is not an item defined transformation".into());
+        }
+        let refs = step_entity_refs(transform_body);
+        if refs.len() != 2 {
+            return Err("item defined transformation must name two placements".into());
+        }
+        step_axis2_placement(&map, refs[0])
+    }
+
+    fn step_occurrence_representation_placements(
+        step: &str,
+        part: &str,
+    ) -> Result<(Vec<u32>, Vec<u32>, u32, u32), String> {
+        let data = step_data_section(step)?;
+        let map = step_entity_map(data);
+        let marker = format!("NEXT_ASSEMBLY_USAGE_OCCURRENCE('{part}'");
+        let (occurrence_id, _) = map
+            .iter()
+            .find(|(_, body)| body.starts_with(&marker))
+            .map(|(id, body)| (*id, body.as_str()))
+            .ok_or("occurrence missing")?;
+        let occurrence_shape_id = map
+            .iter()
+            .find(|(_, body)| {
+                body.starts_with("PRODUCT_DEFINITION_SHAPE(")
+                    && step_entity_refs(body) == vec![occurrence_id]
+            })
+            .map(|(id, _)| *id)
+            .ok_or("occurrence product definition shape missing")?;
+        let context_body = map
+            .values()
+            .find(|body| {
+                body.starts_with("CONTEXT_DEPENDENT_SHAPE_REPRESENTATION(")
+                    && step_entity_refs(body)
+                        .last()
+                        .is_some_and(|pds| *pds == occurrence_shape_id)
+            })
+            .ok_or("context dependent shape representation missing")?;
+        let context_refs = step_entity_refs(context_body);
+        let relation = *context_refs
+            .first()
+            .ok_or("representation relation missing")?;
+        let relation_body = map.get(&relation).ok_or("relation entity missing")?;
+        let (board_rep, vendor_rep) =
+            crate::step_merge::representation_relationship_shape_ids(relation_body)?;
+        let marker = "REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION(#";
+        let transform_pos = relation_body
+            .find(marker)
+            .ok_or("transform in relation missing")?
+            + marker.len();
+        let transform_digits: String = relation_body[transform_pos..]
+            .chars()
+            .take_while(|c| c.is_ascii_digit())
+            .collect();
+        let transform: u32 = transform_digits
+            .parse()
+            .map_err(|_| "bad transform reference")?;
+        let transform_body = map.get(&transform).ok_or("transform entity missing")?;
+        let placement_refs = step_entity_refs(transform_body);
+        if placement_refs.len() != 2 {
+            return Err("item defined transformation must name two placements".into());
+        }
+        let vendor_items = step_shape_representation_items_for_id(&map, vendor_rep)?;
+        let board_items = step_shape_representation_items_for_id(&map, board_rep)?;
+        Ok((
+            vendor_items,
+            board_items,
+            placement_refs[1],
+            placement_refs[0],
+        ))
+    }
+
+    fn step_shape_representation_items_for_id(
+        map: &BTreeMap<u32, String>,
+        id: u32,
+    ) -> Result<Vec<u32>, String> {
+        let body = map.get(&id).ok_or("shape representation missing")?;
+        crate::step_merge::shape_representation_item_ids(body)
+    }
+
+    fn step_advanced_face_normal(
+        map: &BTreeMap<u32, String>,
+        face_id: u32,
+    ) -> Result<[f64; 3], String> {
+        let face = map.get(&face_id).ok_or("face missing")?;
+        // The plane follows every bound of the face, and a face with holes has more than one.
+        let plane = step_entity_refs(face)
+            .last()
+            .copied()
+            .ok_or("face plane missing")?;
+        let plane_body = map.get(&plane).ok_or("plane missing")?;
+        let placement = step_entity_refs(plane_body)
+            .first()
+            .copied()
+            .ok_or("plane placement missing")?;
+        let (_, z_axis, _) = step_axis2_placement(map, placement)?;
+        Ok(z_axis)
+    }
+
+    fn assert_step_board_side_normals_point_outward(step: &str) -> Result<(), String> {
+        let data = step_data_section(step)?;
+        let map = step_entity_map(data);
+        let board_body = map
+            .values()
+            .find(|body| body.starts_with("MANIFOLD_SOLID_BREP('BOARD',"))
+            .ok_or("board solid missing")?;
+        let shell = step_entity_refs(board_body)
+            .first()
+            .copied()
+            .ok_or("board shell missing")?;
+        let shell_body = map.get(&shell).ok_or("board shell missing")?;
+        let face_ids = step_entity_refs(shell_body);
+        let mut centroid = [0.0f64; 2];
+        let mut count = 0usize;
+        for body in map.values() {
+            if !body.starts_with("CARTESIAN_POINT('',(") {
+                continue;
+            }
+            let coords = step_coords_triple(body)?;
+            if coords[2].abs() < 1e-6 {
+                centroid[0] += coords[0];
+                centroid[1] += coords[1];
+                count += 1;
+            }
+        }
+        if count == 0 {
+            return Err("board footprint has no bottom points".into());
+        }
+        centroid[0] /= count as f64;
+        centroid[1] /= count as f64;
+        for face_id in face_ids {
+            let normal = step_advanced_face_normal(&map, face_id)?;
+            if normal[2].abs() > 0.5 {
+                continue;
+            }
+            let plane = step_entity_refs(map.get(&face_id).ok_or("face missing")?)
+                .get(1)
+                .copied()
+                .ok_or("face plane missing")?;
+            let plane_body = map.get(&plane).ok_or("plane missing")?;
+            let placement = step_entity_refs(plane_body)
+                .first()
+                .copied()
+                .ok_or("plane placement missing")?;
+            let (origin, _, _) = step_axis2_placement(&map, placement)?;
+            let outward = [origin[0] - centroid[0], origin[1] - centroid[1]];
+            let dot = normal[0] * outward[0] + normal[1] * outward[1];
+            if dot <= 0.0 {
+                return Err("a board side face normal points inward".into());
+            }
+        }
+        Ok(())
+    }
+
+    fn assert_step_board_cap_normals_point_outward(step: &str) -> Result<(), String> {
+        let data = step_data_section(step)?;
+        let map = step_entity_map(data);
+        let board_body = map
+            .values()
+            .find(|body| body.starts_with("MANIFOLD_SOLID_BREP('BOARD',"))
+            .ok_or("board solid missing")?;
+        let shell = step_entity_refs(board_body)
+            .first()
+            .copied()
+            .ok_or("board shell missing")?;
+        let shell_body = map.get(&shell).ok_or("board shell missing")?;
+        let mut saw_bottom = false;
+        let mut saw_top = false;
+        for face_id in step_entity_refs(shell_body) {
+            let normal = step_advanced_face_normal(&map, face_id)?;
+            if normal[2] < -0.9 {
+                saw_bottom = true;
+            } else if normal[2] > 0.9 {
+                saw_top = true;
+            }
+        }
+        if !saw_bottom {
+            return Err("the board bottom cap normal does not point down".into());
+        }
+        if !saw_top {
+            return Err("the board top cap normal does not point up".into());
+        }
+        Ok(())
+    }
+
+    fn normalize3(v: [f64; 3]) -> [f64; 3] {
+        let len = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+        if len < 1e-12 {
+            [1.0, 0.0, 0.0]
+        } else {
+            [v[0] / len, v[1] / len, v[2] / len]
+        }
+    }
+
+    fn assert_close3(label: &str, got: [f64; 3], want: [f64; 3]) -> Result<(), String> {
+        for (value, target) in got.iter().zip(want.iter()) {
+            if (value - target).abs() > 1e-3 {
+                return Err(format!("{label}: got {:?} want {:?}", got, want));
+            }
+        }
+        Ok(())
     }
 
     #[test]
@@ -10593,8 +12764,8 @@ mod tests {
         let export = step_board_with_models(&project, &|_| None)?;
         assert_eq!(
             export.text.matches("MANIFOLD_SOLID_BREP(").count(),
-            2,
-            "both parts stay boxes when no file loads"
+            7,
+            "board solid, one solid per pad, and both parts stay boxes when no file loads"
         );
         assert!(
             export.notes.iter().any(|n| n.starts_with("R2:")),
@@ -10607,11 +12778,36 @@ mod tests {
     #[test]
     fn step_board_places_a_model_with_the_footprint_matrix() -> Result<(), String> {
         let mut project = two_part_project(false, 90.0)?;
-        if let Some(lib) = project.components[1].library_footprint.as_mut()
+        if let Some(lib) = project
+            .components
+            .iter_mut()
+            .find(|c| c.reference == "R2")
+            .and_then(|c| c.library_footprint.as_mut())
             && let Some(model) = lib.definition.model.as_mut()
         {
             model.path = "offset_box.step".into();
+            model.offset = [1.0, 2.0, 0.5];
         }
+        let footprint = project
+            .board
+            .footprints
+            .iter()
+            .find(|fp| {
+                project
+                    .components
+                    .iter()
+                    .any(|c| c.id == fp.component && c.reference == "R2")
+            })
+            .ok_or("R2 footprint missing")?
+            .clone();
+        let model = project
+            .components
+            .iter()
+            .find(|c| c.reference == "R2")
+            .and_then(|c| c.library_footprint.as_ref())
+            .and_then(|l| l.definition.model.as_ref())
+            .ok_or("R2 model missing")?
+            .clone();
         let bytes = fixture_bytes("offset_box.step");
         let export = step_board_with_models(&project, &|path| {
             if path.ends_with("offset_box.step") {
@@ -10628,9 +12824,229 @@ mod tests {
             export.text.contains("PRODUCT('R2'"),
             "the vendor body keeps a product entry for R2"
         );
+        assert_eq!(
+            export.text.matches("MANIFOLD_SOLID_BREP(").count(),
+            7,
+            "board solid, four pad solids, the R1 box, and the vendor solid embedded for R2"
+        );
+        let matrix = model_matrix(
+            &model,
+            footprint.position,
+            footprint.rotation,
+            false,
+            project.board.thickness,
+        );
+        let (origin, z_axis, x_axis) = step_occurrence_local_placement(&export.text, "R2")?;
+        let want_origin = apply_matrix(&matrix, [0.0, 0.0, 0.0]);
+        let mut zero_offset = model.clone();
+        zero_offset.offset = [0.0; 3];
+        let matrix_without_offset = model_matrix(
+            &zero_offset,
+            footprint.position,
+            footprint.rotation,
+            false,
+            project.board.thickness,
+        );
+        let origin_without_offset = apply_matrix(&matrix_without_offset, [0.0, 0.0, 0.0]);
+        let shift = [
+            origin[0] - origin_without_offset[0],
+            origin[1] - origin_without_offset[1],
+            origin[2] - origin_without_offset[2],
+        ];
+        let shift_len = (shift[0] * shift[0] + shift[1] * shift[1] + shift[2] * shift[2]).sqrt();
+        if shift_len < 1e-3 {
+            return Err("the model offset must move the occurrence origin".into());
+        }
+        assert_close3("occurrence origin", origin, want_origin)?;
+        let want_z = normalize3([
+            apply_matrix(&matrix, [0.0, 0.0, 1.0])[0] - want_origin[0],
+            apply_matrix(&matrix, [0.0, 0.0, 1.0])[1] - want_origin[1],
+            apply_matrix(&matrix, [0.0, 0.0, 1.0])[2] - want_origin[2],
+        ]);
+        let want_x = normalize3([
+            apply_matrix(&matrix, [1.0, 0.0, 0.0])[0] - want_origin[0],
+            apply_matrix(&matrix, [1.0, 0.0, 0.0])[1] - want_origin[1],
+            apply_matrix(&matrix, [1.0, 0.0, 0.0])[2] - want_origin[2],
+        ]);
+        assert_close3("occurrence z axis", z_axis, want_z)?;
+        assert_close3("occurrence x axis", x_axis, want_x)?;
+        let (vendor_items, board_items, vendor_origin, board_placement) =
+            step_occurrence_representation_placements(&export.text, "R2")?;
+        if !vendor_items.contains(&vendor_origin) {
+            return Err("vendor shape representation must list the identity placement".into());
+        }
+        if !board_items.contains(&board_placement) {
+            return Err("board shape representation must list the footprint placement".into());
+        }
+        let export_map = step_entity_map(step_data_section(&export.text)?);
+        let (origin, z_axis, x_axis) = step_axis2_placement(&export_map, board_placement)?;
+        let want_origin = apply_matrix(&matrix, [0.0, 0.0, 0.0]);
+        assert_close3("board placement origin", origin, want_origin)?;
+        let want_z = normalize3([
+            apply_matrix(&matrix, [0.0, 0.0, 1.0])[0] - want_origin[0],
+            apply_matrix(&matrix, [0.0, 0.0, 1.0])[1] - want_origin[1],
+            apply_matrix(&matrix, [0.0, 0.0, 1.0])[2] - want_origin[2],
+        ]);
+        let want_x = normalize3([
+            apply_matrix(&matrix, [1.0, 0.0, 0.0])[0] - want_origin[0],
+            apply_matrix(&matrix, [1.0, 0.0, 0.0])[1] - want_origin[1],
+            apply_matrix(&matrix, [1.0, 0.0, 0.0])[2] - want_origin[2],
+        ]);
+        assert_close3("board placement z axis", z_axis, want_z)?;
+        assert_close3("board placement x axis", x_axis, want_x)?;
+        let (vendor_origin_pt, vendor_z, vendor_x) =
+            step_axis2_placement(&export_map, vendor_origin)?;
+        assert_close3("vendor identity origin", vendor_origin_pt, [0.0, 0.0, 0.0])?;
+        assert_close3("vendor identity z axis", vendor_z, [0.0, 0.0, 1.0])?;
+        assert_close3("vendor identity x axis", vendor_x, [1.0, 0.0, 0.0])?;
+        Ok(())
+    }
+
+    #[test]
+    fn step_board_places_an_advanced_brep_vendor_model() -> Result<(), String> {
+        let mut project = two_part_project(false, 0.0)?;
+        if let Some(lib) = project
+            .components
+            .iter_mut()
+            .find(|c| c.reference == "R2")
+            .and_then(|c| c.library_footprint.as_mut())
+            && let Some(model) = lib.definition.model.as_mut()
+        {
+            model.path = "absr_vendor.step".into();
+        }
+        let bytes = fixture_bytes("absr_vendor.step");
+        let export = step_board_with_models(&project, &|path| {
+            if path.ends_with("absr_vendor.step") {
+                Some(bytes.clone())
+            } else {
+                None
+            }
+        })?;
         assert!(
-            export.text.matches("MANIFOLD_SOLID_BREP(").count() >= 2,
-            "R1 stays a box while R2 uses the vendor solid"
+            export.text.contains("NEXT_ASSEMBLY_USAGE_OCCURRENCE('R2'"),
+            "R2 is placed as an assembly occurrence"
+        );
+        assert!(
+            export.text.contains("ADVANCED_BREP_SHAPE_REPRESENTATION("),
+            "the vendor advanced brep representation stays in the export"
+        );
+        assert_eq!(
+            export.text.matches("MANIFOLD_SOLID_BREP('box',").count(),
+            1,
+            "the vendor brep solid must be embedded from the fixture"
+        );
+        assert!(
+            !export.notes.iter().any(|n| n.starts_with("R2:")),
+            "a loaded advanced brep vendor model must not fall back to a box: {:?}",
+            export.notes
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn step_board_exports_a_dense_outline_within_the_entity_limit() -> Result<(), String> {
+        let mut project = real_library_project()?;
+        let n = 4096usize;
+        let mut outline = Vec::with_capacity(n);
+        for i in 0..n {
+            let t = 2.0 * std::f64::consts::PI * (i as f64) / (n as f64);
+            outline.push(Point::new(50.0 + 40.0 * t.cos(), 50.0 + 40.0 * t.sin()));
+        }
+        project.board.width = 100.0;
+        project.board.height = 100.0;
+        project.board.outline = Some(outline);
+        let step = step_board(&project)?;
+        let entities = step_data_section(&step)?
+            .lines()
+            .filter(|line| line.starts_with('#'))
+            .count();
+        assert!(
+            entities as u32 <= STEP_MAX_ENTITIES,
+            "dense outline export used {entities} entities"
+        );
+        assert!(
+            step.contains("MANIFOLD_SOLID_BREP('BOARD',"),
+            "the thinned outline still closes a board solid"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn step_board_places_a_faceted_brep_vendor_model() -> Result<(), String> {
+        let mut project = two_part_project(false, 0.0)?;
+        if let Some(lib) = project
+            .components
+            .iter_mut()
+            .find(|c| c.reference == "R2")
+            .and_then(|c| c.library_footprint.as_mut())
+            && let Some(model) = lib.definition.model.as_mut()
+        {
+            model.path = "faceted_vendor.step".into();
+        }
+        let bytes = fixture_bytes("faceted_vendor.step");
+        let export = step_board_with_models(&project, &|path| {
+            if path.ends_with("faceted_vendor.step") {
+                Some(bytes.clone())
+            } else {
+                None
+            }
+        })?;
+        assert!(
+            export.text.contains("NEXT_ASSEMBLY_USAGE_OCCURRENCE('R2'"),
+            "R2 is placed as an assembly occurrence"
+        );
+        assert!(
+            export.text.contains("FACETED_BREP_SHAPE_REPRESENTATION("),
+            "the vendor faceted brep representation stays in the export"
+        );
+        assert_eq!(
+            export.text.matches("MANIFOLD_SOLID_BREP(").count(),
+            7,
+            "board solid, four pad solids, the R1 box, and the vendor solid for R2"
+        );
+        assert!(
+            !export.notes.iter().any(|n| n.starts_with("R2:")),
+            "a loaded faceted vendor model must not fall back to a box: {:?}",
+            export.notes
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn step_board_keeps_a_vendor_record_wrapped_over_several_lines() -> Result<(), String> {
+        let mut project = two_part_project(false, 0.0)?;
+        if let Some(lib) = project
+            .components
+            .iter_mut()
+            .find(|c| c.reference == "R2")
+            .and_then(|c| c.library_footprint.as_mut())
+            && let Some(model) = lib.definition.model.as_mut()
+        {
+            model.path = "wrapped_vendor.step".into();
+        }
+        let bytes = fixture_bytes("wrapped_vendor.step");
+        let export = step_board_with_models(&project, &|path| {
+            if path.ends_with("wrapped_vendor.step") {
+                Some(bytes.clone())
+            } else {
+                None
+            }
+        })?;
+        assert!(
+            export
+                .text
+                .contains("MANIFOLD_SOLID_BREP('wrapped_vendor_marker',#"),
+            "the board export must include the full wrapped vendor solid record"
+        );
+        assert_eq!(
+            export.text.matches("MANIFOLD_SOLID_BREP(").count(),
+            7,
+            "board solid, four pad solids, the R1 box, and the vendor solid for R2"
+        );
+        assert!(
+            !export.notes.iter().any(|n| n.starts_with("R2:")),
+            "a wrapped vendor model must not fall back to a box: {:?}",
+            export.notes
         );
         Ok(())
     }
@@ -10640,10 +13056,20 @@ mod tests {
         let project = two_part_project(false, 0.0)?;
         let step = step_board(&project)?;
         assert_eq!(
-            step.matches("MANIFOLD_SOLID_BREP(").count(),
-            2,
-            "one solid for each placed part"
+            step_board_and_part_solid_count(&step),
+            3,
+            "one board solid and one box solid per placed part"
         );
+        assert_eq!(
+            step.matches("MANIFOLD_SOLID_BREP(").count(),
+            7,
+            "board solid, one solid per pad, and one solid for each placed part"
+        );
+        assert!(step.contains("MANIFOLD_SOLID_BREP('BOARD',"));
+        assert!(step.contains("MANIFOLD_SOLID_BREP('PAD_R1_1',"));
+        assert!(step.contains("MANIFOLD_SOLID_BREP('PAD_R1_2',"));
+        assert!(step.contains("MANIFOLD_SOLID_BREP('PAD_R2_1',"));
+        assert!(step.contains("MANIFOLD_SOLID_BREP('PAD_R2_2',"));
         assert!(step.contains("MANIFOLD_SOLID_BREP('R1',"));
         assert!(step.contains("MANIFOLD_SOLID_BREP('R2',"));
         let boxes = part_bodies::part_boxes(&project);
@@ -10685,14 +13111,14 @@ mod tests {
             "top of the box is the bottom face"
         );
         assert!(bottom.z0 < -1.0, "the box hangs below the board");
-        // Mirrored in x the courtyard spans x -3..1; the part turns by
-        // minus its rotation, so local x maps to board y as -x: 14..18
-        // around the origin (30, 15). Without the mirror it would be 12..16.
+        // Mirrored in x the courtyard spans x -3..1; the part turns counter
+        // clockwise, so local x maps to board y as x: 12..16 around the origin
+        // (30, 15). Without the mirror it would be 14..18.
         let (lo, hi) = bounds(&bottom.ring);
         assert!(((hi.x - lo.x) - 2.0).abs() < 0.01, "{lo:?} {hi:?}");
         assert!(((hi.y - lo.y) - 4.0).abs() < 0.01, "{lo:?} {hi:?}");
         assert!(((lo.x + hi.x) / 2.0 - 30.0).abs() < 0.01);
-        assert!(((lo.y + hi.y) / 2.0 - 16.0).abs() < 0.01, "{lo:?} {hi:?}");
+        assert!(((lo.y + hi.y) / 2.0 - 14.0).abs() < 0.01, "{lo:?} {hi:?}");
         let mut area = 0.0;
         for i in 0..bottom.ring.len() {
             let a = bottom.ring[i];
@@ -10720,26 +13146,306 @@ mod tests {
         );
         let top = project.board.thickness + part_bodies::DEFAULT_BODY_HEIGHT_MM;
         assert!(with.contains(&f64s(top)), "body tops are written");
-        // The parts' pads are the only other solids besides the bodies.
         let step = step_board(&project)?;
-        assert_eq!(step.matches("MANIFOLD_SOLID_BREP(").count(), 2);
+        assert_eq!(
+            step.matches("MANIFOLD_SOLID_BREP(").count(),
+            7,
+            "board solid, pad solids, and one part box per reference"
+        );
         Ok(())
     }
 
     #[test]
-    fn step_board_with_no_parts_writes_no_bodies() -> Result<(), String> {
+    fn step_board_with_no_parts_writes_only_the_board_solid() -> Result<(), String> {
         let mut project = Project::default();
         project.board.width = 40.0;
         project.board.height = 30.0;
         let step = step_board(&project)?;
-        assert_eq!(step.matches("MANIFOLD_SOLID_BREP(").count(), 0);
-        assert_eq!(step.matches("CLOSED_SHELL(").count(), 0);
+        assert_eq!(step.matches("MANIFOLD_SOLID_BREP(").count(), 1);
+        assert_eq!(step.matches("CLOSED_SHELL(").count(), 1);
+        assert!(step.contains("MANIFOLD_SOLID_BREP('BOARD',"));
         assert_eq!(
             step.matches("ADVANCED_FACE(").count(),
             6,
             "only the board slab"
         );
+        assert!(!step.contains("EDGE_LINE("), "curves use EDGE_CURVE");
+        assert_step_shell_edges_balanced(&step)?;
         Ok(())
+    }
+
+    #[test]
+    fn step_board_keeps_every_outline_vertex_past_thirty_two() -> Result<(), String> {
+        let mut project = Project::default();
+        project.board.width = 100.0;
+        project.board.height = 100.0;
+        let count = 40usize;
+        let outline: Vec<Point> = (0..count)
+            .map(|index| {
+                let t = index as f64 / count as f64 * std::f64::consts::TAU;
+                Point::new(50.0 + 40.0 * t.cos(), 50.0 + 40.0 * t.sin())
+            })
+            .collect();
+        project.board.outline = Some(outline);
+        let step = step_board(&project)?;
+        assert_eq!(
+            step.matches("EDGE_CURVE(").count(),
+            3 * count,
+            "the board prism shares three edges per outline vertex"
+        );
+        assert_step_shell_edges_balanced(&step)?;
+        Ok(())
+    }
+
+    #[test]
+    fn step_board_clockwise_outline_closes_a_manifold_solid() -> Result<(), String> {
+        let mut project = Project::default();
+        project.board.width = 40.0;
+        project.board.height = 30.0;
+        project.board.outline = Some(vec![
+            Point::new(0.0, 0.0),
+            Point::new(0.0, 30.0),
+            Point::new(40.0, 30.0),
+            Point::new(40.0, 0.0),
+        ]);
+        let step = step_board(&project)?;
+        assert_eq!(
+            step.matches("MANIFOLD_SOLID_BREP(").count(),
+            1,
+            "only the board solid is written"
+        );
+        assert_step_shell_edges_balanced(&step)?;
+        assert_step_board_side_normals_point_outward(&step)?;
+        assert_step_board_cap_normals_point_outward(&step)?;
+        Ok(())
+    }
+
+    #[test]
+    fn step_board_drops_repeated_outline_vertices() -> Result<(), String> {
+        let mut project = Project::default();
+        project.board.width = 40.0;
+        project.board.height = 30.0;
+        project.board.outline = Some(vec![
+            Point::new(0.0, 0.0),
+            Point::new(0.0, 0.0),
+            Point::new(40.0, 0.0),
+            Point::new(40.0, 30.0),
+            Point::new(0.0, 30.0),
+        ]);
+        let step = step_board(&project)?;
+        assert_eq!(
+            step.matches("MANIFOLD_SOLID_BREP(").count(),
+            1,
+            "repeated vertices still make one board solid"
+        );
+        assert_step_shell_edges_balanced(&step)?;
+        Ok(())
+    }
+
+    #[test]
+    fn step_board_cuts_an_inner_circular_cutout_from_the_solid() -> Result<(), String> {
+        let mut project = Project::default();
+        project.board.width = 40.0;
+        project.board.height = 30.0;
+        project
+            .board
+            .cutouts
+            .push(pcbcraft_doc::Cutout::circle(1, Point::new(11.0, 13.0), 4.0));
+        let step = step_board(&project)?;
+        assert_eq!(
+            step.matches("MANIFOLD_SOLID_BREP(").count(),
+            1,
+            "one board solid holds the whole shell"
+        );
+        assert!(
+            step.matches("FACE_INNER_BOUND(").count() >= 2,
+            "the cutout must open the top and bottom caps"
+        );
+        assert!(
+            !step_board_top_cap_covers_point(&step, 11.1, 13.2)?,
+            "material must not cover the cutout centre on the top cap"
+        );
+        assert_step_shell_edges_balanced(&step)?;
+        Ok(())
+    }
+
+    #[test]
+    fn step_board_notches_the_solid_where_a_cutout_crosses_the_edge() -> Result<(), String> {
+        let mut project = Project::default();
+        project.board.width = 40.0;
+        project.board.height = 30.0;
+        // The upper right quarter of the board is missing.
+        project.board.outline = Some(vec![
+            Point::new(0.0, 0.0),
+            Point::new(40.0, 0.0),
+            Point::new(40.0, 20.0),
+            Point::new(20.0, 20.0),
+            Point::new(20.0, 30.0),
+            Point::new(0.0, 30.0),
+        ]);
+        project
+            .board
+            .cutouts
+            .push(pcbcraft_doc::Cutout::circle(1, Point::new(20.0, 25.0), 3.0));
+        let step = step_board(&project)?;
+        assert_eq!(step.matches("MANIFOLD_SOLID_BREP('BOARD',").count(), 1);
+        assert_eq!(
+            step.matches("FACE_INNER_BOUND(").count(),
+            0,
+            "a cutout open to the edge is part of the outline, not a hole"
+        );
+        assert!(
+            !step_board_top_cap_covers_point(&step, 18.1, 25.2)?,
+            "the notch must be open"
+        );
+        assert!(
+            step_board_top_cap_covers_point(&step, 5.1, 25.2)?,
+            "the rest of the board must stay"
+        );
+        assert_step_shell_edges_balanced(&step)
+    }
+
+    #[test]
+    fn step_board_writes_one_solid_for_each_piece_a_slot_leaves() -> Result<(), String> {
+        let mut project = Project::default();
+        project.board.width = 40.0;
+        project.board.height = 30.0;
+        // Two plates joined by a bridge, and a slot across the whole bridge.
+        project.board.outline = Some(vec![
+            Point::new(0.0, 0.0),
+            Point::new(15.0, 0.0),
+            Point::new(15.0, 10.0),
+            Point::new(25.0, 10.0),
+            Point::new(25.0, 0.0),
+            Point::new(40.0, 0.0),
+            Point::new(40.0, 30.0),
+            Point::new(25.0, 30.0),
+            Point::new(25.0, 20.0),
+            Point::new(15.0, 20.0),
+            Point::new(15.0, 30.0),
+            Point::new(0.0, 30.0),
+        ]);
+        let slot = vec![
+            Point::new(19.0, 8.0),
+            Point::new(21.0, 8.0),
+            Point::new(21.0, 22.0),
+            Point::new(19.0, 22.0),
+        ];
+        project
+            .board
+            .cutouts
+            .push(pcbcraft_doc::Cutout::path(1, slot, Vec::new()));
+        let step = step_board(&project)?;
+        assert_eq!(
+            step.matches("MANIFOLD_SOLID_BREP('BOARD',").count(),
+            2,
+            "each separate piece of the board is its own solid"
+        );
+        assert_eq!(step.matches("CLOSED_SHELL(").count(), 2);
+        assert_step_shell_edges_balanced(&step)
+    }
+
+    fn step_board_top_cap_covers_point(step: &str, x: f64, y: f64) -> Result<bool, String> {
+        let data = step_data_section(step)?;
+        let map = step_entity_map(data);
+        let board_body = map
+            .values()
+            .find(|body| body.starts_with("MANIFOLD_SOLID_BREP('BOARD',"))
+            .ok_or("board solid missing")?;
+        let shell = step_entity_refs(board_body)
+            .first()
+            .copied()
+            .ok_or("board shell missing")?;
+        let shell_body = map.get(&shell).ok_or("board shell missing")?;
+        let at = Point::new(x, y);
+        for face_id in step_entity_refs(shell_body) {
+            let normal = step_advanced_face_normal(&map, face_id)?;
+            if normal[2] <= 0.9 {
+                continue;
+            }
+            let face_body = map.get(&face_id).ok_or("face missing")?;
+            if !step_face_covers_point(&map, face_body, at)? {
+                continue;
+            }
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
+    fn step_face_covers_point(
+        map: &BTreeMap<u32, String>,
+        face_body: &str,
+        at: Point,
+    ) -> Result<bool, String> {
+        let refs = step_entity_refs(face_body);
+        let bound = refs.first().copied().ok_or("face bound missing")?;
+        let bound_body = map.get(&bound).ok_or("face bound missing")?;
+        let outer_loop = if bound_body.starts_with("FACE_OUTER_BOUND(") {
+            step_entity_refs(bound_body)
+                .first()
+                .copied()
+                .ok_or("outer loop missing")?
+        } else {
+            return Err("face bound is not an outer bound".into());
+        };
+        if !point_in_step_loop(map, outer_loop, at)? {
+            return Ok(false);
+        }
+        for bound_id in refs.iter().skip(1) {
+            let Some(bound_body) = map.get(bound_id) else {
+                continue;
+            };
+            if !bound_body.starts_with("FACE_INNER_BOUND(") {
+                continue;
+            }
+            let inner_loop = step_entity_refs(bound_body)
+                .first()
+                .copied()
+                .ok_or("inner loop missing")?;
+            if point_in_step_loop(map, inner_loop, at)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    fn point_in_step_loop(
+        map: &BTreeMap<u32, String>,
+        loop_id: u32,
+        at: Point,
+    ) -> Result<bool, String> {
+        let loop_body = map.get(&loop_id).ok_or("edge loop missing")?;
+        let oriented: Vec<u32> = step_entity_refs(loop_body);
+        let mut vertices = Vec::new();
+        for edge_id in oriented {
+            let edge_body = map.get(&edge_id).ok_or("oriented edge missing")?;
+            let forward = edge_body.contains(".T.)");
+            let backward = edge_body.contains(".F.)");
+            if forward == backward {
+                return Err("oriented edge record has an ambiguous sense".into());
+            }
+            let curve = step_entity_refs(edge_body)
+                .last()
+                .copied()
+                .ok_or("oriented edge curve missing")?;
+            let curve_body = map.get(&curve).ok_or("edge curve missing")?;
+            let curve_ends = step_entity_refs(curve_body);
+            let v_start = curve_ends
+                .first()
+                .copied()
+                .ok_or("edge curve start missing")?;
+            let v_end = curve_ends.get(1).copied().ok_or("edge curve end missing")?;
+            let vertex = if forward { v_start } else { v_end };
+            let vertex_body = map.get(&vertex).ok_or("vertex missing")?;
+            let point = step_entity_refs(vertex_body)
+                .first()
+                .copied()
+                .ok_or("vertex point missing")?;
+            let point_body = map.get(&point).ok_or("point missing")?;
+            let coords = step_coords_triple(point_body)?;
+            vertices.push(Point::new(coords[0], coords[1]));
+        }
+        Ok(pcbcraft_geom::point_in_polygon(at, &vertices))
     }
 
     use std::collections::BTreeMap;
@@ -11214,6 +13920,7 @@ mod tests {
         project.nets.push(pcbcraft_doc::Net {
             id: 1,
             name: "GND".into(),
+            private: false,
             ..Default::default()
         });
         project.board.zones.push(pcbcraft_doc::CopperZone {
@@ -11384,11 +14091,10 @@ mod tests {
             pour: Default::default(),
             preserved: Default::default(),
         });
-        project.board.cutouts.push(pcbcraft_doc::Cutout {
-            id: 6,
-            center: Point::new(46.0, 20.0),
-            radius: 2.0,
-        });
+        project
+            .board
+            .cutouts
+            .push(pcbcraft_doc::Cutout::circle(6, Point::new(46.0, 20.0), 2.0));
         let through_pad = pcbcraft_doc::Pad {
             number: "1".into(),
             offset: Point::new(0.0, 0.0),
@@ -11476,6 +14182,7 @@ mod tests {
                     raw_source: String::new(),
                     unsupported: vec![],
                     box_body: Default::default(),
+                    source: None,
                     model: Default::default(),
                     retained: Default::default(),
                     rules: Default::default(),
@@ -11612,6 +14319,7 @@ mod tests {
         });
         project.validate()?;
         let files = gerber_files(&project)?;
+        let mut total_d03 = 0usize;
         for (name, text) in &files {
             if !name.ends_with(".gbr") {
                 continue;
@@ -11620,7 +14328,21 @@ mod tests {
             let layer = parse_gerber_layer(text, name)?;
             assert_eq!(layer.flash_count, writer_flashes, "flash count for {name}");
             assert_eq!(layer.draw_count, writer_draws, "draw count for {name}");
+            let d03_lines = text
+                .lines()
+                .filter(|line| line.trim().ends_with("D03*"))
+                .count();
+            assert_eq!(
+                d03_lines,
+                layer.flashes.len(),
+                "D03 lines should match parsed flashes for {name}"
+            );
+            total_d03 += d03_lines;
         }
+        assert!(
+            total_d03 > 0,
+            "the export should include at least one D03 flash overall"
+        );
         Ok(())
     }
 
@@ -11696,6 +14418,7 @@ mod tests {
                         raw_source: String::new(),
                         unsupported: vec![],
                         box_body: Default::default(),
+                        source: None,
                         model: Default::default(),
                         retained: Default::default(),
                         rules: Default::default(),
@@ -11725,7 +14448,7 @@ mod tests {
             "an unrotated oval spans along x"
         );
         assert!(
-            drill.contains("G00X30.000Y10.150\nM15\nG01X30.000Y9.850\nM16\n"),
+            drill.contains("G00X30.000Y9.850\nM15\nG01X30.000Y10.150\nM16\n"),
             "a rotated footprint rotates its slot"
         );
         assert!(drill.ends_with("M30\n"));
@@ -11804,6 +14527,7 @@ mod tests {
                         raw_source: String::new(),
                         unsupported: vec![],
                         box_body: Default::default(),
+                        source: None,
                         model: Default::default(),
                         retained: Default::default(),
                         rules: Default::default(),
@@ -12119,6 +14843,7 @@ mod tests {
                         raw_source: String::new(),
                         unsupported: vec![],
                         box_body: Default::default(),
+                        source: None,
                         retained: Default::default(),
                     },
                 }),
@@ -12163,6 +14888,7 @@ mod tests {
         project.nets.push(pcbcraft_doc::Net {
             id: 50,
             name: "PWR".into(),
+            private: false,
             target_length: None,
             length_tolerance: None,
             current: Default::default(),
@@ -12298,6 +15024,7 @@ mod tests {
                         raw_source: String::new(),
                         unsupported: vec![],
                         box_body: Default::default(),
+                        source: None,
                         retained: Default::default(),
                     },
                 }),
@@ -12341,6 +15068,7 @@ mod tests {
         project.nets.push(pcbcraft_doc::Net {
             id: 50,
             name: "P&&R".into(),
+            private: false,
             target_length: None,
             length_tolerance: None,
             current: Default::default(),
@@ -12393,6 +15121,9 @@ mod tests {
             position: Point::new(2.0, 2.0),
             diameter: 3.0,
             end: Default::default(),
+            screw_head_diameter: None,
+            washer_diameter: None,
+            standoff_diameter: None,
         });
         project.validate()?;
         let text = ipc2581_text(&project)?;
@@ -12633,6 +15364,7 @@ mod tests {
                     raw_source: String::new(),
                     unsupported: vec![],
                     box_body: Default::default(),
+                    source: None,
                     retained: Default::default(),
                 },
             }),
@@ -12678,6 +15410,7 @@ mod tests {
                     raw_source: String::new(),
                     unsupported: vec![],
                     box_body: Default::default(),
+                    source: None,
                     retained: Default::default(),
                 },
             }),
@@ -12814,6 +15547,7 @@ mod tests {
                         raw_source: String::new(),
                         unsupported: vec![],
                         box_body: Default::default(),
+                        source: None,
                         retained: Default::default(),
                     },
                 }),
@@ -13387,7 +16121,7 @@ mod tests {
             assert_eq!(line.chars().count(), 49, "fixed 49-column records");
         }
         assert!(
-            lines[0].ends_with("0002000000011000"),
+            lines[0].ends_with("0002000000009000"),
             "pad coordinates follow the rotated footprint"
         );
         assert!(lines[1].ends_with("0001000000010000"));
@@ -13657,6 +16391,7 @@ mod tests {
                     raw_source: String::new(),
                     unsupported: vec![],
                     box_body: Default::default(),
+                    source: None,
                     retained: Default::default(),
                 },
             }),
@@ -13849,7 +16584,7 @@ mod tests {
         project.validate()?;
         let board = kicad_board(&project)?;
         assert!(
-            board.contains("(arc (start 10 10) (mid 15 12) (end 20 10)"),
+            board.contains("(arc (start 10 30) (mid 15 28) (end 20 30)"),
             "the board export keeps the curve as an arc, not a segment"
         );
         let files = gerber_files(&project)?;
@@ -14407,6 +17142,7 @@ mod tests {
             name: "Slim".into(),
             note: None,
             dnp: vec![2],
+            omitted_parts: Default::default(),
             footprints: vec![pcbcraft_doc::FootprintOverride {
                 component: 1,
                 footprint: "R_0603".into(),
@@ -14430,6 +17166,10 @@ mod tests {
         assert!(
             bom_csv(&project, &[], Some("")).is_ok(),
             "a blank variant name prints the plain bill"
+        );
+        assert!(
+            bom_csv_with_dnp(&project, &[], None, BomDnp::List).is_err(),
+            "the plain bill CSV refuses dnp: list"
         );
         Ok(())
     }
@@ -14534,6 +17274,7 @@ mod tests {
                     raw_source: String::new(),
                     unsupported: vec![],
                     box_body: Default::default(),
+                    source: None,
                     retained: Default::default(),
                 },
             }),
@@ -14607,6 +17348,7 @@ mod tests {
             model: None,
             rules: None,
             box_body: None,
+            source: None,
             raw_source: String::new(),
             unsupported: Vec::new(),
             retained: Default::default(),
@@ -14886,6 +17628,7 @@ mod tests {
                         raw_source: String::new(),
                         unsupported: vec![],
                         box_body: Default::default(),
+                        source: None,
                         retained: Default::default(),
                     },
                 }),
@@ -14930,6 +17673,7 @@ mod tests {
         project.nets.push(pcbcraft_doc::Net {
             id: 50,
             name: "PWR".into(),
+            private: false,
             target_length: None,
             length_tolerance: None,
             current: Default::default(),
@@ -15053,6 +17797,7 @@ mod tests {
                     raw_source: String::new(),
                     unsupported: vec![],
                     box_body: Default::default(),
+                    source: None,
                     retained: Default::default(),
                 },
             }),
@@ -15120,6 +17865,9 @@ mod tests {
             position: Point::new(0.5, 0.5),
             diameter: 3.0,
             end: Default::default(),
+            screw_head_diameter: None,
+            washer_diameter: None,
+            standoff_diameter: None,
         });
         project.board.texts.push(pcbcraft_doc::BoardText {
             id: 51,
@@ -15268,6 +18016,7 @@ mod tests {
         project.nets.push(pcbcraft_doc::Net {
             id: 1,
             name: "GND".into(),
+            private: false,
             current: Default::default(),
             impedance_target: Default::default(),
             impedance_tolerance_pct: Default::default(),
@@ -15313,6 +18062,7 @@ mod tests {
         project.nets.push(pcbcraft_doc::Net {
             id: 1,
             name: "VCC".into(),
+            private: false,
             current: Default::default(),
             impedance_target: Default::default(),
             impedance_tolerance_pct: Default::default(),
@@ -15416,6 +18166,45 @@ mod tests {
         );
         Ok(())
     }
+    #[test]
+    fn schematic_preview_png_draws_text_strokes_near_anchor() -> Result<(), String> {
+        const BACKGROUND: [u8; 3] = [19, 28, 41];
+        let mut project = Project::default();
+        project.graphics.push(pcbcraft_doc::Graphic {
+            id: 1,
+            layer: "schematic".into(),
+            shape: "text".into(),
+            points: vec![Point::new(50.0, 50.0)],
+            width: 2.5,
+            text: "A".into(),
+            sublayer: String::new(),
+            color: Default::default(),
+        });
+        project.validate()?;
+        let png = preview_png(&project, "schematic")?;
+        let image = image::load_from_memory(&png)
+            .map_err(|e| e.to_string())?
+            .to_rgb8();
+        let (mut min, mut max) = preview_bounds(&project, "schematic");
+        min = min.offset(Point::new(-4.0, -4.0));
+        max = max.offset(Point::new(4.0, 4.0));
+        let scale = (880.0 / (max.x - min.x).max(1.0)).min(560.0 / (max.y - min.y).max(1.0));
+        let anchor = project.graphics[0].points[0];
+        let strokes = silk_font::text_strokes("A", anchor, 2.5, 0.0);
+        let mid = strokes
+            .first()
+            .map(|(a, b)| Point::new((a.x + b.x) / 2.0, (a.y + b.y) / 2.0))
+            .ok_or("the letter A should stroke once")?;
+        let px = (60.0 + (mid.x - min.x) * scale).round() as u32;
+        let py = (60.0 + (mid.y - min.y) * scale).round() as u32;
+        let pixel = image.get_pixel(px.min(999), py.min(679)).0;
+        assert_ne!(
+            pixel, BACKGROUND,
+            "text strokes change pixels near the anchor in the schematic PNG preview"
+        );
+        Ok(())
+    }
+
     #[test]
     fn graphics_render_outlines_and_text_in_previews() -> Result<(), String> {
         let mut project = Project::default();
@@ -16163,6 +18952,9 @@ mod tests {
             position: Point::new(3.2, 8.0),
             diameter: 1.0,
             end: None,
+            screw_head_diameter: None,
+            washer_diameter: None,
+            standoff_diameter: None,
         });
         project.bindings.push(pcbcraft_doc::Binding {
             object: 5,
@@ -16372,7 +19164,7 @@ mod tests {
             let expected: Vec<Point> = pad
                 .outline_points()
                 .into_iter()
-                .map(|v| f.position.offset(v.rotate(-f.rotation)))
+                .map(|v| f.place(v))
                 .collect();
             assert_eq!(expected.len(), outline.len());
             for (a, b) in expected.iter().zip(outline) {
@@ -16468,6 +19260,7 @@ mod tests {
             model: None,
             rules: None,
             box_body: None,
+            source: None,
             raw_source: String::new(),
             unsupported: vec![],
             retained: Default::default(),
@@ -16530,7 +19323,7 @@ mod tests {
             "numbered through-hole pads stay on the plated drill file"
         );
         assert!(
-            !plated.contains("X5.000Y15.000\n") && !plated.contains("X15.000Y15.000\n"),
+            !plated.contains("X5.000Y5.000\n") && !plated.contains("X15.000Y5.000\n"),
             "peg coordinates must not appear in the plated drill file: {plated}"
         );
         assert!(
@@ -16538,12 +19331,12 @@ mod tests {
             "both pegs share one unplated tool"
         );
         assert!(
-            npth.contains("X5.000Y15.000\n") && npth.contains("X15.000Y15.000\n"),
+            npth.contains("X5.000Y5.000\n") && npth.contains("X15.000Y5.000\n"),
             "peg hits land in the NPTH drill file: {npth}"
         );
         let front = &files["pcb-F.Cu.gbr"];
         assert!(
-            !front.contains("X5000000Y15000000D03"),
+            !front.contains("X5000000Y5000000D03"),
             "unplated pegs must not flash copper"
         );
         Ok(())
@@ -16680,6 +19473,9 @@ mod tests {
             position: Point::new(15.0, 5.0),
             diameter: 3.0,
             end: None,
+            screw_head_diameter: None,
+            washer_diameter: None,
+            standoff_diameter: None,
         });
         project.validate()?;
         let files = gerber_files(&project)?;
@@ -16716,6 +19512,9 @@ mod tests {
             position: Point::new(5.0, 5.0),
             diameter: 3.2,
             end: None,
+            screw_head_diameter: None,
+            washer_diameter: None,
+            standoff_diameter: None,
         });
         project.validate()?;
         let files = gerber_files(&project)?;
@@ -16767,6 +19566,9 @@ mod tests {
             position: Point::new(15.0, 5.0),
             diameter: 3.0,
             end: None,
+            screw_head_diameter: None,
+            washer_diameter: None,
+            standoff_diameter: None,
         });
         project.validate()?;
         let map = drill_map_plot(&project)?;
@@ -17262,10 +20064,12 @@ mod tests {
                         clearance: None,
                         mask_margin: Some(0.1),
                         paste_margin: Some(-0.02),
+                        keepouts: Vec::new(),
                     }),
                     raw_source: String::new(),
                     unsupported: vec![],
                     box_body: Default::default(),
+                    source: None,
                     retained: Default::default(),
                 },
             }),
@@ -17353,10 +20157,12 @@ mod tests {
                         clearance: None,
                         mask_margin: Some(0.1),
                         paste_margin: Some(-0.02),
+                        keepouts: Vec::new(),
                     }),
                     raw_source: String::new(),
                     unsupported: vec![],
                     box_body: Default::default(),
+                    source: None,
                     retained: Default::default(),
                 },
             }),
@@ -17407,6 +20213,7 @@ mod tests {
                 clearance: None,
                 mask_margin: Some(0.1),
                 paste_margin: None,
+                keepouts: Vec::new(),
             });
         }
         project2.validate()?;
@@ -17548,6 +20355,237 @@ mod tests {
         );
         Ok(())
     }
+
+    fn append_oval_slot_fixtures(project: &mut Project) {
+        let oval_geometry = || pcbcraft_library::FootprintPad {
+            number: "1".into(),
+            pad_type: "thru_hole".into(),
+            shape: "oval".into(),
+            position: Point::new(0.0, 0.0),
+            rotation: 0.0,
+            size: Point::new(1.6, 1.6),
+            layers: vec!["*.Cu".into(), "*.Mask".into()],
+            drill: Some(pcbcraft_library::Drill {
+                size: Point::new(0.8, 0.5),
+                offset: Point::default(),
+            }),
+            roundrect_ratio: None,
+            raw_source: String::new(),
+            chamfer: Default::default(),
+            polygon: Default::default(),
+        };
+        // Every object on a project draws from one id pool: the net is 1 and the vias are 10 to 12.
+        let oval_pad = |component: u64| pcbcraft_doc::Footprint {
+            id: 10 + component,
+            component,
+            position: if component == 21 {
+                Point::new(10.0, 10.0)
+            } else {
+                Point::new(30.0, 10.0)
+            },
+            rotation: if component == 21 { 0.0 } else { 90.0 },
+            pads: vec![pcbcraft_doc::Pad {
+                number: "1".into(),
+                offset: Point::new(0.0, 0.0),
+                diameter: 1.6,
+                net: None,
+                geometry: Some(oval_geometry()),
+                castellated: Default::default(),
+            }],
+            locked: Default::default(),
+            preserved: Default::default(),
+            side: Default::default(),
+        };
+        for id in 21..=22u64 {
+            project.components.push(pcbcraft_doc::Component {
+                id,
+                reference: format!("J{id}"),
+                value: "slot".into(),
+                kind: "connector".into(),
+                position: Point::new(10.0, 30.0),
+                rotation: 0.0,
+                pins: vec![pcbcraft_doc::Pin {
+                    number: "1".into(),
+                    name: String::new(),
+                    offset: Point::new(0.0, 0.0),
+                    net: None,
+                    electrical_type: "passive".into(),
+                    direction: None,
+                    unit: 1,
+                    appearances: Default::default(),
+                }],
+                units: vec![],
+                library_symbol: None,
+                library_footprint: Some(pcbcraft_doc::LibraryFootprint {
+                    library: "Slots".into(),
+                    definition: pcbcraft_library::FootprintDefinition {
+                        name: "SLOT-1".into(),
+                        description: String::new(),
+                        keywords: String::new(),
+                        pads: vec![oval_geometry()],
+                        graphics: vec![],
+                        source: None,
+                        raw_source: String::new(),
+                        unsupported: vec![],
+                        box_body: Default::default(),
+                        model: Default::default(),
+                        retained: Default::default(),
+                        rules: Default::default(),
+                    },
+                }),
+                fields: vec![],
+                compliance: Default::default(),
+                include_in_bom: true,
+                include_in_placement: true,
+                instance: Default::default(),
+                part: None,
+                prototype: Default::default(),
+                sheet: Default::default(),
+                sourcing: Default::default(),
+            });
+            project.board.footprints.push(oval_pad(id));
+        }
+    }
+
+    fn assert_fabrication_plot_drills(pkg: &PlotPackage) -> Result<(), String> {
+        let round: Vec<_> = pkg
+            .drill_hits
+            .iter()
+            .filter(|h| h.slot_end.is_none())
+            .collect();
+        assert_eq!(
+            round.len(),
+            3,
+            "through, blind and buried plated holes should load"
+        );
+        let has_round = |x: f64, y: f64| {
+            round
+                .iter()
+                .any(|h| (h.x_mm - x).abs() < 1e-3 && (h.y_mm - y).abs() < 1e-3)
+        };
+        assert!(has_round(5.0, 5.0), "through plated hole");
+        assert!(has_round(7.0, 5.0), "blind plated hole");
+        assert!(has_round(9.0, 5.0), "buried plated hole");
+        let slots: Vec<_> = pkg
+            .drill_hits
+            .iter()
+            .filter(|h| h.slot_end.is_some())
+            .collect();
+        assert_eq!(slots.len(), 2, "both routed oval slots should load");
+        let has_slot = |sx: f64, sy: f64, ex: f64, ey: f64| {
+            slots.iter().any(|h| {
+                h.slot_end.is_some_and(|end| {
+                    let near = |p: (f64, f64), q: (f64, f64)| {
+                        (p.0 - q.0).abs() < 1e-3 && (p.1 - q.1).abs() < 1e-3
+                    };
+                    // A slot is the same cut from either end.
+                    let start = (h.x_mm, h.y_mm);
+                    (near(start, (sx, sy)) && near(end, (ex, ey)))
+                        || (near(start, (ex, ey)) && near(end, (sx, sy)))
+                })
+            })
+        };
+        assert!(
+            has_slot(9.85, 10.0, 10.15, 10.0),
+            "the unrotated slot ends should load"
+        );
+        assert!(
+            has_slot(30.0, 9.85, 30.0, 10.15),
+            "the rotated slot ends should load"
+        );
+        assert!(
+            pkg.drill_tools
+                .iter()
+                .any(|t| (t.diameter_mm - 0.3).abs() < 1e-6),
+            "0.300 mm drill tools should appear"
+        );
+        assert!(
+            pkg.drill_tools
+                .iter()
+                .any(|t| (t.diameter_mm - 0.5).abs() < 1e-6),
+            "0.500 mm rout tool should appear"
+        );
+        let hits_03: usize = pkg
+            .drill_tools
+            .iter()
+            .filter(|t| (t.diameter_mm - 0.3).abs() < 1e-6)
+            .map(|t| t.hit_count)
+            .sum();
+        assert_eq!(
+            hits_03, 3,
+            "each span drill file should keep its round hit count"
+        );
+        let rout_tool = pkg
+            .drill_tools
+            .iter()
+            .find(|t| (t.diameter_mm - 0.5).abs() < 1e-6)
+            .ok_or_else(|| "rout tool missing from the loaded package".to_string())?;
+        assert_eq!(rout_tool.hit_count, 2, "both slots share the rout tool");
+        Ok(())
+    }
+
+    #[test]
+    fn fabrication_plot_loads_plated_blind_and_rout_slots_from_folder_and_zip() -> Result<(), String>
+    {
+        let mut project = six_layer_project();
+        let via = |id, x, from: Option<u8>, to: Option<u8>| pcbcraft_doc::Via {
+            id,
+            net: 1,
+            position: Point::new(x, 5.0),
+            diameter: 0.6,
+            drill: 0.3,
+            from_layer: from.and_then(|i| pcbcraft_doc::Layer::from_index(i).ok()),
+            to_layer: to.and_then(|i| pcbcraft_doc::Layer::from_index(i).ok()),
+            covering: None,
+            backdrill: Default::default(),
+            covering_bottom: Default::default(),
+            preserved: Default::default(),
+        };
+        project.board.vias.push(via(10, 5.0, None, None));
+        project.board.vias.push(via(11, 7.0, None, Some(1)));
+        project.board.vias.push(via(12, 9.0, Some(2), Some(3)));
+        project.board.via_spans.push((2, 3));
+        append_oval_slot_fixtures(&mut project);
+        project.validate()?;
+        let files = gerber_files(&project)?;
+        assert!(
+            files.contains_key("pcb-Rout.drl"),
+            "oval slots should write a rout drill file"
+        );
+        assert!(
+            files.contains_key("pcb-Drill-L1-L2.drl"),
+            "a blind span should write its own drill file"
+        );
+        let plot_names: Vec<_> = files
+            .keys()
+            .filter(|name| name.ends_with(".gbr") || name.ends_with(".drl"))
+            .cloned()
+            .collect();
+        let dir = std::env::temp_dir().join(format!("plot-load-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        for name in &plot_names {
+            let text = files
+                .get(name)
+                .ok_or_else(|| format!("missing export file {name}"))?;
+            std::fs::write(dir.join(name), text).map_err(|e| e.to_string())?;
+        }
+        let from_folder = load_plot_folder(&dir)?;
+        assert_fabrication_plot_drills(&from_folder)?;
+        let entries: Vec<(String, Vec<u8>)> = plot_names
+            .iter()
+            .map(|name| {
+                let text = files.get(name).ok_or_else(|| format!("missing {name}"))?;
+                Ok((name.clone(), text.as_bytes().to_vec()))
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        let zip = zip_entries(&entries)?;
+        let from_zip = load_plot_zip(&zip)?;
+        assert_fabrication_plot_drills(&from_zip)?;
+        let _ = std::fs::remove_dir_all(&dir);
+        Ok(())
+    }
+
     #[test]
     fn step_board_names_each_datum_with_its_coordinates() -> Result<(), String> {
         let mut project = Project::default();
@@ -17637,6 +20675,7 @@ mod tests {
         project.nets.push(pcbcraft_doc::Net {
             id: 1,
             name: "GND".into(),
+            private: false,
             ..Default::default()
         });
         project.board.via_covering_default = default;
@@ -17749,6 +20788,7 @@ mod tests {
         p.nets.push(pcbcraft_doc::Net {
             id: 1,
             name: "GND".into(),
+            private: false,
             ..Default::default()
         });
         let ring = |x0: f64, y0: f64, x1: f64, y1: f64| {
@@ -17840,6 +20880,7 @@ mod tests {
                     model: None,
                     rules: None,
                     box_body: None,
+                    source: None,
                     raw_source: String::new(),
                     unsupported: vec![],
                     retained: Default::default(),
@@ -18252,6 +21293,7 @@ mod tests {
             name: "Build A".into(),
             note: None,
             dnp: vec![5],
+            omitted_parts: Default::default(),
             footprints: vec![],
         });
         project.validate()?;
@@ -18363,6 +21405,7 @@ mod tests {
             name: "Build A".into(),
             note: None,
             dnp: vec![5],
+            omitted_parts: Default::default(),
             footprints: vec![],
         });
         project.validate()?;
@@ -18515,6 +21558,7 @@ fn idf_library_includes_3d_model_reference_when_present() -> Result<(), String> 
                 raw_source: String::new(),
                 unsupported: vec![],
                 box_body: Default::default(),
+                source: None,
                 retained: Default::default(),
             },
         }),

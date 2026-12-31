@@ -4,6 +4,7 @@
 //! Context: issue #775 (fork #617). The dialog is `crates/ui-egui/src/project_settings/`.
 //! Every story edits through the real controls and then reads the project, so the typed
 //! engine commands, the undo step and the re-run checks are all in the path.
+use super::super::bottom_sheet::SeverityFilter;
 use super::super::*;
 use super::support::*;
 
@@ -40,6 +41,24 @@ fn press(ctx: &egui::Context, app: &mut App, label: &str) -> Result<(), String> 
     tap_id(ctx, app, &format!("button:{label}"))
 }
 
+/// A key going down and up, as a hand does.
+fn press_key(ctx: &egui::Context, app: &mut App, key: egui::Key) {
+    for pressed in [true, false] {
+        frame(
+            ctx,
+            app,
+            vec![egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            egui::Modifiers::NONE,
+        );
+    }
+}
+
 /// Open a dropdown of the dialog and pick one entry by its words.
 fn pick(ctx: &egui::Context, app: &mut App, dropdown: &str, entry: &str) -> Result<(), String> {
     tap_id(ctx, app, &format!("combobox:{dropdown}"))?;
@@ -53,6 +72,87 @@ fn pick(ctx: &egui::Context, app: &mut App, dropdown: &str, entry: &str) -> Resu
         return Ok(());
     }
     authoring::tests::tap(ctx, app, entry)
+}
+
+/// Place two LM358 parts on a net named FIGHT, ready to connect pin 1 of each.
+fn place_two_lm358_on_fight_net(app: &mut App) -> Result<(u64, u64, u64), String> {
+    let sym = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../library/tests/fixtures/lm358.kicad_sym");
+    let sym = sym.to_string_lossy();
+    app.run("net.create", json!({"name": "FIGHT"}));
+    if app.message.contains("refused") {
+        return Err(format!("the net was refused: {}", app.message));
+    }
+    let net = app
+        .project
+        .nets
+        .iter()
+        .find(|n| n.name == "FIGHT")
+        .map(|n| n.id)
+        .ok_or("the net exists on the project")?;
+    for (reference, x) in [("U1", 0.0), ("U2", 20.0)] {
+        app.run(
+            "component.place_library",
+            json!({
+                "path": sym,
+                "symbol": "LM358",
+                "reference": reference,
+                "position": {"x": x, "y": 0.0}
+            }),
+        );
+        if app.message.contains("refused") {
+            return Err(format!("{reference} was refused: {}", app.message));
+        }
+    }
+    let u1 = app
+        .project
+        .components
+        .iter()
+        .find(|c| c.reference == "U1")
+        .map(|c| c.id)
+        .ok_or("U1 is on the sheet")?;
+    let u2 = app
+        .project
+        .components
+        .iter()
+        .find(|c| c.reference == "U2")
+        .map(|c| c.id)
+        .ok_or("U2 is on the sheet")?;
+    Ok((net, u1, u2))
+}
+
+/// Tie both parts' output pins to the fight net and refresh checks.
+fn connect_lm358_outputs_on_fight(app: &mut App, net: u64, u1: u64, u2: u64) -> Result<(), String> {
+    app.run(
+        "net.connect",
+        json!({"net": net, "pins": [{"component": u1, "pin": "1"}, {"component": u2, "pin": "1"}]}),
+    );
+    if app.message.contains("refused") {
+        return Err(format!("the connect was refused: {}", app.message));
+    }
+    app.refresh();
+    Ok(())
+}
+
+/// Two output pins on one net: place LM358 op-amps from the test library and connect
+/// pin 1 of each on a shared net (outputs on that symbol).
+fn two_outputs_on_one_net(app: &mut App) -> Result<(u64, u64), String> {
+    let (net, u1, u2) = place_two_lm358_on_fight_net(app)?;
+    connect_lm358_outputs_on_fight(app, net, u1, u2)?;
+    Ok((u1, u2))
+}
+
+fn pin_conflict_message(app: &App) -> Result<String, String> {
+    app.checks
+        .get("erc")
+        .and_then(serde_json::Value::as_array)
+        .into_iter()
+        .flatten()
+        .find(|f| f.get("code").and_then(serde_json::Value::as_str) == Some("pin_conflict"))
+        .and_then(|f| f.get("message"))
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_owned)
+        .ok_or_else(|| format!("a pin conflict is listed: {:?}", app.checks))
 }
 
 /// Undo the last engine edit, as Edit > Undo does.
@@ -398,14 +498,66 @@ fn a_newcomer_makes_a_net_class_and_puts_a_net_in_it() -> Result<(), String> {
 }
 
 #[test]
-fn a_newcomer_relaxes_one_pin_pairing_and_resets_the_grid() -> Result<(), String> {
-    let (ctx, mut app) = board();
+fn a_newcomer_sees_two_outputs_fighting() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared.clone(), Preferences::default(), None, None);
+    app.refresh();
+    let ctx = egui::Context::default();
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let (net, u1, u2) = place_two_lm358_on_fight_net(&mut app)?;
+    app.refresh();
+    let before = app.findings().counts().errors;
+    connect_lm358_outputs_on_fight(&mut app, net, u1, u2)?;
+    let set = app.findings();
+    let errors = set.counts().errors;
+    assert_eq!(
+        errors,
+        before + 1,
+        "connecting the two output pins adds one error (before {before}, after {errors})"
+    );
+    let conflict = set
+        .visible(SeverityFilter::All)
+        .find(|row| row.code == "pin_conflict")
+        .ok_or_else(|| format!("a pin conflict row is listed: {:?}", app.checks))?;
+    assert_eq!(
+        conflict.loudness,
+        finding_set::Loudness::Error,
+        "the pin conflict counts as an error, not a warning"
+    );
+    let strip = app.catalog.plural("board.footer.errors", errors as u64);
+    assert!(
+        paints_text(&ctx, &mut app, &strip)?,
+        "the status strip says {strip}"
+    );
+    let message = pin_conflict_message(&app)?;
+    assert!(
+        message.contains("U1 pin 1") && message.contains("U2 pin 1"),
+        "the finding names both pins: {message}"
+    );
+    authoring::tests::open_page(&ctx, &mut app, "Checks")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert!(
+        paints_text(&ctx, &mut app, &message)?,
+        "the findings list shows the pin conflict"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_lets_two_outputs_share_a_net() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared.clone(), Preferences::default(), None, None);
+    app.refresh();
+    two_outputs_on_one_net(&mut app)?;
+    pin_conflict_message(&app)?;
+    let ctx = egui::Context::default();
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     open_tab(&ctx, &mut app, "Electrical rules")?;
     tap_id(&ctx, &mut app, "button:Output with Output: Error")?;
     assert_eq!(
         app.project.pin_matrix_level("output", "output"),
         "ok",
-        "the cell cycled: {} {:?}",
+        "the output pair is set to OK: {} {:?}",
         app.message,
         app.project.pin_matrix
     );
@@ -413,10 +565,41 @@ fn a_newcomer_relaxes_one_pin_pairing_and_resets_the_grid() -> Result<(), String
         paints_text(&ctx, &mut app, "OK *")?,
         "a changed cell carries a star"
     );
+    app.refresh();
+    assert!(
+        app.findings()
+            .visible(SeverityFilter::All)
+            .all(|row| row.code != "pin_conflict"),
+        "the output conflict finding is gone"
+    );
     press(&ctx, &mut app, "Reset to default")?;
+    app.refresh();
     assert!(
         app.project.pin_matrix.is_empty(),
         "the grid is back to the built-in table"
+    );
+    let back = pin_conflict_message(&app)?;
+    assert!(
+        back.contains("U1 pin 1") && back.contains("U2 pin 1"),
+        "reset brings the finding back: {back}"
+    );
+    let _tall = TallScope::enter();
+    const DIALOG: &str = "project-settings";
+    let column = leftmost_painted_text_center_in_dialog(&ctx, &mut app, "Out", DIALOG)?
+        .ok_or("the output column header is on screen")?;
+    assert!(
+        paints_while_hovering(&ctx, &mut app, column, "fight each other")?,
+        "hovering the column header explains the pin type"
+    );
+    let dialog = dialog_area_rect(&ctx, DIALOG)
+        .ok_or("the project settings dialog is open for the pin matrix")?;
+    let row = leftmost_painted_text_center_filtered(&ctx, &mut app, "Output", |c| {
+        dialog.contains(c) && c.x < column.x - 4.0
+    })?
+    .ok_or("the output row header is on screen")?;
+    assert!(
+        paints_while_hovering(&ctx, &mut app, row, "drives a signal")?,
+        "hovering the row header explains the pin type"
     );
     Ok(())
 }
@@ -522,6 +705,45 @@ fn a_newcomer_sets_revision_and_sees_it_on_the_schematic_title_block() -> Result
             egui::Shape::Text(text) if text.galley.text() == "C"
         )),
         "the revision shows on the title block"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_keeps_project_settings_open_while_the_folder_chooser_handles_keys()
+-> Result<(), String> {
+    let (ctx, mut app) = board();
+    open_tab(&ctx, &mut app, "Title block")?;
+    type_into(&ctx, &mut app, "textinput:Title", "Chooser test")?;
+    assert_eq!(
+        app.project.meta.get("title").map(String::as_str),
+        Some("Chooser test"),
+        "the title is stored before the chooser opens"
+    );
+    app.open_chooser(crate::path_chooser::Purpose::AddSource);
+    for _ in 0..3 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    assert!(app.chooser_open(), "the folder chooser is open");
+    press_key(&ctx, &mut app, egui::Key::Escape);
+    assert!(
+        app.project_settings.open,
+        "Escape with the chooser open keeps Project settings open"
+    );
+    assert!(!app.chooser_open(), "Escape closes the folder chooser");
+    assert_eq!(
+        app.project.meta.get("title").map(String::as_str),
+        Some("Chooser test"),
+        "Escape did not cancel Project settings and revert the title"
+    );
+    app.open_chooser(crate::path_chooser::Purpose::AddSource);
+    for _ in 0..3 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    press_key(&ctx, &mut app, egui::Key::Enter);
+    assert!(
+        app.project_settings.open,
+        "Enter with the chooser open keeps Project settings open"
     );
     Ok(())
 }

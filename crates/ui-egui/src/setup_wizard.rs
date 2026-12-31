@@ -69,10 +69,13 @@ impl Default for State {
 }
 
 impl State {
+    /// Opens the wizard with the board size and default copper rules from `project`.
     pub fn open_for_project(project: &Project) -> Self {
         Self {
             width: project.board.width,
             height: project.board.height,
+            default_clearance: project.board.clearance,
+            default_width: project.board.track_width,
             open: true,
             ..Self::default()
         }
@@ -168,6 +171,10 @@ impl State {
         commands.push(Command {
             command: "board.rules.set".into(),
             params: json!({"clearance": self.default_clearance}),
+        });
+        commands.push(Command {
+            command: "board.track_width.set".into(),
+            params: json!({"track_width": self.default_width}),
         });
         commands.push(Command {
             command: "netclass.add".into(),
@@ -431,6 +438,7 @@ impl App {
                                         w.open = false;
                                         self.width = w.width;
                                         self.height = w.height;
+                                        self.track_width = w.default_width;
                                     }
                                     Err(e) => self.message = e,
                                 }
@@ -474,5 +482,49 @@ impl App {
                 .map_or_else(|| t!("setup.wizard.failed"), refusal_text)
         };
         self.refresh();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::Value;
+
+    #[test]
+    fn open_for_project_reads_board_clearance_and_track_width() -> Result<(), String> {
+        let mut project = Project::default();
+        project.board.clearance = 0.17;
+        project.board.track_width = 0.33;
+        let state = State::open_for_project(&project);
+        assert!(
+            (state.default_clearance - 0.17).abs() < 1e-12,
+            "the wizard should show the board clearance"
+        );
+        assert!(
+            (state.default_width - 0.33).abs() < 1e-12,
+            "the wizard should show the board track width"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn finish_commands_record_default_track_width_on_the_board() -> Result<(), String> {
+        let state = State {
+            default_width: 0.42,
+            ..Default::default()
+        };
+        let commands = state.finish_commands()?;
+        let sends_track_width = commands.iter().any(|c| {
+            c.command == "board.track_width.set"
+                && c.params
+                    .get("track_width")
+                    .and_then(Value::as_f64)
+                    .is_some_and(|v| (v - 0.42).abs() < 1e-9)
+        });
+        assert!(
+            sends_track_width,
+            "the wizard finish batch should set board track width"
+        );
+        Ok(())
     }
 }

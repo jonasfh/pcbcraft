@@ -20,11 +20,42 @@ use crate::ui_kit::{
 };
 use pcbcraft_doc::{
     FIELD_FEEDER, FIELD_NOZZLE, FIELD_PICK_HEIGHT, FIELD_PLACE_HEIGHT, FIELD_SKIP, FIELD_SPEED,
-    MachineProfile, PartPlacement, PlannedPart, plan_placement,
+    MachineProfile, MillTool, PartPlacement, PlannedPart, plan_placement,
 };
+use pcbcraft_geom::Point;
+use serde_json::Value;
 
 const ROW: FormWidth = FormWidth::Aside;
 const SELECTED: &str = "selected-machine-id";
+
+/// One cached `cam.isolation_paths` answer keyed by revision and mill settings.
+#[derive(Clone)]
+struct CncIsolationPreviewCache {
+    revision: u64,
+    machine_id: String,
+    params: Value,
+    result: Value,
+}
+
+/// Egui memory id for the isolation preview of machine `machine_id`.
+fn cnc_isolation_cache_id(machine_id: &str) -> egui::Id {
+    egui::Id::new(("cnc-isolation-preview", machine_id))
+}
+
+/// Reports whether a cached isolation preview row still matches the document and mill inputs.
+///
+/// # Rules
+/// - Compares revision, machine id and the full params value sent to `cam.isolation_paths`.
+pub(crate) fn cnc_isolation_preview_cache_fresh(
+    stored_revision: u64,
+    stored_machine_id: &str,
+    stored_params: &Value,
+    revision: u64,
+    machine_id: &str,
+    params: &Value,
+) -> bool {
+    stored_revision == revision && stored_machine_id == machine_id && stored_params == params
+}
 
 /// The first pick and place machine saved in the design.
 fn pick_place_machine(project: &Project) -> Option<&MachineProfile> {
@@ -387,7 +418,8 @@ impl App {
     /// - Write job file is enabled only when the machine's declared dialect has a writer.
     ///
     /// # Dependencies
-    /// - crates/engine/src/machines.rs (`machine.library_list`, `machine.install`)
+    /// - crates/engine/src/machines.rs for `machine.library_list`
+    /// - crates/engine/src/machines.rs for `machine.install`
     /// - crates/io/src/machine_library.rs (`has_placement_writer`)
     pub(crate) fn placement_outputs_ui(&mut self, ui: &mut egui::Ui) {
         self.machine_lib_refresh();
@@ -433,6 +465,9 @@ impl App {
                         let names: Vec<&str> = machines.iter().map(|m| m.1.as_str()).collect();
                         ui.horizontal(|ui| {
                             ui.label(t!("machines.output.machine"));
+                            // A box wider than the row would push the whole aside wider and take
+                            // that width from the page beside it.
+                            let width = ui.available_width().min(260.0);
                             select(
                                 ui,
                                 "pnp-output-machine",
@@ -440,7 +475,7 @@ impl App {
                                 &names,
                                 &t!("machines.output.machine"),
                                 &t!("machines.output.machine.tip"),
-                                260.0,
+                                width,
                             );
                         });
                         let (id, _, in_project, has_writer) = machines[pick].clone();
@@ -514,6 +549,11 @@ impl App {
         ui.add_space(8.0);
         if machine.kind != "pick_place" {
             ui.label(&machine.notes);
+            if machine.kind == "cnc_mill" {
+                self.cnc_mill_preview(ui, &machine);
+            } else if machine.kind == "laser_galvo" {
+                self.fiber_laser_settings_ui(ui, &machine);
+            }
             return true;
         }
         self.pick_place_view(ui, &machine);
@@ -535,13 +575,21 @@ impl App {
                     .show(ui, |ui| {
                         for n in &pp.nozzle {
                             ui.label(&n.id);
-                            ui.label(format!("{:.1} mm", n.diameter_mm));
+                            ui.label(t!(
+                                "machines.nozzle_diameter_mm",
+                                diameter = format!("{:.1}", n.diameter_mm)
+                            ));
                             ui.label(n.packages.join(", "));
                             ui.end_row();
                         }
                     });
                 for bank in &pp.feeders {
-                    ui.label(format!("{}: {} to {}", bank.name, bank.first, bank.last));
+                    ui.label(t!(
+                        "machines.feeder_bank",
+                        name = bank.name.as_str(),
+                        first = bank.first,
+                        last = bank.last
+                    ));
                 }
                 if pp.nozzle_slots > 0 {
                     ui.label(t!("machines.slots", count = pp.nozzle_slots));
@@ -687,6 +735,262 @@ impl App {
             }
         }
     }
+
+    /// Centre the layout view on a board point in millimetres.
+    pub(crate) fn focus_board_place(&mut self, x: f64, y: f64) {
+        self.change_tab(Tab::Pcb);
+        self.pcb.center = Point::new(x, y);
+        if self.pcb.zoom < 12.0 {
+            self.pcb.zoom = 12.0;
+        }
+    }
+
+    fn cnc_isolation_params(machine: &MachineProfile, tool: &MillTool) -> Value {
+        let max_rpm = machine
+            .mill
+            .spindle
+            .as_ref()
+            .map(|s| s.max_rpm)
+            .filter(|r| r.is_finite() && *r > 0.0)
+            .unwrap_or(18_000.0);
+        let rpm = (max_rpm * tool.spindle_percent / 100.0).round().max(1.0) as u64;
+        let depth = machine
+            .mill
+            .material
+            .as_ref()
+            .map(|m| (m.thickness_mm * 0.05).clamp(0.05, 0.2))
+            .unwrap_or(0.08);
+        json!({
+            "side": "top",
+            "tool": {
+                "diameter_mm": tool.diameter_mm,
+                "feed_mm_min": tool.feed_mm_min,
+                "plunge_mm_min": tool.plunge_mm_min,
+                "depth_mm": depth,
+                "passes": 1,
+                "spindle_rpm": rpm,
+            }
+        })
+    }
+
+    /// Runs `cam.isolation_paths` once per revision and mill tool settings, then reuses the answer.
+    ///
+    /// # Rules
+    /// - Cache lives in egui memory under the machine id.
+    /// - A new revision or a change to the derived tool params clears the row.
+    /// - On refusal, the error string is the engine sentence unchanged for the UI to map.
+    ///
+    /// # Dependencies
+    /// - crates/engine/src/lib.rs (`cam.isolation_paths`)
+    fn cnc_isolation_preview(
+        &self,
+        ctx: &egui::Context,
+        machine: &MachineProfile,
+    ) -> Result<Value, String> {
+        let tool = machine
+            .mill
+            .tool
+            .first()
+            .ok_or_else(|| t!("manufacture.cnc_preview.failed"))?;
+        let params = Self::cnc_isolation_params(machine, tool);
+        let cache_id = cnc_isolation_cache_id(&machine.id);
+        if let Some(hit) = ctx.data(|d| d.get_temp::<CncIsolationPreviewCache>(cache_id))
+            && cnc_isolation_preview_cache_fresh(
+                hit.revision,
+                &hit.machine_id,
+                &hit.params,
+                self.revision,
+                &machine.id,
+                &params,
+            )
+        {
+            return Ok(hit.result);
+        }
+        let out = self
+            .session
+            .lock()
+            .map_err(|_| t!("dialogs.run.session_unavailable"))?
+            .execute("cam.isolation_paths", params.clone(), Some(self.revision))
+            .map_err(|e| e.to_string())?;
+        let result = out
+            .pointer("/result")
+            .cloned()
+            .ok_or_else(|| t!("manufacture.cnc_preview.failed"))?;
+        ctx.data_mut(|d| {
+            d.insert_temp(
+                cache_id,
+                CncIsolationPreviewCache {
+                    revision: self.revision,
+                    machine_id: machine.id.clone(),
+                    params,
+                    result: result.clone(),
+                },
+            );
+        });
+        Ok(result)
+    }
+
+    fn paint_cnc_paths(&self, ui: &mut egui::Ui, paths: &[Value], accent: egui::Color32) {
+        let height = 200.0;
+        let (rect, response) = ui.allocate_exact_size(
+            egui::vec2(ui.available_width(), height),
+            egui::Sense::hover(),
+        );
+        let painter = ui.painter_at(rect);
+        painter.rect_filled(rect, 4.0, self.surface());
+        let mut min_x = f64::INFINITY;
+        let mut min_y = f64::INFINITY;
+        let mut max_x = f64::NEG_INFINITY;
+        let mut max_y = f64::NEG_INFINITY;
+        for ring in paths {
+            let Some(points) = ring.as_array() else {
+                continue;
+            };
+            for pt in points {
+                let (Some(x), Some(y)) = (
+                    pt.get("x").and_then(Value::as_f64),
+                    pt.get("y").and_then(Value::as_f64),
+                ) else {
+                    continue;
+                };
+                min_x = min_x.min(x);
+                min_y = min_y.min(y);
+                max_x = max_x.max(x);
+                max_y = max_y.max(y);
+            }
+        }
+        if !min_x.is_finite() {
+            painter.text(
+                rect.center(),
+                egui::Align2::CENTER_CENTER,
+                t!("manufacture.cnc_preview.empty"),
+                crate::fonts::Role::Caption.font(),
+                self.muted(),
+            );
+            return;
+        }
+        let pad = 2.0;
+        min_x -= pad;
+        min_y -= pad;
+        max_x += pad;
+        max_y += pad;
+        let span_x = (max_x - min_x).max(1.0);
+        let span_y = (max_y - min_y).max(1.0);
+        let zoom = (rect.width() / span_x as f32)
+            .min(rect.height() / span_y as f32)
+            .min(40.0);
+        let center = Point::new((min_x + max_x) / 2.0, (min_y + max_y) / 2.0);
+        let to_screen = |p: Point| -> egui::Pos2 {
+            rect.center()
+                + egui::vec2(
+                    ((p.x - center.x) as f32) * zoom,
+                    ((p.y - center.y) as f32) * zoom,
+                )
+        };
+        let stroke = egui::Stroke::new(1.2, accent);
+        for ring in paths {
+            let Some(points) = ring.as_array() else {
+                continue;
+            };
+            let screen: Vec<egui::Pos2> = points
+                .iter()
+                .filter_map(|pt| {
+                    let x = pt.get("x").and_then(Value::as_f64)?;
+                    let y = pt.get("y").and_then(Value::as_f64)?;
+                    Some(to_screen(Point::new(x, y)))
+                })
+                .collect();
+            for pair in screen.windows(2) {
+                painter.line_segment([pair[0], pair[1]], stroke);
+            }
+        }
+        response.on_hover_text(t!("manufacture.cnc_preview.canvas.tip"));
+    }
+
+    /// Isolation toolpath preview and gap warnings for a milling machine.
+    ///
+    /// # Rules
+    /// - When `cam.isolation_paths` refuses, the caption is the engine sentence, not only the generic failed line.
+    pub(crate) fn cnc_mill_preview(&mut self, ui: &mut egui::Ui, machine: &MachineProfile) {
+        if machine.mill.tool.is_empty() {
+            ui.label(
+                crate::fonts::caption(t!("manufacture.cnc_preview.no_tool")).color(self.muted()),
+            );
+            return;
+        }
+        section(
+            ui,
+            "cnc-isolation-preview",
+            &t!("manufacture.cnc_preview"),
+            &t!("manufacture.cnc_preview.tip"),
+            |ui| {
+                let result = match self.cnc_isolation_preview(ui.ctx(), machine) {
+                    Err(reason) => {
+                        let caption = super::refusal_text(&reason);
+                        ui.label(crate::fonts::caption(caption).color(self.muted()));
+                        return;
+                    }
+                    Ok(value) => value,
+                };
+                if let Some(sec) = result.get("estimate_s").and_then(Value::as_f64) {
+                    form_row(
+                        ui,
+                        ROW,
+                        &t!("manufacture.cnc_preview.estimate"),
+                        None,
+                        Some(&t!("manufacture.cnc_preview.estimate.tip")),
+                        |ui| {
+                            ui.label(pcbcraft_text::numbers::fmt_ui(
+                                &pcbcraft_text::active_number_tag(),
+                                sec,
+                                1,
+                            ));
+                        },
+                    );
+                }
+                let paths = result
+                    .get("paths")
+                    .and_then(Value::as_array)
+                    .map(|a| a.as_slice())
+                    .unwrap_or(&[]);
+                self.paint_cnc_paths(ui, paths, self.accent());
+                let findings = result
+                    .get("findings")
+                    .and_then(Value::as_array)
+                    .map(|a| a.as_slice())
+                    .unwrap_or(&[]);
+                if findings.is_empty() {
+                    return;
+                }
+                ui.add_space(8.0);
+                ui.label(egui::RichText::new(t!("manufacture.cnc_preview.gaps")).strong())
+                    .on_hover_text(t!("manufacture.cnc_preview.gaps.tip"));
+                for (i, row) in findings.iter().enumerate() {
+                    let Some(message) = row.get("message").and_then(Value::as_str) else {
+                        continue;
+                    };
+                    let place = row
+                        .get("markers")
+                        .and_then(|m| m.get("place_mm"))
+                        .and_then(|p| {
+                            let a = p.as_array()?;
+                            Some([a.first()?.as_f64()?, a.get(1)?.as_f64()?])
+                        });
+                    let tip = t!("manufacture.cnc_preview.gap_row.tip");
+                    let resp = ui
+                        .selectable_label(false, message)
+                        .on_hover_text(tip)
+                        .named(&format!("CNC toolpath warning {}", i + 1));
+                    if resp.clicked()
+                        && let Some([x, y]) = place
+                    {
+                        self.focus_board_place(x, y);
+                        self.message = message.to_owned();
+                    }
+                }
+            },
+        );
+    }
 }
 
 fn bounds(min: f64, max: f64) -> String {
@@ -695,5 +999,261 @@ fn bounds(min: f64, max: f64) -> String {
         (true, false) => format!("{min:.1} mm and up"),
         (false, true) => format!("up to {max:.1} mm"),
         (true, true) => format!("{min:.1} to {max:.1} mm"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pcbcraft_doc::{Component, Footprint, Layer, Net, Pad, Pin, Track};
+    use pcbcraft_geom::Point;
+
+    fn project_where_two_nets_are_closer_than_the_mill_tool() -> Project {
+        let mut p = Project::default();
+        p.board.width = 20.0;
+        p.board.height = 20.0;
+        p.nets.push(Net {
+            id: 101,
+            name: "A".into(),
+            ..Net::default()
+        });
+        p.nets.push(Net {
+            id: 102,
+            name: "B".into(),
+            ..Net::default()
+        });
+        p.components.push(Component {
+            sourcing: Default::default(),
+            id: 201,
+            reference: "U1".into(),
+            value: "A".into(),
+            kind: "connector".into(),
+            position: Point::new(5.0, 10.0),
+            rotation: 0.0,
+            pins: vec![Pin {
+                number: "1".into(),
+                name: "1".into(),
+                offset: Point::default(),
+                net: Some(101),
+                electrical_type: "passive".into(),
+                direction: None,
+                unit: 1,
+                appearances: vec![],
+            }],
+            units: vec![],
+            library_symbol: None,
+            library_footprint: None,
+            fields: vec![],
+            compliance: Default::default(),
+            sheet: 0,
+            include_in_bom: true,
+            include_in_placement: true,
+            instance: Default::default(),
+            part: None,
+            prototype: Default::default(),
+        });
+        p.components.push(Component {
+            sourcing: Default::default(),
+            id: 202,
+            reference: "U2".into(),
+            value: "B".into(),
+            kind: "connector".into(),
+            position: Point::new(6.05, 10.0),
+            rotation: 0.0,
+            pins: vec![Pin {
+                number: "1".into(),
+                name: "1".into(),
+                offset: Point::default(),
+                net: Some(102),
+                electrical_type: "passive".into(),
+                direction: None,
+                unit: 1,
+                appearances: vec![],
+            }],
+            units: vec![],
+            library_symbol: None,
+            library_footprint: None,
+            fields: vec![],
+            compliance: Default::default(),
+            sheet: 0,
+            include_in_bom: true,
+            include_in_placement: true,
+            instance: Default::default(),
+            part: None,
+            prototype: Default::default(),
+        });
+        let fp1 = Footprint {
+            preserved: pcbcraft_doc::PreservedSource::default(),
+            id: 10,
+            component: 201,
+            position: Point::new(5.0, 10.0),
+            rotation: 0.0,
+            pads: vec![Pad {
+                number: "1".into(),
+                offset: Point::default(),
+                diameter: 2.0,
+                net: Some(101),
+                castellated: None,
+                geometry: None,
+            }],
+            locked: None,
+            side: None,
+        };
+        let fp2 = Footprint {
+            preserved: pcbcraft_doc::PreservedSource::default(),
+            id: 11,
+            component: 202,
+            position: Point::new(6.05, 10.0),
+            rotation: 0.0,
+            pads: vec![Pad {
+                number: "1".into(),
+                offset: Point::default(),
+                diameter: 2.0,
+                net: Some(102),
+                castellated: None,
+                geometry: None,
+            }],
+            locked: None,
+            side: None,
+        };
+        p.board.footprints.push(fp1);
+        p.board.footprints.push(fp2);
+        p.board.tracks.push(Track {
+            preserved: pcbcraft_doc::PreservedSource::default(),
+            id: 20,
+            net: 101,
+            start: Point::new(6.0, 10.0),
+            end: Point::new(6.02, 10.0),
+            width: 0.4,
+            layer: Layer::Front,
+            arc: None,
+        });
+        p
+    }
+
+    #[test]
+    fn failed_cnc_isolation_preview_returns_the_engine_reason() -> Result<(), String> {
+        let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+        {
+            let mut s = shared.lock().map_err(|e| e.to_string())?;
+            s.replace(project_where_two_nets_are_closer_than_the_mill_tool())
+                .map_err(|e| e.to_string())?;
+            s.revision = 1;
+        }
+        let mut app = App::create(shared, Preferences::default(), None, None);
+        app.refresh();
+        app.run(
+            "machine.install",
+            json!({"id": "snapmaker-2-a350t-200w-cnc"}),
+        );
+        app.refresh();
+        let machine = app
+            .project
+            .machine_profiles
+            .iter()
+            .find(|m| m.kind == "cnc_mill")
+            .cloned()
+            .ok_or("expected an installed mill")?;
+        let ctx = egui::Context::default();
+        let reason = app
+            .cnc_isolation_preview(&ctx, &machine)
+            .err()
+            .ok_or("isolation preview should refuse")?;
+        assert!(
+            reason.contains("nets") && reason.contains("less than the"),
+            "engine reason: {reason}"
+        );
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod cnc_isolation_cache_tests {
+    use super::*;
+    use pcbcraft_doc::MachineProfile;
+    use pcbcraft_engine::Session;
+    use pcbcraft_mcp::SharedSession;
+    use serde_json::json;
+
+    /// A board with copper and a built-in mill machine, session and app revision in sync.
+    fn app_with_mill() -> Result<(App, MachineProfile, SharedSession), String> {
+        let shared = pcbcraft_mcp::shared(Session::default());
+        let mut session = shared.lock().map_err(|e| e.to_string())?;
+        session
+            .execute(
+                "board.set_outline",
+                json!({"points":[[0.0,0.0],[40.0,0.0],[40.0,30.0],[0.0,30.0]]}),
+                None,
+            )
+            .map_err(|e| e.to_string())?;
+        let net = session
+            .execute("net.create", json!({"name":"SIG"}), None)
+            .map_err(|e| e.to_string())?["result"]["id"]
+            .as_u64()
+            .ok_or("the preview board needs a net id")?;
+        session
+            .execute(
+                "track.add",
+                json!({"net":net,"start":[5.0,5.0],"end":[15.0,5.0],"width":0.3,"layer":"F.Cu"}),
+                None,
+            )
+            .map_err(|e| e.to_string())?;
+        session
+            .execute(
+                "machine.add",
+                json!({"preset": "snapmaker-2-a350t-200w-cnc"}),
+                None,
+            )
+            .map_err(|e| e.to_string())?;
+        drop(session);
+        let mut app = App::create(shared.clone(), Preferences::default(), None, None);
+        app.refresh();
+        let machine = app
+            .project
+            .machine_profiles
+            .iter()
+            .find(|m| m.kind == "cnc_mill")
+            .cloned()
+            .ok_or("the project needs a mill machine")?;
+        Ok((app, machine, shared))
+    }
+
+    #[test]
+    fn isolation_preview_reuses_the_cache_when_the_session_revision_runs_ahead_of_the_ui()
+    -> Result<(), String> {
+        let ctx = egui::Context::default();
+        let (mut app, machine, shared) = app_with_mill()?;
+        let first = app.cnc_isolation_preview(&ctx, &machine)?;
+        assert!(
+            first
+                .get("paths")
+                .and_then(Value::as_array)
+                .is_some_and(|a| !a.is_empty()),
+            "the preview must include toolpaths"
+        );
+        let net = app.project.nets.first().ok_or("a routed net")?.id;
+        shared
+            .lock()
+            .map_err(|e| e.to_string())?
+            .execute(
+                "track.add",
+                json!({"net":net,"start":[20.0,5.0],"end":[30.0,5.0],"width":0.3,"layer":"F.Cu"}),
+                None,
+            )
+            .map_err(|e| e.to_string())?;
+        let second = app.cnc_isolation_preview(&ctx, &machine)?;
+        assert_eq!(
+            second, first,
+            "without the cache the stale revision guard would return None"
+        );
+        let mut wider_machine = machine.clone();
+        wider_machine.mill.tool[0].diameter_mm += 0.05;
+        app.refresh();
+        let third = app.cnc_isolation_preview(&ctx, &wider_machine)?;
+        assert_ne!(
+            third, first,
+            "a change to the mill tool must recompute the preview"
+        );
+        Ok(())
     }
 }

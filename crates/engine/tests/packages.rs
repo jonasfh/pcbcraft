@@ -196,6 +196,52 @@ fn a_project_package_is_saved_validated_and_exported() -> Result<(), String> {
         s.execute("package.save", json!({"package": unknown}), None)
             .is_err()
     );
+    let plain_list = json!({"id":"plain_list","name":"Bad","audience":"test","container":"file",
+        "files":[{"kind":"bom","format":"bom_csv","name":"{project}-bom.{ext}",
+            "options":{"flavour":"plain","dnp":"list"}}]});
+    assert!(
+        s.execute("package.save", json!({"package": plain_list}), None)
+            .is_err(),
+        "plain bill with dnp: list is refused when the package is saved"
+    );
+    let legacy: pcbcraft_doc::PackageDef =
+        serde_json::from_value(plain_list.clone()).map_err(|e| e.to_string())?;
+    s.project.packages.push(legacy);
+    let list = s
+        .query("package.list", json!({}), None)
+        .map_err(|e| e.to_string())?;
+    let all = list["result"]["packages"].as_array().ok_or("packages")?;
+    assert_eq!(
+        all.len(),
+        14,
+        "bundled packages, the saved mine record, and the bad legacy record"
+    );
+    assert!(
+        all.iter()
+            .any(|p| p["id"] == "fab_prototype" && p["source"] == "bundled"),
+        "bundled packages still appear"
+    );
+    let bad = all
+        .iter()
+        .find(|p| p["id"] == "plain_list")
+        .ok_or("plain_list not in list")?;
+    assert_eq!(bad["source"], "project");
+    assert!(
+        !bad["available"].as_bool().ok_or("available")?,
+        "the legacy record is marked unavailable"
+    );
+    let reasons = bad["reasons"]
+        .as_array()
+        .ok_or("reasons")?
+        .iter()
+        .filter_map(|v| v.as_str())
+        .collect::<Vec<_>>();
+    assert!(
+        reasons
+            .iter()
+            .any(|r| r.contains("plain") && r.contains("list")),
+        "the list names the refused pair: {reasons:?}"
+    );
     let dir = scratch("mine");
     let r = export(&mut s, "mine", &dir)?;
     assert_eq!(r["written"][0], "LED_indicator-parts.csv");
@@ -268,6 +314,37 @@ fn a_package_is_duplicated_under_a_new_id() -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     let all2 = list2["result"]["packages"].as_array().ok_or("packages")?;
     assert_eq!(all2.len(), 13);
+    Ok(())
+}
+
+#[test]
+fn duplicating_a_package_with_a_refused_option_pair_is_refused() -> Result<(), String> {
+    let mut s = Session::sample().map_err(|e| e.to_string())?;
+    let plain_list = json!({"id":"plain_list","name":"Bad","audience":"test","container":"file",
+        "files":[{"kind":"bom","format":"bom_csv","name":"{project}-bom.{ext}",
+            "options":{"flavour":"plain","dnp":"list"}}]});
+    let legacy: pcbcraft_doc::PackageDef =
+        serde_json::from_value(plain_list).map_err(|e| e.to_string())?;
+    s.project.packages.push(legacy);
+    let before = s.project.packages.len();
+    let err = s
+        .execute(
+            "package.duplicate",
+            json!({"id": "plain_list", "new_id": "plain_copy"}),
+            None,
+        )
+        .err()
+        .ok_or("duplicate must refuse a record with a refused option pair")?
+        .to_string();
+    assert!(
+        err.contains("plain") && err.contains("list"),
+        "the refusal names the option pair: {err}"
+    );
+    assert_eq!(
+        s.project.packages.len(),
+        before,
+        "a refused duplicate does not add a package"
+    );
     Ok(())
 }
 

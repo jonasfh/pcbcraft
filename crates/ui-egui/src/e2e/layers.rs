@@ -81,6 +81,458 @@ fn a_newcomer_finds_anything_through_one_tree() -> Result<(), String> {
     Ok(())
 }
 
+/// Visible Layout tree row keys for the current view state.
+fn layout_tree_row_keys(app: &App) -> Vec<String> {
+    let hidden: Vec<String> = vec![];
+    let rel = crate::selection::relations(&app.project, &app.subject);
+    let mut view = app.tree.clone();
+    let stale = view.stale_ids(&app.project, app.revision);
+    let env = layers_tree::Env {
+        project: &app.project,
+        tab: layers_tree::TreeTab::Layout,
+        colours: app.colours(),
+        hidden: &hidden,
+        focus: None,
+        selected: app.selected,
+        subject: Some(&app.subject),
+        relations: Some(&rel),
+        target: app.current_target(),
+        revision: app.revision,
+        parts_selected: 0,
+        show_empty: false,
+        stale: Some(&stale),
+    };
+    layers_tree::rows(&env, &mut view)
+        .iter()
+        .map(|r| r.key.clone())
+        .collect()
+}
+
+/// Reach a tree row with the keyboard cursor and settle focus.
+fn focus_tree_row(ctx: &egui::Context, app: &mut App, key: &str) {
+    app.tree.focus_row(key);
+    for _ in 0..6 {
+        frame(ctx, app, vec![], egui::Modifiers::NONE);
+    }
+}
+
+/// Type text while a tree row holds focus (not the filter field).
+fn type_tree(ctx: &egui::Context, app: &mut App, text: &str) {
+    frame(
+        ctx,
+        app,
+        vec![egui::Event::Text(text.to_owned())],
+        egui::Modifiers::NONE,
+    );
+    frame(ctx, app, vec![], egui::Modifiers::NONE);
+}
+
+/// One frame with a key press and the text event a real key also sends, then a release.
+fn key_press_with_text(ctx: &egui::Context, app: &mut App, which: egui::Key, text: &str) {
+    frame(
+        ctx,
+        app,
+        vec![
+            egui::Event::Key {
+                key: which,
+                physical_key: Some(which),
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            },
+            egui::Event::Text(text.to_owned()),
+        ],
+        egui::Modifiers::NONE,
+    );
+    frame(
+        ctx,
+        app,
+        vec![egui::Event::Key {
+            key: which,
+            physical_key: Some(which),
+            pressed: false,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }],
+        egui::Modifiers::NONE,
+    );
+}
+
+#[test]
+fn a_newcomer_walks_the_whole_tree_with_the_keyboard_alone() -> Result<(), String> {
+    let (ctx, mut app) = pcb_app();
+    focus_tree_row(&ctx, &mut app, "root");
+    assert!(
+        app.tree.keyboard_focused(),
+        "the tree holds focus before keys are tested: {}",
+        app.message
+    );
+    key(&ctx, &mut app, egui::Key::Home);
+    assert_eq!(
+        app.tree.cursor.as_deref(),
+        Some("root"),
+        "Home jumps to the first row: {}",
+        app.message
+    );
+    let rows = layout_tree_row_keys(&app);
+    let last = rows.last().ok_or("the layout tree has rows")?;
+    key(&ctx, &mut app, egui::Key::End);
+    assert_eq!(
+        app.tree.cursor.as_deref(),
+        Some(last.as_str()),
+        "End jumps to the last row: {}",
+        app.message
+    );
+    key(&ctx, &mut app, egui::Key::Home);
+    let rows = layout_tree_row_keys(&app);
+    for step in 1..=5 {
+        key(&ctx, &mut app, egui::Key::ArrowDown);
+        let want = rows
+            .get(step)
+            .ok_or_else(|| format!("only {} rows to walk down", rows.len()))?;
+        assert_eq!(
+            app.tree.cursor.as_deref(),
+            Some(want.as_str()),
+            "arrow down visits row {step}: {}",
+            app.message
+        );
+    }
+    focus_tree_row(&ctx, &mut app, "root");
+    type_tree(&ctx, &mut app, "n");
+    assert_eq!(
+        app.tree.cursor.as_deref(),
+        Some("nets"),
+        "typing n jumps to Nets: {}",
+        app.message
+    );
+    app.tree.expanded.insert("components".to_owned());
+    let fp = app.project.board.footprints[0].id;
+    let part_row = format!("components/fp:{fp}");
+    focus_tree_row(&ctx, &mut app, &part_row);
+    key(&ctx, &mut app, egui::Key::ArrowLeft);
+    assert_eq!(
+        app.tree.cursor.as_deref(),
+        Some("components"),
+        "Left from a part row moves to the Parts group: {}",
+        app.message
+    );
+    press_on(&ctx, &mut app, "components", egui::Key::ArrowLeft);
+    assert!(
+        !app.tree.expanded.contains("components"),
+        "Left on the group row collapses it"
+    );
+    assert_eq!(
+        app.tree.cursor.as_deref(),
+        Some("components"),
+        "collapsing Parts keeps focus on the group row: {}",
+        app.message
+    );
+    press_on(&ctx, &mut app, "components", egui::Key::ArrowRight);
+    assert!(
+        app.tree.expanded.contains("components"),
+        "Right on a collapsed group opens it: {}",
+        app.message
+    );
+    assert_eq!(
+        app.tree.cursor.as_deref(),
+        Some("components"),
+        "Right on a collapsed group stays on the row: {}",
+        app.message
+    );
+    let rows = layout_tree_row_keys(&app);
+    let last = rows.last().ok_or("the layout tree has rows")?;
+    press_on(&ctx, &mut app, "components", egui::Key::End);
+    assert_eq!(
+        app.tree.cursor.as_deref(),
+        Some(last.as_str()),
+        "End still jumps to the last row after expand and collapse: {}",
+        app.message
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_toggles_a_layer_with_the_keyboard() -> Result<(), String> {
+    let (ctx, mut app) = pcb_app();
+    assert!(
+        !app.preferences
+            .hidden_layers
+            .iter()
+            .any(|h| h == "group:side:top"),
+        "the top layer starts visible"
+    );
+    focus_tree_row(&ctx, &mut app, "side:top");
+    key_press_with_text(&ctx, &mut app, egui::Key::Space, " ");
+    assert!(
+        app.preferences
+            .hidden_layers
+            .iter()
+            .any(|h| h == "group:side:top"),
+        "Space hides the top layer row: {}",
+        app.message
+    );
+    key_press_with_text(&ctx, &mut app, egui::Key::Space, " ");
+    assert!(
+        !app.preferences
+            .hidden_layers
+            .iter()
+            .any(|h| h == "group:side:top"),
+        "Space again shows the layer: {}",
+        app.message
+    );
+    focus_tree_row(&ctx, &mut app, "side:top/copper");
+    key_press_with_text(&ctx, &mut app, egui::Key::L, "l");
+    assert!(
+        app.tree.locked.contains("copper:front"),
+        "L locks the tracks row from the keyboard: {}",
+        app.message
+    );
+    key_press_with_text(&ctx, &mut app, egui::Key::L, "l");
+    assert!(
+        !app.tree.locked.contains("copper:front"),
+        "L again unlocks the row: {}",
+        app.message
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_presses_enter_on_a_row_and_it_acts_once() {
+    let (ctx, mut app) = pcb_app();
+    focus_tree_row(&ctx, &mut app, "side:top");
+    key(&ctx, &mut app, egui::Key::Enter);
+    assert_eq!(
+        app.layer_lit.as_deref(),
+        Some("side:top"),
+        "Enter lights the layer: {}",
+        app.message
+    );
+    key(&ctx, &mut app, egui::Key::Enter);
+    assert_eq!(
+        app.layer_lit, None,
+        "Enter again puts the lights back: {}",
+        app.message
+    );
+    app.tree.expanded.remove("nets");
+    focus_tree_row(&ctx, &mut app, "nets");
+    key(&ctx, &mut app, egui::Key::Enter);
+    assert!(
+        app.tree.expanded.contains("nets"),
+        "Enter opens a closed group: {}",
+        app.message
+    );
+    key(&ctx, &mut app, egui::Key::Enter);
+    assert!(
+        !app.tree.expanded.contains("nets"),
+        "Enter closes it again: {}",
+        app.message
+    );
+}
+
+#[test]
+fn a_newcomer_presses_space_and_nothing_is_picked_or_opened() {
+    let (ctx, mut app) = pcb_app();
+    for row in ["side:top", "nets"] {
+        focus_tree_row(&ctx, &mut app, row);
+        let before = (
+            app.tree.selected_key.clone(),
+            app.tree.expanded.clone(),
+            app.layer_lit.clone(),
+        );
+        key(&ctx, &mut app, egui::Key::Space);
+        let after = (
+            app.tree.selected_key.clone(),
+            app.tree.expanded.clone(),
+            app.layer_lit.clone(),
+        );
+        assert_eq!(after, before, "Space on {row}: {}", app.message);
+    }
+}
+
+#[test]
+fn layer_shortcuts_ignore_the_matching_text_event() -> Result<(), String> {
+    let (ctx, mut app) = pcb_app();
+    focus_tree_row(&ctx, &mut app, "side:top");
+    let before = app.tree.cursor.clone();
+    assert!(
+        !app.tree.locked.contains("copper:front"),
+        "the top layer starts unlocked: {}",
+        app.message
+    );
+    key_press_with_text(&ctx, &mut app, egui::Key::L, "l");
+    assert!(
+        app.tree.locked.contains("copper:front"),
+        "L locks the layer on the first press with a text event: {}",
+        app.message
+    );
+    assert_eq!(
+        app.tree.cursor, before,
+        "L must not jump to the next label starting with l: {}",
+        app.message
+    );
+    focus_tree_row(&ctx, &mut app, "side:top/copper");
+    let before = app.tree.cursor.clone();
+    assert_eq!(app.focus_layer, None, "nothing is focused yet");
+    key_press_with_text(&ctx, &mut app, egui::Key::F, "f");
+    assert_eq!(
+        app.focus_layer.as_deref(),
+        Some("copper:front"),
+        "F focuses the layer on the first press with a text event: {}",
+        app.message
+    );
+    assert_eq!(
+        app.tree.cursor, before,
+        "F must not jump to the next label starting with f: {}",
+        app.message
+    );
+    focus_tree_row(&ctx, &mut app, "side:top");
+    let before = app.tree.cursor.clone();
+    assert!(
+        !app.preferences
+            .hidden_layers
+            .iter()
+            .any(|h| h == "group:side:top"),
+        "the top layer group starts visible: {}",
+        app.message
+    );
+    key_press_with_text(&ctx, &mut app, egui::Key::Space, " ");
+    assert!(
+        app.preferences
+            .hidden_layers
+            .iter()
+            .any(|h| h == "group:side:top"),
+        "Space hides the layer on the first press with a text event: {}",
+        app.message
+    );
+    assert_eq!(
+        app.tree.cursor, before,
+        "Space must not feed the type-ahead buffer: {}",
+        app.message
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_cycles_tree_rows_when_the_same_letter_is_typed_again() -> Result<(), String> {
+    let (ctx, mut app) = pcb_app();
+    focus_tree_row(&ctx, &mut app, "side:top/copper");
+    type_tree(&ctx, &mut app, "s");
+    let first = app.tree.cursor.clone();
+    assert!(
+        first
+            .as_deref()
+            .is_some_and(|k| k.ends_with("/mask") || k.ends_with("/silk")),
+        "s must jump to a sublayer row that starts with s: {:?}, {}",
+        first,
+        app.message
+    );
+    type_tree(&ctx, &mut app, "s");
+    let second = app.tree.cursor.clone();
+    assert_ne!(
+        first, second,
+        "typing s again must cycle to another row: {:?}, {}",
+        second, app.message
+    );
+    assert!(
+        second
+            .as_deref()
+            .is_some_and(|k| k.ends_with("/mask") || k.ends_with("/silk")),
+        "the second match must still be a sublayer starting with s: {:?}, {}",
+        second,
+        app.message
+    );
+    Ok(())
+}
+
+#[test]
+fn typeahead_finds_rows_whose_labels_start_with_l_or_f() -> Result<(), String> {
+    let (ctx, mut app) = pcb_app();
+    let net = app.project.nets[0].clone();
+    focus_tree_row(&ctx, &mut app, &format!("nets/net:{}", net.id));
+    key_press_with_text(&ctx, &mut app, egui::Key::L, "l");
+    assert!(
+        app.tree
+            .cursor
+            .as_deref()
+            .is_some_and(|k| k.starts_with("side:")),
+        "L on a net row must type-ahead to a layer row, not act as a shortcut: {}",
+        app.message
+    );
+    focus_tree_row(&ctx, &mut app, "side:top/copper");
+    type_tree(&ctx, &mut app, "x");
+    let focus_before = app.focus_layer.clone();
+    key_press_with_text(&ctx, &mut app, egui::Key::F, "f");
+    assert_eq!(
+        app.focus_layer, focus_before,
+        "F while type-ahead is active must not toggle layer focus: {}",
+        app.message
+    );
+    Ok(())
+}
+
+#[test]
+fn removing_the_focused_row_keeps_keyboard_focus_in_the_tree() -> Result<(), String> {
+    let (ctx, mut app) = pcb_app();
+    let fp_id = app.project.board.footprints[0].id;
+    let key = format!("components/fp:{fp_id}");
+    focus_tree_row(&ctx, &mut app, &key);
+    assert!(
+        app.tree.keyboard_focused(),
+        "the tree must hold focus before the row disappears: {}",
+        app.message
+    );
+    app.project.board.footprints.retain(|f| f.id != fp_id);
+    app.refresh();
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert!(
+        app.tree.keyboard_focused(),
+        "focus must stay in the tree when the cursor row is removed: {}",
+        app.message
+    );
+    assert!(
+        app.tree.cursor.is_some(),
+        "the cursor must land on a visible row: {}",
+        app.message
+    );
+    Ok(())
+}
+
+#[test]
+fn filtering_with_the_filter_field_focused_does_not_pull_focus_into_the_tree() -> Result<(), String>
+{
+    let (ctx, mut app) = pcb_app();
+    let net = app.project.nets[0].clone();
+    let row = format!("nets/net:{}", net.id);
+    focus_tree_row(&ctx, &mut app, &row);
+    tap_named_holding(
+        &ctx,
+        &mut app,
+        "TextInput Filter layers and objects",
+        egui::Modifiers::NONE,
+    )?;
+    let hide: String = if net.name == "VCC" {
+        "GND".into()
+    } else {
+        "VCC".into()
+    };
+    for ch in hide.chars() {
+        frame(
+            &ctx,
+            &mut app,
+            vec![egui::Event::Text(ch.to_string())],
+            egui::Modifiers::NONE,
+        );
+    }
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert!(
+        !app.tree.keyboard_focused(),
+        "typing in the filter must not move keyboard focus into the tree when the cursor row is hidden: {}",
+        app.message
+    );
+    Ok(())
+}
+
 #[test]
 fn a_newcomer_hides_and_locks_a_layer_from_the_tree() -> Result<(), String> {
     let (ctx, mut app) = pcb_app();
@@ -348,7 +800,7 @@ fn outline_handle_circles(app: &App) -> usize {
             egui::CentralPanel::default().show(root_ui, |ui| {
                 let rect = ui.max_rect();
                 let painter = ui.painter().clone();
-                app.paint_outline_handles(&painter, rect, app.pcb);
+                app.paint_outline_handles(&painter, rect, app.pcb, None);
             });
         },
     );
@@ -627,8 +1079,26 @@ fn a_newcomer_draws_the_board_edge_from_the_tree() -> Result<(), String> {
         .as_ref()
         .ok_or_else(|| format!("Box on the board edge sets the outline: {}", app.message))?;
     assert_eq!(outline.len(), 4, "a box has four corners");
-    assert!((app.project.board.width - 58.0).abs() < 0.01);
-    assert!((app.project.board.height - 38.0).abs() < 0.01);
+    let (w, h) = app.project.board.extent_size();
+    assert!(
+        (w - 58.0).abs() < 0.01 && (h - 38.0).abs() < 0.01,
+        "the drawn box is 58 by 38 mm: {w} {h} {}",
+        app.message
+    );
+    assert!(
+        (outline[0].x - 1.0).abs() < 0.01 && (outline[0].y - 1.0).abs() < 0.01,
+        "the outline stays where it was drawn: {:?} {}",
+        outline[0],
+        app.message
+    );
+    assert!(
+        (app.project.board.width - 59.0).abs() < 0.01,
+        "width follows the far corner when the outline keeps its place"
+    );
+    assert!(
+        (app.project.board.height - 39.0).abs() < 0.01,
+        "height follows the far corner when the outline keeps its place"
+    );
     // Line on the board edge chains corners until Enter closes the outline.
     tap_strip(&ctx, &mut app, "icon:tool-line")?;
     for (x, y) in [(1.0, 1.0), (59.0, 1.0), (59.0, 39.0), (1.0, 39.0)] {
@@ -962,6 +1432,91 @@ fn a_newcomer_sees_where_the_last_page_ends() -> Result<(), String> {
     Ok(())
 }
 
+/// Stroke colour of one board track as the Layout canvas paints it: one solid
+/// stroke on the top layer, a row of dashes from end to end on the others.
+fn track_stroke_colour(
+    ctx: &egui::Context,
+    app: &mut App,
+    track: &pcbcraft_doc::Track,
+) -> Result<egui::Color32, String> {
+    // Paint first: the frame may fit the view again, and the ends are looked up in that view.
+    let output = frame(ctx, app, vec![], egui::Modifiers::NONE);
+    let at = |p: pcbcraft_geom::Point| app.pcb.screen(p, app.canvas_rect);
+    let (from, to) = (at(track.start), at(track.end));
+    let near = |a: egui::Pos2, b: egui::Pos2| a.distance(b) < 1.0;
+    let matches = |a: egui::Pos2, b: egui::Pos2| {
+        (near(a, from) && near(b, to)) || (near(a, to) && near(b, from))
+    };
+    // How far along the track a point lies, or none when it is off the track.
+    let length = from.distance(to);
+    let direction = (to - from).normalized();
+    let along = |p: egui::Pos2| {
+        let reach = (p - from).dot(direction);
+        let on_track = near(p, from + direction * reach) && reach > -1.0 && reach < length + 1.0;
+        on_track.then_some(reach)
+    };
+    let mut found = None;
+    let mut dashes: Vec<(f32, f32, egui::Color32)> = Vec::new();
+    fn walk(
+        shape: &egui::Shape,
+        matches: &dyn Fn(egui::Pos2, egui::Pos2) -> bool,
+        along: &dyn Fn(egui::Pos2) -> Option<f32>,
+        out: &mut Option<egui::Color32>,
+        dashes: &mut Vec<(f32, f32, egui::Color32)>,
+    ) {
+        match shape {
+            egui::Shape::Vec(inner) => inner
+                .iter()
+                .for_each(|s| walk(s, matches, along, out, dashes)),
+            egui::Shape::LineSegment { stroke, points } if matches(points[0], points[1]) => {
+                *out = Some(stroke.color);
+            }
+            egui::Shape::LineSegment { stroke, points } => {
+                if let (Some(a), Some(b)) = (along(points[0]), along(points[1])) {
+                    dashes.push((a.min(b), a.max(b), stroke.color));
+                }
+            }
+            egui::Shape::Path(path) if path.points.len() >= 2 => {
+                let first = path.points[0];
+                let last = path.points[path.points.len() - 1];
+                if matches(first, last)
+                    && let egui::epaint::ColorMode::Solid(c) = path.stroke.color
+                {
+                    *out = Some(c);
+                }
+            }
+            _ => {}
+        }
+    }
+    for clipped in &output.shapes {
+        walk(&clipped.shape, &matches, &along, &mut found, &mut dashes);
+    }
+    if found.is_none()
+        && dashes.len() > 1
+        && let Some((_, _, colour)) = dashes.first().copied()
+    {
+        if dashes.iter().any(|(_, _, c)| *c != colour) {
+            return Err(format!(
+                "the dashes of the track at y={} are not all one colour",
+                track.start.y
+            ));
+        }
+        // The last dash may stop one gap (at most 5 points) short of the end.
+        let first = dashes.iter().map(|d| d.0).fold(f32::INFINITY, f32::min);
+        let last = dashes.iter().map(|d| d.1).fold(0.0f32, f32::max);
+        if first + (length - last) < 6.0 {
+            found = Some(colour);
+        }
+    }
+    found.ok_or_else(|| {
+        format!(
+            "no painted stroke for track on copper layer {} at y={}",
+            track.layer.index() + 1,
+            track.start.y
+        )
+    })
+}
+
 /// Colours of every straight line the frame paints.
 fn line_colours(ctx: &egui::Context, app: &mut App) -> Vec<egui::Color32> {
     let output = frame(ctx, app, vec![], egui::Modifiers::NONE);
@@ -997,6 +1552,115 @@ fn dot_colours(ctx: &egui::Context, app: &mut App) -> Vec<egui::Color32> {
         .collect();
     colours.sort_by_key(|c| c.to_array());
     colours
+}
+
+/// Empty board on the Layout tab, used to read copper colours without sample routing.
+fn empty_layout_app() -> Result<(egui::Context, App), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    app.tool_call("new_design", json!({}));
+    app.run(
+        "board.set_rectangle",
+        json!({"width": 72.0, "height": 60.0}),
+    );
+    app.change_tab(Tab::Pcb);
+    app.needs_fit = true;
+    let ctx = egui::Context::default();
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    Ok((ctx, app))
+}
+
+#[test]
+fn each_copper_layer_track_is_painted_in_the_colour_the_canvas_uses() -> Result<(), String> {
+    let (ctx, mut app) = empty_layout_app()?;
+    app.highlight_net = None;
+    for _ in 0..2 {
+        app.run("board.stackup_add_pair", json!({"after": "F.Cu"}));
+        app.refresh();
+    }
+    let count = app.project.copper_layer_count();
+    if count != 6 {
+        return Err(format!(
+            "six copper layers are needed to read every index, got {count}: {}",
+            app.message
+        ));
+    }
+    app.run("net.create", json!({"name": "SIG"}));
+    app.refresh();
+    let net = app
+        .project
+        .nets
+        .iter()
+        .find(|n| n.name == "SIG")
+        .map(|n| n.id)
+        .ok_or("net.create should add SIG")?;
+    let inner_colours = if app.colours().dark {
+        crate::palette::INNER_COPPER_DARK
+    } else {
+        crate::palette::INNER_COPPER_LIGHT
+    };
+    let mut painted = Vec::new();
+    for i in 0..count {
+        let layer = pcbcraft_doc::Layer::from_index(i)?;
+        // The stackup name: a bare layer 1 is written as B.Cu, which is the bottom here.
+        let layer_key = app.project.layer_key(layer);
+        let y = 10.0 + f64::from(i) * 5.0;
+        app.run(
+            "track.add",
+            json!({
+                "net": net,
+                "start": {"x": 10.0, "y": y},
+                "end": {"x": 50.0, "y": y},
+                "width": 0.4,
+                "layer": layer_key
+            }),
+        );
+        app.refresh();
+        // A new track is selected and painted in the accent colour; let it go.
+        app.select(None);
+        let track = app
+            .project
+            .board
+            .tracks
+            .last()
+            .cloned()
+            .ok_or("track.add should leave a track")?;
+        assert_eq!(
+            track.layer, layer,
+            "the track lands on the copper layer it was drawn on: {}",
+            app.message
+        );
+        let stroke = track_stroke_colour(&ctx, &mut app, &track)?;
+        let strength = app.stack.copper_alpha(layer) * app.lit_alpha(layer);
+        // Read from the theme and the palette table, not from the lookup under test.
+        let base = if i == 0 {
+            app.art().top_copper
+        } else if i + 1 == count {
+            app.colours().canvas.back
+        } else {
+            inner_colours[usize::from(i) - 1]
+        };
+        assert_eq!(
+            stroke,
+            base.linear_multiply(strength),
+            "the track on copper layer {} is painted in that layer's colour",
+            layer.index() + 1
+        );
+        painted.push(stroke);
+    }
+    for (a, ca) in painted.iter().enumerate() {
+        for (b, cb) in painted.iter().enumerate().skip(a + 1) {
+            assert_ne!(
+                ca,
+                cb,
+                "tracks on copper layers {} and {} share a colour",
+                a + 1,
+                b + 1
+            );
+        }
+    }
+    Ok(())
 }
 
 /// The sample board with one signal routed on both copper faces and a via
@@ -1288,6 +1952,80 @@ fn a_newcomer_deletes_a_drawn_layer_from_the_tree_and_undoes_it() -> Result<(), 
             .iter()
             .any(|l| l.name == "Snap"),
         "undo restores the layer"
+    );
+    Ok(())
+}
+
+/// Role, nesting level, selection and expansion for one Layers tree row in AccessKit.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct LayersTreeAccessKit {
+    role: egui::accesskit::Role,
+    level: Option<usize>,
+    selected: Option<bool>,
+    expanded: Option<bool>,
+}
+
+fn layers_tree_accesskit(
+    output: &egui::FullOutput,
+    tree_row_key: &str,
+) -> Result<LayersTreeAccessKit, String> {
+    let update = output
+        .platform_output
+        .accesskit_update
+        .as_ref()
+        .ok_or("the Layers tree should publish an accessibility tree")?;
+    let target = egui::Id::new(("layers-tree-row", tree_row_key)).accesskit_id();
+    let node = update
+        .nodes
+        .iter()
+        .find(|(id, _)| id == &target)
+        .map(|(_, node)| node)
+        .ok_or_else(|| format!("no Layers tree row {tree_row_key:?} in the accessibility tree"))?;
+    Ok(LayersTreeAccessKit {
+        role: node.role(),
+        level: node.level(),
+        selected: node.is_selected(),
+        expanded: node.is_expanded(),
+    })
+}
+
+#[test]
+fn a_newcomer_hears_layer_group_and_row_in_the_accessibility_tree() -> Result<(), String> {
+    use egui::accesskit::Role;
+    let (ctx, mut app) = pcb_app();
+    let out = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let group = layers_tree_accesskit(&out, "side:top")?;
+    assert_eq!(
+        group,
+        LayersTreeAccessKit {
+            role: Role::TreeItem,
+            level: Some(1),
+            selected: Some(false),
+            expanded: Some(true),
+        },
+        "the top layer group should read as an expanded tree item at level 1: {}",
+        app.message
+    );
+    let row = layers_tree_accesskit(&out, "side:top/mask")?;
+    assert_eq!(
+        row,
+        LayersTreeAccessKit {
+            role: Role::TreeItem,
+            level: Some(2),
+            selected: Some(false),
+            expanded: None,
+        },
+        "a sublayer row should read as a tree item with no expansion state: {}",
+        app.message
+    );
+    press_on(&ctx, &mut app, "side:top/mask", egui::Key::Enter);
+    let out = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let row = layers_tree_accesskit(&out, "side:top/mask")?;
+    assert_eq!(
+        row.selected,
+        Some(true),
+        "the activated sublayer row should read as selected: {}",
+        app.message
     );
     Ok(())
 }

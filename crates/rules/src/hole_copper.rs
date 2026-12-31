@@ -17,7 +17,7 @@
 //!
 //! Dependencies: `crates/rules/src/lib.rs` (`copper`, `gap`), `crates/doc/src/fab.rs`
 //! (`FabRules`), `crates/geom/src/lib.rs`.
-use super::{Copper, Finding, copper, gap};
+use super::{Copper, Finding, FindingMarkers, copper, gap};
 use pcbcraft_doc::{Id, Layer, Project};
 use pcbcraft_geom::Point;
 use std::collections::BTreeMap;
@@ -56,14 +56,14 @@ fn unplated_holes(project: &Project) -> Vec<Unplated> {
             let Some(d) = pad.drill_capsule().filter(|d| !d.plated) else {
                 continue;
             };
-            let world = |p: Point| f.position.offset(p.rotate(-f.rotation));
+            let world = |p: Point| f.place(p);
             all.push(Unplated {
                 owner: f.id,
                 label: format!("Unplated hole of pad {} on {reference}", pad.number),
                 start: world(d.start),
                 end: world(d.end),
                 radius: d.radius,
-                pad_at: f.pad_position(&pad.number),
+                pad_at: Some(f.pad_world_position(pad)),
             });
         }
     }
@@ -192,6 +192,7 @@ pub(crate) fn hole_to_copper_findings(project: &Project) -> Vec<Finding> {
             ),
             objects: vec![owner, other],
             hint: Some("Move the copper away from the hole or use a smaller land.".into()),
+            markers: FindingMarkers::default(),
         });
     }
     // Unplated holes: any copper, any layer.
@@ -230,6 +231,7 @@ pub(crate) fn hole_to_copper_findings(project: &Project) -> Vec<Finding> {
                     ),
                     objects: vec![d.owner, other],
                     hint: Some("Move the copper away from the hole.".into()),
+                    markers: FindingMarkers::default(),
                 });
             }
         }
@@ -267,6 +269,7 @@ pub(crate) fn npth_size_findings(project: &Project) -> Vec<Finding> {
             ),
             objects: vec![d.owner],
             hint: Some("Drill a larger hole or move to a fab that drills smaller ones.".into()),
+            markers: FindingMarkers::default(),
         })
         .collect()
 }
@@ -375,6 +378,9 @@ mod tests {
             position: Point::new(0.0, 0.0),
             diameter: 3.2,
             end: None,
+            screw_head_diameter: None,
+            washer_diameter: None,
+            standoff_diameter: None,
         });
         p.board.tracks.push(track(21, 1, 2.0));
         assert_eq!(codes(&p, "hole_to_copper_npth"), 1);
@@ -394,6 +400,9 @@ mod tests {
             position: Point::new(0.0, 0.0),
             diameter: 0.8,
             end: None,
+            screw_head_diameter: None,
+            washer_diameter: None,
+            standoff_diameter: None,
         });
         assert_eq!(codes(&p, "min_npth"), 1);
         p.board.holes[0].diameter = 1.0;

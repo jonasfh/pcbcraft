@@ -6,13 +6,18 @@
 //! the choice; the palette nudges it to read on the chosen theme.
 //!
 //! # Dependencies
-//! - crates/ui-egui/src/ui_kit/card.rs, form_row.rs, segmented.rs, swatch.rs, number_field.rs
+//! - crates/ui-egui/src/ui_kit/card.rs
+//! - crates/ui-egui/src/ui_kit/form_row.rs
+//! - crates/ui-egui/src/ui_kit/segmented.rs
+//! - crates/ui-egui/src/ui_kit/swatch.rs
+//! - crates/ui-egui/src/ui_kit/number_field.rs
 //! - crates/ui-egui/src/minimap.rs (`MapPrefs`)
 //! - crates/ui-egui/src/a11y.rs (`clamp_ui_scale`)
 //!
 //! # Do not
 //! - Offer corner style or routing options; they belong to the project, a layer and the Route tool.
 use super::note;
+use crate::aside::{self, DOCK_WIDTH_STEP};
 use crate::minimap::{MIN_OPACITY, MIN_WIDTH, MapPrefs};
 use crate::theme::Tokens;
 use crate::ui_kit::card::card;
@@ -30,9 +35,65 @@ const MAP_TABS: [&str; 2] = ["layout", "schematic"];
 
 /// Upper bound of the map width in points.
 const MAP_MAX_WIDTH: f64 = 600.0;
+/// Below this width a dock width row stacks its step buttons under the number field.
+const DOCK_CONTROLS_STACK_BELOW: f32 = 300.0;
 
 fn rgb(c: Color32) -> [u8; 3] {
     [c.r(), c.g(), c.b()]
+}
+
+/// Names and tooltips for a dock width number field and its step buttons.
+struct DockWidthCopy<'a> {
+    name: &'a str,
+    field_tip: &'a str,
+    wider: &'a str,
+    wider_tip: &'a str,
+    narrower: &'a str,
+    narrower_tip: &'a str,
+}
+
+fn dock_width_controls(
+    ui: &mut egui::Ui,
+    field_id: &str,
+    value: &mut f64,
+    min: f32,
+    max: f32,
+    copy: DockWidthCopy<'_>,
+) {
+    let spec = NumberSpec {
+        unit: "pt",
+        step: f64::from(DOCK_WIDTH_STEP),
+        min: f64::from(min),
+        max: f64::from(max),
+        places: 0,
+        width: 104.0,
+    };
+    let step = f64::from(DOCK_WIDTH_STEP);
+    let draw_step_buttons = |ui: &mut egui::Ui, value: &mut f64| {
+        ui.horizontal(|ui| {
+            let wider_btn = ui.button(copy.wider).on_hover_text(copy.wider_tip);
+            a11y::name_control(&wider_btn, copy.wider, None);
+            if wider_btn.clicked() {
+                *value += step;
+            }
+            let narrow_btn = ui.button(copy.narrower).on_hover_text(copy.narrower_tip);
+            a11y::name_control(&narrow_btn, copy.narrower, None);
+            if narrow_btn.clicked() {
+                *value -= step;
+            }
+        });
+    };
+    if ui.available_width() < DOCK_CONTROLS_STACK_BELOW {
+        ui.vertical(|ui| {
+            number_field(ui, field_id, value, &spec, copy.name, copy.field_tip);
+            draw_step_buttons(ui, value);
+        });
+    } else {
+        ui.horizontal(|ui| {
+            number_field(ui, field_id, value, &spec, copy.name, copy.field_tip);
+            draw_step_buttons(ui, value);
+        });
+    }
 }
 
 impl App {
@@ -48,6 +109,8 @@ impl App {
     /// - Store anything but the preference fields.
     pub(super) fn prefs_appearance(&mut self, ui: &mut egui::Ui) {
         self.prefs_look(ui);
+        ui.add_space(theme::SPACE[3]);
+        self.prefs_side_docks(ui);
         ui.add_space(theme::SPACE[3]);
         self.prefs_board_view(ui);
         ui.add_space(theme::SPACE[3]);
@@ -101,6 +164,7 @@ impl App {
                             SegmentedStyle {
                                 full_width: false,
                                 group_name: Some(&name),
+                                ..Default::default()
                             },
                         );
                     },
@@ -139,6 +203,22 @@ impl App {
                     },
                 );
                 self.preferences.ui_scale = a11y::clamp_ui_scale((percent / 100.0) as f32);
+                let name = t!("prefs.high_contrast");
+                form_row(
+                    ui,
+                    FormWidth::Page,
+                    &name,
+                    Some(&t!("prefs.high_contrast.hint")),
+                    None,
+                    |ui| {
+                        checkbox(
+                            ui,
+                            &mut self.preferences.high_contrast,
+                            &name,
+                            &t!("prefs.high_contrast.tip"),
+                        );
+                    },
+                );
                 let name = t!("prefs.motion");
                 form_row(
                     ui,
@@ -221,6 +301,82 @@ impl App {
         }
     }
 
+    fn prefs_side_docks(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
+        let window = ctx.content_rect().width();
+        let library = self.tab == crate::Tab::Library;
+        let rule = aside::aside_widths(window, library);
+        let right_before = f64::from(aside::inspector_width(&ctx, window, library));
+        let left_before = f64::from(aside::left_aside_width(&ctx, window, library));
+        let mut right = right_before;
+        let mut left = left_before;
+        card(
+            ui,
+            &t!("prefs.docks"),
+            None,
+            |_| {},
+            |ui| {
+                let name = t!("prefs.docks.right");
+                form_row(
+                    ui,
+                    FormWidth::Page,
+                    &name,
+                    Some(&t!("prefs.docks.right.hint")),
+                    None,
+                    |ui| {
+                        dock_width_controls(
+                            ui,
+                            "prefs-dock-right",
+                            &mut right,
+                            rule.right_min,
+                            rule.right_max,
+                            DockWidthCopy {
+                                name: &name,
+                                field_tip: &t!("prefs.docks.right.tip"),
+                                wider: &t!("prefs.docks.right.wider"),
+                                wider_tip: &t!("prefs.docks.right.wider.tip"),
+                                narrower: &t!("prefs.docks.right.narrower"),
+                                narrower_tip: &t!("prefs.docks.right.narrower.tip"),
+                            },
+                        );
+                    },
+                );
+                let name = t!("prefs.docks.left");
+                form_row(
+                    ui,
+                    FormWidth::Page,
+                    &name,
+                    Some(&t!("prefs.docks.left.hint")),
+                    None,
+                    |ui| {
+                        dock_width_controls(
+                            ui,
+                            "prefs-dock-left",
+                            &mut left,
+                            rule.left_min,
+                            rule.left_max,
+                            DockWidthCopy {
+                                name: &name,
+                                field_tip: &t!("prefs.docks.left.tip"),
+                                wider: &t!("prefs.docks.left.wider"),
+                                wider_tip: &t!("prefs.docks.left.wider.tip"),
+                                narrower: &t!("prefs.docks.left.narrower"),
+                                narrower_tip: &t!("prefs.docks.left.narrower.tip"),
+                            },
+                        );
+                    },
+                );
+            },
+        );
+        let width_changed = |before: f64, after: f64| (after - before).abs() >= 0.5;
+        if width_changed(right_before, right) {
+            aside::set_inspector_width(&ctx, window, library, right as f32);
+        }
+        if width_changed(left_before, left) {
+            aside::set_left_aside_width(&ctx, window, library, left as f32);
+        }
+    }
+
     fn prefs_board_view(&mut self, ui: &mut egui::Ui) {
         card(
             ui,
@@ -268,6 +424,7 @@ impl App {
                             SegmentedStyle {
                                 full_width: false,
                                 group_name: Some(&name),
+                                ..Default::default()
                             },
                         );
                     },

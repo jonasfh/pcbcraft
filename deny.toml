@@ -7,7 +7,15 @@ all-features = true
 # yanked versions fail.
 unmaintained = "workspace"
 yanked = "deny"
-ignore = []
+ignore = [
+    # zbus: keyring still pulls zbus 4 without a patch; the GUI stack was below
+    # 5.19.2 until this lock refresh. A local bus peer can cut the app off from
+    # the bus or use memory. Remove with issue 1119.
+    "RUSTSEC-2026-0724",
+    # keyring still pulls zbus 4.x with no patched release; lockfile carries 5.19.2 elsewhere.
+    "RUSTSEC-2026-0740",
+    "RUSTSEC-2026-0741",
+]
 
 [licenses]
 # PCBCraft is MIT OR Apache-2.0. Every dependency license must be permissive
@@ -35,9 +43,12 @@ allow = [
 # licenses; the exception is limited to the one crate that carries them.
 exceptions = [
     { allow = ["OFL-1.1", "Ubuntu-font-1.0"], crate = "epaint_default_fonts" },
-    # The Mozilla root list shipped as data, used by the assistant's desktop HTTP client.
-    # CDLA-Permissive-2.0 is a permissive data license; limited to the crate that carries it.
+    # Mozilla root lists shipped as data (assistant HTTP client and ureq via cloud client).
+    # CDLA-Permissive-2.0 is a permissive data license; limited to the crates that carry it.
     { allow = ["CDLA-Permissive-2.0"], crate = "webpki-roots" },
+    { allow = ["CDLA-Permissive-2.0"], crate = "webpki-root-certs" },
+    # The BSIM4 transistor model files of the simulation engine (#1121).
+    { allow = ["ECL-2.0"], crate = "dune-core" },
 ]
 
 

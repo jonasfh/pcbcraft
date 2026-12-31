@@ -5,12 +5,14 @@
 //!
 //! # Dependencies
 //! - crates/rules/src/compliance/lists.rs parses the three bundled lists.
-//! - `crates/doc/src/compliance.rs` supplies the part data and settings.
+//! - crates/doc/src/compliance.rs supplies the part data
+//! - crates/doc/src/lib.rs `ComplianceProjectSettings`
 use super::lists::{
     CoveredCountriesList, FrameworkList, RadioBandsList, band_allowed, country_covered,
     framework_entry, parse_covered_countries, parse_framework, parse_radio_bands,
 };
 use super::{ComplianceFinding, ComplianceRuleSpec, load_failure, load_rule_set};
+use crate::FindingMarkers;
 use pcbcraft_doc::{Component, DeclarationStatus, OriginInterpretation, PartRole, Project};
 
 pub const BLUE_UAS_STYLE_DRONE_RULE_SET: &str =
@@ -116,11 +118,10 @@ fn role_matches(rule: &ComplianceRuleSpec, role: PartRole) -> bool {
 }
 
 fn maker_country(project: &Project, component: &Component) -> Option<String> {
-    let name = component
-        .field("Manufacturer")
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .or_else(|| Some(component.sourcing.manufacturer.trim()).filter(|s| !s.is_empty()))?;
+    let name = component.manufacturer().trim();
+    if name.is_empty() {
+        return None;
+    }
     let record = project.resolve_manufacturer(name)?;
     Some(record.country.clone()).filter(|c| !c.is_empty())
 }
@@ -260,11 +261,7 @@ fn framework(
     if !role_matches(rule, role) {
         return;
     }
-    let mpn = if component.sourcing.mpn.is_empty() {
-        component.field("MPN").unwrap_or("")
-    } else {
-        component.sourcing.mpn.as_str()
-    };
+    let mpn = component.mpn();
     if let Some(entry) = framework_entry(&lists.framework, mpn) {
         push(
             out,
@@ -352,10 +349,10 @@ fn push(
         evidence: evidence.to_string(),
         citation: rule.citation.clone(),
         objects: vec![component.id],
-        manufacturer: component
-            .field("Manufacturer")
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_owned),
+        manufacturer: {
+            let name = component.manufacturer().trim();
+            (!name.is_empty()).then(|| name.to_owned())
+        },
+        markers: FindingMarkers::default(),
     });
 }

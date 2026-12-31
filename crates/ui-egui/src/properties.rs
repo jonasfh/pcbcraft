@@ -1,12 +1,15 @@
 //! The Properties aside built from kit sections and form rows.
 //!
 //! # Rules
-//! - A part shows GENERAL, POSITION, PINS, MANUFACTURING. Other objects show GENERAL. The board root shows BOARD, STACKUP.
+//! - A part shows GENERAL, POSITION, PINS, MANUFACTURING and, for kind `ldo`, REGULATOR. Other objects show GENERAL. The board root shows BOARD, STACKUP.
 //! - Every edit goes through an engine command. A field commits on Enter or when it loses focus.
 //! - Every control has a catalog tooltip. The Sourcing section lives in `sourcing_panel.rs`.
 //!
 //! # Dependencies
-//! - crates/ui-egui/src/ui_kit/section.rs, form_row.rs, number_field.rs, segmented.rs
+//! - crates/ui-egui/src/ui_kit/section.rs
+//! - crates/ui-egui/src/ui_kit/form_row.rs
+//! - crates/ui-egui/src/ui_kit/number_field.rs
+//! - crates/ui-egui/src/ui_kit/segmented.rs
 //! - crates/ui-egui/src/lib.rs (`run`, `duplicate_selection`, `delete_selection`)
 //!
 //! # Do not
@@ -21,7 +24,6 @@ use crate::fonts::{self, Role};
 use crate::theme;
 use crate::ui_kit::{
     button::{Size, ghost_button, secondary_button},
-    chip::chip,
     form_row::{FormWidth, form_row, toggle_row},
     number_field::{NumberSpec, number_field},
     section::section,
@@ -30,10 +32,57 @@ use crate::ui_kit::{
 
 const ROW: FormWidth = FormWidth::Aside;
 
+#[derive(Clone, Debug)]
+pub(crate) struct NetSplitPrompt {
+    pub net: Id,
+    pub name: String,
+    pub pages: Vec<Id>,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct NetJoinPrompt {
+    pub net: Id,
+    pub name: String,
+}
+
 /// A read-only value in a form row: mono text, muted when empty.
 fn value_text(ui: &mut egui::Ui, text: &str) {
     let t = theme::tokens(ui.ctx());
     ui.label(fonts::text(Role::Mono, text).color(t.text));
+}
+
+/// The readable, translated name of a part kind; an unlisted kind loses its underscores.
+pub(crate) fn kind_name(kind: &str) -> String {
+    match kind {
+        "mcu" => t!("kind.mcu"),
+        "ic" => t!("kind.ic"),
+        "ldo" => t!("kind.ldo"),
+        "buck" => t!("kind.buck"),
+        "crystal" => t!("kind.crystal"),
+        "oscillator" => t!("kind.oscillator"),
+        "mosfet" => t!("kind.mosfet"),
+        "transistor" => t!("kind.transistor"),
+        "diode" => t!("kind.diode"),
+        "tvs" => t!("kind.tvs"),
+        "inductor" => t!("kind.inductor"),
+        "fuse" => t!("kind.fuse"),
+        "relay" => t!("kind.relay"),
+        "motor_driver" => t!("kind.motor_driver"),
+        "opamp" => t!("kind.opamp"),
+        "sensor" => t!("kind.sensor"),
+        "antenna" => t!("kind.antenna"),
+        "test_point" => t!("kind.test_point"),
+        "connector_power" => t!("kind.connector_power"),
+        "common_mode_choke" => t!("kind.common_mode_choke"),
+        "resistor" => t!("kind.resistor"),
+        "capacitor" => t!("kind.capacitor"),
+        "led" => t!("kind.led"),
+        "connector" => t!("kind.connector"),
+        "power" => t!("kind.power"),
+        "ic_mcu" => t!("kind.mcu"),
+        "esd" => t!("kind.tvs"),
+        other => other.replace('_', " "),
+    }
 }
 
 impl App {
@@ -49,6 +98,44 @@ impl App {
                     ui.label(fonts::caption(caption).color(t.muted));
                 }
             });
+    }
+
+    /// The part's name, edited in place and committed on Enter or on leaving the field.
+    ///
+    /// # Rules
+    /// - A name another part has is refused with a sentence and the old name stays.
+    /// - One rename is one `components.update`, so one undo step.
+    fn reference_field(&mut self, ui: &mut egui::Ui, c: &pcbcraft_doc::Component) {
+        let memory = egui::Id::new(("prop-reference", c.id));
+        let mut text: String = ui
+            .data(|d| d.get_temp(memory))
+            .unwrap_or_else(|| c.reference.clone());
+        let r = ui
+            .add(crate::targets::text_field(&mut text).desired_width(f32::INFINITY))
+            .named(&t!("props.reference"))
+            .on_hover_text(t!("props.reference.tip"));
+        if r.lost_focus() {
+            ui.data_mut(|d| d.remove_temp::<String>(memory));
+            let name = text.trim();
+            if name.is_empty() || name == c.reference {
+                return;
+            }
+            if self
+                .project
+                .components
+                .iter()
+                .any(|other| other.id != c.id && other.reference == name)
+            {
+                self.message = t!("props.reference.taken", name = name);
+                return;
+            }
+            self.run(
+                "components.update",
+                json!({"updates": [{"id": c.id, "reference": name}]}),
+            );
+        } else if r.has_focus() {
+            ui.data_mut(|d| d.insert_temp(memory, text));
+        }
     }
 
     /// A part (schematic symbol or board footprint) as sections.
@@ -69,9 +156,11 @@ impl App {
         c: &pcbcraft_doc::Component,
     ) {
         let t = theme::tokens(ui.ctx());
-        self.properties_header(ui, &c.reference, &c.kind);
+        self.properties_header(ui, &c.reference, &kind_name(&c.kind));
         let footprint = self.project.footprint(id).cloned();
         let on_board = footprint.is_some();
+        // A bare pad is copper or a hole: it has no value, footprint name or part data.
+        let bare = c.is_bare_pad();
         section(
             ui,
             "general",
@@ -79,7 +168,7 @@ impl App {
             &t!("props.general.tip"),
             |ui| {
                 form_row(ui, ROW, &t!("props.reference"), None, None, |ui| {
-                    value_text(ui, &c.reference);
+                    self.reference_field(ui, c);
                 });
                 if !c.units.is_empty() && self.project.component(id).is_some() {
                     let before = self.selected_unit;
@@ -101,11 +190,14 @@ impl App {
                                 }
                             })
                             .response
-                            .named("Part unit");
+                            .named(&t!("a11y.part_unit"));
                     });
                     if before != self.selected_unit {
                         self.load_properties();
                     }
+                }
+                if bare {
+                    return;
                 }
                 let mut commit = false;
                 form_row(
@@ -296,6 +388,19 @@ impl App {
                     }
                 }
                 if on_board {
+                    let component_id = footprint.as_ref().map(|f| f.component).unwrap_or(id);
+                    if secondary_button(
+                        ui,
+                        None,
+                        &t!("board.inspector.place_by_rule"),
+                        &t!("board.inspector.place_by_rule.tip"),
+                        Size::Small,
+                        true,
+                    )
+                    .clicked()
+                    {
+                        self.place_satellite_by_rule(component_id);
+                    }
                     let bottom = footprint
                         .as_ref()
                         .is_some_and(|f| f.board_side() == pcbcraft_doc::Layer::Back);
@@ -346,120 +451,112 @@ impl App {
                 }
             },
         );
-        section(ui, "pins", &t!("props.pins"), &t!("props.pins.tip"), |ui| {
-            for pin in &c.pins {
-                let net = pin.net.map(|n| self.project.net_name(n).to_owned());
-                let name = if pin.name.is_empty() {
-                    String::new()
-                } else {
-                    pin.name.clone()
-                };
-                form_row(ui, ROW, &pin.number, None, None, |ui| {
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        match &net {
-                            Some(net) => {
-                                chip(ui, net, &t!("props.pin_net.tip"));
-                            }
-                            None => {
-                                ui.label(fonts::caption(t!("props.pin_unassigned")).color(t.muted));
-                            }
-                        }
-                        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                            value_text(ui, &name);
-                        });
-                    });
-                });
-            }
-        });
+        crate::mcu_pin_table::mcu_pin_functions_section(self, ui, c);
+        self.pin_table_section(ui, c);
         if on_board {
             self.pads_section(ui, id);
         }
-        section(
-            ui,
-            "manufacturing",
-            &t!("props.manufacturing"),
-            &t!("props.manufacturing.tip"),
-            |ui| {
-                if let Some(f) = &footprint {
-                    let mut locked = f.locked == Some(true);
-                    let was = locked;
-                    toggle_row(
-                        ui,
-                        ROW,
-                        &t!("board.inspector.lock_in_place"),
-                        &t!("board.inspector.freeze_this_part_so_no"),
-                        &mut locked,
-                    );
-                    if locked != was {
-                        self.run("footprint.set_locked", json!({"id": id, "locked": locked}));
-                    }
-                }
-                {
-                    let mut in_bom = c.include_in_bom;
-                    let was_in_bom = in_bom;
-                    toggle_row(
-                        ui,
-                        ROW,
-                        &t!("props.manufacturing.include_in_bom"),
-                        &t!("props.manufacturing.include_in_bom.tip"),
-                        &mut in_bom,
-                    );
-                    if in_bom != was_in_bom {
-                        self.run(
-                            "component.set_in_bom",
-                            json!({"id": c.id, "in_bom": in_bom}),
-                        );
-                    }
-                }
-                {
-                    let mut in_placement = c.include_in_placement;
-                    let was_in_placement = in_placement;
-                    toggle_row(
-                        ui,
-                        ROW,
-                        &t!("props.manufacturing.include_in_placement"),
-                        &t!("props.manufacturing.include_in_placement.tip"),
-                        &mut in_placement,
-                    );
-                    if in_placement != was_in_placement {
-                        self.run(
-                            "component.set_in_placement",
-                            json!({"id": c.id, "in_placement": in_placement}),
-                        );
-                    }
-                }
-                let sheet = Self::datasheet_url(c.field(&t!("board.inspector.datasheet")));
-                form_row(ui, ROW, &t!("props.datasheet"), None, None, |ui| {
-                    if ghost_button(
-                        ui,
-                        None,
-                        &t!("board.inspector.view_datasheet"),
-                        &if sheet.is_some() {
-                            t!("board.inspector.open_this_part_s_datasheet")
-                        } else {
-                            t!("board.inspector.this_part_has_no_web")
-                        },
-                        Size::Small,
-                        sheet.is_some(),
-                    )
-                    .clicked()
-                        && let Some(url) = sheet.clone()
-                    {
-                        self.open_datasheet(ui.ctx(), url);
-                    }
-                });
-            },
-        );
-        if self
-            .project
-            .board
-            .footprints
-            .iter()
-            .any(|f| f.component == c.id)
-        {
-            self.placement_machine_section(ui, c.id);
+        // The sourcing link comes first, then the free-form Datasheet field.
+        let sheet = Self::datasheet_url(Some(&c.bom_value(&t!("board.inspector.datasheet"))));
+        if let Some(part_id) = c.part {
+            self.part_record_aside(ui, part_id, true, sheet.clone());
         }
-        self.sourcing_section(ui, c);
+        if !bare || on_board {
+            section(
+                ui,
+                "manufacturing",
+                &t!("props.manufacturing"),
+                &t!("props.manufacturing.tip"),
+                |ui| {
+                    if let Some(f) = &footprint {
+                        let mut locked = f.locked == Some(true);
+                        let was = locked;
+                        toggle_row(
+                            ui,
+                            ROW,
+                            &t!("board.inspector.lock_in_place"),
+                            &t!("board.inspector.freeze_this_part_so_no"),
+                            &mut locked,
+                        );
+                        if locked != was {
+                            self.run("footprint.set_locked", json!({"id": id, "locked": locked}));
+                        }
+                    }
+                    if bare {
+                        return;
+                    }
+                    {
+                        let mut in_bom = c.include_in_bom;
+                        let was_in_bom = in_bom;
+                        toggle_row(
+                            ui,
+                            ROW,
+                            &t!("props.manufacturing.include_in_bom"),
+                            &t!("props.manufacturing.include_in_bom.tip"),
+                            &mut in_bom,
+                        );
+                        if in_bom != was_in_bom {
+                            self.run(
+                                "component.set_in_bom",
+                                json!({"id": c.id, "in_bom": in_bom}),
+                            );
+                        }
+                    }
+                    {
+                        let mut in_placement = c.include_in_placement;
+                        let was_in_placement = in_placement;
+                        toggle_row(
+                            ui,
+                            ROW,
+                            &t!("props.manufacturing.include_in_placement"),
+                            &t!("props.manufacturing.include_in_placement.tip"),
+                            &mut in_placement,
+                        );
+                        if in_placement != was_in_placement {
+                            self.run(
+                                "component.set_in_placement",
+                                json!({"id": c.id, "in_placement": in_placement}),
+                            );
+                        }
+                    }
+                    // A linked part record shows its own datasheet action above.
+                    if c.part.is_none() {
+                        form_row(ui, ROW, &t!("props.datasheet"), None, None, |ui| {
+                            if ghost_button(
+                                ui,
+                                None,
+                                &t!("board.inspector.view_datasheet"),
+                                &if sheet.is_some() {
+                                    t!("board.inspector.open_this_part_s_datasheet")
+                                } else {
+                                    t!("board.inspector.this_part_has_no_web")
+                                },
+                                Size::Small,
+                                sheet.is_some(),
+                            )
+                            .clicked()
+                                && let Some(url) = sheet.clone()
+                            {
+                                self.open_datasheet(ui.ctx(), url);
+                            }
+                        });
+                    }
+                },
+            );
+        }
+        if !bare {
+            if self
+                .project
+                .board
+                .footprints
+                .iter()
+                .any(|f| f.component == c.id)
+            {
+                self.placement_machine_section(ui, c.id);
+            }
+            self.regulator_section(ui, c.id, c);
+            self.sourcing_section(ui, c);
+        }
         egui::Frame::NONE
             .inner_margin(egui::Margin::ZERO)
             .show(ui, |ui| {
@@ -488,17 +585,18 @@ impl App {
                     {
                         self.duplicate_selection();
                     }
-                    if secondary_button(
-                        ui,
-                        None,
-                        &t!("board.inspector.assign_footprint_in_libraries"),
-                        &t!("board.inspector.assign_footprint_in_libraries.tip"),
-                        Size::Normal,
-                        true,
-                    )
-                    .clicked()
+                    if !bare
+                        && secondary_button(
+                            ui,
+                            None,
+                            &t!("board.inspector.assign_footprint_in_libraries"),
+                            &t!("board.inspector.assign_footprint_in_libraries.tip"),
+                            Size::Normal,
+                            true,
+                        )
+                        .clicked()
                     {
-                        self.open_library_collections();
+                        self.open_library_browse();
                         self.library.kind = true;
                         self.library.pending = None;
                         self.library.path.clear();
@@ -632,5 +730,305 @@ impl App {
                 self.fiducials_section(ui);
                 self.via_spans_section(ui);
             });
+    }
+
+    /// Suggest and apply the best anchor-and-satellite placement for the chosen part.
+    ///
+    /// # Rules
+    /// - Runs `layout.rules_for` and `layout.place_suggest` read-only, then one
+    ///   `layout.place_apply` as a single undo step.
+    /// - Refusals from the engine are shown in the status line and change nothing.
+    ///
+    /// # Dependencies
+    /// - crates/engine/src/layout.rs for `layout.rules_for`
+    /// - crates/engine/src/layout.rs for `layout.place_suggest`
+    /// - crates/engine/src/layout.rs for `layout.place_apply`
+    fn place_satellite_by_rule(&mut self, component: u64) {
+        let revision = self.revision;
+        let (rule, reference, position) = {
+            let Ok(session) = self.session.lock() else {
+                self.message = t!("dialogs.run.session_unavailable");
+                return;
+            };
+            let rules = match session.query(
+                "layout.rules_for",
+                json!({"component": component}),
+                Some(revision),
+            ) {
+                Ok(v) => v,
+                Err(e) => {
+                    self.message = e.to_string();
+                    return;
+                }
+            };
+            let rule = rules
+                .pointer("/result/rule")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_owned();
+            let mut suggest = json!({"satellite": component, "rule": rule});
+            if let Some(anchor) = rules.pointer("/result/anchor").and_then(Value::as_u64) {
+                suggest["anchor"] = json!(anchor);
+            }
+            let suggestion = match session.query("layout.place_suggest", suggest, Some(revision)) {
+                Ok(v) => v,
+                Err(e) => {
+                    self.message = e.to_string();
+                    return;
+                }
+            };
+            let Some(best) = suggestion
+                .pointer("/result/candidates")
+                .and_then(Value::as_array)
+                .and_then(|c| c.first())
+            else {
+                self.message = t!("board.inspector.place_by_rule.none");
+                return;
+            };
+            let reference = rules
+                .pointer("/result/reference")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_owned();
+            let position = best["position"].clone();
+            (rule, reference, position)
+        };
+        let before = self.revision;
+        self.run(
+            "layout.place_apply",
+            json!({"component": component, "position": position}),
+        );
+        if self.revision != before {
+            self.message = t!(
+                "board.inspector.place_by_rule.done",
+                reference = reference,
+                rule = rule
+            );
+        }
+    }
+
+    /// Net properties shown when a net is selected in the Layers tree.
+    pub(crate) fn net_properties(&mut self, ui: &mut egui::Ui, id: Id) {
+        let Some(net) = self.project.nets.iter().find(|n| n.id == id).cloned() else {
+            return;
+        };
+        let caption = t!("board.inspector.stable_id_id", id = id);
+        self.properties_header(ui, &net.name, &caption);
+        let block_reason = self.project.net_private_block_reason(id);
+        let allows_private = block_reason.is_none();
+        let mut private = net.private;
+        section(
+            ui,
+            "net-general",
+            &t!("props.general"),
+            &t!("props.general.tip"),
+            |ui| {
+                if allows_private {
+                    toggle_row(
+                        ui,
+                        ROW,
+                        &t!("props.net.private"),
+                        &t!("props.net.private.tip"),
+                        &mut private,
+                    );
+                } else {
+                    let blocked_tip = match block_reason {
+                        Some(pcbcraft_doc::NetPrivateBlock::PowerName) => {
+                            t!("props.net.private_blocked_name.tip")
+                        }
+                        _ => t!("props.net.private_blocked.tip"),
+                    };
+                    form_row(ui, ROW, &t!("props.net.private"), None, None, |ui| {
+                        ui.add_enabled(false, egui::Checkbox::new(&mut private, ""))
+                            .named(&t!("props.net.private"))
+                            .on_disabled_hover_text(blocked_tip);
+                    });
+                }
+            },
+        );
+        if allows_private && private != net.private {
+            if private {
+                let pages = self.project.net_all_pages(id);
+                if pages.len() > 1 {
+                    self.net_split_prompt = Some(NetSplitPrompt {
+                        net: id,
+                        name: net.name,
+                        pages,
+                    });
+                } else {
+                    self.run("net.set_private", json!({"id": id, "private": true}));
+                }
+            } else {
+                let has_public = self
+                    .project
+                    .nets
+                    .iter()
+                    .any(|n| n.id != id && !n.private && n.name == net.name);
+                if has_public {
+                    self.net_join_prompt = Some(NetJoinPrompt {
+                        net: id,
+                        name: net.name,
+                    });
+                } else {
+                    self.run("net.set_private", json!({"id": id, "private": false}));
+                }
+            }
+        }
+    }
+
+    /// Dialogs for splitting a multi-page net when setting it private, or
+    /// confirming join when setting a private net public again.
+    pub(crate) fn net_privacy_prompts(&mut self, ctx: &egui::Context) {
+        if let Some(prompt) = self.net_split_prompt.clone() {
+            let mut close = false;
+            let mut chosen_page = None;
+            egui::Window::new(t!("props.net.split_title"))
+                .collapsible(false)
+                .resizable(false)
+                .show(ctx, |ui| {
+                    ui.label(t!("props.net.split_body", name = prompt.name.clone()));
+                    ui.add_space(theme::SPACE[2]);
+                    for &page in &prompt.pages {
+                        let page_label = self
+                            .project
+                            .page_name(page)
+                            .map(str::to_owned)
+                            .unwrap_or_else(|| {
+                                if page == 0 {
+                                    t!("schematic.pages.root")
+                                } else {
+                                    format!("Page {page}")
+                                }
+                            });
+                        if secondary_button(
+                            ui,
+                            None,
+                            &t!("props.net.split_keep", page = page_label),
+                            &t!("props.net.split_keep.tip", page = page_label),
+                            Size::Normal,
+                            true,
+                        )
+                        .clicked()
+                        {
+                            chosen_page = Some(page);
+                            close = true;
+                        }
+                    }
+                    ui.add_space(theme::SPACE[2]);
+                    if ghost_button(
+                        ui,
+                        None,
+                        &t!("props.net.cancel"),
+                        &t!("props.net.cancel.tip"),
+                        Size::Normal,
+                        true,
+                    )
+                    .clicked()
+                    {
+                        close = true;
+                    }
+                });
+            if let Some(keep_page) = chosen_page {
+                self.run(
+                    "net.set_private",
+                    json!({"id": prompt.net, "private": true, "keep_page": keep_page}),
+                );
+            }
+            if close {
+                self.net_split_prompt = None;
+            }
+        }
+        if let Some(prompt) = self.net_join_prompt.clone() {
+            let mut close = false;
+            let mut confirm = false;
+            egui::Window::new(t!("props.net.join_title"))
+                .collapsible(false)
+                .resizable(false)
+                .show(ctx, |ui| {
+                    ui.label(t!("props.net.join_body", name = prompt.name.clone()));
+                    ui.add_space(theme::SPACE[2]);
+                    ui.horizontal(|ui| {
+                        if secondary_button(
+                            ui,
+                            None,
+                            &t!("props.net.join_confirm", name = prompt.name.clone()),
+                            &t!("props.net.join_confirm.tip", name = prompt.name.clone()),
+                            Size::Normal,
+                            true,
+                        )
+                        .clicked()
+                        {
+                            confirm = true;
+                            close = true;
+                        }
+                        if ghost_button(
+                            ui,
+                            None,
+                            &t!("props.net.cancel"),
+                            &t!("props.net.cancel.tip"),
+                            Size::Normal,
+                            true,
+                        )
+                        .clicked()
+                        {
+                            close = true;
+                        }
+                    });
+                });
+            if confirm {
+                self.run(
+                    "net.set_private",
+                    json!({"id": prompt.net, "private": false, "join": true}),
+                );
+                if let Some(kept) = self
+                    .project
+                    .nets
+                    .iter()
+                    .find(|n| !n.private && n.name == prompt.name)
+                    .map(|n| n.id)
+                {
+                    if self.highlight_net == Some(prompt.net) {
+                        self.highlight_net = Some(kept);
+                    }
+                    if self
+                        .tree
+                        .selected_key
+                        .as_deref()
+                        .is_some_and(|k| k.ends_with(&format!("/net:{}", prompt.net)))
+                    {
+                        self.tree.selected_key = Some(format!("nets/net:{kept}"));
+                    }
+                }
+            }
+            if close {
+                self.net_join_prompt = None;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod kind_name_tests {
+    use super::kind_name;
+    use pcbcraft_text::Catalog;
+
+    #[test]
+    fn every_part_kind_has_a_readable_name() {
+        let en = Catalog::english();
+        for kind in pcbcraft_doc::COMPONENT_KIND_SLUGS {
+            let name = kind_name(kind);
+            assert!(
+                !name.contains('_') && !name.contains("kind."),
+                "{kind}: {name}"
+            );
+            assert!(
+                name.chars().next().is_some_and(char::is_uppercase),
+                "{kind}: {name}"
+            );
+            let key = format!("kind.{kind}");
+            assert_eq!(name, en.get(&key), "{kind}");
+        }
+        assert_eq!(kind_name("ic_mcu"), kind_name("mcu"), "ic_mcu");
+        assert_eq!(kind_name("esd"), kind_name("tvs"), "esd");
     }
 }

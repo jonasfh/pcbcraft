@@ -12,7 +12,7 @@
 //! # Dependencies
 //! - crates/doc/src/lib.rs (`Pad::drill_capsule`, `Hole`, `Via`)
 //! - crates/geom/src/lib.rs (`segment_distance`)
-use super::Finding;
+use super::{Finding, FindingMarkers};
 use pcbcraft_doc::{FabRules, Id, Project};
 use pcbcraft_geom::{Point, segment_distance};
 
@@ -65,7 +65,7 @@ fn drills(project: &Project) -> Vec<Drill> {
             let Some(d) = pad.drill_capsule() else {
                 continue;
             };
-            let world = |p: Point| f.position.offset(p.rotate(-f.rotation));
+            let world = |p: Point| f.place(p);
             all.push(Drill {
                 kind: DrillKind::Pad,
                 owner: f.id,
@@ -113,6 +113,7 @@ pub(crate) fn drill_findings(project: &Project) -> Vec<Finding> {
                 ),
                 objects,
                 hint: None,
+                markers: FindingMarkers::default(),
             });
         }
     }
@@ -187,6 +188,7 @@ pub(crate) fn drill_spacing_findings(project: &Project) -> Vec<Finding> {
                 ),
                 objects,
                 hint: None,
+                markers: FindingMarkers::default(),
             });
         }
     }
@@ -374,6 +376,9 @@ mod tests {
             position: Point::new(1.0, 1.0),
             diameter: 1.0,
             end: Some(Point::new(5.0, 1.0)),
+            screw_head_diameter: None,
+            washer_diameter: None,
+            standoff_diameter: None,
         });
         let f = overlaps(&p);
         assert_eq!(f.len(), 1);

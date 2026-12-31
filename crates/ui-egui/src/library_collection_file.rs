@@ -1,6 +1,6 @@
-//! Load and Save library on the Collections page: pick a file, run the command, say what happened.
+//! Load and Save library on the Sources page, This project: pick a file, run the command, say what happened.
 //!
-//! Context: owner bug "Load library does not work on Collections". The buttons used to run
+//! Context: owner bug "Load library does not work on Collections" (now the Sources page). The buttons used to run
 //! `library.load` on a typed path that started as a file name which does not exist, and the
 //! answer went to the footer, so nothing visible happened. Now each button opens the chooser
 //! (desktop) or the browser file picker and download (browser build), and the engine's answer
@@ -11,7 +11,7 @@
 //! # Dependencies
 //! - crates/ui-egui/src/path_chooser.rs (desktop choice)
 //! - crates/ui-egui/src/webfs.rs (browser picker and download through the project host)
-//! - crates/engine/src/authoring.rs (`library.load` takes a path or the file text)
+//! - crates/engine/src/authoring.rs for `library.load` takes a path or the file text
 //!
 //! # Do not
 //! - Read or write a file here; the engine and the host do.
@@ -70,14 +70,32 @@ impl App {
                 };
                 self.library_say(line);
             }
+            Purpose::ImportFile(_) => {
+                self.edit.dialog.path = pick.path;
+                self.edit.dialog.picked = None;
+                self.edit.dialog.error.clear();
+            }
             Purpose::AddSource => {
                 self.library
                     .request(ctx, "library.add_folder", json!({"path": pick.path}));
             }
+            Purpose::ExportSymbol | Purpose::ExportFootprint => {
+                self.library_export_done(&pick.path)
+            }
             Purpose::PreviousPackage => {
                 self.edit.dialog.previous_package = pick.path;
             }
+            Purpose::PartSheet => match std::fs::read(&pick.path) {
+                Ok(bytes) => self.part_draft_take_file(&file_label(&pick.path), bytes),
+                Err(why) => self.message = why.to_string(),
+            },
+            #[cfg(not(target_arch = "wasm32"))]
+            Purpose::AssistantFile => self.assistant_attach_path(std::path::Path::new(&pick.path)),
+            #[cfg(target_arch = "wasm32")]
+            Purpose::AssistantFile => {}
+            Purpose::SharedPart => self.shared_write(&pick.path),
             Purpose::RuleProfile => self.preview_profile(json!({"path": pick.path})),
+            Purpose::LibraryPart => self.import_library_path(&pick.path),
         }
     }
 
@@ -96,7 +114,7 @@ impl App {
         }
     }
 
-    /// Show one line under the buttons on Collections and under the Sources card.
+    /// Show one line under the buttons on the project definitions and under the Sources card.
     fn library_say(&mut self, line: String) {
         self.library.error.clear();
         self.library.notice = line.clone();

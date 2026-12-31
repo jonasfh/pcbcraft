@@ -2,7 +2,7 @@
 //! # Rules
 //! - Import and Export use the File menu registry and `file_dialogs.rs`.
 //! - Project settings use `project_settings/`.
-//! - Every string uses `files.*` keys in `crates/text/strings/en.txt`.
+//! - Every string uses `files.*` keys in `crates/text/strings/en.json`.
 //! - Pins and last-opened times live in `Preferences`.
 //! - Board size is not edited here.
 //! # Dependencies
@@ -211,7 +211,7 @@ impl App {
     /// True when the project has no file of its own yet: it was never saved
     /// and its path is still the placeholder name, so Save has to ask where.
     /// A path the person chose (a command-line file, a typed name) is written to directly.
-    fn project_never_saved(&self) -> bool {
+    pub(crate) fn project_never_saved(&self) -> bool {
         self.saved_revision.is_none()
             && self.path == DEFAULT_PROJECT_PATH
             && !Path::new(&self.path).exists()
@@ -250,6 +250,22 @@ impl App {
         }
     }
 
+    /// True when this open design is a read-only cloud share and the UI should
+    /// offer Save as a copy instead of writing in place.
+    pub(crate) fn read_only_share_needs_copy(&mut self) -> bool {
+        if crate::cloud::available(self)
+            && crate::cloud::origin(self).is_some_and(|o| !o.entry.writable)
+        {
+            if let Err(why) = crate::cloud::save(self) {
+                self.message = why;
+            }
+            self.cloud_save_window = true;
+            true
+        } else {
+            false
+        }
+    }
+
     /// Save to the current path, or ask where when the project has no file yet.
     ///
     /// Why: Ctrl+S, the File menu and the Files page all mean the same thing.
@@ -257,6 +273,9 @@ impl App {
     /// # Do not
     /// - Write a file named `design.pcbcraft` in the working folder without asking.
     pub(crate) fn save_or_ask(&mut self) {
+        if self.read_only_share_needs_copy() {
+            return;
+        }
         if self.webfs_save() {
             return;
         }
@@ -266,6 +285,32 @@ impl App {
             let path = self.path.clone();
             self.tool_call("save", json!({"path": path}));
         }
+    }
+
+    /// Save As, or the cloud copy window when the open design is read-only in the cloud.
+    pub(crate) fn save_as_or_ask(&mut self) {
+        if self.read_only_share_needs_copy() {
+            return;
+        }
+        if !self.webfs_save() {
+            self.open_dialog(file_dialogs::Mode::SaveAs, None, None, vec![]);
+        }
+    }
+
+    /// Save using the same rules as `save_or_ask`, then report whether the project may close.
+    fn save_before_close(&mut self) -> bool {
+        if self.read_only_share_needs_copy() {
+            return false;
+        }
+        if self.project_never_saved() {
+            self.open_dialog(file_dialogs::Mode::SaveAs, None, None, vec![]);
+            return false;
+        }
+        if self.webfs_save() {
+            return self.saved_revision == Some(self.revision);
+        }
+        let path = self.path.clone();
+        self.tool_call("save", json!({"path": path}))
     }
 
     /// Keys that work on every tab: Open, Save, Save as.
@@ -283,9 +328,7 @@ impl App {
         let save = egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::S);
         let open = egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::O);
         if ctx.input_mut(|i| i.consume_shortcut(&save_as)) {
-            if !self.webfs_save() {
-                self.open_dialog(file_dialogs::Mode::SaveAs, None, None, vec![]);
-            }
+            self.save_as_or_ask();
         } else if ctx.input_mut(|i| i.consume_shortcut(&save)) {
             self.save_or_ask();
         } else if ctx.input_mut(|i| i.consume_shortcut(&open)) && !self.webfs_open() {
@@ -301,6 +344,7 @@ impl App {
             return false;
         }
         self.path = path.clone();
+        self.si_focus = None;
         if self.tool_call("open", json!({"path": path})) {
             self.select(None);
             self.files_home.error.clear();
@@ -312,13 +356,15 @@ impl App {
         }
     }
 
-    /// Close the project: a blank one takes its place.
+    /// Close the project: a blank one takes its place and the start screen opens.
     fn files_close_now(&mut self) {
         self.tool_call("new_design", json!({}));
         self.select(None);
+        self.si_focus = None;
         self.path = DEFAULT_PROJECT_PATH.into();
         self.saved_revision = None;
         self.files_home.page = Page::Home;
+        self.home_open = true;
         self.message = t!("files.close.done");
     }
 
@@ -982,15 +1028,9 @@ impl App {
                 true,
             )
             .clicked()
+                && self.save_before_close()
             {
-                if self.project_never_saved() {
-                    self.open_dialog(file_dialogs::Mode::SaveAs, None, None, vec![]);
-                } else {
-                    let path = self.path.clone();
-                    if self.tool_call("save", json!({"path": path})) {
-                        self.files_close_now();
-                    }
-                }
+                self.files_close_now();
             }
             if button::secondary_button(
                 ui,
@@ -1049,7 +1089,7 @@ impl App {
     ///
     /// # Dependencies
     /// - crates/engine/src/net_names.rs (`NetMerge` is the shape of each entry)
-    /// - crates/text/strings/en.txt (`schematic.merge.notice`)
+    /// - crates/text/strings/en.json for `schematic.merge.notice`
     ///
     /// # Do not
     /// - Merge anything here: the engine already did, as one undo step.
@@ -1070,6 +1110,14 @@ impl App {
             .collect();
         if !items.is_empty() {
             self.message = t!("schematic.merge.notice", list = items.join(", "));
+        }
+    }
+
+    /// Name the parts whose pads moved when an older design was opened.
+    pub(crate) fn note_reroute(&mut self) {
+        if !self.project.reroute_parts.is_empty() {
+            let list = self.project.reroute_parts.join(", ");
+            self.message = t!("status.open.reroute", list = list);
         }
     }
 }

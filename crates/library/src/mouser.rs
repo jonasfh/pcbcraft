@@ -181,57 +181,97 @@ impl PartSource for MouserSource {
 
 struct ClockProxy(Arc<dyn Clock>);
 
+/// Contract: crates/platform/src/clock.rs
 impl Clock for ClockProxy {
     fn now_secs(&self) -> u64 {
         self.0.now_secs()
     }
 }
 
+/// Reads a JSON value that may be absent or `null` and substitutes `T::default()`.
+fn null_as_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de> + Default,
+{
+    Ok(Option::<T>::deserialize(deserializer)?.unwrap_or_default())
+}
+
+/// Reads a JSON array, or `null` as empty, and drops elements that are `null`.
+fn vec_skip_nulls<'de, D, T>(deserializer: D) -> Result<Vec<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    let items: Option<Vec<Option<T>>> = Option::deserialize(deserializer)?;
+    Ok(items.unwrap_or_default().into_iter().flatten().collect())
+}
+
 #[derive(Deserialize)]
 struct SearchResponse {
     #[serde(default, rename = "SearchResults")]
     search_results: Option<PartsWrapper>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "vec_skip_nulls")]
     Errors: Vec<ErrorJson>,
 }
 
 #[derive(Deserialize)]
 struct ErrorJson {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_default")]
     ResourceKey: String,
 }
 
 #[derive(Default, Deserialize)]
 struct PartsWrapper {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "vec_skip_nulls")]
     Parts: Vec<PartJson>,
 }
 
 #[derive(Deserialize)]
 struct PartJson {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_default")]
+    MouserPartNumber: String,
+    #[serde(default, deserialize_with = "null_as_default")]
     ManufacturerPartNumber: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_default")]
     Manufacturer: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_default")]
     Description: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_default")]
+    Category: String,
+    #[serde(default, deserialize_with = "null_as_default")]
     Availability: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_default")]
     DataSheetUrl: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_default")]
     ProductDetailUrl: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "vec_skip_nulls")]
     PriceBreaks: Vec<PriceJson>,
+    #[serde(default, deserialize_with = "null_as_default")]
+    ProductAttributes: Vec<AttributeJson>,
+}
+
+#[derive(Deserialize)]
+struct AttributeJson {
+    #[serde(default, deserialize_with = "null_as_default")]
+    AttributeName: String,
+    #[serde(default, deserialize_with = "null_as_default")]
+    AttributeValue: String,
+}
+
+/// `Package / Case` and its kin, not `Packaging`, which says reel or tape.
+fn is_package_attribute(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    !name.contains("packaging") && (name.contains("package") || name.contains("case"))
 }
 
 #[derive(Deserialize)]
 struct PriceJson {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_default")]
     Quantity: u32,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_default")]
     Price: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_default")]
     Currency: String,
 }
 
@@ -261,15 +301,22 @@ fn part_from_part(p: PartJson, retrieved_at: u64) -> Option<PartResult> {
         mpn: p.ManufacturerPartNumber,
         manufacturer: p.Manufacturer,
         description: p.Description,
-        kind: String::new(),
+        kind: p.Category,
         distributor: SOURCE_NAME.into(),
-        sku: String::new(),
+        sku: p.MouserPartNumber,
         stock,
         price_breaks,
         lifecycle: String::new(),
         datasheet_url: p.DataSheetUrl,
         product_url: p.ProductDetailUrl,
         retrieved_at,
+        package: p
+            .ProductAttributes
+            .into_iter()
+            .filter(|a| is_package_attribute(&a.AttributeName))
+            .map(|a| a.AttributeValue)
+            .collect::<Vec<_>>()
+            .join("; "),
     })
 }
 
@@ -304,4 +351,25 @@ fn url_encode(s: &str) -> String {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn null_elements_in_errors_are_skipped() -> Result<(), serde_json::Error> {
+        let body = r#"{
+            "Errors": [
+                null,
+                {"ResourceKey": "OtherProblem"},
+                null
+            ],
+            "SearchResults": null
+        }"#;
+        let parsed: SearchResponse = serde_json::from_str(body)?;
+        assert_eq!(parsed.Errors.len(), 1);
+        assert_eq!(parsed.Errors[0].ResourceKey, "OtherProblem");
+        Ok(())
+    }
 }

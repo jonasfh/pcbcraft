@@ -8,8 +8,8 @@
 //! - Staleness is decided by output hash, so a no-op edit is not stale.
 //!
 //! # Dependencies
-//! - `crates/io/src/generate.rs` for `generate`, `output_hash`, `write_generated`.
-//! - `crates/doc/src/lib.rs` for `Artifact` and `Project`.
+//! - crates/io/src/generate.rs for `generate`, `output_hash` and `write_generated`
+//! - crates/doc/src/lib.rs for `Artifact` and `Project`
 //!
 //! # Do not
 //! - Touch the UI or add per-kind writers here; those belong in the io crate.
@@ -21,7 +21,7 @@ use pcbcraft_io::{GeneratedOutput, generate, output_hash, write_generated};
 use serde_json::{Value, json};
 use std::path::Path;
 
-/// True for the commands that only read (the artifact queries and `design.summary`), so the
+/// True for the commands that only read (artifact queries, `assumption.list`, and peers), so the
 /// session runs them without a commit.
 ///
 /// # Rules
@@ -44,6 +44,11 @@ pub fn command_is_read_only(id: &str) -> bool {
             | "sim.tran"
             | "probe.list"
             | "probe.read"
+            | "layout.report"
+            | "layout.rules_for"
+            | "layout.place_suggest"
+            | "bring_up.preview"
+            | "assumption.list"
     )
 }
 
@@ -54,7 +59,7 @@ pub fn command_is_read_only(id: &str) -> bool {
 /// - Regenerating at any revision clears it while the bytes are unchanged.
 ///
 /// # Dependencies
-/// - `crates/io/src/generate.rs` `generate`, `output_hash`.
+/// - `crates/io/src/generate.rs` (`generate`, `output_hash`).
 ///
 /// # Do not
 /// - Compare revisions alone; that flags edits that change nothing.
@@ -189,7 +194,7 @@ pub fn export_artifact_record(
 /// - The stored hash and the live check both come from here, so they always agree.
 ///
 /// # Dependencies
-/// - `crates/io/src/generate.rs` `generate`, `output_hash`.
+/// - `crates/io/src/generate.rs` (`generate`, `output_hash`).
 /// - `crates/io/src/gerber_job.rs` `with_fixed_clock`.
 ///
 /// # Do not

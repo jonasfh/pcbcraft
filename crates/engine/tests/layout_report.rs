@@ -44,6 +44,7 @@ fn board() -> Result<(Session, u64, u64, u64), Error> {
     // Make U1 pin 1 a power input, as an integrated circuit would have.
     for c in &mut s.project.components {
         if c.id == u1 {
+            c.kind = "mcu".into();
             for p in &mut c.pins {
                 if p.number == "1" {
                     p.electrical_type = "power_in".into();
@@ -685,7 +686,42 @@ fn locked_and_hidden_items_are_counted_like_other_items() -> Result<(), Error> {
 }
 
 #[test]
-fn place_suggest_returns_candidates_for_decoupling() -> Result<(), Error> {
+fn place_suggest_lists_more_than_eight_legal_poses_when_the_fixture_allows() -> Result<(), Error> {
+    let (mut s, u1, c1, _) = board()?;
+    place(&mut s, u1, 28.0, 20.0)?;
+    place(&mut s, c1, 40.0, 20.0)?;
+    let j1 = s
+        .project
+        .components
+        .iter()
+        .find(|c| c.reference == "J1")
+        .map(|c| c.id)
+        .ok_or(Error::Invalid("no connector".into()))?;
+    place(&mut s, j1, 52.0, 34.0)?;
+    s.execute(
+        "rules.decoupling_set",
+        json!({"max_distance_mm": 8.0}),
+        None,
+    )?;
+    let r = s.execute(
+        "layout.place_suggest",
+        json!({"satellite": c1, "anchor": u1, "rule": "decoupling"}),
+        None,
+    )?["result"]
+        .clone();
+    let candidates = r["candidates"]
+        .as_array()
+        .ok_or(Error::Invalid("no candidates".into()))?;
+    assert!(
+        candidates.len() > 8,
+        "expected more than eight candidates, got {}",
+        candidates.len()
+    );
+    Ok(())
+}
+
+#[test]
+fn decoupling_capacitor_lands_within_rule_distance() -> Result<(), Error> {
     let (mut s, u1, c1, _) = board()?;
     place(&mut s, u1, 10.0, 10.0)?;
     place(&mut s, c1, 20.0, 10.0)?;
@@ -708,6 +744,174 @@ fn place_suggest_returns_candidates_for_decoupling() -> Result<(), Error> {
             .ok_or(Error::Invalid("no distance".into()))?;
         assert!(dist <= 5.0001, "candidate too far: {dist}");
     }
+    let best = candidates[0]["position"].clone();
+    let errors = |s: &Session| {
+        pcbcraft_rules::drc(&s.project)
+            .iter()
+            .filter(|f| f.severity == "error")
+            .count()
+    };
+    let before = errors(&s);
+    s.execute(
+        "layout.place_apply",
+        json!({"component": c1, "position": best}),
+        None,
+    )?;
+    let pad = pad_distance(&s, u1, c1)?;
+    assert!(pad <= 5.0001, "the applied pads are {pad} mm apart");
+    assert!(
+        errors(&s) <= before,
+        "applying the candidate added an error"
+    );
+    Ok(())
+}
+
+/// Distance between pad 1 of two placed parts.
+fn pad_distance(s: &Session, a: u64, b: u64) -> Result<f64, Error> {
+    let pad = |component: u64| {
+        s.project
+            .board
+            .footprints
+            .iter()
+            .find(|f| f.component == component)
+            .and_then(|f| f.pad_position("1"))
+            .ok_or_else(|| Error::Invalid("no pad 1".into()))
+    };
+    Ok(pad(a)?.distance(pad(b)?))
+}
+
+#[test]
+fn a_capacitor_is_anchored_on_its_supply_net_and_not_on_ground() -> Result<(), Error> {
+    let (mut s, u1, c1, _) = board()?;
+    place(&mut s, u1, 10.0, 10.0)?;
+    place(&mut s, c1, 20.0, 10.0)?;
+    // U1's only power input moves to ground, which the capacitor also touches.
+    let gnd = s
+        .project
+        .nets
+        .iter()
+        .find(|n| n.name == "GND")
+        .map(|n| n.id)
+        .ok_or(Error::Invalid("no ground".into()))?;
+    for c in &mut s.project.components {
+        if c.id == u1 {
+            for p in &mut c.pins {
+                if p.number == "1" {
+                    p.net = Some(gnd);
+                }
+            }
+        }
+    }
+    let result = s.execute("layout.rules_for", json!({"component": c1}), None);
+    assert!(
+        result.is_err(),
+        "a shared ground is not a supply to decouple"
+    );
+    Ok(())
+}
+
+/// A connector on its own, placed at the given point of a 100 by 80 board.
+fn lone_connector(x: f64, y: f64) -> Result<(Session, u64), Error> {
+    let (mut s, u1, c1, _) = board()?;
+    let j1 = s
+        .project
+        .components
+        .iter()
+        .find(|c| c.reference == "J1")
+        .map(|c| c.id)
+        .ok_or(Error::Invalid("no connector".into()))?;
+    s.project.board.width = 100.0;
+    s.project.board.height = 80.0;
+    place(&mut s, u1, 40.0, 40.0)?;
+    place(&mut s, c1, 60.0, 40.0)?;
+    place(&mut s, j1, x, y)?;
+    Ok((s, j1))
+}
+
+#[test]
+fn edge_placement_takes_the_nearest_edge() -> Result<(), Error> {
+    for (x, y, edge) in [
+        (8.0, 40.0, "left"),
+        (92.0, 40.0, "right"),
+        (50.0, 8.0, "bottom"),
+        (50.0, 72.0, "top"),
+    ] {
+        let (mut s, j1) = lone_connector(x, y)?;
+        let r = s.execute(
+            "layout.place_suggest",
+            json!({"satellite": j1, "rule": "edge"}),
+            None,
+        )?["result"]
+            .clone();
+        assert_eq!(r["candidates"][0]["edge"], json!(edge), "from {x}, {y}");
+    }
+    Ok(())
+}
+
+#[test]
+fn edge_placement_follows_an_outline_that_is_not_a_rectangle() -> Result<(), Error> {
+    let (mut s, j1) = lone_connector(70.0, 45.0)?;
+    // A slanted right hand side, nearer to the connector than any square edge.
+    s.project.board.outline = Some(vec![
+        pcbcraft_geom::Point::new(0.0, 0.0),
+        pcbcraft_geom::Point::new(100.0, 0.0),
+        pcbcraft_geom::Point::new(60.0, 80.0),
+        pcbcraft_geom::Point::new(0.0, 80.0),
+    ]);
+    let r = s.execute(
+        "layout.place_suggest",
+        json!({"satellite": j1, "rule": "edge"}),
+        None,
+    )?["result"]
+        .clone();
+    let best = &r["candidates"][0];
+    assert_eq!(best["edge"], json!("edge"), "the slanted side: {r}");
+    let x = best["position"]["x"]
+        .as_f64()
+        .ok_or(Error::Invalid("no x".into()))?;
+    let y = best["position"]["y"]
+        .as_f64()
+        .ok_or(Error::Invalid("no y".into()))?;
+    // Signed distance inside the line from (100, 0) to (60, 80).
+    let inside = (200.0 - 2.0 * x - y) / 5.0_f64.sqrt();
+    assert!(
+        inside > 0.0 && inside < 5.0,
+        "the connector sits against the slanted side: {inside}"
+    );
+    Ok(())
+}
+
+#[test]
+fn an_esd_part_is_placed_beside_its_connector_pin() -> Result<(), Error> {
+    let (mut s, j1) = lone_connector(20.0, 20.0)?;
+    let d1 = s
+        .project
+        .components
+        .iter()
+        .find(|c| c.reference == "C1")
+        .map(|c| c.id)
+        .ok_or(Error::Invalid("no part".into()))?;
+    for c in &mut s.project.components {
+        if c.id == d1 {
+            c.kind = "tvs".into();
+        }
+    }
+    let r = s.execute(
+        "layout.place_suggest",
+        json!({"satellite": d1, "anchor": j1, "rule": "esd"}),
+        None,
+    )?["result"]
+        .clone();
+    let limit = r["max_distance_mm"]
+        .as_f64()
+        .ok_or(Error::Invalid("no limit".into()))?;
+    s.execute(
+        "layout.place_apply",
+        json!({"component": d1, "position": r["candidates"][0]["position"]}),
+        None,
+    )?;
+    let pad = pad_distance(&s, j1, d1)?;
+    assert!(pad <= limit + 1e-3, "the pads are {pad} mm apart");
     Ok(())
 }
 
@@ -716,6 +920,7 @@ fn place_suggest_does_not_move_the_part() -> Result<(), Error> {
     let (mut s, u1, c1, _) = board()?;
     place(&mut s, u1, 10.0, 10.0)?;
     place(&mut s, c1, 20.0, 10.0)?;
+    s.execute("rules.decoupling_set", json!({"max_distance_mm":5.0}), None)?;
     let before = s.project.clone();
     s.execute(
         "layout.place_suggest",
@@ -773,35 +978,368 @@ fn place_apply_fails_for_locked_footprint() -> Result<(), Error> {
 }
 
 #[test]
-fn a_newcomer_lets_the_app_place_a_decoupling_capacitor_next_to_its_pin() -> Result<(), Error> {
+fn place_suggest_is_deterministic() -> Result<(), Error> {
     let (mut s, u1, c1, _) = board()?;
     place(&mut s, u1, 10.0, 10.0)?;
     place(&mut s, c1, 20.0, 10.0)?;
+    s.execute("rules.decoupling_set", json!({"max_distance_mm":5.0}), None)?;
+    let params = json!({"satellite": c1, "anchor": u1, "rule": "decoupling"});
+    let a = s.execute("layout.place_suggest", params.clone(), None)?["result"].clone();
+    let b = s.execute("layout.place_suggest", params, None)?["result"].clone();
+    assert_eq!(a, b, "the same input must give the same candidates");
+    Ok(())
+}
+
+#[test]
+fn place_refuses_when_no_candidate_clears_other_parts() -> Result<(), Error> {
+    let (mut s, u1, c1, _) = board()?;
+    place(&mut s, u1, 50.0, 40.0)?;
+    place(&mut s, c1, 90.0, 40.0)?;
+    for (i, (radius, degrees)) in [3.0_f64, 4.0_f64]
+        .into_iter()
+        .flat_map(|radius| {
+            [
+                0.0_f64, 45.0_f64, 90.0_f64, 135.0_f64, 180.0_f64, 225.0_f64, 270.0_f64, 315.0_f64,
+            ]
+            .into_iter()
+            .map(move |deg| (radius, deg))
+        })
+        .enumerate()
+    {
+        let rid = id(&s.execute(
+            "component.add",
+            json!({
+                "kind": "resistor",
+                "reference": format!("R{}", i + 1),
+                "value": "blk",
+                "position": {"x": 0, "y": 0}
+            }),
+            None,
+        )?)?;
+        s.execute("board.sync", json!({}), None)?;
+        let rad = degrees.to_radians();
+        place(
+            &mut s,
+            rid,
+            50.0 + radius * rad.cos(),
+            40.0 + radius * rad.sin(),
+        )?;
+    }
+    s.execute(
+        "rules.decoupling_set",
+        json!({"max_distance_mm": 5.0}),
+        None,
+    )?;
     let result = s.execute(
         "layout.place_suggest",
         json!({"satellite": c1, "anchor": u1, "rule": "decoupling"}),
         None,
-    )?;
-    let r = result["result"].clone();
-    assert_eq!(r["rule"], json!("decoupling"));
-    let candidates = r["candidates"]
-        .as_array()
-        .ok_or(Error::Invalid("no candidates".into()))?;
-    assert!(!candidates.is_empty(), "should have at least one candidate");
-    let best = &candidates[0];
-    let pos = best["position"].clone();
-    let apply_result = s.execute(
-        "layout.place_apply",
-        json!({"component": c1, "position": pos}),
+    );
+    let Err(err) = result else {
+        return Err(Error::Invalid(
+            "decoupling placement must refuse when every candidate overlaps".into(),
+        ));
+    };
+    let msg = err.to_string();
+    assert!(
+        msg.contains("clears other parts"),
+        "expected a clearance refusal, got: {msg}"
+    );
+    Ok(())
+}
+
+#[test]
+fn place_refuses_when_no_candidate_stays_on_the_board() -> Result<(), Error> {
+    let (mut s, u1, c1, _) = board()?;
+    s.project.board.width = 3.0;
+    s.project.board.height = 3.0;
+    let j1 = s
+        .project
+        .components
+        .iter()
+        .find(|c| c.reference == "J1")
+        .map(|c| c.id)
+        .ok_or(Error::Invalid("no connector".into()))?;
+    place(&mut s, u1, 1.5, 1.5)?;
+    place(&mut s, c1, 1.5, 1.5)?;
+    // Corner opposite the off-board candidate ring east and north of this tiny board.
+    place(&mut s, j1, 2.9, 2.9)?;
+    s.execute(
+        "rules.severity",
+        json!({"code":"board_edge","severity":"off"}),
         None,
     )?;
-    assert_eq!(apply_result["result"]["component"], json!(c1));
-    let fp = fp_of(&s, c1)?;
-    let fp_data = s
+    s.execute(
+        "rules.decoupling_set",
+        json!({"max_distance_mm": 5.0}),
+        None,
+    )?;
+    let result = s.execute(
+        "layout.place_suggest",
+        json!({"satellite": c1, "anchor": u1, "rule": "decoupling"}),
+        None,
+    );
+    let Err(err) = result else {
+        return Err(Error::Invalid(
+            "decoupling placement must refuse when every candidate is off the board".into(),
+        ));
+    };
+    let msg = err.to_string();
+    assert!(
+        msg.contains("stays on the board"),
+        "expected a board refusal, got: {msg}"
+    );
+    Ok(())
+}
+
+#[test]
+fn place_refuses_when_rule_cannot_be_met() -> Result<(), Error> {
+    let (mut s, u1, c1, _) = board()?;
+    place(&mut s, u1, 10.0, 10.0)?;
+    place(&mut s, c1, 20.0, 10.0)?;
+    for c in &mut s.project.components {
+        if c.id == u1 {
+            for p in &mut c.pins {
+                if p.electrical_type == "power_in" {
+                    p.electrical_type = "passive".into();
+                }
+            }
+        }
+    }
+    let result = s.execute(
+        "layout.place_suggest",
+        json!({"satellite": c1, "anchor": u1, "rule": "decoupling"}),
+        None,
+    );
+    assert!(
+        result.is_err(),
+        "decoupling placement must refuse when the anchor has no power pin"
+    );
+    Ok(())
+}
+
+#[test]
+fn place_apply_refuses_when_revision_changed() -> Result<(), Error> {
+    let (mut s, u1, c1, _) = board()?;
+    place(&mut s, u1, 10.0, 10.0)?;
+    place(&mut s, c1, 20.0, 10.0)?;
+    let rev = s.revision;
+    let pos = json!({"x": 12.0, "y": 10.0});
+    s.execute("net.create", json!({"name":"SPARE"}), None)?;
+    let result = s.execute(
+        "layout.place_apply",
+        json!({"component": c1, "position": pos}),
+        Some(rev),
+    );
+    assert!(
+        result.is_err(),
+        "apply must refuse when the project revision changed"
+    );
+    Ok(())
+}
+
+#[test]
+fn layout_rules_for_names_decoupling_anchor() -> Result<(), Error> {
+    let (mut s, u1, c1, _) = board()?;
+    place(&mut s, u1, 10.0, 10.0)?;
+    place(&mut s, c1, 20.0, 10.0)?;
+    let r = s.execute("layout.rules_for", json!({"component": c1}), None)?["result"].clone();
+    assert_eq!(r["rule"], json!("decoupling"));
+    assert_eq!(r["anchor"], json!(u1));
+    Ok(())
+}
+
+#[test]
+fn decoupling_auto_anchor_uses_the_integrated_circuit_not_a_connector() -> Result<(), Error> {
+    let (mut s, u1, c1, _) = board()?;
+    place(&mut s, u1, 10.0, 10.0)?;
+    place(&mut s, c1, 20.0, 10.0)?;
+    let j1 = s
         .project
-        .footprint(fp)
-        .ok_or(Error::Invalid("no footprint".into()))?;
-    let dist = ((fp_data.position.x - 10.0).powi(2) + (fp_data.position.y - 10.0).powi(2)).sqrt();
-    assert!(dist <= 3.001, "capacitor must be within 3mm of power pin");
+        .components
+        .iter()
+        .find(|c| c.reference == "J1")
+        .map(|c| c.id)
+        .ok_or(Error::Invalid("no connector".into()))?;
+    for c in &mut s.project.components {
+        if c.id == j1 {
+            for p in &mut c.pins {
+                if p.number == "1" {
+                    p.electrical_type = "power_in".into();
+                }
+            }
+        }
+    }
+    s.project
+        .components
+        .sort_by_key(|c| match c.reference.as_str() {
+            "J1" => 0,
+            "U1" => 1,
+            _ => 2,
+        });
+    let r = s.execute("layout.rules_for", json!({"component": c1}), None)?["result"].clone();
+    assert_eq!(r["anchor"], json!(u1));
+    Ok(())
+}
+
+#[test]
+fn decoupling_auto_anchor_skips_a_power_connector_kind() -> Result<(), Error> {
+    let (mut s, u1, c1, _) = board()?;
+    place(&mut s, u1, 10.0, 10.0)?;
+    place(&mut s, c1, 20.0, 10.0)?;
+    let j1 = s
+        .project
+        .components
+        .iter()
+        .find(|c| c.reference == "J1")
+        .map(|c| c.id)
+        .ok_or(Error::Invalid("no connector".into()))?;
+    for c in &mut s.project.components {
+        if c.id == j1 {
+            c.kind = "connector_power".into();
+            for p in &mut c.pins {
+                if p.number == "1" {
+                    p.electrical_type = "power_in".into();
+                }
+            }
+        }
+    }
+    s.project
+        .components
+        .sort_by_key(|c| match c.reference.as_str() {
+            "J1" => 0,
+            "U1" => 1,
+            _ => 2,
+        });
+    let r = s.execute("layout.rules_for", json!({"component": c1}), None)?["result"].clone();
+    assert_eq!(r["anchor"], json!(u1));
+    Ok(())
+}
+
+#[test]
+fn decoupling_auto_anchor_uses_an_ldo_not_a_connector() -> Result<(), Error> {
+    let (mut s, u1, c1, _) = board()?;
+    place(&mut s, u1, 10.0, 10.0)?;
+    place(&mut s, c1, 20.0, 10.0)?;
+    for c in &mut s.project.components {
+        if c.id == u1 {
+            c.kind = "ldo".into();
+        }
+    }
+    let r = s.execute("layout.rules_for", json!({"component": c1}), None)?["result"].clone();
+    assert_eq!(r["anchor"], json!(u1));
+    Ok(())
+}
+
+#[test]
+fn decoupling_auto_anchor_refuses_when_only_a_connector_has_supply() -> Result<(), Error> {
+    let (mut s, u1, c1, _) = board()?;
+    let j1 = s
+        .project
+        .components
+        .iter()
+        .find(|c| c.reference == "J1")
+        .map(|c| c.id)
+        .ok_or(Error::Invalid("no connector".into()))?;
+    for c in &mut s.project.components {
+        if c.id == u1 {
+            c.kind = "connector".into();
+            for p in &mut c.pins {
+                if p.number == "1" {
+                    p.electrical_type = "passive".into();
+                }
+            }
+        }
+        if c.id == j1 {
+            for p in &mut c.pins {
+                if p.number == "1" {
+                    p.electrical_type = "power_in".into();
+                }
+            }
+        }
+    }
+    place(&mut s, u1, 10.0, 10.0)?;
+    place(&mut s, c1, 20.0, 10.0)?;
+    let result = s.execute("layout.rules_for", json!({"component": c1}), None);
+    assert!(
+        result.is_err(),
+        "a connector alone is not a decoupling anchor"
+    );
+    Ok(())
+}
+
+#[test]
+fn crystal_placement_lands_within_limit_after_apply() -> Result<(), Error> {
+    let mut s = Session::default();
+    s.project.auto_sync = false;
+    let u1 = id(&s.execute(
+        "component.add",
+        json!({"kind":"resistor","reference":"U1","value":"MCU","position":{"x":10,"y":10}}),
+        None,
+    )?)?;
+    let y1 = id(&s.execute(
+        "component.add",
+        json!({"kind":"resistor","reference":"Y1","value":"16 MHz","position":{"x":40,"y":10}}),
+        None,
+    )?)?;
+    let clk = id(&s.execute("net.create", json!({"name":"CLK"}), None)?)?;
+    for c in &mut s.project.components {
+        if c.id == u1 {
+            c.kind = "mcu".into();
+        }
+        if c.id == y1 {
+            c.kind = "crystal".into();
+        }
+    }
+    s.execute(
+        "wire.connect",
+        json!({"net":clk,"from":{"component":u1,"pin":"1"},"to":{"component":y1,"pin":"1"}}),
+        None,
+    )?;
+    s.execute("board.sync", json!({}), None)?;
+    place(&mut s, u1, 10.0, 10.0)?;
+    place(&mut s, y1, 40.0, 10.0)?;
+    let r = s.execute(
+        "layout.place_suggest",
+        json!({"satellite": y1, "anchor": u1, "rule": "crystal"}),
+        None,
+    )?["result"]
+        .clone();
+    assert_eq!(r["rule"], json!("crystal"));
+    let limit = r["max_distance_mm"]
+        .as_f64()
+        .ok_or(Error::Invalid("no limit".into()))?;
+    let candidates = r["candidates"]
+        .as_array()
+        .ok_or(Error::Invalid("no list".into()))?;
+    assert!(!candidates.is_empty(), "should have at least one candidate");
+    for cand in candidates {
+        let dist = cand["distance_mm"]
+            .as_f64()
+            .ok_or(Error::Invalid("no distance".into()))?;
+        assert!(dist <= limit + 1e-6, "crystal candidate too far");
+    }
+    let best = candidates[0]["position"].clone();
+    let errors = |s: &Session| {
+        pcbcraft_rules::drc(&s.project)
+            .iter()
+            .filter(|f| f.severity == "error")
+            .count()
+    };
+    let before = errors(&s);
+    s.execute(
+        "layout.place_apply",
+        json!({"component": y1, "position": best}),
+        None,
+    )?;
+    let pad = pad_distance(&s, u1, y1)?;
+    assert!(
+        pad <= limit + 1e-3,
+        "the crystal pads are {pad} mm apart after apply"
+    );
+    assert!(
+        errors(&s) <= before,
+        "applying the candidate added an error"
+    );
     Ok(())
 }

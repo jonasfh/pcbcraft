@@ -46,6 +46,8 @@ pub const CONTROL_HEIGHT: f32 = 28.0;
 pub const CONTROL_HEIGHT_SMALL: f32 = 24.0;
 /// Height of a large control.
 pub const CONTROL_HEIGHT_LARGE: f32 = 32.0;
+/// Height of the menu bar with brand mark and menus.
+pub const MENU_BAR_HEIGHT: f32 = 32.0;
 /// Height of the tab nav, aside tabs and the tool bar.
 pub const BAR_HEIGHT: f32 = 40.0;
 /// Height of a bottom-sheet tab row and of a panel header.
@@ -57,16 +59,20 @@ pub const BORDER: f32 = 1.0;
 /// Width of a selection or focus stroke.
 pub const FOCUS_STROKE: f32 = 2.0;
 
-/// Which of the two themes a set of tokens belongs to.
+/// Which theme a set of tokens belongs to.
 ///
 /// # Rules
-/// - `Preferences.dark` in `crates/ui-egui/src/lib.rs` picks the theme; use `Tokens::for_dark`.
+/// - `Preferences` in `crates/ui-egui/src/lib.rs` picks the theme; use [`Tokens::for_appearance`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Theme {
     /// The dark theme.
     Dark,
     /// The light theme.
     Light,
+    /// The dark theme with stronger text and borders.
+    HighContrastDark,
+    /// The light theme with stronger text and borders.
+    HighContrastLight,
 }
 
 /// Every UI colour role of one theme, as named in the design system.
@@ -183,15 +189,71 @@ impl Tokens {
         mask_tint: tint(0x14663F, 12),
         scrim: tint(0x101C17, 40),
     };
+    /// Dark chrome with stronger text and focus colours.
+    pub const DARK_HIGH_CONTRAST: Tokens = Tokens {
+        theme: Theme::HighContrastDark,
+        ground: rgb(0x000000),
+        panel: rgb(0x0A0A0A),
+        raised: rgb(0x121212),
+        hover: rgb(0x1A1A1A),
+        line: rgb(0x6E6E6E),
+        edge: rgb(0xF5F5F5),
+        text: rgb(0xFFFFFF),
+        muted: rgb(0xE8E8E8),
+        copper: rgb(0xFFB366),
+        mask: rgb(0x6FE6A8),
+        gold: rgb(0xFFE566),
+        cyan: rgb(0x7AD9F5),
+        red: rgb(0xFF9E95),
+        onacc: rgb(0x000000),
+        copper_tint: tint(0xFFB366, 20),
+        gold_tint: tint(0xFFE566, 20),
+        red_tint: tint(0xFF9E95, 20),
+        mask_tint: tint(0x6FE6A8, 20),
+        scrim: tint(0x000000, 80),
+    };
+    /// Light chrome with stronger text and focus colours.
+    pub const LIGHT_HIGH_CONTRAST: Tokens = Tokens {
+        theme: Theme::HighContrastLight,
+        ground: rgb(0xFFFFFF),
+        panel: rgb(0xFFFFFF),
+        raised: rgb(0xF0F0F0),
+        hover: rgb(0xE4E4E4),
+        line: rgb(0x5A5A5A),
+        edge: rgb(0x101010),
+        text: rgb(0x000000),
+        muted: rgb(0x1A1A1A),
+        copper: rgb(0x8A3D00),
+        mask: rgb(0x0A4D2E),
+        gold: rgb(0x5A3F00),
+        cyan: rgb(0x004F6B),
+        red: rgb(0x8F1A14),
+        onacc: rgb(0xFFFFFF),
+        copper_tint: tint(0x8A3D00, 16),
+        gold_tint: tint(0x5A3F00, 16),
+        red_tint: tint(0x8F1A14, 16),
+        mask_tint: tint(0x0A4D2E, 16),
+        scrim: tint(0x101C17, 50),
+    };
 
     /// The tokens for `Preferences.dark`.
     pub fn for_dark(dark: bool) -> Tokens {
         if dark { Self::DARK } else { Self::LIGHT }
     }
 
-    /// True for the dark theme.
+    /// The tokens for theme and high contrast settings together.
+    pub fn for_appearance(dark: bool, high_contrast: bool) -> Tokens {
+        match (dark, high_contrast) {
+            (true, true) => Self::DARK_HIGH_CONTRAST,
+            (false, true) => Self::LIGHT_HIGH_CONTRAST,
+            (true, false) => Self::DARK,
+            (false, false) => Self::LIGHT,
+        }
+    }
+
+    /// True for a dark or high-contrast dark theme.
     pub fn is_dark(&self) -> bool {
-        self.theme == Theme::Dark
+        matches!(self.theme, Theme::Dark | Theme::HighContrastDark)
     }
 
     /// A colour at the given opacity, used for disabled (45 percent) and dimmed rows.
@@ -286,6 +348,11 @@ impl CanvasColors {
     pub fn for_dark(dark: bool) -> CanvasColors {
         if dark { Self::DARK } else { Self::LIGHT }
     }
+}
+
+/// A one-character digit paired with a net or inner-layer colour.
+pub(crate) fn colour_digit_cue(id: u64) -> String {
+    ((id % 9) + 1).to_string()
 }
 
 /// Composite a translucent colour over an opaque background.
@@ -435,8 +502,13 @@ mod tests {
 
     const TEXT: f64 = 4.5;
 
-    fn both() -> [Tokens; 2] {
-        [Tokens::DARK, Tokens::LIGHT]
+    fn both() -> [Tokens; 4] {
+        [
+            Tokens::DARK,
+            Tokens::LIGHT,
+            Tokens::DARK_HIGH_CONTRAST,
+            Tokens::LIGHT_HIGH_CONTRAST,
+        ]
     }
 
     /// The three pairs named by the ticket reach 4.5 to 1 in both themes.
@@ -497,7 +569,30 @@ mod tests {
     fn for_dark_picks_the_theme() {
         assert_eq!(Tokens::for_dark(true), Tokens::DARK);
         assert_eq!(Tokens::for_dark(false), Tokens::LIGHT);
+        assert_eq!(
+            Tokens::for_appearance(true, true),
+            Tokens::DARK_HIGH_CONTRAST
+        );
         assert_eq!(CanvasColors::for_dark(true), CanvasColors::DARK);
+    }
+
+    /// High contrast uses the text colour for the keyboard focus ring, not the accent.
+    #[test]
+    fn high_contrast_theme_sets_visible_focus_stroke() {
+        let normal = Tokens::for_appearance(true, false);
+        let strong = Tokens::for_appearance(true, true);
+        assert_ne!(
+            strong.text, normal.copper,
+            "the high contrast focus colour must differ from the default accent ring"
+        );
+        assert!(
+            contrast_ratio(strong.text, strong.panel) >= 3.0,
+            "focus on panel"
+        );
+        assert!(
+            contrast_ratio(strong.text, strong.ground) >= 3.0,
+            "focus on ground"
+        );
     }
 
     fn role_colors(t: &Tokens) -> Vec<Color32> {
@@ -544,31 +639,31 @@ mod tests {
         ]
     }
 
-    fn paint_swatch(ui: &mut egui::Ui, color: Color32) {
-        let (rect, _response) = ui.allocate_at_least(egui::vec2(48.0, 24.0), egui::Sense::hover());
-        ui.painter().rect_filled(rect, CornerRadius::same(3), color);
-    }
-
-    /// Renders the colour swatch page headless in both themes.
+    /// Renders the kit swatch gallery page headless in both themes.
     /// Checks every UI role colour and every canvas colour is painted.
-    /// No screenshot is taken; the test inspects the shape list instead.
-    /// This is a story test: a newcomer should see the palette at a glance.
+    /// GPU screenshots live in `shots::swatch_page::swatch_page_renders_both_themes`.
     #[test]
     fn a_newcomer_sees_the_colour_swatch_page_in_both_themes() {
+        use crate::ui_kit::gallery::{self, GalleryState};
         for t in both() {
             let c = CanvasColors::for_dark(t.is_dark());
             let ctx = egui::Context::default();
             apply(&ctx, &t);
-            let mut full = ctx.run_ui(egui::RawInput::default(), |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    for color in role_colors(&t) {
-                        paint_swatch(ui, color);
-                    }
-                    for color in canvas_colors(&c) {
-                        paint_swatch(ui, color);
-                    }
-                });
-            });
+            crate::fonts::install(&ctx);
+            let state = GalleryState {
+                tokens: t,
+                ..GalleryState::new(t.is_dark())
+            };
+            let mut full = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(crate::ui_kit::gallery::SWATCH_ROW_MIN_WIDTH, 1400.0),
+                    )),
+                    ..Default::default()
+                },
+                |ui| gallery::swatches(ui, &state),
+            );
 
             // The frame uploaded its font texture; mark the delta handled before the output drops.
             full.textures_delta.clear();

@@ -97,6 +97,7 @@ fn host_file_command(id: &str) -> bool {
             | "artifact.export"
             | "library.import_footprint_file"
             | "library.import_symbol_file"
+            | "library.import_part_model"
             | "library.import_footprint_dir"
             | "library.import_symbol_dir"
             | "library.load"
@@ -166,6 +167,15 @@ fn merge_kinds(kinds: Vec<EncodedScope>) -> EncodedScope {
 }
 
 fn candidate_kinds(project: &Project, command: &str, params: &Value) -> Vec<EncodedScope> {
+    if command.starts_with("assumption.")
+        && let Some(object) = params.get("object")
+        && let Some(id) = object.get("component").and_then(Value::as_u64)
+    {
+        return vec![EncodedScope {
+            kind: ScopeKind::Component,
+            id,
+        }];
+    }
     if always_board(command) {
         return vec![EncodedScope::board()];
     }
@@ -268,6 +278,7 @@ fn always_board(command: &str) -> bool {
         || command.starts_with("image.")
         || command.starts_with("outline.")
         || command.starts_with("tuning.")
+        || command.starts_with("assumption.")
         || matches!(
             command,
             "array"

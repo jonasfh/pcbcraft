@@ -13,6 +13,8 @@ pub(super) const MAX_SELECTED: usize = 64;
 const MEASURE_SNAP: f64 = 10.0;
 /// How far each repeated paste steps away from the copied objects, in mm.
 const PASTE_STEP: f64 = 5.0;
+/// One arrow-key nudge step on the design grid, in mm.
+const NUDGE_STEP: f64 = 0.5;
 
 /// Everything the editing gestures remember between frames.
 #[derive(Default)]
@@ -49,6 +51,9 @@ pub(super) struct EditState {
     pub live: crate::tool_modifiers::ActionSet,
     /// The status hint for the hovered target and held keys.
     pub hint: String,
+    /// Where the last plain canvas click landed and what it selected; a click
+    /// there again goes deeper only while that same object stays selected.
+    pub last_click: Option<(Point, Id)>,
     /// The rename-a-net prompt, open after a double-click on a net label.
     pub rename: Option<crate::canvas::gestures::Rename>,
     /// The net name or power symbol the armed Label or Power tool will place.
@@ -90,6 +95,43 @@ fn reach_of(points: &[Point]) -> f64 {
         .iter()
         .map(|p| (p.x * p.x + p.y * p.y).sqrt())
         .fold(1.0_f64, f64::max)
+}
+
+/// The most of `set` that previews as one batch, and why the rest was left
+/// out. Members that can only move as a group stay together.
+fn accepted_together(
+    session: &pcbcraft_engine::Session,
+    mut set: Vec<pcbcraft_engine::Command>,
+) -> (Vec<pcbcraft_engine::Command>, Option<String>) {
+    let mut dropped = Vec::new();
+    let mut why = None;
+    while let Err(err) = session.preview(&set) {
+        why.get_or_insert_with(|| err.to_string());
+        let fits_without = |k: usize| {
+            let mut trial = set.clone();
+            trial.remove(k);
+            session.preview(&trial).is_ok()
+        };
+        // With several refusing members no single removal is enough, so the one
+        // that ends the first refused prefix goes.
+        let Some(at) = (0..set.len())
+            .find(|&k| fits_without(k))
+            .or_else(|| (0..set.len()).find(|&k| session.preview(&set[..=k]).is_err()))
+        else {
+            break;
+        };
+        dropped.push(set.remove(at));
+    }
+    // A prefix may have ended on a member whose partner had not been added.
+    if dropped.len() > 1 {
+        for command in dropped {
+            set.push(command);
+            if session.preview(&set).is_err() {
+                set.pop();
+            }
+        }
+    }
+    (set, why)
 }
 
 impl App {
@@ -145,11 +187,20 @@ impl App {
             if let Some(g) = p.graphics.iter().find(|g| g.id == id) {
                 return bounds_of_points(&g.points);
             }
+            if let Some(w) = p.drawn_wires.iter().find(|w| w.id == id) {
+                return bounds_of_points(&w.points);
+            }
             return p
                 .labels
                 .iter()
                 .find(|l| l.id == id)
-                .map(|l| around(l.position, 1.5));
+                .map(|l| around(l.position, 1.5))
+                .or_else(|| {
+                    p.ports
+                        .iter()
+                        .find(|q| q.id == id)
+                        .map(|q| around(q.position, 1.5))
+                });
         }
         if let Some(f) = p.footprint(id) {
             return Some(around(f.position, reach_of(&f.drawing_points(p))));
@@ -166,13 +217,30 @@ impl App {
             return bounds_of_points(&z.outline);
         }
         if let Some(c) = b.cutouts.iter().find(|c| c.id == id) {
-            return Some(around(c.center, c.radius));
+            let (lo, hi) = c.extent();
+            return bounds_of_points(&[lo, hi]);
         }
         if let Some(h) = b.holes.iter().find(|h| h.id == id) {
             return Some(around(h.position, h.diameter / 2.0));
         }
         if let Some(t) = b.texts.iter().find(|t| t.id == id) {
             return Some(around(t.position, t.size.max(1.0)));
+        }
+        if let Some(f) = b.fiducials.iter().find(|f| f.id == id) {
+            return Some(around(f.position, f.diameter / 2.0));
+        }
+        if let Some(t) = b.netties.iter().find(|t| t.id == id) {
+            return Some(around(t.position, t.diameter));
+        }
+        if let Some(d) = b.datums.iter().find(|d| d.id == id) {
+            return Some(around(p.datum_position(d), 0.5));
+        }
+        if let Some(a) = b.rule_areas.iter().find(|a| a.id == id) {
+            let r = &a.region;
+            return Some((
+                Point::new(r.x, r.y),
+                Point::new(r.x + r.width, r.y + r.height),
+            ));
         }
         p.graphics
             .iter()
@@ -193,6 +261,7 @@ impl App {
             candidates.extend(p.components.iter().map(|c| c.id));
             candidates.extend(p.graphics.iter().map(|g| g.id));
             candidates.extend(p.labels.iter().map(|l| l.id));
+            candidates.extend(p.ports.iter().map(|q| q.id));
         } else {
             let board = &p.board;
             candidates.extend(board.footprints.iter().map(|f| f.id));
@@ -202,6 +271,10 @@ impl App {
             candidates.extend(board.cutouts.iter().map(|c| c.id));
             candidates.extend(board.holes.iter().map(|h| h.id));
             candidates.extend(board.texts.iter().map(|t| t.id));
+            candidates.extend(board.fiducials.iter().map(|f| f.id));
+            candidates.extend(board.netties.iter().map(|t| t.id));
+            candidates.extend(board.datums.iter().map(|d| d.id));
+            candidates.extend(board.rule_areas.iter().map(|a| a.id));
             candidates.extend(
                 p.graphics
                     .iter()
@@ -311,13 +384,213 @@ impl App {
         self.selection_message();
     }
 
-    /// Where a part sits before a drag moves it.
+    /// Where an object sits before a drag moves it: the point the drag
+    /// carries, snapped as the pointer goes.
     pub(super) fn drag_origin(&self, id: Id) -> Option<Point> {
         let view = self.sheet_view();
         let p: &Project = &view;
+        let b = &p.board;
         p.component(id)
             .and_then(|c| c.unit_placement(self.selected_unit).map(|p| p.0))
             .or_else(|| p.footprint(id).map(|f| f.position))
+            .or_else(|| b.holes.iter().find(|h| h.id == id).map(|h| h.position))
+            .or_else(|| b.cutouts.iter().find(|c| c.id == id).map(|c| c.center()))
+            .or_else(|| b.fiducials.iter().find(|f| f.id == id).map(|f| f.position))
+            .or_else(|| b.netties.iter().find(|t| t.id == id).map(|t| t.position))
+            .or_else(|| {
+                b.datums
+                    .iter()
+                    .find(|d| d.id == id)
+                    .map(|d| p.datum_position(d))
+            })
+            .or_else(|| b.vias.iter().find(|v| v.id == id).map(|v| v.position))
+            .or_else(|| b.texts.iter().find(|t| t.id == id).map(|t| t.position))
+            .or_else(|| {
+                b.zones
+                    .iter()
+                    .find(|z| z.id == id)
+                    .and_then(|z| z.outline.first().copied())
+            })
+            .or_else(|| {
+                b.rule_areas
+                    .iter()
+                    .find(|a| a.id == id)
+                    .map(|a| Point::new(a.region.x, a.region.y))
+            })
+            .or_else(|| {
+                p.graphics
+                    .iter()
+                    .find(|g| g.id == id)
+                    .and_then(|g| g.points.first().copied())
+            })
+            .or_else(|| p.ports.iter().find(|q| q.id == id).map(|q| q.position))
+    }
+
+    /// `ids` with the rest of any drawing group they belong to, so the lines
+    /// and the figure of a dimension move as one.
+    fn with_group_members(&self, ids: Vec<Id>) -> Vec<Id> {
+        let mut all: Vec<Id> = vec![];
+        for id in ids {
+            let group = self
+                .project
+                .graphic_groups
+                .iter()
+                .find(|g| g.graphics.contains(&id));
+            for member in group.map_or_else(|| vec![id], |g| g.graphics.clone()) {
+                if !all.contains(&member) {
+                    all.push(member);
+                }
+            }
+        }
+        all
+    }
+
+    /// Engine command that moves `id` by (dx, dy), matching pointer release on
+    /// the same kind (labels and power symbols use their move commands).
+    fn move_by_delta(&self, id: Id, dx: f64, dy: f64) -> (&'static str, serde_json::Value) {
+        if let Some(c) = self.project.component(id) {
+            let to = Point::new(c.position.x + dx, c.position.y + dy);
+            return ("component.move", json!({"id":id,"position":to}));
+        }
+        if let Some(label) = self.project.labels.iter().find(|l| l.id == id) {
+            let to =
+                self.item_to_page(id, Point::new(label.position.x + dx, label.position.y + dy));
+            if label.kind == "power" {
+                return ("power_port.move", json!({"id":id,"position":to}));
+            }
+            return ("label.move", json!({"id":id,"position":to}));
+        }
+        ("object.nudge", json!({"id":id,"dx":dx,"dy":dy}))
+    }
+
+    /// Move one object that is not a part by (dx, dy). A refusal, such as a
+    /// lock, is shown with its reason.
+    pub(super) fn nudge_item(&mut self, id: Id, dx: f64, dy: f64) {
+        if dx == 0.0 && dy == 0.0 {
+            return;
+        }
+        if self.with_group_members(vec![id]).len() > 1 {
+            self.move_selection(dx, dy);
+        } else {
+            let (command, params) = self.move_by_delta(id, dx, dy);
+            self.run(command, params);
+        }
+    }
+
+    /// True for a drawn schematic wire: it follows the parts it is joined to
+    /// and is not nudged with a selection.
+    fn follows_selection(&self, id: Id) -> bool {
+        self.tab == Tab::Schematic && self.project.drawn_wires.iter().any(|w| w.id == id)
+    }
+
+    /// The commands that slide the selection by (dx, dy), and why any member
+    /// was left out, such as a lock.
+    fn selection_moves(&self, dx: f64, dy: f64) -> (Vec<pcbcraft_engine::Command>, Option<String>) {
+        let Ok(session) = self.session.lock() else {
+            return (vec![], None);
+        };
+        let ids = self.with_group_members(self.selection());
+        let schematic_group = self.tab == Tab::Schematic && ids.len() > 1;
+        let mut refused: Option<String> = None;
+        let mut candidates = Vec::new();
+        for id in ids {
+            if self.follows_selection(id) {
+                continue;
+            }
+            if self.project.is_lockable(id) && self.project.is_locked(id) {
+                if refused.is_none() {
+                    refused = Some("the object is locked".into());
+                }
+                continue;
+            }
+            let (command, params) = self.move_by_delta(id, dx, dy);
+            candidates.push(pcbcraft_engine::Command {
+                command: command.into(),
+                params,
+            });
+        }
+        if candidates.is_empty() {
+            return (vec![], refused);
+        }
+        if session.preview(&candidates).is_ok() {
+            return (candidates, refused);
+        }
+        let (mut commands, tail) = if schematic_group {
+            let (components, rest): (Vec<_>, Vec<_>) = candidates
+                .into_iter()
+                .partition(|c| c.command.as_str() == "component.move");
+            let (commands, err) = accepted_together(&session, components);
+            refused = refused.or(err);
+            (commands, rest)
+        } else {
+            (Vec::new(), candidates)
+        };
+        for candidate in tail {
+            let mut trial = commands.clone();
+            trial.push(candidate.clone());
+            match session.preview(&trial) {
+                Ok(_) => commands.push(candidate),
+                Err(err) if refused.is_none() => refused = Some(err.to_string()),
+                Err(_) => {}
+            }
+        }
+        (commands, refused)
+    }
+
+    /// The commands a drag of `id` to `at` runs when the pointer lets go.
+    fn drag_moves(&self, id: Id, at: Point) -> Vec<pcbcraft_engine::Command> {
+        let origin = self.drag_origin(id);
+        let part = self.project.footprint(id).is_some() || self.project.component(id).is_some();
+        if let Some(origin) = origin {
+            let (dx, dy) = (at.x - origin.x, at.y - origin.y);
+            if self.selection().len() > 1 || self.with_group_members(vec![id]).len() > 1 {
+                return self.selection_moves(dx, dy).0;
+            }
+            if !part {
+                let (command, params) = self.move_by_delta(id, dx, dy);
+                return vec![pcbcraft_engine::Command {
+                    command: command.into(),
+                    params,
+                }];
+            }
+        }
+        let mut params = json!({"id":id,"position":self.item_to_page(id, at)});
+        if self.project.component(id).is_some() {
+            params["unit"] = json!(self.selected_unit);
+        }
+        let command = if self.project.footprint(id).is_some() {
+            "footprint.move"
+        } else {
+            "component.move"
+        };
+        vec![pcbcraft_engine::Command {
+            command: command.into(),
+            params,
+        }]
+    }
+
+    /// The design as the drag in progress would leave it: every picked object
+    /// moved, with the wires and tracks that follow. None when nothing has
+    /// moved yet.
+    pub(super) fn drag_view(&mut self) -> Option<Project> {
+        let (id, at) = self.drag?;
+        if self.drag_origin(id) == Some(at) {
+            return None;
+        }
+        if let Some((revision, was_id, was_at, view)) = &self.drag_cache
+            && (*revision, *was_id, *was_at) == (self.revision, id, at)
+        {
+            return Some(view.clone());
+        }
+        let commands = self.drag_moves(id, at);
+        if commands.is_empty() {
+            return None;
+        }
+        let session = self.session.lock().ok()?;
+        let view = session.preview(&commands).ok()?;
+        drop(session);
+        self.drag_cache = Some((self.revision, id, at, view.clone()));
+        Some(view)
     }
 
     /// Slide every selected object by the same distance.
@@ -325,26 +598,131 @@ impl App {
         if dx == 0.0 && dy == 0.0 {
             return;
         }
-        let ids = self.selection();
-        let mut moved = 0;
-        for id in ids {
-            if let Some(c) = self.project.component(id) {
-                let to = Point::new(c.position.x + dx, c.position.y + dy);
-                self.run("component.move", json!({"id":id,"position":to}));
-            } else {
-                self.run("object.nudge", json!({"id":id,"dx":dx,"dy":dy}));
+        let wire_before: Vec<(Id, Vec<Point>)> = self
+            .selection()
+            .into_iter()
+            .filter(|id| self.follows_selection(*id))
+            .filter_map(|id| {
+                self.project
+                    .drawn_wires
+                    .iter()
+                    .find(|w| w.id == id)
+                    .map(|w| (id, w.points.clone()))
+            })
+            .collect();
+        let (commands, refused) = self.selection_moves(dx, dy);
+        if commands.is_empty() {
+            if let Some(reason) = refused {
+                self.message = reason;
             }
-            moved += 1;
+            return;
         }
-        self.message = t!(
-            "status.move_selection.moved_moved_objects_together",
-            moved = moved
-        );
+        let nudged = commands.len();
+        // One batch holds at most 128 commands; the batches undo as one step.
+        let mut steps = 0;
+        let all = commands.chunks(128).all(|some| {
+            let done = self.run_together(some);
+            steps += usize::from(done);
+            done
+        });
+        if steps > 1
+            && let Ok(mut session) = self.session.lock()
+        {
+            session.squash_last_undo(steps);
+        }
+        if !all {
+            return;
+        }
+        let following_moved = wire_before
+            .iter()
+            .filter(|(id, before)| {
+                self.project
+                    .drawn_wires
+                    .iter()
+                    .find(|w| w.id == *id)
+                    .is_some_and(|w| w.points != *before)
+            })
+            .count();
+        let moved = nudged + following_moved;
+        let expanded = self.with_group_members(self.selection());
+        let non_wires = expanded
+            .iter()
+            .filter(|id| !self.follows_selection(**id))
+            .count();
+        // A selected wire that did not slide is not part of the move report.
+        let asked = non_wires + following_moved;
+        if asked > moved {
+            self.message = t!(
+                "status.move_selection.moved_left_stayed",
+                moved = moved,
+                stayed = asked - moved,
+                reason = refused.as_deref().unwrap_or("")
+            );
+        } else {
+            self.message = t!(
+                "status.move_selection.moved_moved_objects_together",
+                moved = moved
+            );
+        }
+    }
+
+    /// Move the selection one grid step with an arrow key when the canvas has focus.
+    fn nudge_selection_arrow(&mut self, dx: f64, dy: f64) {
+        if !matches!(self.tab, Tab::Schematic | Tab::Pcb) || self.minimap.key_held {
+            return;
+        }
+        if matches!(self.tab, Tab::Pcb) && self.key_cursor.is_some() {
+            return;
+        }
+        // A picked corner or side of a shape takes the arrows itself.
+        if self.picked_part().is_some() {
+            return;
+        }
+        if matches!(self.tab, Tab::Pcb) && matches!(self.tool, Tool::Route(_)) {
+            return;
+        }
+        if self.selection().is_empty() {
+            self.select_hover();
+        }
+        if self.selection().is_empty() {
+            return;
+        }
+        self.move_selection(dx, dy);
+    }
+
+    pub(super) fn nudge_selection_left(&mut self) {
+        self.nudge_selection_arrow(-NUDGE_STEP, 0.0);
+    }
+
+    pub(super) fn nudge_selection_right(&mut self) {
+        self.nudge_selection_arrow(NUDGE_STEP, 0.0);
+    }
+
+    pub(super) fn nudge_selection_up(&mut self) {
+        self.nudge_selection_arrow(0.0, NUDGE_STEP);
+    }
+
+    pub(super) fn nudge_selection_down(&mut self) {
+        self.nudge_selection_arrow(0.0, -NUDGE_STEP);
+    }
+
+    /// Clears a wire-lit net when those wires are about to be deleted.
+    pub(crate) fn clear_wire_highlight_before_delete(&mut self, ids: &[Id]) {
+        let lit = self.highlight_net;
+        let lit_by_one = self
+            .project
+            .drawn_wires
+            .iter()
+            .any(|w| ids.contains(&w.id) && w.net.is_some() && w.net == lit);
+        if lit_by_one {
+            self.highlight_net = None;
+        }
     }
 
     /// Delete every selected object.
     pub(super) fn delete_selection(&mut self) {
         let ids = self.selection();
+        self.clear_wire_highlight_before_delete(&ids);
         for id in &ids {
             if self.project.component(*id).is_some() || self.project_has(*id) {
                 self.run("object.delete", json!({"id":id}));
@@ -357,6 +735,64 @@ impl App {
                 len = ids.len()
             );
         }
+    }
+
+    /// True when at least one object is highlighted for copy, cut or delete.
+    pub(super) fn selection_nonempty(&self) -> bool {
+        !self.selection().is_empty()
+    }
+
+    /// Copy the selection to the clipboard, then remove every selected object in one undo step.
+    pub(super) fn cut_selection(&mut self, ctx: &egui::Context) {
+        if !self.selection_nonempty() {
+            self.message = t!("menu.edit.cut.none");
+            return;
+        }
+        // A refused copy keeps its message and deletes nothing.
+        if !self.copy_selection(ctx) {
+            return;
+        }
+        let commands: Vec<Value> = self
+            .selection()
+            .into_iter()
+            .filter(|id| self.project.component(*id).is_some() || self.project_has(*id))
+            .map(|id| {
+                json!({
+                    "command": "object.delete",
+                    "params": {"id": id},
+                })
+            })
+            .collect();
+        if commands.is_empty() {
+            self.message = t!("menu.edit.cut.none");
+            return;
+        }
+        if self.tool_call("batch", json!({"commands": commands})) {
+            self.select(None);
+            self.message = t!("menu.edit.cut.done");
+        }
+    }
+
+    /// One File or Edit menu row: label on the left, optional shortcut in Mono on the right.
+    ///
+    /// The shortcut belongs to the button, so a press on it presses the row.
+    pub(super) fn menubar_row(
+        ui: &mut egui::Ui,
+        muted: egui::Color32,
+        label: &str,
+        shortcut: &str,
+        tip: &str,
+        enabled: bool,
+        disabled_tip: &str,
+    ) -> egui::Response {
+        let mut button =
+            egui::Button::new(label).min_size(egui::vec2(0.0, crate::ui_kit::menu::ROW_HEIGHT));
+        if !shortcut.is_empty() {
+            button = button.shortcut_text(crate::fonts::mono(shortcut).color(muted));
+        }
+        ui.add_enabled(enabled, button)
+            .on_hover_text(tip)
+            .on_disabled_hover_text(disabled_tip)
     }
 
     fn project_has(&self, id: Id) -> bool {
@@ -391,8 +827,8 @@ impl App {
 
     // ----- clipboard -----
 
-    /// Copy the selection to the text clipboard.
-    pub(super) fn copy_selection(&mut self, ctx: &egui::Context) {
+    /// Copy the selection to the text clipboard. True when the copy was made.
+    pub(super) fn copy_selection(&mut self, ctx: &egui::Context) -> bool {
         let mut ids: Vec<Id> = vec![];
         for id in self.selection() {
             let id = self.project.footprint(id).map_or(id, |fp| fp.component);
@@ -402,7 +838,7 @@ impl App {
         }
         if ids.is_empty() {
             self.message = t!("status.copy_selection.select_something_first_then_copy");
-            return;
+            return false;
         }
         let context = if self.tab == Tab::Schematic {
             "schematic"
@@ -416,8 +852,12 @@ impl App {
             self.edit.clip_sources = self.selection();
             self.edit.pastes = 0;
             self.edit.clip_origin = self.selection_centre();
-            self.message = t!("status.copy_selection.copied_len_objects", len = ids.len());
+            self.message = self
+                .catalog
+                .plural("status.copy_selection.copied_objects", ids.len() as u64);
+            return true;
         }
+        false
     }
 
     /// The middle of everything selected, in world millimetres.
@@ -496,22 +936,25 @@ impl App {
         }
     }
 
-    /// Copy, paste, select all and the measure key.
+    /// Cut, copy, paste, select all and the measure key.
     pub(super) fn edit_events(&mut self, ctx: &egui::Context) {
-        if ctx.egui_wants_keyboard_input() || ctx.current_pass_index() > 0 {
+        if self.field_has_keyboard(ctx) || ctx.current_pass_index() > 0 {
             return;
         }
-        let (copy, paste, select_all, measure) = ctx.input(|i| {
+        let (cut, copy, paste, select_all, measure) = ctx.input(|i| {
+            let mut cut = false;
             let mut copy = false;
             let mut paste: Option<String> = None;
             for event in &i.events {
                 match event {
+                    egui::Event::Cut => cut = true,
                     egui::Event::Copy => copy = true,
                     egui::Event::Paste(text) => paste = Some(text.clone()),
                     _ => {}
                 }
             }
             (
+                cut,
                 copy,
                 paste,
                 i.modifiers.command && i.key_pressed(egui::Key::A),
@@ -520,6 +963,9 @@ impl App {
                     && i.key_pressed(egui::Key::U),
             )
         });
+        if cut && matches!(self.tab, Tab::Schematic | Tab::Pcb) {
+            self.cut_selection(ctx);
+        }
         if copy {
             self.copy_selection(ctx);
         }
@@ -577,9 +1023,8 @@ impl App {
                 .filter(|f| self.part_pads_shown(f))
             {
                 for pad in &f.pads {
-                    if let Some(at) = f.pad_position(&pad.number) {
-                        consider(at);
-                    }
+                    let at = f.pad_world_position(pad);
+                    consider(at);
                 }
             }
         } else {
@@ -712,10 +1157,232 @@ impl App {
                     mid + Vec2::new(8.0, -8.0),
                     Align2::LEFT_BOTTOM,
                     format!("{:.2} mm", a.distance(b)),
-                    FontId::monospace(12.0),
+                    crate::fonts::Role::Mono.font(),
                     self.ink(),
                 );
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod selection_move_tests {
+    use super::*;
+    use pcbcraft_geom::Point;
+
+    fn command_ids(commands: &[pcbcraft_engine::Command]) -> Vec<Id> {
+        commands
+            .iter()
+            .filter_map(|command| command.params.get("id").and_then(|value| value.as_u64()))
+            .collect()
+    }
+
+    fn place_resistor(app: &mut App, dx: f64, dy: f64) -> Result<(Id, Point), String> {
+        let center = app.schematic.center;
+        let params = app.on_current_page(
+            json!({"kind":"resistor","position":canvas::snap(Point::new(center.x + dx, center.y + dy))}),
+        );
+        app.run("component.add", params);
+        let part = app
+            .project
+            .components
+            .last()
+            .ok_or("the resistor should be placed")?;
+        let pin = part
+            .pin_position("1")
+            .ok_or("pin 1 should exist on the resistor")?;
+        Ok((part.id, pin))
+    }
+
+    /// When batch preflight refuses a schematic pick, `selection_moves` keeps
+    /// the wired parts that move together and drops the junction that lags.
+    #[test]
+    fn batch_preflight_refusal_falls_back_to_the_parts_that_move_together() -> Result<(), String> {
+        let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+        let mut app = App::create(shared, Preferences::default(), None, None);
+        app.refresh();
+        app.tool_call("sample_design", json!({}));
+        app.tab = Tab::Schematic;
+        let (a, _) = place_resistor(&mut app, 0.0, 0.0)?;
+        let (b, to) = place_resistor(&mut app, 50.0, 18.0)?;
+        let from = app
+            .project
+            .component(a)
+            .and_then(|component| component.pin_position("2"))
+            .ok_or("pin 2 should exist on the first part")?;
+        app.run("net.create", json!({"name": "SIG"}));
+        let net = app
+            .project
+            .nets
+            .last()
+            .map(|net| net.id)
+            .ok_or("the net should be created")?;
+        let mid = Point::new((from.x + to.x) / 2.0, from.y);
+        let elbow = Point::new(mid.x, to.y);
+        app.run(
+            "wire.place",
+            json!({
+                "points": [from, mid, elbow, to],
+                "pins": [
+                    {"component": a, "pin": "2"},
+                    {"component": b, "pin": "1"}
+                ],
+                "net": net
+            }),
+        );
+        app.run(
+            "label.place",
+            json!({"kind": "junction", "net": net, "position": elbow}),
+        );
+        let junction = app
+            .project
+            .labels
+            .last()
+            .map(|label| label.id)
+            .ok_or("the junction should be placed")?;
+        let pos_a = app.project.component(a).ok_or("part a")?.position;
+        let pos_b = app.project.component(b).ok_or("part b")?.position;
+        let dx = to.x - elbow.x;
+        assert!(
+            dx > 1.0,
+            "the elbow should sit before the far pin so the move lands on that vertex"
+        );
+        app.set_selection(vec![a, b, junction]);
+        let session = app
+            .session
+            .lock()
+            .map_err(|_| "the engine session should be available")?;
+        let move_a = pcbcraft_engine::Command {
+            command: "component.move".into(),
+            params: json!({"id": a, "position": {"x": pos_a.x + dx, "y": pos_a.y}}),
+        };
+        let move_b = pcbcraft_engine::Command {
+            command: "component.move".into(),
+            params: json!({"id": b, "position": {"x": pos_b.x + dx, "y": pos_b.y}}),
+        };
+        let move_j = pcbcraft_engine::Command {
+            command: "label.move".into(),
+            params: json!({
+                "id": junction,
+                "position": {"x": elbow.x + dx, "y": elbow.y}
+            }),
+        };
+        assert!(
+            session
+                .peek("component.move", move_a.params.clone())
+                .is_ok()
+                && session
+                    .peek("component.move", move_b.params.clone())
+                    .is_ok()
+                && session.peek("label.move", move_j.params.clone()).is_ok(),
+            "each lone move should pass peek before the batch is tried"
+        );
+        assert!(
+            session
+                .preview(&[move_a.clone(), move_b.clone(), move_j.clone()])
+                .is_err(),
+            "the full batch should refuse once the parts slide and the junction target is stale"
+        );
+        assert!(
+            session.preview(&[move_a, move_b]).is_ok(),
+            "both parts should still preflight together"
+        );
+        drop(session);
+        let (commands, refused) = app.selection_moves(dx, 0.0);
+        assert_eq!(
+            command_ids(&commands),
+            vec![a, b],
+            "only the wired parts should be in the fallback commands"
+        );
+        assert!(
+            refused.is_some(),
+            "the junction refusal should surface as a reason"
+        );
+        let session = app
+            .session
+            .lock()
+            .map_err(|_| "the engine session should be available")?;
+        assert!(
+            session.preview(&commands).is_ok(),
+            "the fallback command list should preflight the same way a drag preview uses"
+        );
+        Ok(())
+    }
+
+    /// On the board, when batch preflight fails, each member is tried alone so
+    /// only the valid footprints are returned.
+    #[test]
+    fn layout_batch_preflight_refusal_moves_members_one_at_a_time() -> Result<(), String> {
+        let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+        let mut app = App::create(shared, Preferences::default(), None, None);
+        app.refresh();
+        app.tool_call("sample_design", json!({}));
+        app.change_tab(Tab::Pcb);
+        let free = app
+            .project
+            .board
+            .footprints
+            .first()
+            .map(|footprint| footprint.id)
+            .ok_or("the sample should include a footprint")?;
+        let stuck = app
+            .project
+            .board
+            .footprints
+            .get(1)
+            .map(|footprint| footprint.id)
+            .ok_or("the sample needs a second footprint")?;
+        let stuck_y = app
+            .project
+            .footprint(stuck)
+            .ok_or("the stuck footprint")?
+            .position
+            .y;
+        app.run(
+            "footprint.move",
+            json!({"id": stuck, "position": {"x": 99_999.0, "y": stuck_y}}),
+        );
+        app.set_selection(vec![free, stuck]);
+        let dx = 10.0;
+        let session = app
+            .session
+            .lock()
+            .map_err(|_| "the engine session should be available")?;
+        let free_at = app
+            .project
+            .footprint(free)
+            .ok_or("free footprint")?
+            .position;
+        let stuck_at = app
+            .project
+            .footprint(stuck)
+            .ok_or("stuck footprint")?
+            .position;
+        let move_free = pcbcraft_engine::Command {
+            command: "footprint.move".into(),
+            params: json!({"id": free, "position": {"x": free_at.x + dx, "y": free_at.y}}),
+        };
+        let move_stuck = pcbcraft_engine::Command {
+            command: "footprint.move".into(),
+            params: json!({"id": stuck, "position": {"x": stuck_at.x + dx, "y": stuck_at.y}}),
+        };
+        assert!(
+            session
+                .preview(&[move_free.clone(), move_stuck.clone()])
+                .is_err(),
+            "the batch should refuse when one footprint cannot nudge"
+        );
+        assert!(
+            session.preview(std::slice::from_ref(&move_free)).is_ok(),
+            "the valid footprint should still preflight alone"
+        );
+        drop(session);
+        let (commands, _) = app.selection_moves(dx, 0.0);
+        assert_eq!(
+            command_ids(&commands),
+            vec![free],
+            "the fallback should move only the footprint that preflights"
+        );
+        Ok(())
     }
 }

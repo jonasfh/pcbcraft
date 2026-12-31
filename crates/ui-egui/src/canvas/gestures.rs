@@ -77,6 +77,8 @@ pub(crate) struct Press {
 #[derive(Clone, Debug)]
 pub(crate) struct Hover {
     pub hit: Hit,
+    /// Where the pointer is, to tell apart pads that share a number.
+    pub at: Point,
     pub action: ClickAction,
 }
 
@@ -107,6 +109,8 @@ impl Tool {
             Self::Measure | Self::Probe => ToolKind::Measure,
             Self::SheetText => ToolKind::DrawLayer,
             Self::SheetShape(_) => ToolKind::DrawLayer,
+            Self::SheetDimension => ToolKind::DrawLayer,
+            Self::SheetPartTable => ToolKind::Place,
         }
     }
 }
@@ -120,20 +124,144 @@ impl App {
         }
     }
 
+    /// Selected part whose pin meets a drawn wire end, if any.
+    fn selection_at_wire_end(&self, wire_id: Id) -> Option<Id> {
+        let sheet = self.sheet_view();
+        let wire = sheet.drawn_wires.iter().find(|w| w.id == wire_id)?;
+        let ends = [wire.points.first().copied(), wire.points.last().copied()];
+        for id in self.selection() {
+            let comp = sheet.component(id)?;
+            for pin in &comp.pins {
+                let at = sheet.pin_position(&PinRef {
+                    component: id,
+                    pin: pin.number.clone(),
+                    unit: None,
+                })?;
+                if ends.iter().flatten().any(|end| end.distance(at) < 0.05) {
+                    return Some(id);
+                }
+            }
+        }
+        None
+    }
+
     /// Resolve a gesture on a hit for the active tool.
     fn resolved(&self, hit: &Hit, held: Held, gesture: Gesture) -> ClickAction {
-        tm::resolve(
+        let action = tm::resolve(
             &self.preferences.modifiers,
             self.tool.kind(),
             self.modifier_workspace(),
             held,
             hit.target(),
             gesture,
-        )
+        );
+        match (gesture, action, hit) {
+            // A pour or an area fills space: a drag on it box selects until it
+            // is picked.
+            (Gesture::Drag, ClickAction::MovePart, Hit::Other(id))
+                if self.is_area(*id) && !self.selection().contains(id) =>
+            {
+                return ClickAction::BoxSelect;
+            }
+            // A part that is nothing but one pad has no body to drag it by.
+            (Gesture::Drag, ClickAction::StartRoute, Hit::Pad(id, _))
+                if self.selected == Some(*id)
+                    && self
+                        .project
+                        .footprint(*id)
+                        .is_some_and(|f| f.pads.len() == 1) =>
+            {
+                return ClickAction::MovePart;
+            }
+            _ => {}
+        }
+        if gesture != Gesture::Drag || self.selection().len() < 2 {
+            return action;
+        }
+        let ids = self.selection();
+        match (action, hit) {
+            (ClickAction::StartWire, Hit::Pin(p)) if ids.contains(&p.component) => {
+                ClickAction::MovePart
+            }
+            (ClickAction::StartRoute, Hit::Pad(id, _)) if ids.contains(id) => ClickAction::MovePart,
+            (ClickAction::MoveSegment, Hit::WireSegment(id, _) | Hit::Node(id, _))
+                if self.selection_at_wire_end(*id).is_some() =>
+            {
+                ClickAction::MovePart
+            }
+            _ => action,
+        }
+    }
+
+    /// True for a copper pour or a rule area.
+    fn is_area(&self, id: Id) -> bool {
+        let board = &self.project.board;
+        board.zones.iter().any(|z| z.id == id) || board.rule_areas.iter().any(|a| a.id == id)
+    }
+
+    /// Start a part drag from a press on the part body or on one of its pins or pads.
+    fn begin_part_drag(&mut self, hit_id: Id, pos: Point, zoom: f32) {
+        if !self.promote_member(hit_id) {
+            self.select_at(pos, zoom);
+        }
+        if let Some(id) = self.selected {
+            let original = self.drag_origin(id).unwrap_or(pos);
+            self.drag_offset = Point::new(original.x - pos.x, original.y - pos.y);
+            self.drag = Some((id, original));
+        }
+    }
+
+    /// The pin, label, port or drawn wire under `pos` on the schematic. It
+    /// never asks for the object pick, which itself falls back to this.
+    pub(crate) fn wiring_hit(&self, pos: Point, zoom: f32) -> Option<Hit> {
+        let near = |d: f64, px: f64| d * zoom as f64 <= px;
+        let page = self.schematic_page();
+        let sheet = self.sheet_view();
+        let label = self.label_under(pos, zoom);
+        if let Some(pin) = self.pick_pin(pos, zoom)
+            && !label
+                .as_ref()
+                .is_some_and(|l| self.label_beats_pin(l, &pin, pos))
+        {
+            return Some(Hit::Pin(pin));
+        }
+        if let Some(l) = label {
+            return Some(if l.kind == "junction" {
+                Hit::Junction(l.id)
+            } else {
+                Hit::NetLabel(l.id)
+            });
+        }
+        if let Some(port) = self.port_under(pos, zoom) {
+            return Some(Hit::Port(port));
+        }
+        for w in &sheet.drawn_wires {
+            if !self.layer_shown("Wires")
+                || !crate::page_scope::in_view(&sheet, page, sheet.schematic_drawn_wire_page(w))
+            {
+                continue;
+            }
+            if let Some(i) = w.points.iter().position(|p| near(p.distance(pos), 6.0)) {
+                return Some(Hit::Node(w.id, i));
+            }
+        }
+        for w in &sheet.drawn_wires {
+            if !self.layer_shown("Wires")
+                || !crate::page_scope::in_view(&sheet, page, sheet.schematic_drawn_wire_page(w))
+            {
+                continue;
+            }
+            for (i, pair) in w.points.windows(2).enumerate() {
+                if near(segment_distance(pos, pair[0], pair[1]), 5.0) {
+                    return Some(Hit::WireSegment(w.id, i));
+                }
+            }
+        }
+        None
     }
 
     /// What is under `pos`: pins and pads first, then vias, junctions, labels,
-    /// vertices, track ends, segments and finally whole parts.
+    /// vertices, track ends, whole parts, then track segments and other ids.
     ///
     /// # Rules
     /// - Reach is in screen points, so it feels the same at every zoom.
@@ -143,47 +271,8 @@ impl App {
     pub(crate) fn hit_at(&self, pos: Point, zoom: f32) -> Hit {
         let near = |d: f64, px: f64| d * zoom as f64 <= px;
         if self.tab == Tab::Schematic {
-            let page = self.schematic_page();
-            let sheet = self.sheet_view();
-            let label = self.label_under(pos, zoom);
-            if let Some(pin) = self.pick_pin(pos, zoom)
-                && !label
-                    .as_ref()
-                    .is_some_and(|l| self.label_beats_pin(l, &pin, pos))
-            {
-                return Hit::Pin(pin);
-            }
-            if let Some(l) = label {
-                return if l.kind == "junction" {
-                    Hit::Junction(l.id)
-                } else {
-                    Hit::NetLabel(l.id)
-                };
-            }
-            if let Some(port) = self.port_under(pos, zoom) {
-                return Hit::Port(port);
-            }
-            for w in &sheet.drawn_wires {
-                if !self.layer_shown("Wires")
-                    || !crate::page_scope::in_view(&sheet, page, sheet.schematic_drawn_wire_page(w))
-                {
-                    continue;
-                }
-                if let Some(i) = w.points.iter().position(|p| near(p.distance(pos), 6.0)) {
-                    return Hit::Node(w.id, i);
-                }
-            }
-            for w in &sheet.drawn_wires {
-                if !self.layer_shown("Wires")
-                    || !crate::page_scope::in_view(&sheet, page, sheet.schematic_drawn_wire_page(w))
-                {
-                    continue;
-                }
-                for (i, pair) in w.points.windows(2).enumerate() {
-                    if near(segment_distance(pos, pair[0], pair[1]), 5.0) {
-                        return Hit::WireSegment(w.id, i);
-                    }
-                }
+            if let Some(hit) = self.wiring_hit(pos, zoom) {
+                return hit;
             }
         } else {
             if let Some((id, pad)) = self.pick_pad(pos, zoom) {
@@ -205,6 +294,11 @@ impl App {
                 if near(t.end.distance(pos), 6.0) {
                     return Hit::TrackEnd(t.id, true);
                 }
+            }
+            if let Some(id) = self.pick_filtered(pos, zoom)
+                && (self.project.component(id).is_some() || self.project.footprint(id).is_some())
+            {
+                return Hit::Part(id);
             }
             if let Some(id) = self.pick_track(pos, zoom) {
                 return Hit::TrackSegment(id);
@@ -252,6 +346,7 @@ impl App {
                 .find(|l| l.id == *id)
                 .map(|l| self.project.net_name(l.net).to_owned())
                 .unwrap_or_default(),
+            Hit::Other(id) | Hit::Port(id) | Hit::Junction(id) => self.item_name(*id),
             _ => String::new(),
         }
     }
@@ -273,6 +368,12 @@ impl App {
         let dragging = self.drag.is_some() || self.edit.press.is_some();
         let bindings = &self.preferences.modifiers;
         self.edit.live = tm::active(bindings, kind, held, Phase::Live);
+        if App::dock_part_dnd_active(ui.ctx()) {
+            let draw = tm::active(bindings, ToolKind::DrawLayer, held, Phase::Live);
+            if draw.contains(ModAction::ConstrainAngle) {
+                self.edit.live.insert(ModAction::ConstrainAngle);
+            }
+        }
         tm::set_snap_suspended(tm::suspends_snap(bindings, kind, held, dragging));
         self.edit.hover = None;
         self.edit.hint.clear();
@@ -309,7 +410,11 @@ impl App {
             bindings,
             tm::Platform::of(ui.ctx()),
         );
-        self.edit.hover = Some(Hover { hit, action });
+        self.edit.hover = Some(Hover {
+            hit,
+            at: pos,
+            action,
+        });
     }
 
     /// Draw the animated outline on the hovered object, if the tool can act on it.
@@ -325,7 +430,7 @@ impl App {
         else {
             return;
         };
-        let Some((shape, net)) = self.hit_outlines(&hover.hit, rect, camera) else {
+        let Some((shape, net)) = self.hit_outlines(&hover.hit, hover.at, rect, camera) else {
             return;
         };
         let key = {
@@ -353,6 +458,7 @@ impl App {
     fn hit_outlines(
         &self,
         hit: &Hit,
+        near: Point,
         rect: Rect,
         camera: Camera,
     ) -> Option<(Outline, Vec<Outline>)> {
@@ -378,12 +484,9 @@ impl App {
                 .map(|at| (dot(at, 6.0), vec![])),
             Hit::Pad(f, pad) => {
                 let footprint = self.project.footprint(*f)?;
-                let at = footprint.pad_position(pad)?;
-                let r = footprint
-                    .pads
-                    .iter()
-                    .find(|p| &p.number == pad)
-                    .map_or(0.5, |p| p.diameter / 2.0);
+                let under = footprint.pad_nearest(pad, near)?;
+                let at = footprint.pad_world_position(under);
+                let r = under.diameter / 2.0;
                 Some((dot(at, (r as f32 * camera.zoom).max(5.0)), vec![]))
             }
             Hit::Junction(id) => {
@@ -470,7 +573,7 @@ impl App {
 
     /// A press started moving on the Select tool: decide by what is under it.
     pub(crate) fn press_start(&mut self, pos: Point, zoom: f32, held: Held) {
-        let hit = self.hit_at(pos, zoom);
+        let hit = self.prefer_selected(self.hit_at(pos, zoom), pos, zoom);
         let action = self.resolved(&hit, held, Gesture::Drag);
         let extend = tm::active(
             &self.preferences.modifiers,
@@ -494,7 +597,9 @@ impl App {
                 self.tool = Tool::Wire(Some(pin.clone()));
             }
             (ClickAction::StartRoute, Hit::Pad(id, pad)) => {
-                self.tool = Tool::Route(Some(route_drag::RouteEnd::Pad(*id, pad.clone())));
+                if let Some(end) = self.pad_end(*id, pad, pos) {
+                    self.tool = Tool::Route(Some(end));
+                }
             }
             (ClickAction::StartRoute, Hit::TrackEnd(id, end)) => {
                 if let Some(t) = self.project.board.tracks.iter().find(|t| t.id == *id) {
@@ -524,8 +629,18 @@ impl App {
                     .map_or(pos, |v| v.position);
             }
             (ClickAction::MovePart, Hit::Part(hit_id)) => {
+                self.begin_part_drag(*hit_id, pos, zoom);
+                if let Some((_, at)) = self.drag {
+                    press.origin = at;
+                }
+            }
+            (ClickAction::MovePart, Hit::Other(hit_id) | Hit::Port(hit_id)) => {
                 if !self.promote_member(*hit_id) {
-                    self.select_at(pos, zoom);
+                    if self.pick_filtered(pos, zoom) == Some(*hit_id) {
+                        self.select_at(pos, zoom);
+                    } else {
+                        self.select(Some(*hit_id));
+                    }
                 }
                 if let Some(id) = self.selected {
                     let original = self.drag_origin(id).unwrap_or(pos);
@@ -534,7 +649,28 @@ impl App {
                     press.origin = original;
                 }
             }
-            (ClickAction::MovePart, Hit::NetLabel(id)) => {
+            (ClickAction::MovePart, Hit::Pin(pin)) => {
+                self.begin_part_drag(pin.component, pos, zoom);
+                if let Some((_, at)) = self.drag {
+                    press.origin = at;
+                }
+            }
+            (ClickAction::MovePart, Hit::Pad(hit_id, _)) => {
+                self.begin_part_drag(*hit_id, pos, zoom);
+                if let Some((_, at)) = self.drag {
+                    press.origin = at;
+                }
+            }
+            (ClickAction::MovePart, Hit::WireSegment(id, _) | Hit::Node(id, _)) => {
+                if let Some(hit_id) = self.selection_at_wire_end(*id) {
+                    self.begin_part_drag(hit_id, pos, zoom);
+                    if let Some((_, at)) = self.drag {
+                        press.origin = at;
+                    }
+                }
+            }
+            (ClickAction::MovePart, Hit::NetLabel(id) | Hit::Junction(id)) => {
+                self.select(Some(*id));
                 if let Some(at) = self.label_press(*id) {
                     press.origin = at;
                 }
@@ -615,7 +751,7 @@ impl App {
                     self.run("via.move", json!({"id": id, "position": to}));
                 }
             }
-            (ClickAction::MovePart, Hit::NetLabel(id)) => {
+            (ClickAction::MovePart, Hit::NetLabel(id) | Hit::Junction(id)) => {
                 if let Some(p) = pos {
                     let to = Self::label_drop_point(
                         press.origin,
@@ -638,6 +774,12 @@ impl App {
                     && let Some(origin) = self.drag_origin(id)
                 {
                     self.move_selection(at.x - origin.x, at.y - origin.y);
+                } else if self.project.footprint(id).is_none()
+                    && self.project.component(id).is_none()
+                {
+                    if let Some(origin) = self.drag_origin(id) {
+                        self.nudge_item(id, at.x - origin.x, at.y - origin.y);
+                    }
                 } else {
                     let at = self.item_to_page(id, at);
                     let mut params = json!({"id":id,"position":at});
@@ -725,6 +867,16 @@ impl App {
         }
     }
 
+    /// Escape during a canvas pointer drag: drop in-flight state without a command.
+    pub(crate) fn cancel_canvas_pointer_drag(&mut self) {
+        if self.edit.press.is_some() {
+            self.press_cancel();
+        } else if self.route_drag.active() {
+            self.cancel_keyboard_route();
+        }
+        self.symbol_resize = None;
+    }
+
     /// Move the preview of an in-flight segment or track-end drag onto a copy
     /// of the project so the canvas draws it where it will land.
     pub(crate) fn press_preview(&self, visible: &mut Project) {
@@ -767,7 +919,7 @@ impl App {
                     v.position = press.origin.offset(d);
                 }
             }
-            (ClickAction::MovePart, Hit::NetLabel(id)) => {
+            (ClickAction::MovePart, Hit::NetLabel(id) | Hit::Junction(id)) => {
                 let to = Self::label_drop_point(press.origin, press.from, press.to, true);
                 let to = self.drop_on_pin(*id, to, self.schematic.zoom);
                 let power = visible
@@ -884,25 +1036,46 @@ impl App {
 
     /// Alt+click selects the next object stacked under the pointer.
     fn pick_under(&mut self, pos: Point, zoom: f32) {
-        let reach = 4.0 / zoom as f64;
-        let stack = self.ids_in_rect(
-            Point::new(pos.x - reach, pos.y - reach),
-            Point::new(pos.x + reach, pos.y + reach),
-        );
-        if stack.is_empty() {
+        let here = self.items_under(pos, zoom);
+        if here.is_empty() {
             return;
         }
         let next = self
             .selected
-            .and_then(|cur| stack.iter().position(|id| *id == cur))
-            .map_or(0, |i| (i + 1) % stack.len());
-        let id = stack[next];
-        self.select(Some(id));
-        self.message = t!(
-            "modifier.pick_under.message",
-            number = next + 1,
-            count = stack.len()
-        );
+            .and_then(|cur| here.iter().position(|id| *id == cur))
+            .map_or(0, |i| (i + 1) % here.len());
+        self.pick_item(here[next], &here);
+        self.note_stack_click(pos);
+    }
+
+    /// A drag that starts on the selected item moves it, even where something
+    /// else lies on top of it.
+    fn prefer_selected(&self, hit: Hit, pos: Point, zoom: f32) -> Hit {
+        let (Hit::Part(top) | Hit::Other(top)) = hit else {
+            return hit;
+        };
+        let Some(id) = self.selected else {
+            return hit;
+        };
+        if id == top || self.selection().len() > 1 || !self.items_under(pos, zoom).contains(&id) {
+            return hit;
+        }
+        if self.project.footprint(id).is_some() || self.project.component(id).is_some() {
+            Hit::Part(id)
+        } else if self.project.board.tracks.iter().any(|t| t.id == id) {
+            Hit::TrackSegment(id)
+        } else if self.project.drawn_wires.iter().any(|w| w.id == id) {
+            let sheet = self.sheet_view();
+            let near = |d: f64, px: f64| d * zoom as f64 <= px;
+            let segment = sheet.drawn_wires.iter().find(|w| w.id == id).and_then(|w| {
+                w.points.windows(2).enumerate().find_map(|(i, pair)| {
+                    near(segment_distance(pos, pair[0], pair[1]), 5.0).then_some(i)
+                })
+            });
+            Hit::WireSegment(id, segment.unwrap_or(0))
+        } else {
+            Hit::Other(id)
+        }
     }
 
     /// Wire tool, Ctrl+click on a node or junction.
@@ -959,7 +1132,8 @@ impl App {
     /// Apply the live angle or axis constraint to a point, from the tool's anchor.
     ///
     /// # Rules
-    /// - Only the Draw layer, Measure and Move tools constrain what they place.
+    /// - Draw layer, Measure, Move and an active library card drag use their
+    ///   anchor; other tools return `pos` unchanged.
     pub(crate) fn constrained(&self, pos: Point) -> Point {
         let live = self.edit.live;
         let anchor = match self.tool {
@@ -977,6 +1151,7 @@ impl App {
             }),
             _ => None,
         };
+        let anchor = anchor.or(self.dock.dragged_from());
         let Some(a) = anchor else {
             return pos;
         };

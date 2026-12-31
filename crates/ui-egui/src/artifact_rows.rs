@@ -481,6 +481,87 @@ fn kind_label(kind: &str) -> String {
 }
 
 impl App {
+    /// File > Generate fabrication files: export every stale or never-made artifact
+    /// into the make folder and say how many were written.
+    ///
+    /// # Rules
+    /// - Disabled when the project has no artifact records.
+    /// - Each export is its own engine command.
+    ///
+    /// # Dependencies
+    /// - crates/engine/src/artifacts.rs (`artifact_is_stale`)
+    /// - crates/ui-egui/src/bottom_sheet.rs (`begin_sheet_output_run`)
+    /// - crates/ui-egui/src/lib.rs (`make_directory`)
+    pub(super) fn generate_fabrication_files(&mut self) {
+        if self.offer_fabrication_export_confirm(
+            crate::fabrication_export_confirm::PendingFabricationExport::GenerateStaleArtifacts,
+        ) {
+            return;
+        }
+        self.generate_fabrication_files_confirmed();
+    }
+
+    pub(crate) fn generate_fabrication_files_confirmed(&mut self) {
+        if self.project.artifacts.is_empty() {
+            self.message = t!("menu.file.generate_fabrication.none");
+            return;
+        }
+        let stale = self.tree.stale_ids(&self.project, self.revision);
+        let targets: Vec<Id> = self
+            .project
+            .artifacts
+            .iter()
+            .filter(|a| stale.contains(&a.id))
+            .map(|a| a.id)
+            .collect();
+        if targets.is_empty() {
+            self.message = t!("menu.file.generate_fabrication.current");
+            return;
+        }
+        let directory = self.make_directory();
+        if std::fs::create_dir_all(&directory).is_err() {
+            self.message = t!("status.write_make_files.that_folder_could_not_be");
+            return;
+        }
+        self.begin_sheet_output_run(targets, directory);
+    }
+
+    /// Make the file of one artifact record, asking first when checks report errors or
+    /// unrouted nets.
+    pub(crate) fn export_artifact(&mut self, id: Id) {
+        if self.offer_fabrication_export_confirm(
+            crate::fabrication_export_confirm::PendingFabricationExport::ExportArtifact { id },
+        ) {
+            return;
+        }
+        self.export_artifact_confirmed(id);
+    }
+
+    /// Make the file of one artifact record and keep that record selected.
+    pub(crate) fn export_artifact_confirmed(&mut self, id: Id) {
+        let Some(rest) = self
+            .project
+            .artifacts
+            .iter()
+            .find(|a| a.id == id)
+            .map(rest_of)
+        else {
+            self.message = t!("artifact.unknown");
+            return;
+        };
+        let directory = self.make_directory();
+        if std::fs::create_dir_all(&directory).is_err() {
+            self.message = t!("status.write_make_files.that_folder_could_not_be");
+            return;
+        }
+        self.run(
+            "artifact.export",
+            serde_json::json!({"id": id, "directory": directory}),
+        );
+        // The command reports the record id, which `run` takes for an object.
+        self.select_subject(Selection::Artifact(rest));
+    }
+
     /// Properties of an artifact record: what it is, which layers it comes
     /// from, its settings, its file and whether the file is out of date.
     ///
@@ -489,7 +570,7 @@ impl App {
     /// - A record that is gone reads "no longer in the design".
     ///
     /// # Dependencies
-    /// - crates/engine/src/lib.rs (`artifact.export` makes the file and stamps it)
+    /// - crates/engine/src/lib.rs for `artifact.export` makes the file and stamps it
     ///
     /// # Do not
     /// - Edit the record here; creating and editing records is another change.
@@ -573,17 +654,7 @@ impl App {
             .button(t!("artifact.make"))
             .on_hover_text(t!("artifact.make.tip"));
         if make.clicked() {
-            let directory = self.make_directory();
-            if std::fs::create_dir_all(&directory).is_err() {
-                self.message = t!("status.write_make_files.that_folder_could_not_be");
-            } else {
-                self.run(
-                    "artifact.export",
-                    serde_json::json!({"id": a.id, "directory": directory}),
-                );
-                // The command reports the record id, which `run` takes for an object.
-                self.select_subject(Selection::Artifact(rest_of(&a)));
-            }
+            self.export_artifact(a.id);
         }
         let show = ui
             .button(t!("artifact.show"))

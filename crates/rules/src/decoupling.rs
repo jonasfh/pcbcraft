@@ -1,29 +1,24 @@
-//! `missing_decoupling`: an IC power pin needs a close capacitor on its net.
-//! `erc` calls it once. The path checks below run from `drc`.
+//! `missing_decoupling`: IC power pins need a close capacitor. `erc` once; path checks from `drc`.
 //!
 //! # Rules
-//! - A power pin is `power_in` on an IC-like kind or a `U` reference. No-connect
-//!   pins and ground-named nets are skipped.
-//! - A capacitor is kind `capacitor` or a reference of `C` and a digit.
-//! - No capacitor on the net gives `missing_decoupling`.
+//! - Power pin: `power_in` on IC kind or `U` reference. Skip no-connect and ground-named nets.
+//! - Capacitor: kind `capacitor` or `C` reference with a digit.
+//! - No capacitor on the net yields `missing_decoupling`.
 //! - Path cost: track length, board thickness per via, zero for pads and pours.
-//! - One finding per pin per code, in component then pin order.
-//!
-//! - `decoupling_distance`: the path is longer than the limit.
-//! - `decoupling_ground_via`: no via or ground pour within `GROUND_RETURN_MM` of
-//!   the capacitor ground pad.
-//! - The limit is `DecouplingRule::limit_for`: the power net class, else a project
-//!   limit other than 2.0 mm, else the tier of the capacitor value.
+//! - One finding per pin per code, component then pin order.
+//! - `decoupling_distance` when path exceeds limit.
+//! - `decoupling_ground_via` without via or ground pour within `GROUND_RETURN_MM` of cap ground pad.
+//! - Limit via `DecouplingRule::limit_for`: net class, non-2.0 mm project limit, else value tier.
 //!
 //! # Dependencies
 //! - crates/doc/src/lib.rs (`DecouplingRule`, `Footprint`, `Project`)
 //! - crates/rules/src/lib.rs (`copper`, `touching`, `Grid`, `gap`, `inside`)
-use super::{Copper, Finding};
+use super::{Copper, Finding, FindingMarkers};
 use pcbcraft_doc::{Component, Id, Pin, Project};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// True for a net name that is a return path rather than a supply.
-fn is_ground_name(name: &str) -> bool {
+pub fn is_ground_name(name: &str) -> bool {
     let n = name.to_ascii_uppercase();
     ["GND", "VSS", "GROUND", "EARTH"]
         .iter()
@@ -73,7 +68,7 @@ fn caps_on_net(project: &Project, net: Id) -> Vec<Cap<'_>> {
 ///   suggested value, so a person can act on it without opening the part.
 ///
 /// # Dependencies
-/// - crates/doc/src/lib.rs `DecouplingRule` supplies distance and value.
+/// - crates/doc/src/lib.rs `DecouplingRule` supplies distance and value
 ///
 /// # Do not
 /// - Guess a distance for a part that is not on the board.
@@ -135,6 +130,7 @@ fn finding(project: &Project, message: String, objects: Vec<Id>) -> Finding {
         message,
         objects,
         hint: None,
+        markers: FindingMarkers::default(),
     }
 }
 
@@ -159,7 +155,7 @@ struct CapPath<'a> {
 ///   nothing, and the first capacitor pad reached wins.
 ///
 /// # Dependencies
-/// - crates/rules/src/lib.rs `copper`, `touching`, `Grid`, `Copper`.
+/// - crates/rules/src/lib.rs (`copper`, `touching`, `Grid`, `Copper`).
 ///
 /// # Do not
 /// - Fall back to a pad centre to pad centre straight line when nothing touches.
@@ -174,28 +170,31 @@ fn nearest_cap_by_copper<'a>(
     let net = pin.net?;
     let power_footprint = footprint_of(project, part.id)?;
     let power_pad = board_pad_number(project, part, &pin.number, net)?;
-    let from = copper_index(project, items, power_footprint, &power_pad)?;
+    let sources = copper_indices(project, items, power_footprint, &power_pad);
     let mut targets: BTreeMap<usize, CapPath<'a>> = BTreeMap::new();
     for cap in caps {
         let Some(footprint) = footprint_of(project, cap.part.id) else {
             continue;
         };
         for pad in &cap.pads {
-            let Some(index) = copper_index(project, items, footprint, pad) else {
-                continue;
-            };
-            targets.insert(
-                index,
-                CapPath {
-                    part: cap.part,
-                    ground_pad: other_board_pad(project, cap.part, pad, net),
-                    mm: 0.0,
-                },
-            );
+            for index in copper_indices(project, items, footprint, pad) {
+                targets.insert(
+                    index,
+                    CapPath {
+                        part: cap.part,
+                        ground_pad: other_board_pad(project, cap.part, pad, net),
+                        mm: 0.0,
+                    },
+                );
+            }
         }
     }
     let wanted: BTreeSet<usize> = targets.keys().copied().collect();
-    let (index, mm) = copper_path(items, neighbours, from, &wanted, project.board.thickness)?;
+    // A pin with several pads is served by whichever of them lies closest.
+    let (index, mm) = sources
+        .into_iter()
+        .filter_map(|from| copper_path(items, neighbours, from, &wanted, project.board.thickness))
+        .min_by(|a, b| a.1.total_cmp(&b.1))?;
     let mut best = targets.remove(&index)?;
     best.mm = mm;
     Some(best)
@@ -262,17 +261,20 @@ fn other_board_pad(project: &Project, cap: &Component, power_pad: &str, net: Id)
         .unwrap_or_default()
 }
 
-/// Index in `items` of the copper of pad `number` of footprint `footprint`.
-fn copper_index(project: &Project, items: &[Copper], footprint: Id, number: &str) -> Option<usize> {
-    let at = project
-        .board
-        .footprints
-        .iter()
-        .find(|f| f.id == footprint)?
-        .pad_position(number)?;
-    items
-        .iter()
-        .position(|item| item.pad && item.id == footprint && item.start.distance(at) < 1e-6)
+/// Indices in `items` of the copper of every pad `number` of footprint
+/// `footprint`, one per pad.
+fn copper_indices(project: &Project, items: &[Copper], footprint: Id, number: &str) -> Vec<usize> {
+    let Some(f) = project.board.footprints.iter().find(|f| f.id == footprint) else {
+        return Vec::new();
+    };
+    f.pads_numbered(number)
+        .filter_map(|pad| {
+            let at = f.pad_world_position(pad);
+            items
+                .iter()
+                .position(|item| item.pad && item.id == footprint && item.start.distance(at) < 1e-6)
+        })
+        .collect()
 }
 
 /// Shortest copper path in millimetres from item `from` to the first of
@@ -386,16 +388,21 @@ fn ground_return_gap(project: &Project, items: &[Copper], cap: &CapPath<'_>) -> 
         return None;
     }
     let footprint = footprint_of(project, cap.part.id)?;
-    let index = copper_index(project, items, footprint, &cap.ground_pad)?;
-    let pad = items.get(index)?;
-    if pad.bridge.is_some() {
+    let pads: Vec<&Copper> = copper_indices(project, items, footprint, &cap.ground_pad)
+        .into_iter()
+        .filter_map(|index| items.get(index))
+        .collect();
+    // A drilled pad of the pin reaches the other layers by itself.
+    if pads.is_empty() || pads.iter().any(|pad| pad.bridge.is_some()) {
         return None;
     }
     let mut best = f64::INFINITY;
-    for item in items
-        .iter()
-        .filter(|item| item.net == ground && item.id != footprint)
-    {
+    for (pad, item) in pads.iter().flat_map(|pad| {
+        items
+            .iter()
+            .filter(|item| item.net == ground && item.id != footprint)
+            .map(move |item| (*pad, item))
+    }) {
         let plated_via = item.bridge.as_ref().is_some_and(|(_, kind)| kind == "via");
         // A pour is return copper on its own layer only, and another part's
         // pad never is, whatever shape it has.
@@ -445,6 +452,7 @@ fn path_finding(
         message,
         objects,
         hint,
+        markers: FindingMarkers::default(),
     }
 }
 

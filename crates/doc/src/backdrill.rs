@@ -7,11 +7,16 @@
 //! - Zero-diameter via holes cannot be back-drilled. Class defaults apply only when valid for the via span.
 //!
 //! # Dependencies
-//! - crates/doc/src/lib.rs (Via, Layer, NetClass, Project::via_span, Project::board.layer_records)
+//! - crates/doc/src/lib.rs (Via)
+//! - crates/doc/src/lib.rs (Layer)
+//! - crates/doc/src/lib.rs (NetClass)
+//! - crates/doc/src/lib.rs (Project::via_span)
+//! - crates/doc/src/lib.rs for Project::board.layer_records
 //!
 //! # Do not
 //! - Store the stub or drilled layers.
 //! - Treat back-drilled layers as conducting; connectivity reads `Project::via_conducting_layers`.
+//! - Export via lands from the full span; fabrication copper reads `Project::via_conducting_layers`.
 
 use crate::{Layer, Project, Via};
 use serde::{Deserialize, Serialize};

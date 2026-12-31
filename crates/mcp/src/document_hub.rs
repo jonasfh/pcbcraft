@@ -71,6 +71,56 @@ impl DocumentHub {
         })
     }
 
+    /// A hub around the one design a window already shows.
+    ///
+    /// # Rules
+    /// - The window owns the session; the hub only routes calls to it.
+    ///
+    /// # Dependencies
+    /// - crates/mcp/src/live.rs (`LiveServer`)
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn around(session: SharedSession) -> Self {
+        Self {
+            inner: Arc::new(Mutex::new(HubState {
+                slots: vec![DocumentSlot {
+                    session,
+                    path: String::new(),
+                    saved_revision: None,
+                    shell: DocumentShellState::default(),
+                }],
+                active: 0,
+            })),
+        }
+    }
+
+    /// Name the file the active design is saved in and the revision it holds; a path over the
+    /// limit is left out.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn name_active(&self, path: &str, saved: Option<u64>) {
+        let _ = self.set_active_path(path.to_owned());
+        if let Ok(mut state) = self.inner.lock() {
+            let active = state.active;
+            if let Some(slot) = state.slots.get_mut(active) {
+                slot.saved_revision = saved;
+            }
+        }
+    }
+
+    /// Whether a design here was edited, opened or saved, so leaving it would lose work.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn has_work(&self) -> bool {
+        let Ok(state) = self.inner.lock() else {
+            return true;
+        };
+        state.slots.iter().any(|slot| {
+            !slot.path.is_empty()
+                || slot
+                    .session
+                    .lock()
+                    .map_or(true, |s| Some(s.revision) != slot.saved_revision)
+        })
+    }
+
     /// Return the shared session of the currently active document.
     ///
     /// Returns an error if there are no open documents or the lock is poisoned.
@@ -128,12 +178,36 @@ impl DocumentHub {
             "design.activate" => self.activate(args),
             "open" => self.open_path(string_param(args, "path")?),
             "inspect_design" => self.inspect_active(),
+            "save" => {
+                let path = string_param(args, "path")?;
+                let previous = {
+                    let state = self
+                        .inner
+                        .lock()
+                        .map_err(|_| "session unavailable after internal failure".to_string())?;
+                    state
+                        .slots
+                        .get(state.active)
+                        .map(|slot| slot.path.clone())
+                        .unwrap_or_default()
+                };
+                let session = self.active_session()?;
+                let mut save_args = args.clone();
+                if !previous.is_empty()
+                    && previous != path
+                    && let Some(obj) = save_args.as_object_mut()
+                {
+                    obj.insert("previous_path".into(), json!(previous));
+                }
+                let result = invoke_session(&session, "save", &save_args)?;
+                self.set_active_path(path.to_string())?;
+                self.sync_active_saved()?;
+                Ok(result)
+            }
             _ => {
                 let session = self.active_session()?;
                 let result = invoke_session(&session, name, args)?;
-                if name == "save" {
-                    self.sync_active_saved()?;
-                } else if name == "new_design" || name == "sample_design" {
+                if name == "new_design" || name == "sample_design" {
                     self.set_active_path(String::new())?;
                     self.sync_active_saved()?;
                 }

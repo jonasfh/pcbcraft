@@ -9,9 +9,12 @@
 //! - crates/library/src/reader.rs
 //! - crates/library/src/sexpr.rs
 //! - crates/library/src/sources.rs
+pub mod binary_library;
 pub mod cad;
 pub mod cad_cache;
+pub mod circuit;
 pub mod component_kind;
+pub mod compound;
 pub mod connector_config;
 pub mod connector_partnumber;
 pub mod datasheet_extract;
@@ -20,13 +23,16 @@ pub use connector_partnumber::{
     SeriesLimits, SeriesSpec, first_slice_specs, load_embedded_series,
 };
 pub mod cc0_component;
+pub mod common;
 mod connector_parametric;
 mod connector_series_data;
 mod connector_series_generate;
 pub mod credentials;
 pub mod digikey;
+pub mod distributor_place;
 pub mod element14;
 mod footprint_check;
+mod footprint_drawing_source;
 mod footprint_generate;
 mod footprint_pad_outline;
 pub mod http_client;
@@ -38,25 +44,37 @@ pub mod listing_adapters;
 pub mod listing_compare;
 pub mod model_transform;
 pub mod mouser;
+pub mod omitted_part;
 pub mod online_import;
+pub mod online_update;
 pub mod open_library;
 pub mod open_pool;
 pub mod package_key;
+pub mod package_text;
 mod pad_kind;
 pub mod param_body;
+pub mod part_archive;
+pub mod part_draft;
 pub mod part_import;
+pub mod part_match;
+pub mod part_model;
 mod part_record_validation;
 pub mod part_search;
+pub mod part_services;
 pub mod part_sidecar;
 pub mod part_types;
 pub mod part_validation;
 pub mod part_verify;
 mod paths;
+pub mod pcblib;
 pub mod pin_kind;
 pub mod pin_pad_map;
 pub mod rate_limit;
 mod reader;
+pub mod schlib;
+pub mod server_sources;
 mod sexpr;
+pub mod shared_parts;
 pub mod source_errors;
 pub mod source_hosts;
 pub mod source_log;
@@ -69,8 +87,11 @@ pub mod symbol_inherit;
 pub mod symbol_sourcing;
 mod validation;
 pub mod wall_clock;
+pub mod zip_read;
 pub use component_kind::infer_component_kind;
 pub use drop_in_check::{DropInFinding, DropInPart, DropInPin, DropInReport, drop_in_check};
+pub use omitted_part::OmittedPartRecord;
+pub mod builtin_part;
 pub mod connector_catalog;
 pub mod datasheet;
 pub mod datasheet_annotations;
@@ -97,6 +118,13 @@ pub mod service_api;
 pub mod service_client;
 pub mod starter_models;
 pub mod vendor_fields;
+pub use builtin_part::{
+    BuiltinPartListing, CitedHole, CitedPad, GeneratedBuiltinPart, LandBasis, LandPattern,
+    LandStyle, PackagePin, PackageVariant, PartFile, builtin_ids, builtin_part_pin_pad_valid,
+    catalog_listings, generate_builtin_catalog_part, generate_builtin_from_listing,
+    generate_builtin_part, library_listings, listing_for, load_builtin, parse_part_file,
+    validate_part_file,
+};
 pub use connector_parametric::{
     ConnectorParametricSpec, PARAMETRIC_MODEL_PATH, body_fits_courtyard, housing_length_mm,
 };
@@ -113,6 +141,9 @@ pub use datasheet::{
 pub use footprint_check::{
     FindingSeverity, FootprintFinding, MIN_COURTYARD_EXCESS_MM, check_footprint,
     courtyard_half_extents, courtyard_layer_is_back, is_courtyard_layer,
+};
+pub use footprint_drawing_source::{
+    FootprintDrawingSource, FootprintDrawingView, check_footprint_drawing_view,
 };
 pub use footprint_generate::{LandPatternDensity, LandPatternParams, generate_footprint};
 pub use ipc7351::generate_footprint_from_key;
@@ -153,17 +184,17 @@ pub use part_validation::{
 };
 pub use part_verify::{VerifyContext, verify_part};
 use pcbcraft_geom::Point;
-pub use pin_kind::{PinKind, pin_kind_from_library_string};
+pub use pin_kind::{PinKind, pin_electrical_type_for_kind, pin_kind_from_library_string};
 pub use pin_pad_map::{
     PadRole, PinPadFinding, PinPadMap, PinPadRow, auto_fill, footprint_pad_labels, pad_label,
     validate_pin_pad_map,
 };
-pub use reader::{read_footprint, read_specctra_session, read_symbols};
+pub use reader::{read_footprint, read_session_routes, read_specctra_session, read_symbols};
 use serde::{Deserialize, Serialize};
 pub use sexpr::{Error, Limits, Node, line_number_at_offset, parse, parse_limits};
 pub use sexpr::{parse as parse_sexpr, parse_limits as parse_sexpr_limits};
 pub use symbol_check::check_symbol;
-pub use validation::custom_polygon_error;
+pub use validation::{custom_polygon_error, keepout_outline_error};
 pub use wrl::{read_wrl_file, read_wrl_mesh};
 
 /// A schematic symbol definition parsed from the interchange format.
@@ -576,6 +607,49 @@ pub struct SessionNet {
     /// Pins on the net as (reference designator, pin number) pairs.
     pub pins: Vec<(String, String)>,
 }
+
+/// Routed copper read from a design session file before it is applied to a board.
+///
+/// # Rules
+/// - Coordinates and widths are millimetres in the board plane (y down).
+/// - Wires carry at least two points; vias carry a padstack name and one position.
+///
+/// # Dependencies
+/// - `crates/library/src/reader.rs` parses session routes.
+///
+/// # Do not
+/// - Treat this as a complete session file; only routes are read.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SessionRoutes {
+    /// Straight or multi-segment wires in file order.
+    pub wires: Vec<SessionRouteWire>,
+    /// Placed vias in file order.
+    pub vias: Vec<SessionRouteVia>,
+}
+
+/// One wire from the session `network_out` section.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SessionRouteWire {
+    /// Net name from the enclosing `net` block or the wire.
+    pub net: String,
+    /// Copper layer name from the path.
+    pub layer: String,
+    /// Stroke width in millimetres.
+    pub width_mm: f64,
+    /// Vertices along the path in millimetres.
+    pub points: Vec<Point>,
+}
+
+/// One via from the session `network_out` section.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SessionRouteVia {
+    /// Padstack or via type name from the session file.
+    pub name: String,
+    /// Net name from the enclosing `net` block or the via.
+    pub net: String,
+    /// Centre position in millimetres.
+    pub position: Point,
+}
 /// A footprint definition parsed from the interchange format.
 ///
 /// # Rules
@@ -617,6 +691,9 @@ pub struct FootprintDefinition {
     /// width, depth and height instead of pad-derived defaults.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub box_body: Option<FootprintBoxBody>,
+    /// Datasheet page and drawing view the pads were taken from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<FootprintDrawingSource>,
     /// Original interchange text kept for round-trip export.
     pub raw_source: String,
     /// Source constructs the reader recorded but does not model.
@@ -633,7 +710,7 @@ pub struct FootprintDefinition {
 ///
 /// # Dependencies
 /// - crates/engine/src/authoring.rs stores this on a project-library footprint.
-/// - `crates/io` reads it when building meshes and STEP bodies.
+/// - crates/io/src/part_bodies.rs reads it when building meshes beside STEP bodies
 ///
 /// # Do not
 /// - Use this for 2D courtyard or fab outlines; those stay in footprint graphics.
@@ -664,6 +741,7 @@ impl FootprintBoxBody {
 /// - `clearance` overrides the global copper clearance for this footprint.
 /// - `mask_margin` and `paste_margin` shift the solder mask and paste openings.
 /// - All values are optional; absent fields use the global defaults.
+/// - `keepouts` are the areas the footprint carries, such as under an antenna.
 ///
 /// # Dependencies
 /// - `crates/library/src/reader.rs` parses footprint rules.
@@ -671,7 +749,7 @@ impl FootprintBoxBody {
 ///
 /// # Do not
 /// - Use negative clearance values; that would invert the check.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FootprintRules {
     /// Local copper clearance override in millimetres when set.
@@ -683,6 +761,47 @@ pub struct FootprintRules {
     /// Solder paste opening margin in millimetres; negative shrinks the opening.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub paste_margin: Option<f64>,
+    /// Areas that keep copper or parts out around the placed footprint.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub keepouts: Vec<FootprintKeepout>,
+}
+/// Most keepout areas one footprint carries.
+pub const MAX_FOOTPRINT_KEEPOUTS: usize = 64;
+/// Most vertices of one keepout outline.
+pub const MAX_KEEPOUT_VERTICES: usize = 1024;
+/// An area a footprint keeps clear, such as the space around an antenna.
+///
+/// # Rules
+/// - `outline` is an open simple polygon in footprint-local, y-down millimetres.
+/// - `layers` are source layer names, `*.Cu` and `F&B.Cu` included, as authored on the top.
+/// - A true flag forbids that kind of object inside the outline.
+///
+/// # Dependencies
+/// - `crates/library/src/reader.rs` parses it.
+/// - `crates/doc/src/keepout.rs` places it on the board.
+///
+/// # Do not
+/// - Store board coordinates here; the area moves with its part.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FootprintKeepout {
+    /// Name from the source; empty when it has none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
+    /// Layer names the area applies to.
+    pub layers: Vec<String>,
+    /// Corners of the area.
+    pub outline: Vec<Point>,
+    /// Tracks may not enter.
+    pub tracks: bool,
+    /// Vias may not enter.
+    pub vias: bool,
+    /// Pads of other parts may not enter.
+    pub pads: bool,
+    /// Poured copper may not enter.
+    pub copper_pour: bool,
+    /// Other parts may not enter. Recorded and exported.
+    pub footprints: bool,
 }
 /// A reference to a 3D model file attached to a footprint, with the
 /// placement transform from the source file's coordinate frame.
@@ -935,8 +1054,68 @@ mod pin_graphical_tests {
         assert!(!pin.decoration_paths().is_empty());
     }
 }
+pub mod bipolar_generator;
+pub mod bjt_pinout;
+pub mod bridge_generator;
+pub mod bridge_pinout;
+/// Generic pin header and socket strip generators.
+pub mod header_generator;
+pub mod inductor_generator;
+pub mod led_tvs_generator;
 pub mod passive_generator;
 pub mod passive_series;
+pub mod polarized_capacitor_generator;
+pub mod resistor_network_generator;
+pub mod resistor_network_pinout;
+pub mod test_point_generator;
+pub mod timing_generator;
 #[cfg(feature = "vendor-integrations")]
 pub mod vendor_integrations;
+pub use bipolar_generator::{
+    BipolarRatings, GeneratedBipolar, bipolar_value_text, generate_bipolar,
+};
+pub use bjt_pinout::{
+    BipolarPackage, BipolarPolarity, BjtPinout, BjtTerminal, apply_terminal_names,
+    bjt_pinout_by_id, bjt_pinouts_for_package, symbol_matches_pinout, validate_bjt_geometry,
+};
+pub use bridge_generator::{BridgeRatings, GeneratedBridge, bridge_value_text, generate_bridge};
+pub use bridge_pinout::{
+    BridgePackage, BridgePinout, BridgeTerminal,
+    apply_terminal_names as apply_bridge_terminal_names, bridge_pinout_by_id, bridge_pinouts,
+    validate_bridge_geometry,
+};
+pub use header_generator::{
+    GeneratedHeader, HeaderConnectorKind, HeaderGeneratorInput, HeaderPinout, PITCHES_MM,
+    POSITIONS_PER_ROW_MAX, POSITIONS_PER_ROW_MIN, generate_header, header_physical_pad_labels,
+    pin_pad_preview_rows, swap_pin_pad_on_strip,
+};
+pub use inductor_generator::{
+    GeneratedInductor, INDUCTOR_PINOUTS, InductorPinout, generate_inductor,
+};
+pub use led_tvs_generator::{
+    GeneratedLedTvs, LED_PACKAGES, LedTvsKind, POLAR_PINOUTS, PolarPinout, SYMMETRIC_PINOUT,
+    TVS_PACKAGES, TvsTopology, generate_led, generate_tvs, offered_pinouts, pinout_by_id,
+    pins_match_pads,
+};
 pub use passive_generator::{GeneratedPassive, generate_passive};
+pub use polarized_capacitor_generator::{
+    ELECTROLYTIC_PITCHES, GeneratedPolarCap, POLAR_CAP_PINOUTS, PolarCapKind, PolarCapPinout,
+    TANTALUM_CASES, electrolytic_land_dims, generate_electrolytic, generate_tantalum,
+};
+pub use resistor_network_generator::{
+    GeneratedResistorNetwork, NetworkPinoutChoice, NetworkRatings, generate_bussed_network,
+    generate_isolated_network, network_value_text,
+};
+pub use resistor_network_pinout::{
+    BussedPinout, BussedTerminal, IsolatedPinout, IsolatedTerminal, NetworkPackage, NetworkStyle,
+    apply_bussed_names, apply_isolated_names, bussed_pinout_by_id, bussed_pinouts,
+    isolated_pinout_by_id, isolated_pinouts, validate_bussed_geometry, validate_isolated_geometry,
+};
+pub use test_point_generator::{
+    GeneratedTestPoint, TestPointPinout, TestPointStyle, generate_test_point, pin_pad_map_for,
+};
+pub use timing_generator::{
+    CRYSTAL_PINOUTS, CrystalPinout, GeneratedTimingPart, OSCILLATOR_PINOUTS, OscillatorPinout,
+    TIMING_FREQUENCY_MAX_HZ, TIMING_FREQUENCY_MIN_HZ, TimingKind, TimingPackage,
+    frequencies_for_decade, generate_timing_part, pad_role_lines,
+};

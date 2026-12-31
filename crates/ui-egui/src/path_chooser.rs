@@ -8,10 +8,13 @@
 //! Local rules: the chooser never reads or writes a file; it only lists folders and hands one
 //! path back. The caller runs the engine command and shows its answer. In the browser build
 //! there is no disk, so callers use the project host (`webfs.rs`) and never open this window.
+//! While a modal preferences or project-settings dialog is open, the chooser paints above it
+//! so a click on the dialog does not hide the chooser behind the modal.
 //!
 //! # Dependencies
 //! - crates/ui-egui/src/ui_kit (buttons, list rows)
-//! - crates/ui-egui/src/library.rs and authoring.rs (callers: Load library, Save library, Add folder)
+//! - crates/ui-egui/src/library.rs (callers: Load library, Save library)
+//! - crates/ui-egui/src/authoring.rs (caller: Add folder)
 //! - crates/ui-egui/src/file_dialogs.rs (caller: the Previous package picker of the Export dialog)
 //!
 //! # Do not
@@ -36,10 +39,24 @@ pub(crate) enum Purpose {
     SaveLibrary,
     /// Add a folder of collections as a library source.
     AddSource,
+    /// Write selected symbols to one library file.
+    ExportSymbol,
+    /// Write selected footprints into a folder.
+    ExportFootprint,
     /// Pick an earlier fabrication package ZIP for the revision notes.
     PreviousPackage,
     /// Pick an interface rule profile file to preview.
     RuleProfile,
+    /// Pick the file the Import window reads, by the endings it may have.
+    ImportFile(&'static [&'static str]),
+    /// Pick the datasheet a part is made from.
+    PartSheet,
+    /// Pick a file that goes with a message to the assistant.
+    AssistantFile,
+    /// Pick the copy of a shared library a part is written into.
+    SharedPart,
+    /// Pick a symbol or footprint file to add to the project library.
+    LibraryPart,
 }
 
 /// What the chooser takes.
@@ -56,18 +73,32 @@ enum Kind {
 impl Purpose {
     fn kind(self) -> Kind {
         match self {
-            Self::LoadLibrary => Kind::File,
-            Self::SaveLibrary => Kind::Save,
-            Self::AddSource => Kind::Folder,
-            Self::PreviousPackage | Self::RuleProfile => Kind::File,
+            Self::LoadLibrary | Self::ImportFile(_) => Kind::File,
+            Self::SaveLibrary | Self::ExportSymbol => Kind::Save,
+            Self::AddSource | Self::ExportFootprint | Self::SharedPart => Kind::Folder,
+            Self::PreviousPackage
+            | Self::RuleProfile
+            | Self::PartSheet
+            | Self::LibraryPart
+            | Self::AssistantFile => Kind::File,
         }
     }
-    /// The file name ending a file row must carry to be listed.
-    fn extension(self) -> &'static str {
+    /// The file name endings of which a file row must carry one to be listed.
+    fn extensions(self) -> &'static [&'static str] {
         match self {
-            Self::PreviousPackage => PACKAGE_EXTENSION,
-            Self::RuleProfile => "toml",
-            _ => LIBRARY_EXTENSION,
+            Self::PreviousPackage => &[PACKAGE_EXTENSION],
+            Self::ExportSymbol => &["kicad_sym"],
+            Self::ExportFootprint => &[LIBRARY_EXTENSION],
+            Self::RuleProfile => &["toml"],
+            Self::ImportFile(endings) => endings,
+            Self::PartSheet => &["pdf"],
+            Self::AssistantFile => &[
+                "png", "jpg", "jpeg", "gif", "webp", "bmp", "pdf", "txt", "md", "csv", "tsv",
+                "json", "yaml", "yml", "toml", "xml", "svg", "log", "ini", "net", "cir", "sp",
+                "lib",
+            ],
+            Self::LibraryPart => crate::library_drop::PART_EXTENSIONS,
+            _ => &[LIBRARY_EXTENSION],
         }
     }
     fn title(self) -> String {
@@ -75,21 +106,54 @@ impl Purpose {
             Self::LoadLibrary => t!("chooser.title.load_library"),
             Self::SaveLibrary => t!("chooser.title.save_library"),
             Self::AddSource => t!("chooser.title.add_source"),
+            Self::ExportSymbol => t!("chooser.title.export_symbol"),
+            Self::ExportFootprint => t!("chooser.title.export_footprint"),
             Self::PreviousPackage => t!("chooser.title.previous_package"),
             Self::RuleProfile => t!("chooser.title.rule_profile"),
+            Self::ImportFile(_) => t!("chooser.title.import"),
+            Self::PartSheet => t!("chooser.title.part_sheet"),
+            Self::AssistantFile => t!("chooser.title.assistant_file"),
+            Self::SharedPart => t!("chooser.title.shared_part"),
+            Self::LibraryPart => t!("chooser.title.library_part"),
         }
     }
     fn file_tip(self) -> String {
         match self {
             Self::PreviousPackage => t!("chooser.package.tip"),
+            Self::ExportSymbol => t!("chooser.export_symbol.file.tip"),
+            Self::LibraryPart => t!("chooser.library_part.file.tip"),
             _ => t!("chooser.file.tip"),
         }
     }
     fn empty_text(self) -> String {
         match self {
             Self::PreviousPackage => t!("chooser.empty.packages"),
+            Self::ExportSymbol => t!("chooser.export_symbol.empty"),
+            Self::ExportFootprint => t!("chooser.export_footprint.empty"),
             Self::RuleProfile => t!("chooser.empty.profiles"),
+            Self::ImportFile(_) => t!("chooser.empty.import"),
+            Self::PartSheet => t!("chooser.empty.part_sheet"),
+            Self::AssistantFile => t!("chooser.empty.assistant_file"),
+            Self::LibraryPart => t!("chooser.empty.library_part"),
             _ => t!("chooser.empty"),
+        }
+    }
+    fn folder_accept_label_and_tip(self) -> (String, String) {
+        match self {
+            Self::ExportFootprint => (
+                t!("chooser.export_footprint.folder"),
+                t!("chooser.export_footprint.folder.tip"),
+            ),
+            _ => (t!("chooser.choose_folder"), t!("chooser.choose_folder.tip")),
+        }
+    }
+    fn save_accept_label_and_tip(self) -> (String, String) {
+        match self {
+            Self::ExportSymbol => (
+                t!("chooser.export_symbol.save"),
+                t!("chooser.export_symbol.save.tip"),
+            ),
+            _ => (t!("chooser.save_here"), t!("chooser.save_here.tip")),
         }
     }
     fn accept_label_and_tip(self) -> (String, String) {
@@ -97,6 +161,10 @@ impl Purpose {
             Self::PreviousPackage => (
                 t!("chooser.choose_package"),
                 t!("chooser.choose_package.tip"),
+            ),
+            Self::LibraryPart => (
+                t!("chooser.library_part.choose"),
+                t!("chooser.library_part.choose.tip"),
             ),
             _ => (t!("chooser.choose_file"), t!("chooser.choose_file.tip")),
         }
@@ -134,7 +202,7 @@ pub(crate) struct Pick {
 }
 
 /// List a folder: folders first, then the files this kind shows, both sorted by name.
-fn list(dir: &Path, kind: Kind, extension: &str) -> Result<Vec<Entry>, String> {
+fn list(dir: &Path, kind: Kind, extensions: &[&str]) -> Result<Vec<Entry>, String> {
     let read = std::fs::read_dir(dir).map_err(|e| e.to_string())?;
     let mut folders = Vec::new();
     let mut files = Vec::new();
@@ -150,7 +218,7 @@ fn list(dir: &Path, kind: Kind, extension: &str) -> Result<Vec<Entry>, String> {
             && Path::new(&name)
                 .extension()
                 .and_then(|e| e.to_str())
-                .is_some_and(|e| e.eq_ignore_ascii_case(extension))
+                .is_some_and(|e| extensions.iter().any(|x| e.eq_ignore_ascii_case(x)))
         {
             files.push(Entry {
                 name,
@@ -176,8 +244,10 @@ impl State {
     /// Show a folder and its rows; an unreadable folder keeps the old one and says why.
     fn enter(&mut self, dir: PathBuf) {
         let kind = self.purpose.map_or(Kind::Folder, Purpose::kind);
-        let extension = self.purpose.map_or(LIBRARY_EXTENSION, Purpose::extension);
-        match list(&dir, kind, extension) {
+        let extensions = self
+            .purpose
+            .map_or(&[LIBRARY_EXTENSION][..], Purpose::extensions);
+        match list(&dir, kind, extensions) {
             Ok(entries) => {
                 self.typed = dir.to_string_lossy().into_owned();
                 self.dir = dir;
@@ -209,12 +279,14 @@ impl App {
         let start = make_folder.or(beside_design).unwrap_or_else(home_dir);
         let chooser = &mut self.chooser;
         chooser.purpose = Some(purpose);
-        chooser.name = format!("library.{LIBRARY_EXTENSION}");
+        chooser.name = match purpose {
+            Purpose::ExportSymbol => "symbols.kicad_sym".into(),
+            _ => format!("library.{LIBRARY_EXTENSION}"),
+        };
         chooser.enter(start);
     }
 
     /// True while the chooser is on screen.
-    #[cfg(test)]
     pub(crate) fn chooser_open(&self) -> bool {
         self.chooser.purpose.is_some()
     }
@@ -233,14 +305,23 @@ impl App {
         let mut open = true;
         let mut confirm: Option<String> = None;
         let mut cancel = false;
+        let order =
+            if self.prefs_ui.open || self.project_settings.open || self.part_draft.open.is_some() {
+                egui::Order::Tooltip
+            } else {
+                egui::Order::Foreground
+            };
         egui::Window::new(purpose.title())
             .id(egui::Id::new("path-chooser"))
             .collapsible(false)
             .resizable(true)
-            .order(egui::Order::Foreground)
+            .order(order)
             .default_width(520.0)
             .open(&mut open)
             .show(ctx, |ui| {
+                if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+                    cancel = true;
+                }
                 let s = &mut self.chooser;
                 let mut go = false;
                 ui.horizontal(|ui| {
@@ -379,11 +460,9 @@ impl App {
                 };
                 ui.horizontal(|ui| {
                     let (label, tip) = match kind {
-                        Kind::Folder => {
-                            (t!("chooser.choose_folder"), t!("chooser.choose_folder.tip"))
-                        }
+                        Kind::Folder => purpose.folder_accept_label_and_tip(),
                         Kind::File => purpose.accept_label_and_tip(),
-                        Kind::Save => (t!("chooser.save_here"), t!("chooser.save_here.tip")),
+                        Kind::Save => purpose.save_accept_label_and_tip(),
                     };
                     let accepted =
                         button::primary_button(ui, None, &label, &tip, Size::Normal, ok).clicked();

@@ -10,12 +10,10 @@
 //! - Vias are included on the layers they connect through.
 //!
 //! # Dependencies
-//! - crates/doc/src/lib.rs ArtShape, BoardText, CopperZone, Fiducial, Footprint, Id, Layer, Project, Track, Via
+//! - crates/doc/src/lib.rs ArtShape, BoardText, Fiducial, Footprint, Id, Layer, Project, Track, Via
 //! - crates/geom/src/lib.rs Point
 //! - crates/library/src/lib.rs Graphic
-use pcbcraft_doc::{
-    ArtShape, BoardText, CopperZone, Fiducial, Footprint, Id, Layer, Project, Track, Via,
-};
+use pcbcraft_doc::{ArtShape, BoardText, Fiducial, Footprint, Id, Layer, Project, Track, Via};
 use pcbcraft_geom::Point;
 use pcbcraft_library::Graphic;
 
@@ -37,16 +35,24 @@ pub enum FabLayer {
     User(Id),
 }
 
+/// Whether raster and plot output paints ink or clears it on a layer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ShapePolarity {
+    /// Filled or stroked features are dark on the film or page.
     Positive,
+    /// Clears material, for example a drill hole in mask or paste.
     Negative,
 }
 
 /// One drawable fabrication primitive in board millimetres after the fab transform.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Shape {
+    /// Closed polygon outline with positive or negative polarity.
     Polygon(Vec<Point>, ShapePolarity),
+    /// Outer ring first, then holes; raster export fills with even-odd so a hole
+    /// does not clear copper from another pour drawn earlier on the layer.
+    EvenOddRegion(Vec<Vec<Point>>),
+    /// Filled circle at a centre point with positive or negative polarity.
     Disk(Point, f64, ShapePolarity),
     Stroke(Vec<Point>, f64, bool, ShapePolarity),
 }
@@ -54,7 +60,9 @@ pub enum Shape {
 /// Geometry collected for one layer, plus reasons anything was skipped.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct LayerShapes {
+    /// Primitives collected for the layer in fabrication coordinates.
     pub shapes: Vec<Shape>,
+    /// Plain sentences when geometry was omitted, for example an empty outline.
     pub skipped: Vec<String>,
 }
 
@@ -69,7 +77,7 @@ fn footprint_rules(f: &Footprint, project: &Project) -> pcbcraft_library::Footpr
     project
         .component(f.component)
         .and_then(|c| c.library_footprint.as_ref())
-        .and_then(|lf| lf.definition.rules)
+        .and_then(|lf| lf.definition.rules.clone())
         .unwrap_or_default()
 }
 
@@ -159,23 +167,28 @@ fn shrink_outline(points: &[Point], margin: f64) -> Vec<Point> {
 fn footprint_pad_outline(f: &Footprint, pad: &pcbcraft_doc::Pad) -> Vec<Point> {
     pad.outline_points()
         .into_iter()
-        .map(|local| f.position.offset(local.rotate(-f.rotation)))
+        .map(|local| f.place(local))
         .collect()
 }
 
-fn push_zone(shapes: &mut Vec<Shape>, zone: &CopperZone, p: &Project) {
-    if !zone.filled {
-        return;
-    }
-    let outline: Vec<Point> = zone
-        .outline
-        .iter()
-        .map(|pt| fabrication_point(p, *pt))
-        .collect();
-    shapes.push(Shape::Polygon(outline, ShapePolarity::Positive));
-    for cut in &zone.cutouts {
-        let ring: Vec<Point> = cut.iter().map(|pt| fabrication_point(p, *pt)).collect();
-        shapes.push(Shape::Polygon(ring, ShapePolarity::Negative));
+fn push_pour_pieces(shapes: &mut Vec<Shape>, pieces: &[pcbcraft_geom::poly::Piece], p: &Project) {
+    for piece in pieces {
+        let rings: Vec<Vec<Point>> = piece
+            .iter()
+            .map(|ring| {
+                ring.iter()
+                    .map(|q| fabrication_point(p, Point::new(q.x, q.y)))
+                    .collect()
+            })
+            .collect();
+        if rings.len() == 1 {
+            shapes.push(Shape::Polygon(
+                rings.into_iter().next().unwrap_or_default(),
+                ShapePolarity::Positive,
+            ));
+        } else {
+            shapes.push(Shape::EvenOddRegion(rings));
+        }
     }
 }
 
@@ -226,7 +239,7 @@ fn silk_layer(top: bool) -> &'static str {
 }
 
 fn push_graphic(shapes: &mut Vec<Shape>, g: &Graphic, origin: Point, rotation: f64, p: &Project) {
-    let map = |pt: Point| fabrication_point(p, origin.offset(pt.rotate(-rotation)));
+    let map = |pt: Point| fabrication_point(p, pcbcraft_doc::place_local(origin, rotation, pt));
     match g {
         Graphic::Line {
             start, end, width, ..
@@ -449,9 +462,15 @@ pub fn layer_shapes(p: &Project, layer: FabLayer) -> Result<LayerShapes, String>
         FabLayer::CopperTop | FabLayer::CopperBottom => {
             let top = matches!(layer, FabLayer::CopperTop);
             let copper = if top { Layer::Front } else { Layer::Back };
+            let mut pour_pieces = Vec::new();
             for z in p.board.zones.iter().filter(|z| z.layer == copper) {
-                push_zone(&mut out.shapes, z, p);
+                if !z.filled {
+                    continue;
+                }
+                pour_pieces.extend(pcbcraft_doc::zone_fill(p, z)?.pieces);
             }
+            crate::gerber_pour::order_containers_first(&mut pour_pieces);
+            push_pour_pieces(&mut out.shapes, &pour_pieces, p);
             for t in p.board.tracks.iter().filter(|t| t.layer == copper) {
                 push_track(&mut out.shapes, t, p);
             }
@@ -568,7 +587,7 @@ pub fn layer_shapes(p: &Project, layer: FabLayer) -> Result<LayerShapes, String>
                         continue;
                     }
                     let local = pad.offset.offset(drill.offset.rotate(-g.rotation));
-                    let world = f.position.offset(local.rotate(-f.rotation));
+                    let world = f.place(local);
                     push_drill_hole(&mut out.shapes, world, d, mark, p);
                 }
             }
@@ -672,8 +691,10 @@ pub fn copper_shape_counts(p: &Project, top: bool) -> Result<(usize, usize), Str
         .iter()
         .filter(|z| z.layer == copper && z.filled)
     {
-        let _ = z;
-        regions += 1;
+        let fill = pcbcraft_doc::zone_fill(p, z)?;
+        for piece in &fill.pieces {
+            regions += piece.len();
+        }
     }
     for v in &p.board.vias {
         let _ = v;
@@ -691,6 +712,8 @@ pub fn copper_shape_counts(p: &Project, top: bool) -> Result<(usize, usize), Str
 
 pub type GerberCopperCounts = ((usize, usize), (usize, usize));
 
+/// Count the pad flashes and filled regions written in the front and back copper Gerber files,
+/// as `((front flashes, front regions), (back flashes, back regions))`.
 pub fn gerber_copper_counts(p: &Project) -> Result<GerberCopperCounts, String> {
     let files = crate::gerber_files(p)?;
     let front = files.get("pcb-F.Cu.gbr").ok_or("missing front copper")?;
@@ -728,7 +751,7 @@ pub fn drill_centers(p: &Project) -> Vec<Point> {
                 continue;
             }
             let local = pad.offset.offset(drill.offset.rotate(-g.rotation));
-            let world = f.position.offset(local.rotate(-f.rotation));
+            let world = f.place(local);
             out.push(fabrication_point(p, world));
         }
     }
@@ -790,7 +813,7 @@ mod tests {
             name: "GND".into(),
             ..Default::default()
         });
-        project.board.zones.push(CopperZone {
+        project.board.zones.push(pcbcraft_doc::CopperZone {
             id: 5,
             net: 8,
             layer: Layer::Front,
@@ -911,6 +934,7 @@ mod tests {
                     model: None,
                     rules: None,
                     box_body: None,
+                    source: None,
                     raw_source: String::new(),
                     unsupported: vec![],
                     retained: vec![],

@@ -17,10 +17,12 @@ fn nominal_soic8_pad_geometry_within_one_hundredth_mm() -> Result<(), String> {
         body_width: 3.9,
         row_spacing: 0.0,
         lead_width: 0.0,
+        pad_length: 0.0,
         lead_diameter: 0.0,
         grid_rows: 0,
         grid_cols: 0,
         thermal_size: 0.0,
+        pad_number: String::new(),
     };
     let direct = generate_footprint("soic", LandPatternDensity::Nominal, &p)?;
     let key = PackageKey {
@@ -29,7 +31,7 @@ fn nominal_soic8_pad_geometry_within_one_hundredth_mm() -> Result<(), String> {
         pitch_mm: 1.27,
         body_length_mm: 4.9,
         body_width_mm: 3.9,
-        lead_span_mm: 4.9,
+        lead_span_mm: 6.0,
         exposed_pad_mm: 0.0,
         height_mm: 0.0,
         courtyard_half_x: None,
@@ -63,10 +65,12 @@ fn nominal_qfn16_ep_pad_geometry_within_one_hundredth_mm() -> Result<(), String>
         body_width: 3.0,
         row_spacing: 0.0,
         lead_width: 0.0,
+        pad_length: 0.0,
         lead_diameter: 0.0,
         grid_rows: 0,
         grid_cols: 0,
         thermal_size: 1.7,
+        pad_number: String::new(),
     };
     let direct = generate_footprint("qfn", LandPatternDensity::Nominal, &p)?;
     let key = PackageKey {

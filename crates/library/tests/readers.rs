@@ -1,4 +1,4 @@
-use pcbcraft_library::{Graphic, SymbolPin, read_footprint, read_symbols};
+use pcbcraft_library::{Graphic, SymbolPin, read_footprint, read_session_routes, read_symbols};
 
 #[test]
 fn real_device_symbols_preserve_pin_types_and_graphics() -> Result<(), Box<dyn std::error::Error>> {
@@ -235,6 +235,19 @@ fn footprint_models_are_recorded_and_bounded() -> Result<(), Box<dyn std::error:
         )
         .is_err(),
         "a zero model scale is rejected"
+    );
+    let mirrored = read_footprint(
+        "(footprint M (at 0 0 0) (layer F.Cu) (model \"a.wrl\" (scale (xyz -1 1 1)))\
+         (pad 1 smd circle (at 0 0) (size 1 1) (layers F.Cu)))",
+    )?;
+    assert_eq!(
+        mirrored
+            .model
+            .as_ref()
+            .ok_or("mirrored model missing")?
+            .scale,
+        [-1.0, 1.0, 1.0],
+        "a negative model scale is accepted for mirroring"
     );
     assert!(
         read_footprint("(footprint M (at 0 0 0) (layer F.Cu) (model \"\"))").is_err(),
@@ -510,5 +523,248 @@ fn read_footprint_stores_unknown_nodes_for_lossless_export()
     let footprint = read_footprint(source)?;
     assert_eq!(footprint.retained.len(), 1);
     assert!(footprint.retained[0].contains("legacy_marker"));
+    Ok(())
+}
+
+#[test]
+fn a_session_gives_its_wires_and_vias() -> Result<(), Box<dyn std::error::Error>> {
+    let session = r#"(session
+        (routes
+            (resolution um 1000)
+            (network_out
+                (net GND
+                    (wire (path TOP 250000 1000000 2000000 5000000 4000000))
+                    (via Via1 2500000 2000000)
+                )
+                (net SIG
+                    (wire (path BOTTOM 250000 3000000 1000000 7000000 5000000))
+                )
+            )
+        )
+    )"#;
+    let routes = read_session_routes(session.as_bytes())?;
+    assert_eq!(routes.wires.len(), 2);
+    assert_eq!(routes.vias.len(), 1);
+    assert_eq!(routes.wires[0].net, "GND");
+    assert_eq!(routes.wires[0].layer, "TOP");
+    assert!((routes.wires[0].width_mm - 0.25).abs() < 1e-9);
+    assert_eq!(routes.wires[0].points.len(), 2);
+    assert!((routes.wires[0].points[0].x - 1.0).abs() < 1e-9);
+    assert!((routes.wires[0].points[0].y - 2.0).abs() < 1e-9);
+    assert!((routes.wires[0].points[1].x - 5.0).abs() < 1e-9);
+    assert!((routes.wires[0].points[1].y - 4.0).abs() < 1e-9);
+    assert_eq!(routes.wires[1].net, "SIG");
+    assert_eq!(routes.wires[1].layer, "BOTTOM");
+    assert!((routes.wires[1].points[0].x - 3.0).abs() < 1e-9);
+    assert!((routes.wires[1].points[1].y - 5.0).abs() < 1e-9);
+    assert_eq!(routes.vias[0].name, "Via1");
+    assert_eq!(routes.vias[0].net, "GND");
+    assert!((routes.vias[0].position.x - 2.5).abs() < 1e-9);
+    assert!((routes.vias[0].position.y - 2.0).abs() < 1e-9);
+    Ok(())
+}
+
+#[test]
+fn a_session_polyline_path_wire_is_refused() -> Result<(), Box<dyn std::error::Error>> {
+    let session = r#"(session
+        (routes
+            (resolution um 1000)
+            (network_out
+                (net GND
+                    (wire (polyline_path TOP 250000 1000000 2000000 5000000 4000000))
+                )
+            )
+        )
+    )"#;
+    assert!(
+        read_session_routes(session.as_bytes()).is_err(),
+        "polyline_path wires are not supported"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_broken_session_is_refused() -> Result<(), Box<dyn std::error::Error>> {
+    assert!(
+        read_session_routes("(board X)".as_bytes()).is_err(),
+        "only session files are accepted"
+    );
+    assert!(
+        read_session_routes("(session (parser (string_quote \"))))".as_bytes()).is_err(),
+        "truncated input is refused"
+    );
+    assert!(
+        read_session_routes("(session (routes (resolution um 1000)))".as_bytes()).is_err(),
+        "a session without network output is refused"
+    );
+    assert!(
+        read_session_routes("(session (net_map_out (net (name GND))))".as_bytes()).is_err(),
+        "a net map without routes is refused"
+    );
+    Ok(())
+}
+
+fn session_routes_fixture(resolution: &str, network_body: &str) -> String {
+    format!("(session (routes (resolution {resolution}) (network_out (net GND {network_body}))))")
+}
+
+#[test]
+fn session_routes_honour_mm_inch_mil_and_cm_resolution() -> Result<(), Box<dyn std::error::Error>> {
+    let cases: [(&str, &str, f64); 4] = [
+        ("mm 1000", "TOP 1000 1500 0 0 0", 1.5),
+        ("inch 1000", "TOP 1000 1000 0 0 0", 25.4),
+        ("mil 1000", "TOP 1000 1000 0 0 0", 0.0254),
+        ("cm 1000", "TOP 1000 1000 0 0 0", 10.0),
+    ];
+    for (resolution, path, expected_x) in cases {
+        let session = session_routes_fixture(resolution, &format!("(wire (path {path}))"));
+        let routes = read_session_routes(session.as_bytes())?;
+        assert_eq!(routes.wires.len(), 1);
+        assert!(
+            (routes.wires[0].points[0].x - expected_x).abs() < 1e-6,
+            "resolution {resolution} should read x as {expected_x}"
+        );
+    }
+    assert!(
+        read_session_routes(
+            session_routes_fixture("nm 1000", "(wire (path TOP 1000 0 0 1000 0))").as_bytes()
+        )
+        .is_err(),
+        "an unknown resolution unit is refused"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_session_with_too_many_routed_wires_is_refused() -> Result<(), Box<dyn std::error::Error>> {
+    let wire = "(wire (path TOP 1000 0 0 1000 0))";
+    let at_limit = session_routes_fixture("um 1000", &wire.repeat(8_192));
+    assert_eq!(
+        read_session_routes(at_limit.as_bytes())?.wires.len(),
+        8_192,
+        "8192 wires are accepted"
+    );
+    let over = session_routes_fixture("um 1000", &wire.repeat(8_193));
+    assert!(
+        read_session_routes(over.as_bytes()).is_err(),
+        "more than 8192 wires are refused"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_session_wire_with_too_many_path_points_is_refused() -> Result<(), Box<dyn std::error::Error>> {
+    let coords_at_limit = (0..256)
+        .flat_map(|i| [format!("{}", i * 1000), "0".into()])
+        .collect::<Vec<_>>()
+        .join(" ");
+    let ok = session_routes_fixture(
+        "um 1000",
+        &format!("(wire (path TOP 1000 {coords_at_limit}))"),
+    );
+    assert_eq!(
+        read_session_routes(ok.as_bytes())?.wires[0].points.len(),
+        256,
+        "256 path points are accepted"
+    );
+    let coords_over = (0..257)
+        .flat_map(|i| [format!("{}", i * 1000), "0".into()])
+        .collect::<Vec<_>>()
+        .join(" ");
+    let bad = session_routes_fixture("um 1000", &format!("(wire (path TOP 1000 {coords_over}))"));
+    assert!(
+        read_session_routes(bad.as_bytes()).is_err(),
+        "more than 256 path points are refused"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_session_with_too_many_vias_is_refused() -> Result<(), Box<dyn std::error::Error>> {
+    let via_at_limit = (0..4_096)
+        .map(|i| format!("(via V{i} 0 0)"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let ok = session_routes_fixture("um 1000", &via_at_limit);
+    assert_eq!(
+        read_session_routes(ok.as_bytes())?.vias.len(),
+        4_096,
+        "4096 vias are accepted"
+    );
+    let via_over = (0..4_097)
+        .map(|i| format!("(via V{i} 0 0)"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let bad = session_routes_fixture("um 1000", &via_over);
+    assert!(
+        read_session_routes(bad.as_bytes()).is_err(),
+        "more than 4096 vias are refused"
+    );
+    Ok(())
+}
+
+#[test]
+fn an_oversized_session_is_refused() -> Result<(), Box<dyn std::error::Error>> {
+    let many = (0..257)
+        .map(|i| format!("(net N{i} (wire (path TOP 250000 0 0 1000000 0)))"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let session = format!("(session (routes (resolution um 1000) (network_out {many})))");
+    assert!(
+        read_session_routes(session.as_bytes()).is_err(),
+        "more than 256 routed nets are refused"
+    );
+    let pad = " ".repeat(4 * 1024 * 1024);
+    let too_large = format!(
+        "(session {pad} (routes (resolution um 1000) (network_out (net GND (wire (path TOP 250000 0 0 1000000 0))))))"
+    );
+    assert!(
+        read_session_routes(too_large.as_bytes()).is_err(),
+        "files over the size bound are refused"
+    );
+    Ok(())
+}
+
+const ANTENNA_MODULE: &str = include_str!("fixtures/footprint_keepout/Antenna_Module.kicad_mod");
+
+#[test]
+fn a_footprint_keepout_area_is_read_in_full() -> Result<(), Box<dyn std::error::Error>> {
+    let fp = read_footprint(ANTENNA_MODULE)?;
+    assert!(fp.unsupported.is_empty(), "{:?}", fp.unsupported);
+    let rules = fp.rules.ok_or("rules")?;
+    let area = rules.keepouts.first().ok_or("keepout")?;
+    assert_eq!(rules.keepouts.len(), 1);
+    assert_eq!(area.name, "antenna");
+    assert_eq!(area.layers, ["F.Cu", "B.Cu", "In1.Cu", "In2.Cu"]);
+    assert_eq!(area.outline.len(), 4);
+    assert!(area.tracks && area.vias && area.pads && area.copper_pour && area.footprints);
+    Ok(())
+}
+
+#[test]
+fn a_footprint_zone_that_cannot_be_kept_exactly_is_still_named()
+-> Result<(), Box<dyn std::error::Error>> {
+    let keepout = "(keepout (tracks not_allowed) (vias not_allowed) (pads not_allowed) (copperpour not_allowed) (footprints not_allowed))";
+    let corners = "(xy -14 -7) (xy 10 -7) (xy 10 -15) (xy -14 -15)";
+    for (from, to) in [
+        // Copper of its own, not a keepout.
+        (keepout, ""),
+        // An outline that crosses itself.
+        (corners, "(xy 0 0) (xy 5 5) (xy 5 0) (xy 0 5)"),
+        // A curved side.
+        (
+            corners,
+            "(xy 0 0) (arc (start 0 0) (mid 2 1) (end 4 0)) (xy 4 5)",
+        ),
+    ] {
+        assert!(ANTENNA_MODULE.contains(from));
+        let fp = read_footprint(&ANTENNA_MODULE.replace(from, to))?;
+        assert_eq!(fp.unsupported, ["footprint expression zone"], "{to}");
+        assert!(fp.rules.is_none());
+    }
+    // Files from before a kind existed leave it out, which allows it.
+    let old = read_footprint(&ANTENNA_MODULE.replace(" (footprints not_allowed)", ""))?;
+    let rules = old.rules.ok_or("rules")?;
+    assert!(!rules.keepouts[0].footprints && rules.keepouts[0].tracks);
     Ok(())
 }

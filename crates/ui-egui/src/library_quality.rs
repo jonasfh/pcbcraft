@@ -8,7 +8,7 @@
 //! # Dependencies
 //! - crates/library/src/footprint_check.rs
 //! - crates/ui-egui/src/finding_set.rs
-//! - crates/text/strings/en.txt
+//! - crates/text/strings/en.json
 use super::*;
 
 /// One finding about one library footprint, as the library check reported it.
@@ -60,7 +60,9 @@ impl App {
             if def.validate().is_err() {
                 continue;
             }
-            for f in pcbcraft_library::check_footprint(def) {
+            let mut rows = pcbcraft_library::check_footprint(def);
+            rows.extend(pcbcraft_library::check_footprint_drawing_view(def));
+            for f in rows {
                 findings.push(QualityFinding {
                     footprint: def.name.clone(),
                     code: f.code,
@@ -83,7 +85,7 @@ impl App {
     /// - Label and tooltip text come from the catalog.
     ///
     /// # Dependencies
-    /// - crates/text/strings/en.txt
+    /// - crates/text/strings/en.json
     pub(super) fn quality_badge(&self, ui: &mut egui::Ui, name: &str) {
         let (errors, warnings) = self
             .library
@@ -119,7 +121,7 @@ impl App {
                 t!("library.quality_badge.the_library_checks_found_nothing"),
             )
         };
-        ui.label(egui::RichText::new(text).color(colour).small())
+        ui.label(crate::fonts::caption(text).color(colour))
             .on_hover_text(tip);
     }
 }

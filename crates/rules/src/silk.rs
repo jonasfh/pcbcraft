@@ -12,7 +12,7 @@
 //! # Dependencies
 //! - crates/doc/src/lib.rs (`BoardText`, `ArtLayer`, `Pad`)
 //! - crates/doc/src/fab.rs (`FabRules`)
-use super::Finding;
+use super::{Finding, FindingMarkers};
 use pcbcraft_doc::{ArtKind, ArtShape, Id, Layer, Pad, Project};
 use pcbcraft_geom::{Point, point_in_polygon, segment_distance};
 
@@ -183,7 +183,7 @@ pub(crate) fn silk_findings(project: &Project) -> Vec<Finding> {
                 let outline: Vec<Point> = pad
                     .outline_points()
                     .into_iter()
-                    .map(|v| f.position.offset(v.rotate(-f.rotation)))
+                    .map(|v| f.place(v))
                     .collect();
                 nearest = nearest.min(ink_to_pad(&ink, &outline) - margin);
             }
@@ -208,6 +208,7 @@ pub(crate) fn silk_findings(project: &Project) -> Vec<Finding> {
                     ),
                     objects: vec![ink.id, f.id],
                     hint: None,
+                    markers: FindingMarkers::default(),
                 });
             } else if nearest + 1e-9 < limit {
                 result.push(Finding {
@@ -219,6 +220,7 @@ pub(crate) fn silk_findings(project: &Project) -> Vec<Finding> {
                     ),
                     objects: vec![ink.id, f.id],
             hint: None,
+            markers: FindingMarkers::default(),
         });
             }
         }
@@ -359,11 +361,13 @@ mod tests {
                         clearance: None,
                         mask_margin: Some(0.12),
                         paste_margin: None,
+                        keepouts: Vec::new(),
                     }),
+                    box_body: Default::default(),
+                    source: None,
                     raw_source: String::new(),
                     unsupported: vec![],
                     retained: vec![],
-                    box_body: Default::default(),
                 },
             });
         }

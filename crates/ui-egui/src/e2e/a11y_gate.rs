@@ -13,6 +13,7 @@
 //! - Raise a count to make the gate pass. Fix the control instead.
 //! - File an issue and say so in the line when the count cannot drop yet.
 
+use super::super::bottom_sheet::SheetTab;
 use super::super::*;
 use super::support::*;
 use std::collections::{BTreeMap, BTreeSet};
@@ -31,6 +32,8 @@ pub(crate) struct Row {
     pub focus_order: usize,
     pub duplicate_list: Vec<String>,
     pub undersized_list: Vec<String>,
+    /// Each Tab step that moves up or left, as `from -> to`.
+    pub focus_list: Vec<String>,
 }
 
 /// Interactive nodes of one frame: id, name, parent id, disabled.
@@ -94,7 +97,9 @@ fn measure(ctx: &egui::Context, app: &mut App, screen: &str) -> Row {
         .collect();
     row.undersized = row.undersized_list.len();
     row.colour_only_status = count_colour_only_status(&out, app);
-    row.focus_order = check_focus_order(ctx, app, nodes.len());
+    let names = nodes.iter().map(|n| (n.0, n.2.clone())).collect();
+    row.focus_list = check_focus_order(ctx, app, nodes.len(), &names);
+    row.focus_order = row.focus_list.len();
     // Keyboard reach: press Tab and note every control that takes focus.
     let wanted: BTreeSet<u64> = nodes.iter().filter(|n| !n.4).map(|n| n.0).collect();
     let mut reached = BTreeSet::new();
@@ -145,10 +150,16 @@ pub(crate) fn count_colour_only_status(out: &egui::FullOutput, _app: &mut App) -
     count
 }
 
-/// Walk the Tab order and count steps that move up or left.
-fn check_focus_order(ctx: &egui::Context, app: &mut App, node_count: usize) -> usize {
-    let mut violations = 0;
+/// Walk the Tab order and list the steps that move up or left.
+fn check_focus_order(
+    ctx: &egui::Context,
+    app: &mut App,
+    node_count: usize,
+    names: &BTreeMap<u64, String>,
+) -> Vec<String> {
+    let mut violations = Vec::new();
     let mut last_rect: Option<egui::Rect> = None;
+    let mut last_name = String::new();
     for _ in 0..node_count.min(160) {
         let tab = egui::Event::Key {
             key: egui::Key::Tab,
@@ -164,24 +175,46 @@ fn check_focus_order(ctx: &egui::Context, app: &mut App, node_count: usize) -> u
         let Some(resp) = ctx.read_response(id) else {
             break;
         };
+        let center = resp.rect.center();
+        let name = format!(
+            "`{}` at {:.0},{:.0}",
+            names
+                .get(&id.accesskit_id().0)
+                .map_or("drawing", String::as_str),
+            center.x,
+            center.y
+        );
         if let Some(prev) = last_rect {
-            let center = resp.rect.center();
             let prev_center = prev.center();
             if center.y < prev_center.y - 10.0
                 || ((center.y - prev_center.y).abs() < 10.0 && center.x < prev_center.x - 10.0)
             {
-                violations += 1;
+                violations.push(format!("{last_name} -> {name}"));
             }
         }
         last_rect = Some(resp.rect);
+        last_name = name;
     }
     violations
+}
+
+/// The same agents to install on every computer, so the counts do not follow what it has.
+pub(crate) fn no_agent() -> pcbcraft_assistant::AcpDetection {
+    let missing = |id, name, install| pcbcraft_assistant::AcpMissing { id, name, install };
+    pcbcraft_assistant::AcpDetection {
+        missing: vec![
+            missing("example", "Example agent", "npm install -g example-agent"),
+            missing("second", "Second agent", "npm install -g second-agent"),
+        ],
+        ..Default::default()
+    }
 }
 
 pub(crate) fn practice() -> (egui::Context, App) {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
     let mut app = App::create(shared, Preferences::default(), None, None);
     app.refresh();
+    app.assistant.agent_detection = Some(no_agent());
     app.tool_call("sample_design", json!({}));
     let ctx = egui::Context::default();
     ctx.enable_accesskit();
@@ -190,8 +223,9 @@ pub(crate) fn practice() -> (egui::Context, App) {
 }
 
 /// Visit every screen a person reaches without typing: each tab, the lower dock's
-/// second page, the start page, the About dialog and each menu. `setup` runs on a
-/// fresh app before it is drawn; `visit` is called with the screen's name.
+/// second page, the Findings sheet on Layout, the start page, the About dialog and
+/// each menu. `setup` runs on a fresh app before it is drawn; `visit` is called with
+/// the screen's name.
 pub(crate) fn each_screen(
     setup: &dyn Fn(&mut App),
     visit: &mut dyn FnMut(&str, &egui::Context, &mut App),
@@ -201,8 +235,6 @@ pub(crate) fn each_screen(
         Tab::Schematic,
         Tab::Pcb,
         Tab::Board3d,
-        Tab::Rules,
-        Tab::Checks,
         Tab::Settings,
         Tab::PlotFiles,
     ] {
@@ -211,11 +243,29 @@ pub(crate) fn each_screen(
         app.change_tab(tab);
         visit(&format!("{tab:?}"), &ctx, &mut app);
     }
+    for (name, entry) in [
+        ("Rule sets", analyze::Entry::RuleSets),
+        ("Net classes", analyze::Entry::NetClasses),
+    ] {
+        let (ctx, mut app) = practice();
+        setup(&mut app);
+        app.analyze.entry = entry;
+        app.change_tab(Tab::Analyze);
+        visit(name, &ctx, &mut app);
+    }
     let (ctx, mut app) = practice();
     setup(&mut app);
     app.change_tab(Tab::Pcb);
     app.preferences.aside_lower_tab = 1;
     visit("Pcb, lower dock page 2", &ctx, &mut app);
+    let (ctx, mut app) = practice();
+    setup(&mut app);
+    app.change_tab(Tab::Pcb);
+    app.open_sheet(SheetTab::Findings);
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let run = super::audit::fold_label(&t!("sheet.run_checks"));
+    tap_id(&ctx, &mut app, &format!("button:{run}"))?;
+    visit("Pcb, Findings sheet", &ctx, &mut app);
     let (ctx, mut app) = practice();
     setup(&mut app);
     app.home_open = true;
@@ -285,6 +335,19 @@ fn write_report(rows: &[Row]) {
 }
 
 #[test]
+fn the_walk_covers_the_findings_sheet_on_layout() -> Result<(), String> {
+    let mut screens = Vec::new();
+    each_screen(&|_| {}, &mut |name, _ctx, _app| {
+        screens.push(name.to_owned());
+    })?;
+    assert!(
+        screens.iter().any(|s| s == "Pcb, Findings sheet"),
+        "the accessibility walk must open the Findings sheet on Layout: {screens:?}"
+    );
+    Ok(())
+}
+
+#[test]
 fn a11y_walk_stays_within_the_ratchet() -> Result<(), String> {
     let rows = walk()?;
     write_report(&rows);
@@ -322,6 +385,9 @@ fn a11y_walk_stays_within_the_ratchet() -> Result<(), String> {
             let max = limit(kind, &r.screen);
             if now > max {
                 problems.push(format!("{} on {}: {now}, allowed {max}", kind, r.screen));
+                if kind == "focus-order" {
+                    problems.push(format!("  {}", r.focus_list.join("\n  ")));
+                }
             } else if now < max {
                 problems.push(format!(
                     "{} on {}: now {now}, file says {max}; lower the count",

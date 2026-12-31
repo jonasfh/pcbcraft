@@ -5,9 +5,12 @@
 //! as nozzle-change rows; the plan behind it is `plan_placement`.
 //!
 //! # Dependencies
-//! - crates/io/src/neoden_yy1.rs, crates/doc/src/placement_machine.rs
-//! - machine-profiles/neoden-yy1.toml, machine-profiles/neoden-4.toml
-//! - examples/showcase.pcbcraft, examples/led-indicator.json
+//! - crates/io/src/neoden_yy1.rs
+//! - crates/doc/src/placement_machine.rs
+//! - machine-profiles/neoden-yy1.toml
+//! - machine-profiles/neoden-4.toml
+//! - examples/showcase.pcbcraft
+//! - examples/led-indicator.json
 //! - crates/io/tests/fixtures/neoden/
 
 use pcbcraft_doc::{
@@ -300,6 +303,20 @@ fn more_part_types_than_feeders_is_a_problem() -> Result<(), String> {
     let plan = plan_placement(&showcase()?, &pp, None);
     assert!(
         plan.problems.iter().any(|q| q.code == "placement_feeders"),
+        "{:?}",
+        plan.problems
+    );
+    Ok(())
+}
+
+#[test]
+fn a_machine_without_feeder_banks_reports_no_shortage() -> Result<(), String> {
+    let mut pp: PickPlaceSection = yy1()?.pick_place;
+    pp.feeders.clear();
+    pp.feeder_map.clear();
+    let plan = plan_placement(&showcase()?, &pp, None);
+    assert!(
+        !plan.problems.iter().any(|q| q.code == "placement_feeders"),
         "{:?}",
         plan.problems
     );

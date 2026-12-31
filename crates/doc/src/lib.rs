@@ -16,6 +16,11 @@ mod backdrill;
 pub use backdrill::{BACKDRILL_MAX_MM, BackDrill, BackDrillFrom};
 mod probe;
 pub use probe::{MAX_PROBE_LABEL, MAX_PROBE_VOLTS, MAX_PROBES, Probe, ProbeExpect, plain_volts};
+mod test_point;
+pub use test_point::{
+    EXPECTED_READING_FIELD, component_is_test_point, is_test_point_kind,
+    parse_expected_reading_volts,
+};
 mod compliance;
 mod compliance_list;
 mod component_kind;
@@ -24,6 +29,7 @@ mod drawing_frame;
 mod export_trade;
 mod fab;
 mod interface_profile;
+mod layer_connection;
 mod layer_names;
 mod layer_shape;
 mod machine_profile;
@@ -31,20 +37,42 @@ mod material;
 mod net_members;
 mod net_merge;
 mod power_port;
+mod schematic_connections;
+mod schematic_wiring;
+mod wire_follow;
+mod wire_repair;
 pub use net_merge::NetMerge;
+pub use schematic_wiring::{SchematicWiringBreak, schematic_wiring_breaks};
+pub use wire_repair::WiringRepair;
+/// True when `at` sits on a vertex of a drawn wire of `net`, where a junction
+/// dot may be.
+pub fn junction_on_wire_vertex(project: &Project, net: Id, at: Point) -> bool {
+    project
+        .drawn_wires
+        .iter()
+        .any(|w| w.net == Some(net) && w.points.iter().any(|q| q.distance(at) < 0.05))
+}
 mod corner;
+mod cutout;
 mod net_properties;
 mod outline;
 pub use constraint::{Constraint, ConstraintKind, ConstraintValue, MAX_CONSTRAINTS, driven_target};
 pub use corner::{chamfer_leg_of, chamfered_outline, default_corner_leg};
+mod assumption;
 mod package_def;
 mod panel;
 mod placement_machine;
+pub mod regulator;
 mod sheet_instances;
 mod sourcing;
 mod track_shape;
 mod vendor_handoff;
 mod via_protection;
+pub use assumption::{
+    AssumptionAuthor, AssumptionField, AssumptionObject, AssumptionRecord, AssumptionState,
+    MAX_ASSUMPTION_NOTE, MAX_ASSUMPTION_SOURCE, MAX_ASSUMPTION_VALUE,
+    MAX_ASSUMPTION_VERIFIED_VALUE, MAX_ASSUMPTIONS, field_value, validate_object_field,
+};
 pub use compliance::{
     Compliance, ComplianceFindingMute, ComplianceOrgRole, ComplianceProjectSettings,
     CountryOfOrigin, Declaration, DeclarationSource, DeclarationSourceKind, DeclarationStatus,
@@ -61,6 +89,7 @@ pub use component_kind::{
     assign_kind_from_library, is_ic_like_kind, is_valid_component_kind, kind_matches,
     parse_component_kind, validate_component_kinds,
 };
+pub use cutout::{CUTOUT_CHORD_ERROR, Cutout, CutoutShape, MAX_CUTOUT_POINTS};
 pub use drawing_frame::{
     DrawingFrame, MAX_LOGO_TEXT, MAX_TITLE_BLOCK_FIELDS, MAX_TITLE_BLOCK_LABEL,
     MAX_TITLE_BLOCK_TEMPLATE, PAGE_SIZES, TitleBlockField, known_page_size, page_size_mm,
@@ -69,6 +98,7 @@ pub use drawing_frame::{
 pub use export_trade::{ExportTradeSettings, MAX_HTS_PREFIX, MAX_TARIFF_ROWS, TariffExposureRow};
 pub use fab::{ClassPairRule, FAB_PRESET_NAMES, FabPreset, FabRules, fab_preset, fab_preset_list};
 pub use interface_profile::*;
+pub use layer_connection::{LayerConnection, LayerConnectionMethod};
 pub use layer_names::LayerNaming;
 pub use layer_shape::{LayerRef, LayerShape, rectangle_outline};
 pub use machine_profile::*;
@@ -82,8 +112,10 @@ pub use net_properties::{
     validate_temperature_rise, validate_working_voltage,
 };
 pub use outline::{
-    MIN_ARC_SAGITTA, VALIDATION_CHORD_ERROR, arc_chord_worst_error, arc_polyline, arc_sagitta,
-    flatten_outline, outline_extent, segment_arc, validate_outline_arcs,
+    MIN_ARC_SAGITTA, MOVE_SIDE_BOUNDS, MOVE_SIDE_CROSS, MOVE_SIDE_INVALID, ShapeEdges,
+    VALIDATION_CHORD_ERROR, arc_after_move, arc_chord_worst_error, arc_polyline, arc_sagitta,
+    flatten_outline, move_side, move_side_art, outline_extent, refine_outline_arcs, remove_corner,
+    remove_corner_art, segment_arc, side_offset, validate_outline_arcs,
 };
 pub use package_def::{
     MAX_PACKAGE_CONTENTS, MAX_PROJECT_PACKAGES, PACKAGE_CONTAINERS, PACKAGE_TOKENS, PackageContent,
@@ -94,6 +126,7 @@ pub use panel::{
     panel_layout, panel_layout_from_grid, panel_layout_with_settings,
 };
 pub use placement_machine::*;
+pub use regulator::*;
 pub use sheet_instances::{
     MAX_INSTANCE_NAME, MAX_REFERENCE_OFFSET, MAX_SHEET_INSTANCES, SheetInstance, allocate_id,
     collapse_instance, expand_instance, reference_with_offset, validate_sheet_instances,
@@ -165,10 +198,12 @@ pub const MAX_PRESERVED_PROJECT_BYTES: usize = 8 * 1024 * 1024;
 /// Zone pour computation and keepout helpers for copper fills.
 pub mod fill;
 pub mod firmware_design;
+pub mod keepout;
 /// Re-exports used by rules and export when computing or inspecting zone pour.
 pub use fill::{
     KeepoutHit, KeepoutKind, ZoneFill, keepout_hits, layer_obstacles, zone_fill, zone_fills,
 };
+pub use keepout::{KeepoutShape, keepout_shapes, keepout_to_footprint};
 use pcbcraft_geom::{Point, point_segment, polygon_boundary_distance, positive};
 use pcbcraft_library::PadShape;
 use serde::de::{self, Visitor};
@@ -545,19 +580,58 @@ pub struct ComponentField {
 /// Legacy component property that keeps a part out of the bill of materials.
 /// Prefer `component.set_in_bom`; this field is still honoured on load.
 pub const BOM_EXCLUDE_FIELD: &str = "Exclude from BOM";
+/// Footprint name prefixes of items that are only copper or a hole.
+const BARE_PAD_FOOTPRINTS: [&str; 6] = [
+    "Fiducial",
+    "MountingHole",
+    "MountingPad",
+    "TestPoint_Pad",
+    "TestPoint_THTPad",
+    "TestPoint_Plated",
+];
 impl Component {
+    /// True for a bare pad, test point, mounting pad or fiducial: copper or a hole on the
+    /// board with nothing to buy or mount.
+    ///
+    /// # Rules
+    /// - It is the test point kind, or its footprint has one of the bare pad names.
+    /// - A maker, a maker's part number, a declared body or a 3D model makes it a part.
+    pub fn is_bare_pad(&self) -> bool {
+        let definition = self.library_footprint.as_ref().map(|l| &l.definition);
+        let bare = self.kind == "test_point"
+            || definition.is_some_and(|d| {
+                BARE_PAD_FOOTPRINTS
+                    .iter()
+                    .any(|prefix| d.name.starts_with(prefix))
+            });
+        bare && self.mpn().is_empty()
+            && self.manufacturer().is_empty()
+            && self.field("body").is_none()
+            && definition.is_none_or(|d| d.model.is_none() && d.box_body.is_none())
+    }
     /// True when the part is included in BOM exports (variants may still omit it).
     pub fn in_bom(&self) -> bool {
-        if !self.include_in_bom {
+        if !self.include_in_bom || self.is_bare_pad() {
             return false;
         }
         !self
             .field(BOM_EXCLUDE_FIELD)
             .is_some_and(|v| v.eq_ignore_ascii_case("yes"))
     }
+    /// True when a `DNP` or `exclude from bom` property marks the part left off assembly.
+    pub fn field_marks_left_off(&self) -> bool {
+        self.fields.iter().any(|f| {
+            let name = f.key.to_lowercase();
+            (name == "dnp" || name == "exclude from bom")
+                && matches!(
+                    f.value.trim().to_lowercase().as_str(),
+                    "yes" | "y" | "true" | "x" | "dnp" | "1"
+                )
+        })
+    }
     /// True when the part is included in placement exports (variants may still omit it).
     pub fn in_placement(&self) -> bool {
-        self.include_in_placement
+        self.include_in_placement && !self.is_bare_pad()
     }
     /// Value of a named component property, if the component carries it.
     pub fn field(&self, key: &str) -> Option<&str> {
@@ -680,6 +754,14 @@ impl Component {
         self.pin_world_position(number, None)
     }
 }
+/// Why a net cannot be set private.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NetPrivateBlock {
+    /// The net carries a power symbol, global label or hierarchy port.
+    SymbolOrPort,
+    /// The net name is a standard power or ground rail name.
+    PowerName,
+}
 /// One named electrical net. Names are unique in a project and 1 to 128 bytes.
 ///
 /// # Rules
@@ -694,6 +776,9 @@ pub struct Net {
     pub id: Id,
     /// Unique net name, 1 to 128 bytes.
     pub name: String,
+    /// True when the net is local to its page and never joins a same-named net on another page.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub private: bool,
     /// The sheet instance whose copy of the schematic created this net.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub instance: Option<Id>,
@@ -1487,7 +1572,7 @@ pub struct PadDrill {
 /// One copper or mechanical pad on a placed footprint.
 ///
 /// # Rules
-/// - Plated pads need a unique number, a valid offset and a positive diameter.
+/// - Plated pads need a number (several pads of one pin repeat it), a valid offset and a positive diameter.
 /// - Unplated pads may have an empty number and a zero diameter, and carry no net.
 /// - When `geometry` is set, its number and position must match this pad.
 ///
@@ -1495,7 +1580,7 @@ pub struct PadDrill {
 /// - crates/library/src/lib.rs
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Pad {
-    /// Pad number. Unique on the footprint when it is not empty.
+    /// Pad number: the pin it belongs to. Several pads may share one number.
     pub number: String,
     /// Pad centre in footprint-local millimetres.
     pub offset: Point,
@@ -1908,7 +1993,39 @@ impl Footprint {
         }
         points
     }
-    /// World position of the pad with this number, if the footprint defines it.
+    /// Every pad of one pin. A footprint may repeat a number (a split ground
+    /// pad, a connector shield); those pads are one pin and share its net.
+    pub fn pads_numbered<'a>(&'a self, number: &'a str) -> impl Iterator<Item = &'a Pad> {
+        self.pads.iter().filter(move |p| p.number == number)
+    }
+    /// The pad of this number whose centre is nearest to the board point `at`.
+    pub fn pad_nearest(&self, number: &str, at: Point) -> Option<&Pad> {
+        self.pads
+            .iter()
+            .filter(|p| p.number == number)
+            .min_by(|a, b| {
+                let gap = |p: &Pad| self.pad_world_position(p).distance(at);
+                gap(a).total_cmp(&gap(b))
+            })
+    }
+    /// How many pads before `index` carry the same number. It pairs a placed
+    /// pad with its library pad, since both lists keep the footprint's order.
+    pub fn pad_ordinal(&self, index: usize) -> usize {
+        let Some(number) = self.pads.get(index).map(|p| &p.number) else {
+            return 0;
+        };
+        self.pads
+            .iter()
+            .take(index)
+            .filter(|p| &p.number == number)
+            .count()
+    }
+    /// World position of the first pad with this number, if the footprint
+    /// defines it.
+    ///
+    /// # Do not
+    /// - Use it to find the pad being drawn, exported or checked; a number may
+    ///   repeat, so take [`Footprint::pad_world_position`] of that pad.
     pub fn pad_position(&self, number: &str) -> Option<Point> {
         self.pads
             .iter()
@@ -1917,8 +2034,38 @@ impl Footprint {
     }
     /// World position of a placed pad, including mechanical pads with no number.
     pub fn pad_world_position(&self, pad: &Pad) -> Point {
-        self.position.offset(pad.offset.rotate(-self.rotation))
+        self.place(pad.offset)
     }
+    /// Board position of a footprint-local point.
+    ///
+    /// # Rules
+    /// - This is the one conversion from footprint space to board space; see [`place_local`].
+    pub fn place(&self, local: Point) -> Point {
+        place_local(self.position, self.rotation, local)
+    }
+    /// A footprint-local direction or offset as it points on the board.
+    pub fn turn(&self, local: Point) -> Point {
+        place_local(Point::default(), self.rotation, local)
+    }
+    /// Footprint-local point under a board position; the inverse of [`Footprint::place`].
+    pub fn unplace(&self, world: Point) -> Point {
+        let turned =
+            Point::new(world.x - self.position.x, world.y - self.position.y).rotate(-self.rotation);
+        Point::new(turned.x, -turned.y)
+    }
+}
+/// Board position of a footprint-local point for a part at `position`.
+///
+/// # Rules
+/// - Footprint space is y down, as library files and datasheet top views draw it.
+///   The board is y up. Local y is negated first, so pin order seen from the top
+///   is the same in both.
+/// - Positive `rotation` turns counter clockwise seen from the top of the board.
+///
+/// # Do not
+/// - Apply this to board-space geometry or to schematic symbols.
+pub fn place_local(position: Point, rotation: f64, local: Point) -> Point {
+    position.offset(Point::new(local.x, -local.y).rotate(rotation))
 }
 /// Assembly side for a placed footprint: back when every SMD pad sits on back copper only.
 pub fn footprint_assembly_side(f: &Footprint) -> &'static str {
@@ -1937,7 +2084,7 @@ pub struct Layer(u8);
 
 /// The design file format version this build writes. The migration chain in
 /// the io crate reads older ones up to this.
-pub const FORMAT_VERSION: u32 = 2;
+pub const FORMAT_VERSION: u32 = 3;
 
 /// Maximum copper layers the document model supports.
 pub const MAX_COPPER_LAYERS: u8 = 32;
@@ -2397,19 +2544,6 @@ impl CopperZone {
         self.kind.as_deref() == Some("teardrop")
     }
 }
-/// A circular opening cut through the board substrate.
-///
-/// # Rules
-/// - Centre and radius are in millimetres; the opening is not plated and carries no net.
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
-pub struct Cutout {
-    /// Stable id within the board.
-    pub id: Id,
-    /// Centre of the circle in board coordinates, in millimetres.
-    pub center: Point,
-    /// Radius of the cut in millimetres.
-    pub radius: f64,
-}
 /// A rectangular area that silences one check code for objects inside it.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
 pub struct RuleRegion {
@@ -2574,81 +2708,6 @@ pub fn eufymake_e1_uv_printer() -> UvPrinterProfile {
         mask_colour: None,
     }
 }
-/// Settings for a galvo laser job handed to the shop laser program.
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
-#[serde(deny_unknown_fields)]
-pub struct LaserJobSettings {
-    /// Copper side to process: `front` or `back`.
-    pub side: String,
-    /// Subset of operation group ids (at most six).
-    #[serde(default)]
-    pub operations: Vec<String>,
-    /// Output container: `svg` or `lcproj`.
-    pub format: String,
-    /// Mirror axis when exporting the bottom side: `x` or `y` (default `y`).
-    #[serde(default = "laser_job_mirror_default")]
-    pub mirror_axis: String,
-    /// Frame margin around the board bounding box, in millimetres.
-    #[serde(default)]
-    pub margin_mm: f64,
-    /// Clearance offset for isolation rings, in millimetres.
-    #[serde(default = "laser_job_isolation_default")]
-    pub isolation_width_mm: f64,
-    /// When true, emit copper rubout fill groups for kept copper regions.
-    #[serde(default)]
-    pub rubout: bool,
-    /// Percent shrink applied to paste stencil apertures (0 to 50).
-    #[serde(default)]
-    pub stencil_reduction_pct: f64,
-    /// Id of a `MachineProfile` with kind `laser_galvo` (see issue #389).
-    pub profile_id: String,
-}
-
-fn laser_job_mirror_default() -> String {
-    "y".into()
-}
-
-fn laser_job_isolation_default() -> f64 {
-    0.05
-}
-
-impl LaserJobSettings {
-    pub const OPERATION_IDS: [&'static str; 6] = [
-        "fiducials",
-        "isolation-cut",
-        "copper-rubout",
-        "mask-open",
-        "legend",
-        "stencil-cut",
-    ];
-
-    pub fn valid(&self) -> bool {
-        let side_ok = matches!(self.side.as_str(), "front" | "back");
-        let format_ok = matches!(self.format.as_str(), "svg" | "lcproj");
-        let mirror_ok = matches!(self.mirror_axis.as_str(), "x" | "y");
-        let margin_ok = self.margin_mm.is_finite() && (0.0..=50.0).contains(&self.margin_mm);
-        let iso_ok =
-            self.isolation_width_mm.is_finite() && (0.01..=2.0).contains(&self.isolation_width_mm);
-        let stencil_ok = self.stencil_reduction_pct.is_finite()
-            && (0.0..=50.0).contains(&self.stencil_reduction_pct);
-        let profile_ok = !self.profile_id.trim().is_empty() && self.profile_id.len() <= 64;
-        let ops_ok = !self.operations.is_empty()
-            && self.operations.len() <= 6
-            && self
-                .operations
-                .iter()
-                .all(|id| Self::OPERATION_IDS.contains(&id.as_str()));
-        side_ok
-            && format_ok
-            && mirror_ok
-            && margin_ok
-            && iso_ok
-            && stencil_ok
-            && profile_ok
-            && ops_ok
-    }
-}
-
 /// Every export kind a saved output job may name, in the order the UI lists
 /// them. This is the one list; validation, the engine schema and the job
 /// runner all read it.
@@ -2921,8 +2980,8 @@ pub fn legacy_output_kind_to_artifact(job_kind: &str) -> Option<(&'static str, &
         "bom" => ("bom", "bom.csv"),
         "placement" => ("placement", "placement.txt"),
         "drill_chart" => ("drill_map", "board-drill-tools.csv"),
-        "pdf" => ("fab_drawing", "board.pdf"),
-        "svg" => ("raster_image", "board.svg"),
+        "pdf" => ("package", "board.pdf"),
+        "svg" => ("package", "board.svg"),
         "odb" => ("package", "board.odb.zip"),
         "ipc2581" => ("package", "board.xml"),
         "netlist" => ("package", "pcb-netlist.net"),
@@ -3001,6 +3060,40 @@ impl Project {
             }
         }
         Ok(())
+    }
+
+    /// Turns legacy `fab_drawing` records at `board.pdf` into `package` records
+    /// when their job still lists the `pdf` export kind.
+    ///
+    /// # Rules
+    /// - Only records linked to a job that names `pdf` change; edited paths on
+    ///   other kinds are untouched.
+    /// - A record whose path was edited away from `board.pdf` stays `fab_drawing`
+    ///   and does not stand in for `pdf`.
+    ///
+    /// # Dependencies
+    /// - `crates/io/src/generate.rs` `migrate_loaded_project` calls this on load.
+    ///
+    /// # Do not
+    /// - Rewrite records the user attached to a `fab_drawing` job kind alone.
+    pub fn migrate_legacy_pdf_fab_drawing_artifacts(&mut self) {
+        let pdf_jobs: std::collections::HashSet<String> = self
+            .output_jobs
+            .iter()
+            .filter(|job| job.kinds.iter().any(|kind| kind == "pdf"))
+            .map(|job| job.name.clone())
+            .collect();
+        for art in &mut self.artifacts {
+            if art.kind != "fab_drawing" || art.path != "board.pdf" {
+                continue;
+            }
+            let Some(job) = art.job.as_deref() else {
+                continue;
+            };
+            if pdf_jobs.contains(job) {
+                art.kind = "package".into();
+            }
+        }
     }
 }
 /// A net tie: two touching round pads that bridge exactly two nets at one
@@ -3130,6 +3223,15 @@ pub struct Hole {
     /// `position`. Absent for a round drill, so old designs keep loading.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub end: Option<Point>,
+    /// Screw head diameter in millimetres for clearance under the head.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub screw_head_diameter: Option<f64>,
+    /// Washer outer diameter in millimetres for clearance under the washer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub washer_diameter: Option<f64>,
+    /// Standoff shoulder diameter in millimetres for clearance under the body.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub standoff_diameter: Option<f64>,
 }
 impl Hole {
     /// The near centre of the drill: the circle centre for a round hole, or
@@ -3159,10 +3261,31 @@ impl Hole {
     pub fn length(&self) -> f64 {
         self.position.distance(self.finish()) + self.diameter
     }
+    /// Builds a round hole with no mounting hardware diameters set.
+    pub fn round(id: Id, position: Point, diameter: f64) -> Self {
+        Self {
+            id,
+            position,
+            diameter,
+            end: None,
+            screw_head_diameter: None,
+            washer_diameter: None,
+            standoff_diameter: None,
+        }
+    }
     /// Longest span a slot may cover between its two centres, in millimetres.
     pub const MAX_SPAN: f64 = 50.0;
+    fn hardware_diameter_ok(v: Option<f64>) -> bool {
+        v.is_none_or(|d| d.is_finite() && (0.001..=100.0).contains(&d))
+    }
     fn valid(&self) -> bool {
         if !self.position.valid() || !(0.05..=25.0).contains(&self.diameter) {
+            return false;
+        }
+        if !Self::hardware_diameter_ok(self.screw_head_diameter)
+            || !Self::hardware_diameter_ok(self.washer_diameter)
+            || !Self::hardware_diameter_ok(self.standoff_diameter)
+        {
             return false;
         }
         match self.end {
@@ -3799,6 +3922,9 @@ fn board_finish() -> String {
 fn board_er() -> f64 {
     4.4
 }
+fn board_default_track_width() -> f64 {
+    0.35
+}
 fn board_origin() -> Point {
     Point::default()
 }
@@ -3881,7 +4007,9 @@ impl Default for Board {
             height: 40.0,
             thickness: 1.6,
             clearance: 0.2,
+            track_width: board_default_track_width(),
             rules: None,
+            layer_connection: LayerConnection::default(),
             finish: board_finish(),
             er: board_er(),
             drill_origin: board_origin(),
@@ -4040,9 +4168,15 @@ pub struct Board {
     pub thickness: f64,
     /// Default copper clearance in millimetres.
     pub clearance: f64,
+    /// Default routed track width for nets in no class, in millimetres.
+    #[serde(default = "board_default_track_width")]
+    pub track_width: f64,
     /// Recorded fabrication minimums and preset metadata.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rules: Option<FabRules>,
+    /// How vias join the two board sides (plated, rivet or soldered wire).
+    #[serde(default, skip_serializing_if = "LayerConnection::is_empty")]
+    pub layer_connection: LayerConnection,
     /// Surface finish applied to exposed copper, for example HASL or ENIG.
     #[serde(default = "board_finish")]
     pub finish: String,
@@ -4134,7 +4268,7 @@ pub struct Board {
     /// Poured copper zones, one polygon per zone on a single layer.
     #[serde(default)]
     pub zones: Vec<CopperZone>,
-    /// Circular holes cut through the board, strictly inside the outline.
+    /// Openings cut through the board, strictly inside the outline.
     pub cutouts: Vec<Cutout>,
     /// Text labels drawn on the board.
     #[serde(default)]
@@ -4270,6 +4404,11 @@ impl ObjectGroup {
 }
 /// An assembly variant of the design: a named alternate build in which a
 /// chosen set of components is marked do not populate.
+///
+/// # Rules
+/// - Each `omitted_parts` record must pass `OmittedPartRecord::valid`.
+/// - Keys are checked against components when the project validates.
+/// - `Project::prune_variant_component_refs` drops stale or dangling entries.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Variant {
     /// Variant name, unique within the project.
@@ -4280,6 +4419,9 @@ pub struct Variant {
     /// Ids of components this variant leaves unpopulated.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub dnp: Vec<Id>,
+    /// Why each unpopulated part is left off and what to try instead.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub omitted_parts: BTreeMap<Id, pcbcraft_library::OmittedPartRecord>,
     /// Components this variant populates with a different package, ordered by
     /// component id. A variant bill of materials skips unpopulated parts and
     /// prints these swaps in place of the footprints the design places.
@@ -4287,11 +4429,20 @@ pub struct Variant {
     pub footprints: Vec<FootprintOverride>,
 }
 impl Variant {
+    /// True when this build leaves the component unpopulated (variant list or part property).
+    pub fn leaves_component_off(&self, component: &Component) -> bool {
+        self.dnp.contains(&component.id) || component.field_marks_left_off()
+    }
     fn valid(&self) -> bool {
         !self.name.trim().is_empty()
             && self.name.len() <= 64
             && self.note.as_ref().is_none_or(|n| n.len() <= 256)
             && self.dnp.len() <= 2048
+            && self.omitted_parts.len() <= 2048
+            && self
+                .omitted_parts
+                .iter()
+                .all(|(id, rec)| *id != 0 && rec.valid())
             && self.footprints.len() <= 512
             && self.footprints.iter().all(|o| {
                 !o.footprint.trim().is_empty() && o.footprint.len() <= 128 && o.component != 0
@@ -4538,7 +4689,7 @@ pub fn valid_parameter_value(value: f64) -> bool {
 ///
 /// # Dependencies
 /// - crates/rules/src/decoupling.rs (reads the rule)
-/// - crates/engine/src/lib.rs (writes the rule via `rules.decoupling_set`)
+/// - crates/engine/src/lib.rs for writes the rule via `rules.decoupling_set`
 ///
 /// # Do not
 /// - Store per-part overrides here; part rules belong on the component rule record.
@@ -4706,6 +4857,10 @@ pub struct Project {
     /// Named hierarchy ports, ordered by id.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ports: Vec<Port>,
+    /// The page each drawn wire and label was drawn on, by object id. An
+    /// object with no entry shows on the page of the nearest pin of its net.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub schematic_pages: std::collections::BTreeMap<Id, Id>,
     /// Placed copies of template schematic pages, ordered by id.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sheet_instances: Vec<SheetInstance>,
@@ -4765,6 +4920,9 @@ pub struct Project {
     /// Checks the designer wrote themselves, in the order they were made.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub custom_checks: Vec<CustomCheck>,
+    /// Assumed values and choices with their source, one record per object and field.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub assumptions: Vec<AssumptionRecord>,
     /// Virtual probes on nets or pins, read from the DC simulation, ordered by id.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub probes: Vec<Probe>,
@@ -4772,6 +4930,10 @@ pub struct Project {
     /// sorted types; values are `"ok"`, `"warning"` or `"error"`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub pin_matrix: BTreeMap<String, String>,
+    /// References of parts whose pads moved when an older design was brought to
+    /// format 3, so their routes need another look.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reroute_parts: Vec<String>,
     /// Free-form project metadata such as title, revision, company or notes,
     /// keyed by lower-case name and carried with the saved design.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -4806,6 +4968,14 @@ pub struct Project {
         skip_serializing_if = "is_default_stitch_mm"
     )]
     pub stitch_distance_mm: f64,
+    /// How close a ground pad or via must sit to a test point for the
+    /// `testpoint_ground` check, in millimetres. The default of 2 mm stays out of the saved file
+    /// until it is changed.
+    #[serde(
+        default = "default_testpoint_ground_distance_mm",
+        skip_serializing_if = "is_default_testpoint_ground_mm"
+    )]
+    pub testpoint_ground_distance_mm: f64,
     /// How many trace widths apart (edge to edge) two parallel tracks must be for the
     /// `parallel_crosstalk` check to leave them alone, 1 to 10. The default of 3 stays out of
     /// the saved file until it is changed.
@@ -4913,6 +5083,14 @@ fn default_stitch_distance_mm() -> f64 {
 
 fn is_default_stitch_mm(v: &f64) -> bool {
     v.is_finite() && (*v - default_stitch_distance_mm()).abs() < 1e-9
+}
+
+fn default_testpoint_ground_distance_mm() -> f64 {
+    2.0
+}
+
+fn is_default_testpoint_ground_mm(v: &f64) -> bool {
+    v.is_finite() && (*v - default_testpoint_ground_distance_mm()).abs() < 1e-9
 }
 
 fn default_crosstalk_gap_widths() -> f64 {
@@ -5196,6 +5374,7 @@ impl Default for Project {
             root_sheet_name: None,
             page_settings: vec![],
             ports: vec![],
+            schematic_pages: Default::default(),
             sheet_instances: vec![],
             bom_fields: vec![],
             manufacturers: vec![],
@@ -5208,6 +5387,7 @@ impl Default for Project {
             package_runs: vec![],
             panel: PanelSettings::default(),
             custom_checks: vec![],
+            assumptions: vec![],
             probes: vec![],
             pin_matrix: BTreeMap::new(),
             files: vec![],
@@ -5223,6 +5403,7 @@ impl Default for Project {
             constraints: vec![],
             esd_max_distance_mm: default_esd_max_distance_mm(),
             stitch_distance_mm: default_stitch_distance_mm(),
+            testpoint_ground_distance_mm: default_testpoint_ground_distance_mm(),
             crosstalk_gap_widths: default_crosstalk_gap_widths(),
             crosstalk_edge_fraction: default_crosstalk_edge_fraction(),
             rule_severity: Default::default(),
@@ -5239,6 +5420,7 @@ impl Default for Project {
             board: Board::default(),
             auto_sync: true,
             board_only: false,
+            reroute_parts: vec![],
             collab_seq: None,
         }
     }
@@ -5578,11 +5760,7 @@ impl Project {
         Some(
             local
                 .iter()
-                .map(|corner| {
-                    footprint
-                        .position
-                        .offset(corner.rotate(-footprint.rotation))
-                })
+                .map(|corner| footprint.place(*corner))
                 .collect(),
         )
     }
@@ -5683,16 +5861,16 @@ impl Project {
         }
     }
     /// Height and relative permittivity of the dielectric next to a copper
-    /// row, for impedance estimates. Looks at the rows directly above and
-    /// below, takes the thinner one that carries a permittivity, and returns
-    /// `None` when neither does so callers fall back to `Board.er`.
+    /// row, for impedance estimates. Looks at the dielectric rows directly above
+    /// and below and takes the thinner one. A row with no permittivity of its
+    /// own uses `Board.er`. Returns `None` when neither row has a thickness.
     pub fn dielectric_beside(&self, copper_name: &str) -> Option<(f64, f64)> {
         let rows = &self.board.layer_records;
         let i = rows.iter().position(|r| r.name == copper_name)?;
         let neighbour = |j: Option<usize>| {
             let r = rows.get(j?)?;
             (r.is_dielectric() && r.thickness > 0.0).then_some(())?;
-            Some((r.thickness, r.dk()?))
+            Some((r.thickness, r.dk().unwrap_or(self.board.er)))
         };
         let above = neighbour(i.checked_sub(1));
         let below = neighbour(i.checked_add(1));
@@ -5778,6 +5956,16 @@ impl Project {
             || self.board.datums.iter().any(|d| d.id == id)
             || self.board.texts.iter().any(|t| t.id == id)
     }
+    /// True when `id` names an object `object.set_locked` may target.
+    pub fn is_lockable(&self, id: Id) -> bool {
+        self.is_groupable(id)
+            || self.board.holes.iter().any(|h| h.id == id)
+            || self.board.fiducials.iter().any(|f| f.id == id)
+            || self.board.netties.iter().any(|t| t.id == id)
+            || self.board.rule_areas.iter().any(|a| a.id == id)
+            || self.labels.iter().any(|l| l.id == id)
+            || self.ports.iter().any(|q| q.id == id)
+    }
     /// True when the object is locked: a footprint by its own flag, any other
     /// kind by an entry in `locked_objects`.
     pub fn is_locked(&self, id: Id) -> bool {
@@ -5788,29 +5976,60 @@ impl Project {
                 .iter()
                 .any(|f| f.id == id && f.locked.unwrap_or(false))
     }
-    /// Drop group members and lock entries whose object was deleted, and
-    /// dissolve groups left with fewer than two members. Runs after every
-    /// engine command so deletes never leave dangling ids.
+    /// Drop variant DNP lists, omitted-part notes and footprint swaps that no
+    /// longer name a component, and notes on parts this build still populates.
+    pub fn prune_variant_component_refs(&mut self) {
+        let component_ids: BTreeSet<Id> = self.components.iter().map(|c| c.id).collect();
+        for variant in &mut self.variants {
+            variant.dnp.retain(|id| component_ids.contains(id));
+            variant
+                .footprints
+                .retain(|row| component_ids.contains(&row.component));
+            let drop_note: Vec<Id> = variant
+                .omitted_parts
+                .keys()
+                .filter(|id| {
+                    self.components
+                        .iter()
+                        .find(|c| c.id == **id)
+                        .is_none_or(|c| !variant.leaves_component_off(c))
+                })
+                .copied()
+                .collect();
+            for id in drop_note {
+                variant.omitted_parts.remove(&id);
+            }
+        }
+    }
+    /// Drop group members and lock entries whose object was deleted, dissolve
+    /// groups left with fewer than two members, and prune variant refs for
+    /// deleted components. Runs after every engine command so deletes never
+    /// leave dangling ids.
     pub fn prune_object_refs(&mut self) {
         self.prune_probes();
+        self.prune_assumptions();
+        self.prune_variant_component_refs();
         if self.object_groups.is_empty()
             && self.locked_objects.is_empty()
             && self.constraints.is_empty()
         {
             return;
         }
-        let alive = |p: &Project, id: Id| p.is_groupable(id);
+        let groupable = |p: &Project, id: Id| p.is_groupable(id);
         let groups = std::mem::take(&mut self.object_groups);
         self.object_groups = groups
             .into_iter()
             .map(|mut g| {
-                g.members.retain(|id| alive(self, *id));
+                g.members.retain(|id| groupable(self, *id));
                 g
             })
             .filter(|g| g.members.len() >= 2)
             .collect();
         let locked = std::mem::take(&mut self.locked_objects);
-        self.locked_objects = locked.into_iter().filter(|id| alive(self, *id)).collect();
+        self.locked_objects = locked
+            .into_iter()
+            .filter(|id| self.is_lockable(*id))
+            .collect();
         self.prune_constraints();
     }
     /// The copper span of a via as (upper, lower) layers; an unset end is the
@@ -6132,14 +6351,73 @@ impl Project {
         }
         pages.into_iter().collect()
     }
+    /// All schematic pages that carry `net`, including pins, ports, drawn wires and labels.
+    pub fn net_all_pages(&self, net: Id) -> Vec<Id> {
+        if !self.nets.iter().any(|n| n.id == net) {
+            return vec![];
+        }
+        let mut pages: BTreeSet<Id> = self.net_pages(net).into_iter().collect();
+        for w in &self.drawn_wires {
+            if w.net == Some(net) {
+                pages.insert(self.schematic_drawn_wire_page(w));
+            }
+        }
+        for l in &self.labels {
+            if l.net == net {
+                pages.insert(self.schematic_label_page(l));
+            }
+        }
+        pages.into_iter().collect()
+    }
+    /// True when `name` is a standard power or ground rail name.
+    pub fn is_power_net_name(name: &str) -> bool {
+        let n = name.trim().to_ascii_uppercase();
+        let n = n.trim_start_matches(['+', '-']);
+        if n.is_empty() || n == "UNASSIGNED" {
+            return false;
+        }
+        if n.starts_with("GND") || matches!(n, "VSS" | "0V" | "EARTH" | "AGND" | "DGND" | "PGND") {
+            return true;
+        }
+        let digit_v = n.chars().next().is_some_and(|c| c.is_ascii_digit())
+            && n.chars().any(|c| c == 'V')
+            && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '.');
+        n.starts_with("VCC")
+            || n.starts_with("VDD")
+            || matches!(n, "VBUS" | "VIN" | "VBAT" | "V")
+            || digit_v
+    }
+    /// Why `net` cannot be set private, or `None` when it is allowed.
+    pub fn net_private_block_reason(&self, net: Id) -> Option<NetPrivateBlock> {
+        if self
+            .labels
+            .iter()
+            .any(|l| l.net == net && (l.kind == "power" || l.kind == "global"))
+            || self.ports.iter().any(|p| p.net == net)
+        {
+            return Some(NetPrivateBlock::SymbolOrPort);
+        }
+        if Self::is_power_net_name(self.net_name(net)) {
+            return Some(NetPrivateBlock::PowerName);
+        }
+        None
+    }
+    /// True when `net` may be set private: nets carrying power symbols, global
+    /// labels, hierarchy ports or power rail names are always public.
+    pub fn net_allows_private(&self, net: Id) -> bool {
+        self.net_private_block_reason(net).is_none()
+    }
     fn schematic_wire_page(&self, wire: &Wire) -> Option<Id> {
         let from = self.component(wire.from.component)?.sheet;
         let to = self.component(wire.to.component)?.sheet;
         if from == to { Some(from) } else { None }
     }
-    /// The page a label shows on: the page of the nearest part pin or port on its net,
-    /// the Main page when none is found.
+    /// The page a label shows on: the recorded page, else the page of the nearest part pin
+    /// or port on its net, the Main page when none is found.
     pub fn schematic_label_page(&self, label: &Label) -> Id {
+        if let Some(page) = self.recorded_page(label.id) {
+            return page;
+        }
         if label.kind == "junction" {
             for wire in &self.wires {
                 if wire.net != label.net {
@@ -6182,6 +6460,9 @@ impl Project {
     ///
     /// A wire with no net, or with no matching pin or port, reports page 0.
     pub fn schematic_drawn_wire_page(&self, wire: &DrawnWire) -> Id {
+        if let Some(page) = self.recorded_page(wire.id) {
+            return page;
+        }
         let Some(net) = wire.net else {
             return 0;
         };
@@ -6297,10 +6578,10 @@ impl Project {
             .any(|pair| pair.net_p == net || pair.net_n == net)
     }
     /// Severity a check code should report at: the project override when it
-    /// names one of the two real levels, otherwise the check's own default.
+    /// names a real level, otherwise the check's own default.
     pub fn rule_severity(&self, code: &str, default: &str) -> String {
         match self.rule_severity.get(code).map(String::as_str) {
-            Some("error") | Some("warning") => self.rule_severity[code].clone(),
+            Some("error") | Some("warning") | Some("info") => self.rule_severity[code].clone(),
             _ => default.to_string(),
         }
     }
@@ -6331,18 +6612,37 @@ impl Project {
     }
     /// True when a finding of `code` naming `objects` falls inside one of
     /// that code's rectangular regions: every named object must have a
-    /// position and all of them must sit inside the same rectangle.
+    /// position and all of them must sit inside the same rectangle. A net
+    /// counts when every track midpoint on it sits in the rectangle.
     pub fn rule_region_excluded(&self, code: &str, objects: &[Id]) -> bool {
         let Some(regions) = self.rule_regions.get(code) else {
             return false;
         };
         !objects.is_empty()
-            && regions.iter().any(|r| {
-                objects.iter().all(|o| {
-                    self.object_position(*o).is_some_and(|p| {
-                        p.x >= r.x && p.x <= r.x + r.width && p.y >= r.y && p.y <= r.y + r.height
-                    })
-                })
+            && regions
+                .iter()
+                .any(|r| objects.iter().all(|o| self.object_in_rule_region(*o, r)))
+    }
+    fn object_in_rule_region(&self, id: Id, region: &RuleRegion) -> bool {
+        let inside = |p: Point| {
+            p.x >= region.x
+                && p.x <= region.x + region.width
+                && p.y >= region.y
+                && p.y <= region.y + region.height
+        };
+        if let Some(p) = self.object_position(id) {
+            return inside(p);
+        }
+        if !self.nets.iter().any(|n| n.id == id) {
+            return false;
+        }
+        let tracks: Vec<&Track> = self.board.tracks.iter().filter(|t| t.net == id).collect();
+        !tracks.is_empty()
+            && tracks.iter().all(|t| {
+                inside(Point::new(
+                    (t.start.x + t.end.x) / 2.0,
+                    (t.start.y + t.end.y) / 2.0,
+                ))
             })
     }
     /// Where a datum sits now: the centre of its hole when tied to one that
@@ -6394,7 +6694,7 @@ impl Project {
             return Some(Point::new(sx / n as f64, sy / n as f64));
         }
         if let Some(c) = b.cutouts.iter().find(|c| c.id == id) {
-            return Some(c.center);
+            return Some(c.center());
         }
         if let Some(l) = b.user_layers.iter().find(|l| l.id == id) {
             return l.shapes.first().map(ArtShape::anchor);
@@ -6584,6 +6884,7 @@ impl Project {
         self.validate_manufacturers()?;
         self.compliance_settings.validate()?;
         self.validate_compliance_mutes()?;
+        self.validate_assumptions()?;
         self.validate_probes()?;
         if self
             .components
@@ -6676,6 +6977,12 @@ impl Project {
             || self.stitch_distance_mm > 50.0
         {
             return Err("stitching distance must be 0.1 to 50 mm".into());
+        }
+        if !self.testpoint_ground_distance_mm.is_finite()
+            || self.testpoint_ground_distance_mm < 0.1
+            || self.testpoint_ground_distance_mm > 50.0
+        {
+            return Err("test point ground distance must be 0.1 to 50 mm".into());
         }
         if !(1.0..=10.0).contains(&self.crosstalk_gap_widths) {
             return Err("crosstalk gap must be 1 to 10 trace widths".into());
@@ -6783,8 +7090,14 @@ impl Project {
         let nets: BTreeSet<_> = self.nets.iter().map(|n| n.id).collect();
         let mut names = BTreeSet::new();
         for n in &self.nets {
-            if n.name.is_empty() || n.name.len() > 128 || !names.insert(&n.name) {
+            if n.name.is_empty() || n.name.len() > 128 || (!n.private && !names.insert(&n.name)) {
                 return Err("invalid or duplicate net name".into());
+            }
+            if n.private && !self.net_allows_private(n.id) {
+                return Err(
+                    "a net carrying a power or global symbol, port or power rail name cannot be private"
+                        .into(),
+                );
             }
             if n.target_length
                 .is_some_and(|t| !t.is_finite() || t <= 0.0 || t > 100_000.0)
@@ -6882,6 +7195,7 @@ impl Project {
         if self.board.rules.as_ref().is_some_and(|r| !r.valid()) {
             return Err("fabrication rules carry invalid minimums".into());
         }
+        self.board.layer_connection.validate()?;
         if self.board.pair_rules.len() > 64 {
             return Err("a board carries at most 64 net pair clearance rules".into());
         }
@@ -7182,6 +7496,14 @@ impl Project {
                         .into(),
                 );
             }
+            for id in v.omitted_parts.keys() {
+                let Some(c) = self.components.iter().find(|c| c.id == *id) else {
+                    return Err("omitted part notes name an unknown component".into());
+                };
+                if !v.leaves_component_off(c) {
+                    return Err("omitted part notes belong on parts this build leaves off".into());
+                }
+            }
         }
         if self.pin_matrix.len() > 78 {
             return Err("pin matrix overrides cover at most 78 cells".into());
@@ -7206,7 +7528,7 @@ impl Project {
         for (code, severity) in &self.rule_severity {
             if code.is_empty()
                 || code.len() > 32
-                || !matches!(severity.as_str(), "error" | "warning" | "off")
+                || !matches!(severity.as_str(), "error" | "warning" | "info" | "off")
             {
                 return Err("invalid severity override".into());
             }
@@ -7365,14 +7687,14 @@ impl Project {
                 }
             }
             // A part may have no pins at all (hardware, a label-only BOM line).
-            if c.pins.len() > 256 {
+            if c.pins.len() > MAX_COMPONENT_PINS {
                 return Err("invalid pin count".into());
             }
             let mut numbers = BTreeSet::new();
             for p in &c.pins {
                 if p.number.is_empty()
                     || p.number.len() > 16
-                    || p.name.len() > 64
+                    || p.name.len() > MAX_PIN_NAME_BYTES
                     || !numbers.insert(&p.number)
                     || !p.offset.valid()
                     || p.direction
@@ -7491,12 +7813,7 @@ impl Project {
             if !l.rotation.is_finite() || l.rotation.abs() > 360_000.0 {
                 return Err("invalid label rotation".into());
             }
-            if l.kind == "junction"
-                && !self
-                    .drawn_wires
-                    .iter()
-                    .any(|w| w.net == Some(l.net) && w.points.contains(&l.position))
-            {
+            if l.kind == "junction" && !junction_on_wire_vertex(self, l.net, l.position) {
                 return Err("junction must sit on a vertex of a drawn wire of its net".into());
             }
         }
@@ -7677,7 +7994,6 @@ impl Project {
             {
                 return Err("invalid footprint".into());
             }
-            let mut numbers = BTreeSet::new();
             if let Some(library) = self
                 .component(f.component)
                 .and_then(|c| c.library_footprint.as_ref())
@@ -7720,10 +8036,7 @@ impl Project {
                     {
                         return Err("invalid pad or stale pad net; sync the PCB".into());
                     }
-                    if !p.number.is_empty() && !numbers.insert(&p.number) {
-                        return Err("invalid pad or stale pad net; sync the PCB".into());
-                    }
-                } else if !numbers.insert(&p.number)
+                } else if p.number.is_empty()
                     || !p.offset.valid()
                     || !positive(p.diameter)
                     || p.net.is_some_and(|n| !nets.contains(&n))
@@ -7826,15 +8139,7 @@ impl Project {
             }
         }
         for c in &b.cutouts {
-            if !c.center.valid()
-                || !positive(c.radius)
-                || c.center.x - c.radius <= 0.0
-                || c.center.y - c.radius <= 0.0
-                || c.center.x + c.radius >= b.width
-                || c.center.y + c.radius >= b.height
-            {
-                return Err("cutout must be strictly inside the board".into());
-            }
+            c.check(b.width, b.height)?;
         }
         if b.texts.len() > 256 {
             return Err("a board carries at most 256 text labels".into());
@@ -7916,6 +8221,11 @@ pub fn symbol_units(def: &pcbcraft_library::SymbolDefinition) -> Result<BTreeSet
     Ok(units)
 }
 
+/// Most pins one placed part may have.
+pub const MAX_COMPONENT_PINS: usize = 256;
+/// Longest pin name of a placed part. Microcontroller pins list every function they can take.
+pub const MAX_PIN_NAME_BYTES: usize = 256;
+
 /// Builds one schematic [`Pin`] row per distinct physical number, storing extra unit
 /// copies in [`Pin::appearances`].
 pub fn collapse_symbol_pins(
@@ -7966,8 +8276,16 @@ pub fn collapse_symbol_pins(
             });
         }
     }
-    if pins.len() > 64 {
-        return Err("symbol placement supports at most 64 distinct physical pin numbers".into());
+    if pins.len() > MAX_COMPONENT_PINS {
+        return Err(format!(
+            "symbol placement supports at most {MAX_COMPONENT_PINS} distinct physical pin numbers"
+        ));
+    }
+    if let Some(long) = pins.iter().find(|p| p.name.len() > MAX_PIN_NAME_BYTES) {
+        return Err(format!(
+            "the name of pin {} is longer than {MAX_PIN_NAME_BYTES} bytes",
+            long.number
+        ));
     }
     Ok(pins)
 }
@@ -8108,11 +8426,10 @@ pub fn validate_footprint_support(
     }) {
         return Err("footprint copper graphics require conductive geometry support; use numbered pads instead".into());
     }
-    let mut numbers = BTreeSet::new();
     for p in &definition.pads {
         if p.pad_type == "unplated" {
             if matches!(p.shape_kind(), PadShape::Unsupported) {
-                return Err("placement supports unique numbered front SMD or plated through-hole circle/rect/roundrect/oval/chamfered/custom-polygon pads with a drill strictly inside the pad; unnumbered mechanical holes and back SMD placement are planned".into());
+                return Err("placement supports numbered front SMD or plated through-hole circle/rect/roundrect/oval/chamfered/custom-polygon pads with a drill strictly inside the pad; unnumbered mechanical holes and back SMD placement are planned".into());
             }
             if p.layers
                 .iter()
@@ -8128,10 +8445,7 @@ pub fn validate_footprint_support(
             }
             let copper_present = p.size.x > 1e-9 && p.size.y > 1e-9;
             if copper_present && !drill_inside_pad(p) {
-                return Err("placement supports unique numbered front SMD or plated through-hole circle/rect/roundrect/oval/chamfered/custom-polygon pads with a drill strictly inside the pad; unnumbered mechanical holes and back SMD placement are planned".into());
-            }
-            if !p.number.is_empty() && !numbers.insert(&p.number) {
-                return Err("placement supports unique numbered front SMD or plated through-hole circle/rect/roundrect/oval/chamfered/custom-polygon pads with a drill strictly inside the pad; unnumbered mechanical holes and back SMD placement are planned".into());
+                return Err("placement supports numbered front SMD or plated through-hole circle/rect/roundrect/oval/chamfered/custom-polygon pads with a drill strictly inside the pad; unnumbered mechanical holes and back SMD placement are planned".into());
             }
             continue;
         }
@@ -8158,9 +8472,8 @@ pub fn validate_footprint_support(
             || !copper_ok
             || !drill_ok
             || p.number.is_empty()
-            || !numbers.insert(&p.number)
         {
-            return Err("placement supports unique numbered front SMD or plated through-hole circle/rect/roundrect/oval/chamfered/custom-polygon pads with a drill strictly inside the pad; unnumbered mechanical holes and back SMD placement are planned".into());
+            return Err("placement supports numbered front SMD or plated through-hole circle/rect/roundrect/oval/chamfered/custom-polygon pads with a drill strictly inside the pad; unnumbered mechanical holes and back SMD placement are planned".into());
         }
     }
     if definition.pads.is_empty() || definition.pads.len() > MAX_SUPPORTED_FOOTPRINT_PADS {
@@ -8280,6 +8593,24 @@ mod esd_settings_tests {
         let p = Project::default();
         assert!((p.esd_max_distance_mm - 10.0).abs() < 1e-9);
         p.validate()?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod testpoint_ground_settings_tests {
+    use super::*;
+
+    #[test]
+    fn testpoint_ground_distance_defaults_to_two_millimetres() -> Result<(), String> {
+        let p = Project::default();
+        assert!((p.testpoint_ground_distance_mm - 2.0).abs() < 1e-9);
+        p.validate()?;
+        let text = serde_json::to_string(&p).map_err(|e| e.to_string())?;
+        assert!(
+            !text.contains("testpoint_ground_distance_mm"),
+            "the default is not written to the saved file"
+        );
         Ok(())
     }
 }
@@ -8416,6 +8747,90 @@ mod artifact_tests {
         project.validate()?;
         Ok(())
     }
+
+    #[test]
+    fn migrate_svg_job_kind_uses_package_not_raster_image() -> Result<(), String> {
+        let mut project = Project::default();
+        project.output_jobs.push(OutputJob {
+            name: "look".into(),
+            kinds: vec!["svg".into()],
+        });
+        let mut next = 50_u64;
+        project.migrate_output_jobs_to_artifacts(&mut next)?;
+        assert_eq!(project.artifacts.len(), 1);
+        assert_eq!(project.artifacts[0].kind, "package");
+        assert_eq!(project.artifacts[0].path, "board.svg");
+        project.validate()?;
+        Ok(())
+    }
+
+    #[test]
+    fn migrate_pdf_job_kind_uses_package_not_fab_drawing() -> Result<(), String> {
+        let mut project = Project::default();
+        project.output_jobs.push(OutputJob {
+            name: "look".into(),
+            kinds: vec!["pdf".into()],
+        });
+        let mut next = 50_u64;
+        project.migrate_output_jobs_to_artifacts(&mut next)?;
+        assert_eq!(project.artifacts.len(), 1);
+        assert_eq!(project.artifacts[0].kind, "package");
+        assert_eq!(project.artifacts[0].path, "board.pdf");
+        project.validate()?;
+        Ok(())
+    }
+
+    #[test]
+    fn migrate_legacy_pdf_fab_drawing_record_becomes_package() -> Result<(), String> {
+        let mut project = Project::default();
+        project.output_jobs.push(OutputJob {
+            name: "look".into(),
+            kinds: vec!["pdf".into()],
+        });
+        project.artifacts.push(Artifact {
+            id: 1,
+            name: "look".into(),
+            kind: "fab_drawing".into(),
+            layers: vec![],
+            settings: serde_json::Value::Object(Default::default()),
+            machine: None,
+            path: "board.pdf".into(),
+            generated_at_revision: None,
+            generated_hash: None,
+            job: Some("look".into()),
+        });
+        project.migrate_legacy_pdf_fab_drawing_artifacts();
+        assert_eq!(project.artifacts[0].kind, "package");
+        project.validate()?;
+        Ok(())
+    }
+
+    #[test]
+    fn migrate_legacy_pdf_fab_drawing_skips_unlinked_and_other_jobs() -> Result<(), String> {
+        let mut project = Project::default();
+        project.output_jobs.push(OutputJob {
+            name: "drawings".into(),
+            kinds: vec!["fab_drawing".into()],
+        });
+        project.artifacts.push(Artifact {
+            id: 1,
+            name: "fab".into(),
+            kind: "fab_drawing".into(),
+            layers: vec![],
+            settings: serde_json::Value::Object(Default::default()),
+            machine: None,
+            path: "board.pdf".into(),
+            generated_at_revision: None,
+            generated_hash: None,
+            job: Some("drawings".into()),
+        });
+        project.migrate_legacy_pdf_fab_drawing_artifacts();
+        assert_eq!(project.artifacts[0].kind, "fab_drawing");
+        project.artifacts[0].job = None;
+        project.migrate_legacy_pdf_fab_drawing_artifacts();
+        assert_eq!(project.artifacts[0].kind, "fab_drawing");
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -8496,6 +8911,7 @@ mod drill_tests {
             model: None,
             rules: None,
             box_body: None,
+            source: None,
             raw_source: String::new(),
             unsupported: vec![],
             retained: vec![],
@@ -8661,6 +9077,49 @@ mod drill_tests {
             unsupported: vec![],
             retained: vec![],
         }
+    }
+
+    #[test]
+    fn a_large_chip_with_long_pin_names_is_placed_and_a_larger_one_is_refused() -> Result<(), String>
+    {
+        let chip = |count: usize, name: usize| pcbcraft_library::SymbolDefinition {
+            name: "CHIP".into(),
+            reference: "U".into(),
+            pins: (1..=count)
+                .map(|n| pcbcraft_library::SymbolPin {
+                    number: n.to_string(),
+                    name: "F".repeat(name),
+                    position: Point::new(0.0, n as f64 * 2.54),
+                    angle: 0.0,
+                    length: 2.54,
+                    electrical_type: "bidirectional".into(),
+                    unit: 1,
+                    body_style: 1,
+                    graphical_style: "line".into(),
+                    visible: true,
+                })
+                .collect(),
+            value: String::new(),
+            description: String::new(),
+            keywords: String::new(),
+            footprint: String::new(),
+            set: String::new(),
+            graphics: Vec::new(),
+            extends: None,
+            raw_source: String::new(),
+            unsupported: Vec::new(),
+            retained: Vec::new(),
+        };
+        assert_eq!(collapse_symbol_pins(&chip(144, 90))?.len(), 144);
+        assert_eq!(
+            collapse_symbol_pins(&chip(MAX_COMPONENT_PINS, MAX_PIN_NAME_BYTES))?.len(),
+            MAX_COMPONENT_PINS
+        );
+        let many = collapse_symbol_pins(&chip(MAX_COMPONENT_PINS + 1, 4));
+        assert!(many.is_err_and(|e| e.contains("at most 256")));
+        let long = collapse_symbol_pins(&chip(2, MAX_PIN_NAME_BYTES + 1));
+        assert!(long.is_err_and(|e| e.contains("name of pin 1")));
+        Ok(())
     }
 
     #[test]
@@ -9272,6 +9731,7 @@ mod drill_tests {
             model: None,
             rules: None,
             box_body: None,
+            source: None,
             raw_source: String::new(),
             unsupported: vec![],
             retained: vec![],
@@ -9312,6 +9772,7 @@ mod drill_tests {
             model: None,
             rules: None,
             box_body: None,
+            source: None,
             raw_source: String::new(),
             unsupported: vec![],
             retained: vec![],
@@ -9493,6 +9954,26 @@ mod art_tests {
     }
 
     #[test]
+    fn mounting_hardware_fields_default_and_round_trip() -> Result<(), String> {
+        let hole = Hole::round(11, Point::new(5.0, 5.0), 3.2);
+        let mut with_hardware = hole.clone();
+        with_hardware.screw_head_diameter = Some(8.0);
+        with_hardware.washer_diameter = Some(12.0);
+        with_hardware.standoff_diameter = Some(15.0);
+        let json = serde_json::to_value(&with_hardware).map_err(|e| e.to_string())?;
+        let back: Hole = serde_json::from_value(json).map_err(|e| e.to_string())?;
+        assert_eq!(back, with_hardware);
+        let plain: Hole = serde_json::from_value(serde_json::json!({
+            "id": 12,
+            "position": {"x": 1.0, "y": 2.0},
+            "diameter": 2.5
+        }))
+        .map_err(|e| e.to_string())?;
+        assert!(plain.screw_head_diameter.is_none());
+        Ok(())
+    }
+
+    #[test]
     fn old_projects_with_round_holes_still_load() -> Result<(), String> {
         let hole: Hole = serde_json::from_value(
             serde_json::json!({"id":7,"position":{"x":3.0,"y":4.0},"diameter":3.2}),
@@ -9516,6 +9997,9 @@ mod art_tests {
             position: Point::new(10.0, 5.0),
             diameter: 1.0,
             end: Some(Point::new(14.0, 5.0)),
+            screw_head_diameter: None,
+            washer_diameter: None,
+            standoff_diameter: None,
         };
         assert!(hole.is_slot());
         assert_eq!(hole.center(), Point::new(12.0, 5.0));
@@ -9531,6 +10015,9 @@ mod art_tests {
             position: Point::new(0.2, 5.0),
             diameter: 1.0,
             end: Some(Point::new(5.0, 5.0)),
+            screw_head_diameter: None,
+            washer_diameter: None,
+            standoff_diameter: None,
         });
         assert!(
             p.validate()

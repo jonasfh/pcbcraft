@@ -13,13 +13,12 @@ default = []
 vendor-handoff = []
 plugin-firmware-target = [
     "dep:pcbcraft-plugin-firmware-target",
-    "dep:pcbcraft-plugin-sdk",
     "pcbcraft-io/plugin-firmware-target",
 ]
 
 [dependencies]
 pcbcraft-plugin-firmware-target = { workspace = true, optional = true }
-pcbcraft-plugin-sdk = { workspace = true, optional = true }
+pcbcraft-plugin-sdk.workspace = true
 pcbcraft-calc.workspace = true
 pcbcraft-clock.workspace = true
 pcbcraft-geom.workspace = true
@@ -37,7 +36,7 @@ thiserror.workspace = true
 toml.workspace = true
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-ureq = { version = "2", default-features = false, features = ["tls"] }
+ureq.workspace = true
 
 [dev-dependencies]
 pcbcraft-testkit.workspace = true

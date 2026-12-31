@@ -7,21 +7,31 @@
 //!
 //! # Dependencies
 //! - crates/doc/src/fab.rs (`FabRules`, `fab_preset`, `fab_preset_list`)
-//! - crates/engine/src/lib.rs (`rules.preset_apply`, `board.rules.set`, `rules.severity`, `checks.custom_add`, `checks.custom_remove`)
+//! - crates/engine/src/lib.rs for `rules.preset_apply`
+//! - crates/engine/src/lib.rs for `board.rules.set`
+//! - crates/engine/src/lib.rs for `board.layer_connection.set`
+//! - crates/doc/src/layer_connection.rs
+//! - crates/engine/src/lib.rs for `rules.severity`
+//! - crates/engine/src/lib.rs for `checks.custom_add`
+//! - crates/engine/src/lib.rs for `checks.custom_remove`
 //! - crates/ui-egui/src/lib.rs (`CUSTOM_MEASURES`, `custom_measure_line`, `human_code`)
 //!
 //! # Do not
 //! - Hold limit numbers here; `FIELDS` names keys, the project holds values.
 use super::{
-    NAME_WIDTH, NUMBER_WIDTH, SELECT_NARROW, SELECT_WIDE, ghost, mm_spec, note, num, secondary,
+    NAME_WIDTH, NUMBER_WIDTH, SELECT_NARROW, SELECT_WIDE, control_width, ghost, mm_spec, note, num,
+    secondary,
 };
+use crate::ui_kit::button::{Size, secondary_button};
 use crate::ui_kit::card::card;
 use crate::ui_kit::form_row::{FormWidth, form_row};
 use crate::ui_kit::number_field::NumberSpec;
 use crate::ui_kit::rows::{table_head, table_row};
 use crate::ui_kit::select::select;
 use crate::{App, CUSTOM_MEASURES, custom_measure_line, human_code, theme};
-use pcbcraft_doc::{FabRules, fab_preset, fab_preset_list};
+use pcbcraft_doc::{
+    FabRules, LayerConnection, LayerConnectionMethod, ViaRivet, fab_preset, fab_preset_list,
+};
 use pcbcraft_text::t;
 use serde_json::{Value, json};
 
@@ -143,104 +153,391 @@ impl App {
     pub(super) fn settings_rules(&mut self, ui: &mut egui::Ui) {
         self.settings_preset(ui);
         ui.add_space(theme::SPACE[1]);
-        let rules = self.project.board.rules.clone().unwrap_or_default();
-        ui.columns(2, |columns| {
-            let copper = &mut columns[0];
-            let shared = pair_height(copper, "ps-rules-pair-1");
-            let made = card(
-                copper,
-                &t!("settings.project.rules.copper"),
-                None,
-                |_| {},
-                |ui| {
-                    ui.set_min_height(body_height(shared));
-                    let name = t!("settings.project.rules.clearance");
-                    let spec = mm_spec(0.001, 100.0);
-                    if let Some(v) = form_row(
-                        ui,
-                        FormWidth::Page,
-                        &name,
-                        Some(&t!("settings.project.rules.clearance.hint")),
-                        None,
-                        |ui| {
-                            num(
-                                ui,
-                                "ps-clearance",
-                                self.project.board.clearance,
-                                &spec,
-                                &name,
-                                &t!("settings.project.rules.clearance.tip"),
-                            )
-                        },
-                    ) {
-                        self.settings_run("board.rules.set", json!({"clearance": v}));
-                    }
-                    self.fab_rows(ui, &COPPER, &rules);
-                },
-            );
-            remember_height(
-                &columns[0],
-                "ps-rules-pair-1",
-                0,
-                made.response.rect.height(),
-            );
-            let drilling = &mut columns[1];
-            let made = card(
-                drilling,
-                &t!("settings.project.rules.drilling"),
-                None,
-                |_| {},
-                |ui| {
-                    ui.set_min_height(body_height(shared));
-                    self.fab_rows(ui, &DRILLING, &rules);
-                },
-            );
-            remember_height(
-                &columns[1],
-                "ps-rules-pair-1",
-                1,
-                made.response.rect.height(),
-            );
-        });
+        self.settings_layer_connection(ui);
         ui.add_space(theme::SPACE[1]);
-        ui.columns(2, |columns| {
-            let shared = pair_height(&columns[0], "ps-rules-pair-2");
-            let made = card(
-                &mut columns[0],
-                &t!("settings.project.rules.mask"),
-                None,
-                |_| {},
-                |ui| {
-                    ui.set_min_height(body_height(shared));
-                    self.fab_rows(ui, &MASK_SILK, &rules);
-                },
-            );
-            remember_height(
-                &columns[0],
-                "ps-rules-pair-2",
-                0,
-                made.response.rect.height(),
-            );
-            let made = card(
-                &mut columns[1],
-                &t!("settings.project.rules.strict"),
-                None,
-                |_| {},
-                |ui| {
-                    ui.set_min_height(body_height(shared));
-                    note(ui, t!("settings.project.rules.strict.intro"));
-                    self.severity_rows(ui, &STRICTNESS);
-                },
-            );
-            remember_height(
-                &columns[1],
-                "ps-rules-pair-2",
-                1,
-                made.response.rect.height(),
-            );
-        });
+        let rules = self.project.board.rules.clone().unwrap_or_default();
+        let paired = ui.available_width() >= 520.0;
+        if paired {
+            ui.columns(2, |columns| {
+                let shared = pair_height(&columns[0], "ps-rules-pair-1");
+                let made = self.settings_rules_copper(&mut columns[0], &rules, shared);
+                remember_height(
+                    &columns[0],
+                    "ps-rules-pair-1",
+                    0,
+                    made.response.rect.height(),
+                );
+                let made = self.settings_rules_drilling(&mut columns[1], &rules, shared);
+                remember_height(
+                    &columns[1],
+                    "ps-rules-pair-1",
+                    1,
+                    made.response.rect.height(),
+                );
+            });
+        } else {
+            self.settings_rules_copper(ui, &rules, 0.0);
+            ui.add_space(theme::SPACE[1]);
+            self.settings_rules_drilling(ui, &rules, 0.0);
+        }
+        ui.add_space(theme::SPACE[1]);
+        if paired {
+            ui.columns(2, |columns| {
+                let shared = pair_height(&columns[0], "ps-rules-pair-2");
+                let made = self.settings_rules_mask(&mut columns[0], &rules, shared);
+                remember_height(
+                    &columns[0],
+                    "ps-rules-pair-2",
+                    0,
+                    made.response.rect.height(),
+                );
+                let made = self.settings_rules_strict(&mut columns[1], shared);
+                remember_height(
+                    &columns[1],
+                    "ps-rules-pair-2",
+                    1,
+                    made.response.rect.height(),
+                );
+            });
+        } else {
+            self.settings_rules_mask(ui, &rules, 0.0);
+            ui.add_space(theme::SPACE[1]);
+            self.settings_rules_strict(ui, 0.0);
+        }
         ui.add_space(theme::SPACE[1]);
         self.settings_custom_rules(ui);
+    }
+
+    fn settings_rules_copper(
+        &mut self,
+        ui: &mut egui::Ui,
+        rules: &FabRules,
+        shared: f32,
+    ) -> egui::InnerResponse<()> {
+        card(
+            ui,
+            &t!("settings.project.rules.copper"),
+            None,
+            |_| {},
+            |ui| {
+                if shared > 0.0 {
+                    ui.set_min_height(body_height(shared));
+                }
+                let name = t!("settings.project.rules.clearance");
+                if let Some(v) = form_row(
+                    ui,
+                    FormWidth::Page,
+                    &name,
+                    Some(&t!("settings.project.rules.clearance.hint")),
+                    None,
+                    |ui| {
+                        let mut spec = mm_spec(0.001, 100.0);
+                        spec.width = control_width(ui, NUMBER_WIDTH);
+                        num(
+                            ui,
+                            "ps-clearance",
+                            self.project.board.clearance,
+                            &spec,
+                            &name,
+                            &t!("settings.project.rules.clearance.tip"),
+                        )
+                    },
+                ) {
+                    self.settings_run("board.rules.set", json!({"clearance": v}));
+                }
+                self.fab_rows(ui, &COPPER, rules);
+            },
+        )
+    }
+
+    fn settings_rules_drilling(
+        &mut self,
+        ui: &mut egui::Ui,
+        rules: &FabRules,
+        shared: f32,
+    ) -> egui::InnerResponse<()> {
+        card(
+            ui,
+            &t!("settings.project.rules.drilling"),
+            None,
+            |_| {},
+            |ui| {
+                if shared > 0.0 {
+                    ui.set_min_height(body_height(shared));
+                }
+                self.fab_rows(ui, &DRILLING, rules);
+            },
+        )
+    }
+
+    fn settings_rules_mask(
+        &mut self,
+        ui: &mut egui::Ui,
+        rules: &FabRules,
+        shared: f32,
+    ) -> egui::InnerResponse<()> {
+        card(
+            ui,
+            &t!("settings.project.rules.mask"),
+            None,
+            |_| {},
+            |ui| {
+                if shared > 0.0 {
+                    ui.set_min_height(body_height(shared));
+                }
+                self.fab_rows(ui, &MASK_SILK, rules);
+            },
+        )
+    }
+
+    fn settings_rules_strict(&mut self, ui: &mut egui::Ui, shared: f32) -> egui::InnerResponse<()> {
+        card(
+            ui,
+            &t!("settings.project.rules.strict"),
+            None,
+            |_| {},
+            |ui| {
+                if shared > 0.0 {
+                    ui.set_min_height(body_height(shared));
+                }
+                note(ui, t!("settings.project.rules.strict.intro"));
+                self.severity_rows(ui, &STRICTNESS);
+            },
+        )
+    }
+
+    fn push_layer_connection(&mut self, next: LayerConnection) {
+        if let Ok(body) = serde_json::to_value(&next) {
+            self.settings_run("board.layer_connection.set", body);
+        }
+    }
+
+    /// How vias join the two board sides: plated holes, rivets or soldered wire.
+    fn settings_layer_connection(&mut self, ui: &mut egui::Ui) {
+        let conn = self.project.board.layer_connection.clone();
+        card(
+            ui,
+            &t!("settings.project.layer_connection.title"),
+            Some(&t!("settings.project.layer_connection.caption")),
+            |_| {},
+            |ui| {
+                let methods = [
+                    LayerConnectionMethod::Plated,
+                    LayerConnectionMethod::Rivet,
+                    LayerConnectionMethod::SolderedWire,
+                ];
+                let labels: Vec<String> = methods
+                    .iter()
+                    .map(|m| match m {
+                        LayerConnectionMethod::Plated => {
+                            t!("settings.project.layer_connection.plated")
+                        }
+                        LayerConnectionMethod::Rivet => {
+                            t!("settings.project.layer_connection.rivet")
+                        }
+                        LayerConnectionMethod::SolderedWire => {
+                            t!("settings.project.layer_connection.wire")
+                        }
+                    })
+                    .collect();
+                let options: Vec<&str> = labels.iter().map(String::as_str).collect();
+                let mut at = methods.iter().position(|m| *m == conn.method).unwrap_or(0);
+                let before = at;
+                let name = t!("settings.project.layer_connection.method");
+                form_row(ui, FormWidth::Page, &name, None, None, |ui| {
+                    select(
+                        ui,
+                        "ps-layer-connection-method",
+                        &mut at,
+                        &options,
+                        &name,
+                        &t!("settings.project.layer_connection.method.tip"),
+                        SELECT_WIDE,
+                    );
+                });
+                if at != before {
+                    let mut next = conn.clone();
+                    next.method = methods[at].clone();
+                    if next.method != LayerConnectionMethod::Rivet {
+                        next.rivet.clear();
+                        next.via_rivet = None;
+                        next.rivet_clearance_mm = None;
+                        next.rivet_flare_mm = None;
+                    }
+                    self.push_layer_connection(next);
+                    return;
+                }
+                if conn.method != LayerConnectionMethod::Rivet {
+                    return;
+                }
+                let mut next = conn.clone();
+                let mut names = vec![t!("laser.rivet.none")];
+                names.extend(next.rivet.iter().map(|r| r.name.clone()));
+                let name_opts: Vec<&str> = names.iter().map(String::as_str).collect();
+                let mut pick = next
+                    .via_rivet
+                    .as_ref()
+                    .and_then(|n| name_opts.iter().position(|label| *label == n))
+                    .unwrap_or(0);
+                let pick_before = pick;
+                form_row(
+                    ui,
+                    FormWidth::Page,
+                    &t!("laser.rivet.used"),
+                    None,
+                    None,
+                    |ui| {
+                        select(
+                            ui,
+                            "ps-layer-connection-rivet",
+                            &mut pick,
+                            &name_opts,
+                            &t!("laser.rivet.used"),
+                            &t!("laser.rivet.used.tip"),
+                            SELECT_WIDE,
+                        );
+                    },
+                );
+                if pick != pick_before {
+                    next.via_rivet = (pick > 0).then(|| names[pick].clone());
+                    self.push_layer_connection(next);
+                    return;
+                }
+                let mm = NumberSpec {
+                    unit: "mm",
+                    min: 0.0,
+                    max: 5.0,
+                    step: 0.01,
+                    places: 2,
+                    width: control_width(ui, NUMBER_WIDTH),
+                };
+                let clearance = next.rivet_clearance_mm.unwrap_or(0.05);
+                if let Some(v) = form_row(
+                    ui,
+                    FormWidth::Page,
+                    &t!("settings.project.layer_connection.clearance"),
+                    None,
+                    None,
+                    |ui| {
+                        num(
+                            ui,
+                            "ps-rivet-clearance",
+                            clearance,
+                            &mm,
+                            &t!("settings.project.layer_connection.clearance"),
+                            &t!("settings.project.layer_connection.clearance.tip"),
+                        )
+                    },
+                ) {
+                    next.rivet_clearance_mm = Some(v);
+                    self.push_layer_connection(next);
+                    return;
+                }
+                let flare = next.rivet_flare_mm.unwrap_or(0.3);
+                if let Some(v) = form_row(
+                    ui,
+                    FormWidth::Page,
+                    &t!("settings.project.layer_connection.flare"),
+                    None,
+                    None,
+                    |ui| {
+                        num(
+                            ui,
+                            "ps-rivet-flare",
+                            flare,
+                            &mm,
+                            &t!("settings.project.layer_connection.flare"),
+                            &t!("settings.project.layer_connection.flare.tip"),
+                        )
+                    },
+                ) {
+                    next.rivet_flare_mm = Some(v);
+                    self.push_layer_connection(next);
+                    return;
+                }
+                egui::Grid::new("ps-layer-connection-rivet-grid")
+                    .num_columns(5)
+                    .spacing([8.0, 4.0])
+                    .show(ui, |ui| {
+                        ui.label(t!("laser.rivet.size"));
+                        ui.label(t!("laser.rivet.barrel"));
+                        ui.label(t!("laser.rivet.length"));
+                        ui.label(t!("laser.rivet.head"));
+                        ui.label(t!("laser.rivet.pad"));
+                        ui.end_row();
+                        let rivet_mm = NumberSpec {
+                            unit: "mm",
+                            min: 0.1,
+                            max: 20.0,
+                            step: 0.1,
+                            places: 2,
+                            width: control_width(ui, NUMBER_WIDTH),
+                        };
+                        for i in 0..next.rivet.len() {
+                            let name = next.rivet[i].name.clone();
+                            ui.label(&name);
+                            let tip = t!("laser.rivet.used.tip");
+                            let salt = ("ps-rivet-barrel", name.clone());
+                            if let Some(v) =
+                                num(ui, salt, next.rivet[i].barrel_mm, &rivet_mm, &name, &tip)
+                            {
+                                next.rivet[i].barrel_mm = v;
+                                self.push_layer_connection(next.clone());
+                            }
+                            let salt = ("ps-rivet-length", name.clone());
+                            if let Some(v) =
+                                num(ui, salt, next.rivet[i].length_mm, &rivet_mm, &name, &tip)
+                            {
+                                next.rivet[i].length_mm = v;
+                                self.push_layer_connection(next.clone());
+                            }
+                            let head = next.rivet[i].head_mm.unwrap_or(0.0);
+                            let head_spec = NumberSpec {
+                                unit: "mm",
+                                min: 0.0,
+                                max: 20.0,
+                                step: 0.1,
+                                places: 2,
+                                width: control_width(ui, NUMBER_WIDTH),
+                            };
+                            let salt = ("ps-rivet-head", name.clone());
+                            if let Some(v) = num(ui, salt, head, &head_spec, &name, &tip) {
+                                next.rivet[i].head_mm = (v > 0.0).then_some(v);
+                                self.push_layer_connection(next.clone());
+                            }
+                            let pad = next.rivet[i]
+                                .pad_mm
+                                .unwrap_or(next.rivet[i].barrel_mm * 2.0);
+                            let salt = ("ps-rivet-pad", name.clone());
+                            if let Some(v) = num(ui, salt, pad, &rivet_mm, &name, &tip) {
+                                next.rivet[i].pad_mm = Some(v);
+                                self.push_layer_connection(next.clone());
+                            }
+                            ui.end_row();
+                        }
+                    });
+                if secondary_button(
+                    ui,
+                    None,
+                    &t!("laser.rivet.add"),
+                    &t!("laser.rivet.add.tip"),
+                    Size::Small,
+                    true,
+                )
+                .clicked()
+                {
+                    let number = next.rivet.len() + 1;
+                    next.rivet.push(ViaRivet {
+                        name: format!("rivet {number}"),
+                        barrel_mm: 1.0,
+                        length_mm: 3.0,
+                        head_mm: None,
+                        pad_mm: None,
+                    });
+                    self.push_layer_connection(next);
+                }
+            },
+        );
     }
 
     /// The preset picker and the line saying where the preset's numbers come from.
@@ -276,7 +573,7 @@ impl App {
                             &options,
                             &name,
                             &t!("settings.project.rules.preset.tip"),
-                            SELECT_WIDE,
+                            control_width(ui, SELECT_WIDE),
                         )
                         .changed()
                     },
@@ -321,7 +618,7 @@ impl App {
                 max: hi,
                 step,
                 places,
-                width: NUMBER_WIDTH,
+                width: control_width(ui, NUMBER_WIDTH),
             };
             // A limit the project does not carry shows the number a first edit starts from.
             let shown = current.unwrap_or(field.start);
@@ -462,86 +759,90 @@ impl App {
                 }
                 ui.add_space(theme::SPACE[1]);
                 let name_label = t!("settings.project.custom.name");
-                ui.horizontal(|ui| {
-                    let state = &mut self.project_settings;
-                    ui.add(
-                        crate::targets::text_field(&mut state.rule_name)
-                            .hint_text(&name_label)
-                            .desired_width(NAME_WIDTH),
-                    )
-                    .named(&name_label)
-                    .on_hover_text(t!("settings.project.custom.name.tip"));
-                    let labels: Vec<String> = CUSTOM_MEASURES
-                        .iter()
-                        .map(|(key, _)| pcbcraft_text::lookup(key, &[]))
-                        .collect();
-                    let options: Vec<&str> = labels.iter().map(String::as_str).collect();
-                    state.rule_measure = state.rule_measure.min(CUSTOM_MEASURES.len() - 1);
-                    select(
-                        ui,
-                        "ps-custom-measure",
-                        &mut state.rule_measure,
-                        &options,
-                        &t!("settings.project.custom.measure"),
-                        &t!("settings.project.custom.measure.tip"),
-                        220.0,
-                    );
-                    let count = CUSTOM_MEASURES[state.rule_measure].1.contains("count");
-                    let spec = if count {
-                        NumberSpec {
-                            unit: "",
-                            min: 1.0,
-                            max: 100000.0,
-                            step: 1.0,
-                            places: 0,
-                            width: 96.0,
+                ui.with_layout(
+                    egui::Layout::left_to_right(egui::Align::TOP).with_main_wrap(true),
+                    |ui| {
+                        let state = &mut self.project_settings;
+                        ui.add(
+                            crate::targets::text_field(&mut state.rule_name)
+                                .hint_text(&name_label)
+                                .desired_width(control_width(ui, NAME_WIDTH)),
+                        )
+                        .named(&name_label)
+                        .on_hover_text(t!("settings.project.custom.name.tip"));
+                        let labels: Vec<String> = CUSTOM_MEASURES
+                            .iter()
+                            .map(|(key, _)| pcbcraft_text::lookup(key, &[]))
+                            .collect();
+                        let options: Vec<&str> = labels.iter().map(String::as_str).collect();
+                        state.rule_measure = state.rule_measure.min(CUSTOM_MEASURES.len() - 1);
+                        select(
+                            ui,
+                            "ps-custom-measure",
+                            &mut state.rule_measure,
+                            &options,
+                            &t!("settings.project.custom.measure"),
+                            &t!("settings.project.custom.measure.tip"),
+                            220.0,
+                        );
+                        let count = CUSTOM_MEASURES[state.rule_measure].1.contains("count");
+                        let spec = if count {
+                            NumberSpec {
+                                unit: "",
+                                min: 1.0,
+                                max: 100000.0,
+                                step: 1.0,
+                                places: 0,
+                                width: 96.0,
+                            }
+                        } else {
+                            mm_spec(0.01, 100000.0)
+                        };
+                        if let Some(v) = num(
+                            ui,
+                            "ps-custom-limit",
+                            state.rule_limit,
+                            &spec,
+                            &t!("settings.project.custom.limit"),
+                            &t!("settings.project.custom.limit.tip"),
+                        ) {
+                            state.rule_limit = v;
                         }
-                    } else {
-                        mm_spec(0.01, 100000.0)
-                    };
-                    if let Some(v) = num(
-                        ui,
-                        "ps-custom-limit",
-                        state.rule_limit,
-                        &spec,
-                        &t!("settings.project.custom.limit"),
-                        &t!("settings.project.custom.limit.tip"),
-                    ) {
-                        state.rule_limit = v;
-                    }
-                    let mut loud = usize::from(!state.rule_loud);
-                    let levels = [
-                        t!("settings.project.custom.loud"),
-                        t!("settings.project.custom.soft"),
-                    ];
-                    let options: Vec<&str> = levels.iter().map(String::as_str).collect();
-                    select(
-                        ui,
-                        "ps-custom-level",
-                        &mut loud,
-                        &options,
-                        &t!("settings.project.custom.level"),
-                        &t!("settings.project.custom.level.tip"),
-                        120.0,
-                    );
-                    state.rule_loud = loud == 0;
-                    let ready = !state.rule_name.trim().is_empty();
-                    let tip = if ready {
-                        t!("settings.project.custom.add.tip")
-                    } else {
-                        t!("settings.project.custom.add.disabled_tip")
-                    };
-                    if secondary(ui, &t!("settings.project.custom.add"), &tip, ready).clicked() {
-                        let params = json!({
-                            "name": state.rule_name.trim(),
-                            "measure": CUSTOM_MEASURES[state.rule_measure].1,
-                            "limit": state.rule_limit,
-                            "severity": if state.rule_loud { "error" } else { "warning" },
-                        });
-                        state.rule_name.clear();
-                        self.settings_run("checks.custom_add", params);
-                    }
-                });
+                        let mut loud = usize::from(!state.rule_loud);
+                        let levels = [
+                            t!("settings.project.custom.loud"),
+                            t!("settings.project.custom.soft"),
+                        ];
+                        let options: Vec<&str> = levels.iter().map(String::as_str).collect();
+                        select(
+                            ui,
+                            "ps-custom-level",
+                            &mut loud,
+                            &options,
+                            &t!("settings.project.custom.level"),
+                            &t!("settings.project.custom.level.tip"),
+                            120.0,
+                        );
+                        state.rule_loud = loud == 0;
+                        let ready = !state.rule_name.trim().is_empty();
+                        let tip = if ready {
+                            t!("settings.project.custom.add.tip")
+                        } else {
+                            t!("settings.project.custom.add.disabled_tip")
+                        };
+                        if secondary(ui, &t!("settings.project.custom.add"), &tip, ready).clicked()
+                        {
+                            let params = json!({
+                                "name": state.rule_name.trim(),
+                                "measure": CUSTOM_MEASURES[state.rule_measure].1,
+                                "limit": state.rule_limit,
+                                "severity": if state.rule_loud { "error" } else { "warning" },
+                            });
+                            state.rule_name.clear();
+                            self.settings_run("checks.custom_add", params);
+                        }
+                    },
+                );
             },
         );
     }

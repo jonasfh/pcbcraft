@@ -4,7 +4,7 @@ const NS: &str = "http://webstds.ipc.org/2581";
 
 const ODB_MATRIX: &str = "matrix/matrix";
 const ODB_SYMBOLS: &str = "symbols/symbols";
-const ODB_FEATURES: [&str; 3] = ["features/top", "features/bottom", "features/misc"];
+const ODB_MISC_FEATURES: &str = "features/misc";
 const ODB_COMPONENTS: [&str; 2] = ["components/top", "components/bottom"];
 
 /// List every entry name in a stored ZIP written by `zip_entries`.
@@ -90,7 +90,29 @@ pub fn stored_zip_entry(bytes: &[u8], target: &str) -> Result<Vec<u8>, String> {
     Err(format!("archive holds no entry named {target}"))
 }
 
-/// Validate an ODB++ style package: stored ZIP, one job tree, required files.
+const ODB_COPPER_MATRIX_SUFFIXES: [&str; 5] = ["GTL", "GBL", "GP", "SG", "MX"];
+
+/// Feature file basenames for copper rows in an ODB++ matrix (the first name
+/// after `.Layer ` on rows whose type is GTL, GBL, GP, SG or MX).
+fn odb_matrix_copper_feature_keys(matrix_text: &str) -> Vec<String> {
+    matrix_text
+        .lines()
+        .filter_map(|line| {
+            let line = line.trim();
+            let rest = line.strip_prefix(".Layer ")?;
+            let key = rest.split_whitespace().next()?;
+            let suffix = rest.split_whitespace().nth(1)?;
+            ODB_COPPER_MATRIX_SUFFIXES
+                .contains(&suffix)
+                .then(|| key.to_string())
+        })
+        .collect()
+}
+
+/// Validate an ODB++ style package: stored ZIP, one job tree, required files,
+/// and a `features/` entry for every copper row in the layer matrix, keyed by
+/// the row name written beside `.Layer` in the matrix file. Each copper feature
+/// path uses one segment under `features/`, not a nested directory tree.
 pub fn validate_odb_package(bytes: &[u8]) -> Result<(), String> {
     let names = stored_zip_entry_names(bytes)?;
     if names.is_empty() {
@@ -108,11 +130,17 @@ pub fn validate_odb_package(bytes: &[u8]) -> Result<(), String> {
         return Err("ODB++ package mixes more than one job folder".into());
     }
     let prefix = format!("{job}/");
-    for suffix in [ODB_MATRIX, ODB_SYMBOLS]
-        .into_iter()
-        .chain(ODB_FEATURES)
-        .chain(ODB_COMPONENTS)
-    {
+    for suffix in [ODB_MATRIX, ODB_SYMBOLS] {
+        let path = format!("{prefix}{suffix}");
+        if !names.iter().any(|name| name == &path) {
+            return Err(format!("ODB++ package is missing {path}"));
+        }
+    }
+    let misc_path = format!("{prefix}{ODB_MISC_FEATURES}");
+    if !names.iter().any(|name| name == &misc_path) {
+        return Err(format!("ODB++ package is missing {misc_path}"));
+    }
+    for suffix in ODB_COMPONENTS {
         let path = format!("{prefix}{suffix}");
         if !names.iter().any(|name| name == &path) {
             return Err(format!("ODB++ package is missing {path}"));
@@ -127,21 +155,86 @@ pub fn validate_odb_package(bytes: &[u8]) -> Result<(), String> {
     if !matrix_text.contains(".Layer") {
         return Err("ODB++ matrix lists no layers".into());
     }
+    let copper_keys = odb_matrix_copper_feature_keys(matrix_text);
+    if copper_keys.is_empty() {
+        return Err("ODB++ matrix lists no copper layers".into());
+    }
+    let mut seen_keys = std::collections::BTreeSet::new();
+    for key in &copper_keys {
+        if !seen_keys.insert(key.clone()) {
+            return Err(format!(
+                "ODB++ matrix lists copper layer {key} more than once"
+            ));
+        }
+    }
+    let features_prefix = format!("{prefix}features/");
+    for name in &names {
+        if name.starts_with(&features_prefix) && name.as_str() != misc_path.as_str() {
+            let rest = name
+                .strip_prefix(&features_prefix)
+                .filter(|rest| !rest.is_empty())
+                .ok_or_else(|| {
+                    format!("ODB++ copper feature path is empty under {features_prefix}")
+                })?;
+            if rest.contains('/') {
+                return Err(format!(
+                    "ODB++ package nests copper features at {name}; each copper layer must use one path segment under features/"
+                ));
+            }
+        }
+    }
+    let mut copper_features: Vec<&String> = Vec::new();
+    let mut seen_feature_names = std::collections::BTreeSet::new();
+    for name in names
+        .iter()
+        .filter(|name| name.starts_with(&features_prefix) && name.as_str() != misc_path.as_str())
+    {
+        if !seen_feature_names.insert(name.as_str()) {
+            return Err(format!(
+                "ODB++ package lists copper feature file {name} more than once"
+            ));
+        }
+        copper_features.push(name);
+    }
+    for key in &copper_keys {
+        let path = format!("{features_prefix}{key}");
+        if !copper_features.iter().any(|name| name.as_str() == path) {
+            return Err(format!(
+                "ODB++ package is missing copper feature file {path}"
+            ));
+        }
+    }
+    for name in &copper_features {
+        let key = name
+            .strip_prefix(&features_prefix)
+            .ok_or_else(|| format!("ODB++ package has malformed feature path {name}"))?;
+        if !copper_keys.iter().any(|expected| expected == key) {
+            return Err(format!(
+                "ODB++ package has unexpected copper feature file {name}"
+            ));
+        }
+    }
     let symbols = stored_zip_entry(bytes, &format!("{prefix}{ODB_SYMBOLS}"))?;
     let symbols_text =
         std::str::from_utf8(&symbols).map_err(|_| "ODB++ symbols file is not UTF-8".to_string())?;
     if !symbols_text.starts_with("UnitsType=MM") {
         return Err("ODB++ symbols file does not declare millimetre units".into());
     }
-    for suffix in ODB_FEATURES {
-        let body = stored_zip_entry(bytes, &format!("{prefix}{suffix}"))?;
-        let text =
-            std::str::from_utf8(&body).map_err(|_| format!("ODB++ {suffix} is not UTF-8"))?;
+    let misc_name = names
+        .iter()
+        .find(|name| name.as_str() == misc_path.as_str())
+        .ok_or_else(|| format!("ODB++ package is missing {misc_path}"))?;
+    for name in copper_features
+        .into_iter()
+        .chain(std::iter::once(misc_name))
+    {
+        let body = stored_zip_entry(bytes, name)?;
+        let text = std::str::from_utf8(&body).map_err(|_| format!("ODB++ {name} is not UTF-8"))?;
         if !text.starts_with("UnitsType=MM") {
-            return Err(format!("ODB++ {suffix} does not declare millimetre units"));
+            return Err(format!("ODB++ {name} does not declare millimetre units"));
         }
         if !text.contains(".Features") || !text.contains(".EndFeatures") {
-            return Err(format!("ODB++ {suffix} is not a feature file"));
+            return Err(format!("ODB++ {name} is not a feature file"));
         }
     }
     Ok(())

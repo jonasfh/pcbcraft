@@ -170,7 +170,7 @@ impl App {
     ///
     /// # Dependencies
     /// - crates/doc/src/lib.rs (ArtKind and the user layer list)
-    /// - crates/text/strings/en.txt (the `draw.purpose.*` strings)
+    /// - crates/text/strings/en.json for the `draw.purpose.*` strings
     ///
     /// # Do not
     /// - Edit the project here.
@@ -277,10 +277,10 @@ impl App {
     /// - crates/ui-egui/src/lib.rs (draw_tool_options calls this)
     pub(crate) fn draw_on_chip(&self, ui: &mut egui::Ui) {
         let (purpose, about) = self.draw_purpose();
-        ui.label(egui::RichText::new(t!("draw.on.title")).small())
+        ui.label(crate::fonts::caption(t!("draw.on.title")))
             .on_hover_text(t!("draw.on.title.tip"));
         ui.horizontal_wrapped(|ui| {
-            ui.label(egui::RichText::new(self.target_label()).strong())
+            ui.label(crate::fonts::strong(self.target_label()))
                 .on_hover_text(t!("board.draw_tool_options.new_figures_land_on_this.tip"));
             ui.label(purpose).on_hover_text(t!("draw.on.purpose.tip"));
         });
@@ -347,8 +347,11 @@ impl App {
     ///   draws nothing.
     ///
     /// # Dependencies
-    /// - `crates/engine/src/lib.rs` commands `track.add`, `zone.place`, `graphic.add`,
-    ///   `text.place` and `board.set_outline`.
+    /// - `crates/engine/src/lib.rs` for `track.add`
+    /// - `crates/engine/src/lib.rs` for `zone.place`
+    /// - `crates/engine/src/lib.rs` for `graphic.add`
+    /// - `crates/engine/src/lib.rs` for `text.place`
+    /// - `crates/engine/src/lib.rs` for `board.set_outline`
     ///
     /// # Do not
     /// - Edit `self.project` here.
@@ -534,6 +537,9 @@ impl App {
                 return;
             }
         };
-        self.run("board.set_outline", json!({"points": xy(&points)}));
+        self.run(
+            "board.set_outline",
+            json!({"points": xy(&points), "keep_position": true}),
+        );
     }
 }

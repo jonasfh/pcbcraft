@@ -1,8 +1,10 @@
 //! Standards-rule coverage for footprint and symbol checkers.
 use pcbcraft_geom::Point;
 use pcbcraft_library::{
-    FootprintDefinition, FootprintPad, Graphic, Model3D, SymbolDefinition, SymbolPin,
-    check_footprint, check_symbol,
+    FootprintDefinition, FootprintDrawingSource, FootprintDrawingView, FootprintPad, Graphic,
+    LandPatternDensity, LandPatternParams, Model3D, SymbolDefinition, SymbolPin, builtin_ids,
+    check_footprint, check_footprint_drawing_view, check_symbol, generate_builtin_part,
+    generate_footprint, load_builtin, read_footprint,
 };
 
 fn smd_pad(number: &str, x: f64, y: f64) -> FootprintPad {
@@ -32,6 +34,7 @@ fn bare_footprint(pads: Vec<FootprintPad>, graphics: Vec<Graphic>) -> FootprintD
         model: None,
         rules: None,
         box_body: None,
+        source: None,
         raw_source: String::new(),
         unsupported: vec![],
         retained: vec![],
@@ -207,5 +210,173 @@ fn model_offset_unit_mismatch_is_reported() {
     assert!(has_code(
         &check_footprint(&def),
         "lib_model_origin_mismatch"
+    ));
+}
+
+fn generated_package(
+    family: &str,
+    pitch: f64,
+    pin_count: u32,
+    body: (f64, f64),
+    row_spacing: f64,
+) -> Result<FootprintDefinition, String> {
+    let params = LandPatternParams {
+        name: "PinOrderTest".into(),
+        pitch,
+        pin_count,
+        body_length: body.0,
+        body_width: body.1,
+        row_spacing,
+        ..LandPatternParams::default()
+    };
+    generate_footprint(family, LandPatternDensity::Nominal, &params)
+}
+
+fn mirror_x(def: &mut FootprintDefinition) {
+    for pad in &mut def.pads {
+        pad.position.x = -pad.position.x;
+    }
+}
+
+fn rotate_pads(def: &mut FootprintDefinition, degrees: f64) {
+    for pad in &mut def.pads {
+        pad.position = pad.position.rotate(degrees);
+    }
+}
+
+fn zigzag_header() -> FootprintDefinition {
+    bare_footprint(
+        vec![
+            smd_pad("1", -2.54, -1.27),
+            smd_pad("3", 0.0, -1.27),
+            smd_pad("5", 2.54, -1.27),
+            smd_pad("2", -1.27, 1.27),
+            smd_pad("4", 1.27, 1.27),
+            smd_pad("6", 3.81, 1.27),
+        ],
+        vec![],
+    )
+}
+
+fn single_row_header() -> FootprintDefinition {
+    bare_footprint(
+        vec![
+            smd_pad("1", -3.81, 0.0),
+            smd_pad("2", -1.27, 0.0),
+            smd_pad("3", 1.27, 0.0),
+            smd_pad("4", 3.81, 0.0),
+        ],
+        vec![],
+    )
+}
+
+#[test]
+fn clockwise_soic_sot_and_qfp_warn_at_every_rotation() -> Result<(), String> {
+    for (family, pitch, count, body, span) in [
+        ("soic", 1.27, 8, (4.9, 3.9), 0.0),
+        ("sot", 0.95, 3, (2.9, 1.3), 0.0),
+        ("sot", 0.95, 5, (2.9, 1.6), 0.0),
+        ("sot", 0.95, 6, (2.9, 1.6), 0.0),
+        ("qfp", 0.5, 48, (7.0, 7.0), 9.0),
+    ] {
+        let mut mirrored = generated_package(family, pitch, count, body, span)?;
+        mirror_x(&mut mirrored);
+        for degrees in [0.0, 90.0, 180.0, 270.0] {
+            let mut rotated = mirrored.clone();
+            rotate_pads(&mut rotated, degrees);
+            assert!(
+                has_code(&check_footprint(&rotated), "lib_pin_order_clockwise"),
+                "{family} at {degrees} degrees must warn"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn correct_packages_give_no_order_finding() -> Result<(), String> {
+    for (family, pitch, count, body, span) in [
+        ("soic", 1.27, 8, (4.9, 3.9), 0.0),
+        ("sot", 0.95, 3, (2.9, 1.3), 0.0),
+        ("sot", 0.95, 5, (2.9, 1.6), 0.0),
+        ("sot", 0.95, 6, (2.9, 1.6), 0.0),
+        ("qfp", 0.5, 48, (7.0, 7.0), 9.0),
+    ] {
+        let def = generated_package(family, pitch, count, body, span)?;
+        for degrees in [0.0, 90.0, 180.0, 270.0] {
+            let mut rotated = def.clone();
+            rotate_pads(&mut rotated, degrees);
+            assert!(
+                !has_code(&check_footprint(&rotated), "lib_pin_order_clockwise"),
+                "{family} at {degrees} degrees must not warn"
+            );
+        }
+    }
+    for id in builtin_ids() {
+        let file = load_builtin(id).map_err(|e| format!("{id}: {e}"))?;
+        for package in &file.package {
+            let part =
+                generate_builtin_part(&file, &package.id).map_err(|e| format!("{id}: {e}"))?;
+            assert!(
+                !has_code(&check_footprint(&part.footprint), "lib_pin_order_clockwise"),
+                "{} {}",
+                id,
+                package.id
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn zigzag_and_single_row_give_no_order_finding() {
+    assert!(!has_code(
+        &check_footprint(&zigzag_header()),
+        "lib_pin_order_clockwise"
+    ));
+    assert!(!has_code(
+        &check_footprint(&single_row_header()),
+        "lib_pin_order_clockwise"
+    ));
+}
+
+#[test]
+fn to252_lead_row_and_tab_give_no_order_finding() -> Result<(), String> {
+    let def = read_footprint(include_str!("fixtures/TO-252-3_TabPin2.kicad_mod"))
+        .map_err(|e| e.to_string())?;
+    assert_eq!(def.pads.len(), 3);
+    assert!(
+        !has_code(&check_footprint(&def), "lib_pin_order_clockwise"),
+        "one lead column plus tab 2 must not warn"
+    );
+    Ok(())
+}
+
+#[test]
+fn an_unconfirmed_view_is_listed() {
+    let def = bare_footprint(
+        vec![smd_pad("1", -1.0, 0.0), smd_pad("2", 1.0, 0.0)],
+        vec![],
+    );
+    assert!(has_code(
+        &check_footprint_drawing_view(&def),
+        "lib_view_not_confirmed"
+    ));
+}
+
+#[test]
+fn a_view_and_page_clear_it() {
+    let mut def = bare_footprint(
+        vec![smd_pad("1", -1.0, 0.0), smd_pad("2", 1.0, 0.0)],
+        vec![],
+    );
+    def.source = Some(FootprintDrawingSource {
+        document: "LM358".into(),
+        page: Some(4),
+        view: FootprintDrawingView::Bottom,
+    });
+    assert!(!has_code(
+        &check_footprint_drawing_view(&def),
+        "lib_view_not_confirmed"
     ));
 }

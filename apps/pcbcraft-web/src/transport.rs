@@ -7,7 +7,8 @@
 //!   Later probe failure leaves only file-drop import ([`online_disabled_message`]).
 //!
 //! # Dependencies
-//! - crates/library/src/open_library.rs, crates/library/src/cad.rs
+//! - crates/library/src/open_library.rs
+//! - crates/library/src/cad.rs
 //! - crates/library/tests/fixtures/open_library/ (recorded answers for tests)
 //!
 //! # Do not
@@ -24,7 +25,7 @@ use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 
 /// Hosts the open library source may read in the browser build.
-pub const OPEN_LIBRARY_HOSTS: &[&str] = &["gitlab.com"];
+pub const OPEN_LIBRARY_HOSTS: &[&str] = &["gitlab.com", "raw.githubusercontent.com"];
 /// Most redirects followed for one call.
 pub const MAX_REDIRECTS: usize = 3;
 /// Error text while a queued URL is still in flight.

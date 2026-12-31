@@ -7,10 +7,13 @@ use wasm_bindgen::JsValue;
 use wasm_bindgen::closure::Closure;
 use web_sys::{Blob, BlobPropertyBag, HtmlAnchorElement, HtmlInputElement, Url};
 
-const OPEN_ACCEPT: &str = ".pcbcraft,.zip,.pcbcraft-lib,.kicad_sym,.kicad_mod";
+/// Design, library and baseline pickers. A picked PDF opens in the datasheet reader.
+const OPEN_ACCEPT: &str =
+    ".pcbcraft,.zip,.pcbcraft-lib,.kicad_sym,.kicad_mod,.schlib,.pcblib,.xml,.pdf";
 
 thread_local! {
     static PENDING_OPEN: RefCell<Option<(String, Vec<u8>)>> = const { RefCell::new(None) };
+    static OPEN_CANCELLED: RefCell<bool> = const { RefCell::new(false) };
 }
 
 /// Read one picked or dropped file and park its bytes for `pick_open`.
@@ -60,24 +63,11 @@ impl WasmHost {
         input.set_onchange(Some(closure.as_ref().unchecked_ref()));
         closure.forget();
 
-        // Dropping a file anywhere on the page opens it like the picker does.
-        let over = Closure::wrap(Box::new(|event: web_sys::Event| {
-            event.prevent_default();
+        let oncancel = Closure::wrap(Box::new(move |_event: web_sys::Event| {
+            OPEN_CANCELLED.with(|slot| *slot.borrow_mut() = true);
         }) as Box<dyn FnMut(_)>);
-        let drop = Closure::wrap(Box::new(|event: web_sys::DragEvent| {
-            event.prevent_default();
-            if let Some(file) = event
-                .data_transfer()
-                .and_then(|transfer| transfer.files())
-                .and_then(|list| list.get(0))
-            {
-                read_into_pending(&file);
-            }
-        }) as Box<dyn FnMut(_)>);
-        body.add_event_listener_with_callback("dragover", over.as_ref().unchecked_ref())?;
-        body.add_event_listener_with_callback("drop", drop.as_ref().unchecked_ref())?;
-        over.forget();
-        drop.forget();
+        input.add_event_listener_with_callback("cancel", oncancel.as_ref().unchecked_ref())?;
+        oncancel.forget();
 
         Ok(Self { input })
     }
@@ -94,11 +84,23 @@ impl ProjectHost for WasmHost {
     }
 
     fn request_open(&mut self) {
+        OPEN_CANCELLED.with(|slot| *slot.borrow_mut() = false);
+        self.input.set_accept(OPEN_ACCEPT);
+        self.trigger_open();
+    }
+
+    fn request_open_types(&mut self, accept: &str) {
+        OPEN_CANCELLED.with(|slot| *slot.borrow_mut() = false);
+        self.input.set_accept(accept);
         self.trigger_open();
     }
 
     fn pick_open(&mut self) -> Option<(String, Vec<u8>)> {
         PENDING_OPEN.with(|slot| slot.borrow_mut().take())
+    }
+
+    fn take_open_cancelled(&mut self) -> bool {
+        OPEN_CANCELLED.with(|slot| std::mem::take(&mut *slot.borrow_mut()))
     }
 
     fn save_download(&mut self, filename: &str, bytes: &[u8]) -> Result<(), String> {

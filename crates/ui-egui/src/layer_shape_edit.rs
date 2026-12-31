@@ -12,8 +12,10 @@
 //!
 //! # Dependencies
 //! - crates/doc/src/layer_shape.rs (`Board::shape_of`, `LayerShape`)
-//! - crates/engine/src/layer_shape.rs (`board.layer_shape_set`, `board.layer_shape_clear`)
-//! - crates/engine/src/outline.rs (`board.outline_set_vertex`, `board.outline_set_arc`)
+//! - crates/engine/src/layer_shape.rs for `board.layer_shape_set`
+//! - crates/engine/src/layer_shape.rs for `board.layer_shape_clear`
+//! - crates/engine/src/outline.rs for `board.outline_set_vertex`
+//! - crates/engine/src/outline.rs for `board.outline_set_arc`
 //! - crates/ui-egui/src/outline_arcs.rs (the handles and drags that call these)
 //!
 //! # Do not
@@ -192,23 +194,44 @@ impl App {
 
     /// Run one shape edit: a layer shape through the layer command, the board
     /// shape through `board.set_outline`.
-    fn commit_shape(&mut self, own: Option<String>, points: &[Point], arcs: &[Option<Point>]) {
+    ///
+    /// Returns false when the engine refused the new shape, including a stale
+    /// revision after another client changed the session. The status line carries
+    /// the refusal reason.
+    fn commit_shape(
+        &mut self,
+        own: Option<String>,
+        points: &[Point],
+        arcs: &[Option<Point>],
+    ) -> bool {
         let mut arcs = arcs.to_vec();
         arcs.resize(points.len(), None);
         let list: Vec<Value> = points.iter().map(|p| point_json(*p)).collect();
-        match own {
-            Some(layer) => {
-                self.run(
-                    "board.layer_shape_set",
-                    json!({"layer": layer, "points": list, "arcs": arcs_json(&arcs)}),
-                );
+        let (command, params) = match own {
+            Some(layer) => (
+                "board.layer_shape_set",
+                json!({"layer": layer, "points": list, "arcs": arcs_json(&arcs)}),
+            ),
+            None => (
+                "board.set_outline",
+                json!({"points": list, "arcs": arcs_json(&arcs), "keep_position": true}),
+            ),
+        };
+        self.run_together(&[pcbcraft_engine::Command {
+            command: command.to_owned(),
+            params,
+        }])
+    }
+
+    /// Move side `side` of the shape being edited by `delta`, as one step.
+    pub(crate) fn outline_move_side(&mut self, side: usize, delta: Point) {
+        let (points, arcs) = self.editing_shape();
+        match pcbcraft_doc::move_side(&points, &arcs, side, delta) {
+            Ok((points, arcs)) => {
+                let own = self.active_own_shape();
+                self.commit_shape(own, &points, &arcs);
             }
-            None => {
-                self.run(
-                    "board.set_outline",
-                    json!({"points": list, "arcs": arcs_json(&arcs)}),
-                );
-            }
+            Err(err) => self.message = crate::cutout_edit::side_move_message(&err),
         }
     }
 
@@ -321,24 +344,21 @@ impl App {
         self.commit_shape(own, &points, &arcs);
     }
 
-    /// Remove the corner where edge `seg` starts. The edge before it and this one join into one straight edge.
-    pub(crate) fn shape_remove_corner(&mut self, seg: usize) {
-        let (mut points, mut arcs) = self.editing_shape();
-        arcs.resize(points.len(), None);
-        let n = points.len();
-        if seg >= n || n <= 3 {
-            self.message = t!("shape.corner.too_few");
-            return;
+    /// Remove corner `corner`. Its neighbours join with a straight side.
+    ///
+    /// Returns true when the corner was removed.
+    pub(crate) fn shape_remove_corner(&mut self, corner: usize) -> bool {
+        let (points, arcs) = self.editing_shape();
+        match pcbcraft_doc::remove_corner(&points, &arcs, corner) {
+            Ok((points, arcs)) => {
+                let own = self.active_own_shape();
+                self.commit_shape(own, &points, &arcs)
+            }
+            Err(err) => {
+                self.message = crate::cutout_edit::corner_remove_message(&err);
+                false
+            }
         }
-        points.remove(seg);
-        arcs.remove(seg);
-        let before = (seg + n - 1) % n;
-        let before = if before > seg { before - 1 } else { before };
-        if let Some(slot) = arcs.get_mut(before) {
-            *slot = None;
-        }
-        let own = self.active_own_shape();
-        self.commit_shape(own, &points, &arcs);
     }
 
     /// Give copper layer `key` a shape of its own: a copy of the board shape,

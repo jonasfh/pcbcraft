@@ -9,7 +9,7 @@ AccessKit tree. The job summary shows one row per screen. The rules are tests in
 
 | Rule | Where it lives | Fix a failure by |
 | --- | --- | --- |
-| Every interactive node has an accessible name and role (WCAG 4.1.2) | `crates/ui-egui/src/e2e/shell.rs` `every_interactive_control_has_an_accessible_name`; counts in `crates/ui-egui/src/e2e/accessible-name-exemptions.txt` | Label the control, or call `a11y::name_control` for a glyph-only one |
+| Every interactive node has an accessible name and role (WCAG 4.1.2) | `crates/ui-egui/src/e2e/shell.rs` (`every_interactive_control_has_an_accessible_name`, `the_exemption_file_has_no_entry_for_a_control_that_is_now_named`, `each_exemption_names_an_issue_number`); counts in `crates/ui-egui/src/e2e/accessible-name-exemptions.txt`; tree walk via `crates/ui-egui/src/e2e/support.rs` `accesskit_nodes` | Label the control, or call `a11y::name_control` for a glyph-only one |
 | No two controls with the same role, name and parent | `crates/ui-egui/src/e2e/a11y_gate.rs`; counts in `crates/ui-egui/src/e2e/a11y-ratchet.txt` | Put the row or object into the name ("Hide Copper" for one list, not two) |
 | Targets are at least 24 by 24 points (WCAG 2.5.8) | `crates/ui-egui/src/target_size.rs`; list in `crates/ui-egui/target-size-exemptions.txt` | Size the control with `App::MIN_TARGET` |
 | Every Tab press moves focus, and every enabled control is reached | `crates/ui-egui/src/e2e/a11y_gate.rs` (`unreached-by-tab`, `focus-trap`) | Make the control focusable; do not capture Tab |

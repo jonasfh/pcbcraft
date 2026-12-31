@@ -18,6 +18,12 @@ use pcbcraft_library::Graphic;
 pub(super) fn kicad_graphic(g: &Graphic, rotation: f64) -> Result<String, String> {
     g.validate().map_err(|e| e.to_string())?;
     let supported_layer = |layer: &str| -> Result<String, String> {
+        // Generated footprints keep their courtyard on the native layer name.
+        let layer = if layer == "pcbcraft.courtyard" {
+            "F.CrtYd"
+        } else {
+            layer
+        };
         if !matches!(
             layer,
             "F.Cu"
@@ -33,6 +39,11 @@ pub(super) fn kicad_graphic(g: &Graphic, rotation: f64) -> Result<String, String
                 | "F.CrtYd"
                 | "B.CrtYd"
                 | "Edge.Cuts"
+                // Notes for the reader, such as the label of a keepout; never fabricated.
+                | "Dwgs.User"
+                | "Cmts.User"
+                | "Eco1.User"
+                | "Eco2.User"
         ) {
             return Err(format!("unsupported footprint graphic layer {layer}"));
         }

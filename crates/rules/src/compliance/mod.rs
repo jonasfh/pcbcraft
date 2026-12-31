@@ -36,6 +36,7 @@ pub use responsible_sourcing::RESPONSIBLE_SOURCING_RULE_SET;
 pub use ruleset::{ComplianceRuleSet, ComplianceRuleSpec, bundled_export_and_trade, load_rule_set};
 pub use us_government::US_GOVERNMENT_NDAA_RULE_SET;
 
+use crate::FindingMarkers;
 use pcbcraft_doc::{Component, Declaration, DeclarationStatus, Project, date_le, valid_date};
 use serde::Serialize;
 
@@ -55,6 +56,8 @@ pub struct ComplianceFinding {
     pub objects: Vec<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub manufacturer: Option<String>,
+    #[serde(default, skip_serializing_if = "FindingMarkers::is_empty")]
+    pub markers: FindingMarkers,
 }
 
 /// A finding that reports a failure to load a rule set.
@@ -74,6 +77,7 @@ pub(crate) fn load_failure(
         citation: "PCBCraft bundled compliance data".into(),
         objects: vec![],
         manufacturer: None,
+        markers: FindingMarkers::default(),
     }
 }
 
@@ -106,11 +110,29 @@ pub fn compliance_check(project: &Project) -> Vec<ComplianceFinding> {
                 citation: "PCBCraft compliance engine".into(),
                 objects: vec![],
                 manufacturer: None,
+                markers: FindingMarkers::default(),
             }),
         }
     }
     evaluate::apply_mutes(project, &mut out);
     out
+}
+
+/// Manufacturer for screening and entity lists: typed `manufacturer()` first, then the
+/// [`FIELD_MANUFACTURER`] fields in order, ignoring case.
+pub(crate) fn component_manufacturer(component: &Component) -> Option<&str> {
+    let name = component.manufacturer().trim();
+    if !name.is_empty() {
+        return Some(name);
+    }
+    FIELD_MANUFACTURER.iter().find_map(|key| {
+        component
+            .fields
+            .iter()
+            .filter(|f| f.key.eq_ignore_ascii_case(key))
+            .map(|f| f.value.trim())
+            .find(|v| !v.is_empty())
+    })
 }
 
 pub(crate) fn is_unknown(d: &Declaration) -> bool {
@@ -187,6 +209,7 @@ pub(crate) fn push_unverified(
         citation: rule.citation.clone(),
         objects: vec![component_id],
         manufacturer: None,
+        markers: FindingMarkers::default(),
     });
 }
 
@@ -211,6 +234,7 @@ pub(crate) fn push_stale(
         citation: rule.citation.clone(),
         objects: vec![component_id],
         manufacturer: None,
+        markers: FindingMarkers::default(),
     });
 }
 
@@ -232,6 +256,7 @@ pub(crate) fn push_hit(
         citation: rule.citation.clone(),
         objects: vec![component_id],
         manufacturer: None,
+        markers: FindingMarkers::default(),
     });
 }
 
@@ -251,5 +276,6 @@ pub(crate) fn push_board_hit(
         citation: rule.citation.clone(),
         objects: vec![],
         manufacturer: None,
+        markers: FindingMarkers::default(),
     });
 }

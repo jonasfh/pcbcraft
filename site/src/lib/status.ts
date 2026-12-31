@@ -19,6 +19,8 @@ export function loadStatusData(): StatusData {
 }
 
 export {
+  badgeLabelsForFeature,
+  featureForStatusBadge,
   ciResultText,
   groupedIssues,
   isStale,
@@ -49,6 +51,8 @@ export interface StatusIssue {
   blocked: boolean;
   blocked_by: number[];
   owner_tested: boolean;
+  /** The old tracker number, for references written before the move. */
+  migrated_from?: number;
   milestone: string | null;
   tags: string[];
   merges: unknown[];
@@ -59,6 +63,8 @@ export interface StatusFeature {
   area: string;
   title: string;
   listed_status: string;
+  maturity: string;
+  platforms: Record<string, string>;
   state: string;
   issues: number[];
   proof: string;

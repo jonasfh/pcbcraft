@@ -123,6 +123,11 @@ pub fn expand_instance(
             }
         }
     }
+    for label in &project.labels {
+        if project.schematic_label_page(label) == template && !port_nets.contains(&label.net) {
+            local_nets.insert(label.net);
+        }
+    }
     for net in local_nets {
         if net_map.contains_key(&net) {
             continue;
@@ -148,6 +153,7 @@ pub fn expand_instance(
         project.nets.push(Net {
             id: new_id,
             name: candidate,
+            private: old.private,
             target_length: old.target_length,
             length_tolerance: old.length_tolerance,
             instance: Some(inst.id),
@@ -450,6 +456,7 @@ mod sheet_instance_tests {
         p.nets.push(Net {
             id: net,
             name: "LOCAL".into(),
+            private: false,
             target_length: None,
             length_tolerance: None,
             instance: None,

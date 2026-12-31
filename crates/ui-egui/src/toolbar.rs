@@ -1,5 +1,5 @@
 //! The tool bar row under the tab nav: Layout and Schematic tool buttons, route
-//! options on Layout, and the schematic Add menu, drawn with the kit and never clipped.
+//! options on Layout, and the schematic Draw and Add menus, drawn with the kit and never clipped.
 //!
 //! Context: design system 5.14 and the Layout mockup. One 40 high row; tools that do not
 //! fit the width move into a "More" menu, so the row never scrolls or cuts a label.
@@ -8,12 +8,15 @@
 //!
 //! # Dependencies
 //! - crates/ui-egui/src/theme.rs
-//! - crates/ui-egui/src/ui_kit/segmented.rs, button.rs, checkbox.rs
+//! - crates/ui-egui/src/ui_kit/segmented.rs
+//! - crates/ui-egui/src/ui_kit/button.rs
+//! - crates/ui-egui/src/ui_kit/checkbox.rs
 //! - crates/ui-egui/src/icons.rs (tool icons)
 //!
 //! # Do not
 //! - Add a tool button anywhere else; add an `Item` here.
 use super::*;
+use crate::a11y::Named;
 use crate::fonts::{self, Role};
 use crate::theme::{self, Tokens};
 use crate::ui_kit::button::{self, Kind, Size};
@@ -27,6 +30,7 @@ enum Act {
     Select,
     Move,
     Add,
+    SheetDraw,
     NetLabel,
     PowerLabel,
     Bus,
@@ -45,9 +49,17 @@ enum Act {
     Pad,
     SheetText,
     SheetShape(sheet_shape_tool::SheetShapeKind),
+    SheetDimension,
+    SheetPartTable,
     Measure,
     Probe,
     Arrange,
+    ShortenRoutes,
+    CleanupTracks,
+    OpenArray,
+    RoundCorners,
+    ClearLitNet,
+    ClearAllWiring,
 }
 
 /// One entry of the bar.
@@ -67,8 +79,68 @@ struct Item {
 const PAD: f32 = 10.0;
 const ICON_GAP: f32 = 6.0;
 const GROUP_GAP: f32 = 8.0;
+
+/// Whether a group divider is painted immediately before this item in bar order.
+fn toolbar_divider_before(rtl: bool, starts_group: bool, index: usize) -> bool {
+    !rtl && starts_group && index > 0
+}
+
+/// Whether a divider follows this item when the bar order was reversed for RTL.
+fn toolbar_divider_after(rtl: bool, starts_group: bool, index: usize, shown: usize) -> bool {
+    rtl && starts_group && index + 1 < shown
+}
 /// Cap for the tool hint on the strip right so the row still fits at 1440 wide.
 const TOOLBAR_HINT_MAX: f32 = 220.0;
+
+/// Width to reserve when another tool may not fit and the More control will appear.
+pub(crate) fn toolbar_more_reserve_width(ui: &egui::Ui) -> f32 {
+    let more_label = t!("toolbar.more");
+    let look = button::Look {
+        kind: Kind::Ghost,
+        size: Size::Normal,
+        icon: None,
+        label: &more_label,
+    };
+    button::measure(ui, &look).x + 16.0 + 8.0
+}
+
+/// The ghost More control and its overflow menu; the row-specific entries live in `menu`.
+///
+/// # Rules
+/// - Matches the Layout and Schematic strips and the Analyze tool bar.
+///
+/// # Dependencies
+/// - crates/ui-egui/src/ui_kit/button.rs (`paint_button`, `measure`)
+/// - crates/ui-egui/src/ui_kit/icons.rs (`CHEVRON_DOWN`)
+pub(crate) fn toolbar_more_overflow(
+    ui: &mut egui::Ui,
+    t: &Tokens,
+    menu: impl FnOnce(&mut egui::Ui),
+) {
+    let more_label = t!("toolbar.more");
+    let look = button::Look {
+        kind: Kind::Ghost,
+        size: Size::Normal,
+        icon: None,
+        label: &more_label,
+    };
+    let size = button::measure(ui, &look) + Vec2::new(16.0, 0.0);
+    let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
+    let state = if resp.hovered() {
+        button::State::Hover
+    } else {
+        button::State::Rest
+    };
+    button::paint_button(ui, rect, &look, state, t);
+    let chev = Rect::from_center_size(pos2(rect.max.x - 14.0, rect.center().y), Vec2::splat(16.0));
+    (kit_icons::CHEVRON_DOWN.0)(ui.painter(), chev, t.muted);
+    crate::a11y::name_control(&resp, &more_label, None);
+    let resp = resp.on_hover_text(t!("toolbar.more.tip"));
+    egui::Popup::menu(&resp).show(|ui| {
+        ui.set_min_width(200.0);
+        menu(ui);
+    });
+}
 
 fn label_width(ui: &egui::Ui, text: &str) -> f32 {
     ui.painter()
@@ -218,47 +290,15 @@ impl App {
                 Act::NoConnect,
                 false,
             );
-            let sch_shapes = [
-                (
-                    sheet_shape_tool::SheetShapeKind::Line,
-                    "tool-line",
-                    "line",
-                    t!("board.tool_strip.line"),
-                    t!("schematic.shape.line.tip"),
-                ),
-                (
-                    sheet_shape_tool::SheetShapeKind::Rect,
-                    "tool-box",
-                    "box",
-                    t!("board.tool_strip.box"),
-                    t!("schematic.shape.rect.tip"),
-                ),
-                (
-                    sheet_shape_tool::SheetShapeKind::Circle,
-                    "tool-circle",
-                    "circle",
-                    t!("board.tool_strip.circle"),
-                    t!("schematic.shape.circle.tip"),
-                ),
-                (
-                    sheet_shape_tool::SheetShapeKind::Arc,
-                    "tool-arc",
-                    "arc",
-                    t!("schematic.shape.arc"),
-                    t!("schematic.shape.arc.tip"),
-                ),
-                (
-                    sheet_shape_tool::SheetShapeKind::Polygon,
-                    "tool-outline",
-                    "board-outline",
-                    t!("board.tool_strip.outline"),
-                    t!("schematic.shape.polygon.tip"),
-                ),
-            ];
-            for (i, (kind, id, icon, label, tip)) in sch_shapes.into_iter().enumerate() {
-                let armed = matches!(self.tool, Tool::SheetShape(active) if active == kind);
-                push(id, icon, label, tip, armed, Act::SheetShape(kind), i == 0);
-            }
+            push(
+                "tool-draw",
+                "shapes",
+                t!("schematic.tool_strip.draw"),
+                t!("schematic.tool_strip.draw.tip"),
+                false,
+                Act::SheetDraw,
+                true,
+            );
             push(
                 "tool-text",
                 "text",
@@ -437,6 +477,64 @@ impl App {
                 Act::Arrange,
                 false,
             );
+            push(
+                "tool-shorten-routes",
+                "route",
+                t!("toolbar.shorten_routes"),
+                t!("toolbar.shorten_routes.tip"),
+                false,
+                Act::ShortenRoutes,
+                false,
+            );
+            push(
+                "tool-cleanup",
+                "trash",
+                t!("menu.edit.cleanup"),
+                t!("menu.edit.cleanup.tip"),
+                false,
+                Act::CleanupTracks,
+                false,
+            );
+            push(
+                "tool-array",
+                "part",
+                t!("toolbar.layout.array"),
+                t!("toolbar.layout.array.tip"),
+                false,
+                Act::OpenArray,
+                false,
+            );
+            push(
+                "tool-round",
+                "route",
+                t!("menu.edit.round_corners"),
+                t!("menu.edit.round_corners.tip"),
+                false,
+                Act::RoundCorners,
+                false,
+            );
+            if let Some(lit) = self.highlight_net
+                && let Some(net) = self.project.nets.iter().find(|n| n.id == lit)
+            {
+                push(
+                    "tool-clear-net",
+                    "trash",
+                    t!("menu.edit.clear_net", name = net.name),
+                    t!("menu.edit.clear_net.tip"),
+                    false,
+                    Act::ClearLitNet,
+                    false,
+                );
+            }
+            push(
+                "tool-clear-all",
+                "trash",
+                t!("menu.edit.clear_all"),
+                t!("menu.edit.clear_all.tip"),
+                false,
+                Act::ClearAllWiring,
+                false,
+            );
         }
         if pcb {
             // The layout has no Add menu, and the strip folds into More when it is narrow.
@@ -451,6 +549,11 @@ impl App {
             );
         }
         if self.tab == Tab::Schematic {
+            let draw_menu = self.draw_menu();
+            if let Some(item) = out.iter_mut().find(|i| i.act == Act::SheetDraw) {
+                item.armed = draw_menu.iter().any(|m| m.armed);
+                item.menu = draw_menu;
+            }
             let menu = self.add_menu();
             if let Some(item) = out.iter_mut().find(|i| i.act == Act::Add) {
                 item.armed = menu.iter().any(|m| m.armed);
@@ -458,6 +561,83 @@ impl App {
             }
         }
         out
+    }
+
+    /// The shape kinds the Draw menu offers on the schematic, in menu order.
+    ///
+    /// # Rules
+    /// - Each entry arms the sheet shape tool; the tool stays armed until Esc.
+    /// - Ids stay `tool-<kind>` so a story finds an entry by its name.
+    ///
+    /// # Dependencies
+    /// - crates/ui-egui/src/sheet_shape_tool.rs (`SheetShapeKind`)
+    ///
+    /// # Do not
+    /// - Put Text here; it stays on the strip.
+    fn draw_menu(&self) -> Vec<Item> {
+        let entry = |id, icon, label: String, tip: String, armed, act| Item {
+            id,
+            icon,
+            label,
+            tip,
+            armed,
+            act,
+            divider: false,
+            menu: Vec::new(),
+        };
+        let shapes = [
+            (
+                sheet_shape_tool::SheetShapeKind::Line,
+                "tool-line",
+                "line",
+                t!("board.tool_strip.line"),
+                t!("schematic.shape.line.tip"),
+            ),
+            (
+                sheet_shape_tool::SheetShapeKind::Rect,
+                "tool-box",
+                "box",
+                t!("board.tool_strip.box"),
+                t!("schematic.shape.rect.tip"),
+            ),
+            (
+                sheet_shape_tool::SheetShapeKind::Circle,
+                "tool-circle",
+                "circle",
+                t!("board.tool_strip.circle"),
+                t!("schematic.shape.circle.tip"),
+            ),
+            (
+                sheet_shape_tool::SheetShapeKind::Arc,
+                "tool-arc",
+                "arc",
+                t!("schematic.shape.arc"),
+                t!("schematic.shape.arc.tip"),
+            ),
+            (
+                sheet_shape_tool::SheetShapeKind::Polygon,
+                "tool-outline",
+                "board-outline",
+                t!("board.tool_strip.outline"),
+                t!("schematic.shape.polygon.tip"),
+            ),
+        ];
+        let mut menu: Vec<Item> = shapes
+            .into_iter()
+            .map(|(kind, id, icon, label, tip)| {
+                let armed = matches!(self.tool, Tool::SheetShape(active) if active == kind);
+                entry(id, icon, label, tip, armed, Act::SheetShape(kind))
+            })
+            .collect();
+        menu.push(entry(
+            "tool-dimension",
+            "line",
+            t!("schematic.tool.dimension"),
+            t!("schematic.tool.dimension.tip"),
+            matches!(self.tool, Tool::SheetDimension),
+            Act::SheetDimension,
+        ));
+        menu
     }
 
     /// The kinds the Add menu offers on the schematic, in menu order.
@@ -471,7 +651,7 @@ impl App {
     /// - crates/ui-egui/src/tool_modifiers.rs (tool tips)
     ///
     /// # Do not
-    /// - Put a strip drawing tool here: lines, boxes and sheet text stay on the strip.
+    /// - Put a strip drawing tool here: sheet shapes live under Draw; text stays on the strip.
     fn add_menu(&self) -> Vec<Item> {
         use tool_modifiers::ToolKind;
         let entry = |id, icon, label: String, tip: String, armed, act| Item {
@@ -547,6 +727,14 @@ impl App {
                 matches!(self.tool, Tool::Pad),
                 Act::Pad,
             ),
+            entry(
+                "tool-part-table",
+                "grid",
+                t!("schematic.tool.part_table"),
+                command_tip("schematic.table"),
+                matches!(self.tool, Tool::SheetPartTable),
+                Act::SheetPartTable,
+            ),
         ]
     }
 
@@ -554,7 +742,7 @@ impl App {
         match act {
             Act::Select => self.tool = Tool::Select,
             Act::Move => self.tool = Tool::Move,
-            Act::Add => {}
+            Act::Add | Act::SheetDraw => {}
             Act::NetLabel => {
                 self.clear_wire_draft();
                 self.tool = Tool::SchematicLabel(wire_canvas::SchematicLabelKind::Local);
@@ -597,7 +785,10 @@ impl App {
                 self.art_start = None;
                 self.art_points.clear();
             }
-            Act::Cutout => self.tool = Tool::Cutout,
+            Act::Cutout => {
+                self.tool = Tool::Cutout;
+                self.cutout_ui.clear();
+            }
             Act::Hole => self.tool = Tool::Hole,
             Act::Fiducial => self.tool = Tool::Fiducial,
             Act::Pad => self.tool = Tool::Pad,
@@ -611,12 +802,32 @@ impl App {
                 self.sheet_shape_start = None;
                 self.sheet_shape_points.clear();
             }
+            Act::SheetDimension => {
+                self.tool = Tool::SheetDimension;
+                self.sheet_shape_start = None;
+                self.sheet_shape_points.clear();
+            }
+            Act::SheetPartTable => {
+                self.tool = Tool::SheetPartTable;
+                self.sheet_shape_start = None;
+                self.sheet_shape_points.clear();
+            }
             Act::Measure => self.arm_measure(),
             Act::Probe => {
                 self.clear_wire_draft();
                 self.tool = Tool::Probe;
             }
             Act::Arrange => self.arrange_parts(),
+            Act::ShortenRoutes => self.shorten_selected_routes(),
+            Act::CleanupTracks => self.cleanup_tracks(),
+            Act::OpenArray => self.open_array_dialog(),
+            Act::RoundCorners => self.open_round_corners_dialog(),
+            Act::ClearLitNet => {
+                if let Some(lit) = self.highlight_net {
+                    self.run("net.unroute", json!({"net": lit}));
+                }
+            }
+            Act::ClearAllWiring => self.run("board.unroute", json!({})),
         }
     }
 
@@ -627,12 +838,44 @@ impl App {
     ///   plain sentence and changes nothing.
     ///
     /// # Dependencies
-    /// - crates/engine/src/layout.rs (`layout.place_polish`)
+    /// - crates/engine/src/layout.rs for `layout.place_polish`
     fn arrange_parts(&mut self) {
         let result = self.run_and_keep("layout.place_polish", json!({}));
         if let Some(text) = result.get("message").and_then(Value::as_str) {
             self.message = text.to_owned();
         }
+        self.refresh();
+    }
+
+    /// Replace the selected tracks with a shorter path between the same ends.
+    ///
+    /// # Rules
+    /// - Layout tab only; needs at least one selected track.
+    /// - One engine command, one undo step.
+    ///
+    /// # Dependencies
+    /// - crates/engine/src/route_auto.rs for `route.improve`
+    fn shorten_selected_routes(&mut self) {
+        let tracks: Vec<Id> = self
+            .selection()
+            .into_iter()
+            .filter(|id| self.project.board.tracks.iter().any(|t| t.id == *id))
+            .collect();
+        if tracks.is_empty() {
+            self.message = t!("status.shorten_routes.need_selection");
+            return;
+        }
+        let before: f64 = self.project.board.tracks.iter().map(|t| t.length()).sum();
+        let result = self.run_and_keep("route.improve", json!({"tracks": tracks}));
+        if result.is_null() {
+            return;
+        }
+        let after: f64 = self.project.board.tracks.iter().map(|t| t.length()).sum();
+        self.message = t!(
+            "status.shorten_routes.done",
+            before = format!("{before:.2}"),
+            after = format!("{after:.2}")
+        );
         self.refresh();
     }
 
@@ -650,7 +893,10 @@ impl App {
             return;
         }
         let t = theme::tokens(ui.ctx());
-        let items = self.toolbar_items();
+        let mut items = self.toolbar_items();
+        if self.shell_rtl {
+            items.reverse();
+        }
         let pcb = self.tab == Tab::Pcb;
         // Width the right-hand options take; the tools get the rest.
         let keepout_on = pcb && matches!(self.tool, Tool::Keepout);
@@ -704,7 +950,7 @@ impl App {
             ui.spacing_mut().item_spacing.x = 2.0;
             ui.add_space(Self::PAGE_GUTTER - 8.0);
             for (i, item) in items.iter().take(shown).enumerate() {
-                if item.divider && i > 0 {
+                if toolbar_divider_before(self.shell_rtl, item.divider, i) {
                     Self::toolbar_divider(ui, &t);
                 }
                 let r = self.toolbar_button(ui, item);
@@ -719,46 +965,27 @@ impl App {
                     egui::Popup::menu(&r).show(|ui| {
                         ui.set_min_width(200.0);
                         for entry in &item.menu {
-                            if ui
+                            let row = ui
                                 .selectable_label(
                                     entry.armed,
                                     fonts::text(Role::Body, entry.label.clone()),
                                 )
-                                .on_hover_text(&entry.tip)
-                                .clicked()
-                            {
+                                .on_hover_text(&entry.tip);
+                            if row.clicked() {
                                 action = Some(entry.act);
                                 ui.close();
                             }
+                            row.named(&entry.label);
                         }
                     });
+                }
+                if toolbar_divider_after(self.shell_rtl, item.divider, i, shown) {
+                    Self::toolbar_divider(ui, &t);
                 }
             }
             if shown < items.len() {
                 let rest = &items[shown..];
-                let look = button::Look {
-                    kind: Kind::Ghost,
-                    size: Size::Normal,
-                    icon: None,
-                    label: &more_label,
-                };
-                let size = button::measure(ui, &look) + Vec2::new(16.0, 0.0);
-                let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
-                let state = if resp.hovered() {
-                    button::State::Hover
-                } else {
-                    button::State::Rest
-                };
-                button::paint_button(ui, rect, &look, state, &t);
-                let chev = Rect::from_center_size(
-                    pos2(rect.max.x - 14.0, rect.center().y),
-                    Vec2::splat(16.0),
-                );
-                (kit_icons::CHEVRON_DOWN.0)(ui.painter(), chev, t.muted);
-                crate::a11y::name_control(&resp, &more_label, None);
-                let resp = resp.on_hover_text(t!("toolbar.more.tip"));
-                egui::Popup::menu(&resp).show(|ui| {
-                    ui.set_min_width(200.0);
+                toolbar_more_overflow(ui, &t, |ui| {
                     let flat = rest.iter().flat_map(|i| {
                         if i.menu.is_empty() {
                             std::slice::from_ref(i).iter()
@@ -768,14 +995,14 @@ impl App {
                     });
                     for item in flat {
                         let label = item.label.clone();
-                        if ui
-                            .selectable_label(item.armed, fonts::text(Role::Body, label))
-                            .on_hover_text(&item.tip)
-                            .clicked()
-                        {
+                        let row = ui
+                            .selectable_label(item.armed, fonts::text(Role::Body, label.clone()))
+                            .on_hover_text(&item.tip);
+                        if row.clicked() {
                             action = Some(item.act);
                             ui.close();
                         }
+                        row.named(&label);
                     }
                 });
             }
@@ -822,7 +1049,7 @@ impl App {
     /// The right-hand options: Keepout toggles while that tool is active, Corners
     /// and Width while Route is active.
     fn toolbar_options(&mut self, ui: &mut egui::Ui, t: &Tokens) {
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        ui.with_layout(shell_layout::end_aligned_layout(self.shell_rtl), |ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
             ui.add_space(16.0);
             if matches!(self.tool, Tool::Route(_)) {
@@ -833,7 +1060,7 @@ impl App {
                         .suffix(format!(" {}", t!("unit.mm"))),
                     3,
                 ))
-                .named("Width")
+                .named(&t!("toolbar.width"))
                 .on_hover_text(t!("toolbar.width.tip"));
                 ui.label(fonts::caption(t!("toolbar.width")).color(t.muted))
                     .on_hover_text(t!("toolbar.width.tip"));
@@ -877,5 +1104,55 @@ impl App {
                 self.keepout_options(ui, t);
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{toolbar_divider_after, toolbar_divider_before};
+
+    #[test]
+    fn in_ltr_a_group_divider_is_painted_before_the_first_tool_in_the_group() {
+        assert!(toolbar_divider_before(false, true, 2));
+        assert!(!toolbar_divider_before(false, true, 0));
+        assert!(!toolbar_divider_before(false, false, 2));
+        assert!(!toolbar_divider_after(false, true, 2, 5));
+    }
+
+    #[test]
+    fn in_rtl_a_group_divider_is_painted_after_the_first_tool_in_the_group() {
+        assert!(toolbar_divider_after(true, true, 2, 5));
+        assert!(!toolbar_divider_after(true, true, 4, 5));
+        assert!(!toolbar_divider_before(true, true, 2));
+        assert!(!toolbar_divider_after(true, false, 2, 5));
+    }
+}
+
+#[cfg(test)]
+mod more_overflow {
+    #[test]
+    fn layout_and_analyze_toolbars_share_the_more_overflow_helper() {
+        let toolbar = include_str!("toolbar.rs");
+        let analyze = include_str!("analyze/mod.rs");
+        let toolbar_src = toolbar.split("\n#[cfg(test)]").next().unwrap_or(toolbar);
+        let analyze_src = analyze.split("\n#[cfg(test)]").next().unwrap_or(analyze);
+        assert!(
+            toolbar_src.contains("pub(crate) fn toolbar_more_overflow"),
+            "toolbar.rs defines toolbar_more_overflow"
+        );
+        assert_eq!(
+            toolbar_src.matches("toolbar_more_overflow(").count(),
+            2,
+            "toolbar.rs defines and calls toolbar_more_overflow once"
+        );
+        assert_eq!(
+            analyze_src.matches("toolbar_more_overflow(").count(),
+            1,
+            "analyze/mod.rs calls toolbar_more_overflow once"
+        );
+        assert!(
+            !analyze_src.contains("(kit_icons::CHEVRON_DOWN.0)(ui.painter()"),
+            "analyze must not paint its own More chevron"
+        );
     }
 }

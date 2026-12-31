@@ -31,32 +31,34 @@ pub(super) fn commands() -> Vec<CommandSpec> {
         ("library.footprint.remove","Remove a project-library footprint; placed instances retain their embedded definition",schema(json!({"name":{"type":"string"}}),&["name"])),
         ("library.load","Load and validate a .pcbcraft-lib collection into the project as one undoable transaction; give a file path, or the file text when there is no disk",schema(json!({"path":{"type":"string"},"text":{"type":"string"}}),&[])),
         ("library.export","Write project-library symbols to one symbol library file or footprints to a folder or single footprint file on disk without changing the design",schema(json!({"kind":{"type":"string","enum":["symbol","footprint"]},"path":{"type":"string","minLength":1,"maxLength":1024},"names":{"type":"array","minItems":1,"maxItems":64,"items":{"type":"string","minLength":1,"maxLength":128}}}),&["kind","path","names"])),
-        ("library.import_footprint_file","Read one footprint from a footprint library file, given as a path on disk or as its text, and add or replace it in the project library as one undoable transaction",schema(json!({"path":{"type":"string","minLength":1,"maxLength":1024},"text":{"type":"string","minLength":1,"description":"file contents, at most 8 MiB; give this or path"},"notice":{"type":"string","minLength":1,"maxLength":1024,"description":"licence or source note kept with the project library"}}),&[])),
-        ("library.import_symbol_file","Read the symbols from a symbol library file, given as a path on disk or as its text, and add or replace them in the project library as one undoable transaction",schema(json!({"path":{"type":"string","minLength":1,"maxLength":1024},"text":{"type":"string","minLength":1,"description":"file contents, at most 8 MiB; give this or path"},"notice":{"type":"string","minLength":1,"maxLength":1024,"description":"licence or source note kept with the project library"}}),&[])),
+        ("library.import_footprint_file","Read the footprints from a footprint library file, given as a path on disk or as its contents, and add or replace them in the project library as one undoable transaction; .PcbLib files bring their 3D models along, and notes list anything left out",schema(json!({"path":{"type":"string","minLength":1,"maxLength":1024},"text":{"type":"string","minLength":1,"description":"contents of a text library file, at most 8 MiB; give one of path, text and data"},"data":{"type":"string","minLength":1,"description":"contents of a .SchLib or .PcbLib file as base64, at most 8 MiB"},"notice":{"type":"string","minLength":1,"maxLength":1024,"description":"licence or source note kept with the project library"}}),&[])),
+        ("library.import_symbol_file","Read the symbols from a symbol library file, given as a path on disk or as its contents, and add or replace them in the project library as one undoable transaction; .SchLib files are read too, and notes list anything left out",schema(json!({"path":{"type":"string","minLength":1,"maxLength":1024},"text":{"type":"string","minLength":1,"description":"contents of a text library file, at most 8 MiB; give one of path, text and data"},"data":{"type":"string","minLength":1,"description":"contents of a .SchLib or .PcbLib file as base64, at most 8 MiB"},"notice":{"type":"string","minLength":1,"maxLength":1024,"description":"licence or source note kept with the project library"}}),&[])),
+        ("library.import_part_model","Read a JEDEC JEP30 PartModel file (XML), given as a path on disk or as its contents, and add the symbol of its pin table and the footprints of its recommended land patterns to the project library as one undoable transaction; unlike library geometry already there keeps its name and the import is stored under a new name, identical content changes nothing, and notes list what the file does not state or what was renamed",schema(json!({"path":{"type":"string","minLength":1,"maxLength":1024},"text":{"type":"string","minLength":1,"description":"file contents, at most 8 MiB; give one of path, text and data"},"data":{"type":"string","minLength":1,"description":"file contents as base64, at most 8 MiB"},"notice":{"type":"string","minLength":1,"maxLength":1024,"description":"licence or source note kept with the project library"}}),&[])),
         ("library.import_manufacturer_file","Import one symbol, footprint or STEP file the user downloaded from a manufacturer page into the project library with a not-redistributed notice; only Samtec is supported today and STEP files need the footprint name to attach the model path",schema(json!({"manufacturer":{"type":"string","enum":["samtec"]},"mpn":{"type":"string","minLength":1,"maxLength":64},"path":{"type":"string","minLength":1,"maxLength":1024},"footprint":{"type":"string","description":"project-library footprint name when path is a STEP file"}}),&["manufacturer","mpn","path"])),
         ("library.import_footprint_dir","Read every footprint library text file in a library folder on disk and add or replace them in the project library as one undoable transaction, so a whole vendor folder arrives in one step",schema(json!({"path":{"type":"string","minLength":1,"maxLength":1024}}),&["path"])),
         ("library.import_symbol_dir","Read every symbol library text file in a library folder on disk and add or replace them in the project library as one undoable transaction, so a whole vendor symbol folder arrives in one step",schema(json!({"path":{"type":"string","minLength":1,"maxLength":1024}}),&["path"])),
         ("library.import_part","Copy a part's symbol and, when it has one, its footprint into the project library as one undoable step, keeping the licence notice; the symbol is linked to the footprint by name",schema(json!({"symbol":{"type":"object","description":"a symbol definition as library readers emit it"},"footprint":{"type":"object","description":"a footprint definition as library readers emit it"},"notice":{"type":"string","description":"licence or attribution line kept with the project library"}}),&["symbol"])),
-        ("part.place","Import a part if it is not in the project library yet and place it as one undoable step. On the schematic the symbol goes at the position; on the board the footprint goes at the position and the part joins the schematic parked below the drawing, not yet wired",schema(json!({"target":{"type":"string","enum":["schematic","board"]},"position":point_schema(),"name":{"type":"string","description":"a symbol already in the project library"},"kind":{"type":"string","description":"a built-in part kind such as resistor"},"symbol":{"type":"object"},"footprint":{"type":"object"},"notice":{"type":"string"},"reference":{"type":"string"},"value":{"type":"string"},"sheet":id_schema()}),&["target","position"])),
+        ("part.place","Import a part if it is not in the project library yet and place it as one undoable step. On the schematic the symbol goes at the position; on the board the footprint goes at the position and the part joins the schematic parked below the drawing, not yet wired",schema(json!({"target":{"type":"string","enum":["schematic","board"]},"position":point_schema(),"name":{"type":"string","description":"a symbol already in the project library"},"kind":{"type":"string","description":"a built-in part kind such as resistor"},"symbol":{"type":"object"},"footprint":{"type":"object"},"notice":{"type":"string"},"reference":{"type":"string"},"value":{"type":"string"},"parameters":{"type":"object","additionalProperties":{"type":"string","maxLength":256},"maxProperties":32,"description":"ratings and other closed fields kept in the library part record"},"sheet":id_schema()}),&["target","position"])),
         ("component.place_custom","Place a symbol from the editable project library, optionally turned to a starting rotation",schema(json!({"name":{"type":"string"},"position":point_schema(),"reference":{"type":"string"},"value":{"type":"string"},"rotation":{"type":"number","description":"starting rotation in degrees"},"sheet":id_schema()}),&["name","position"])),
         ("footprint.assign_custom","Assign a project-library footprint whose pad numbers match the component pins",schema(json!({"id":id_schema(),"name":{"type":"string"}}),&["id","name"])),
-        ("library.footprint.set_model","Attach or replace a 3D model reference on a project-library footprint: a file path with an optional offset, scale and rotation in millimetres and degrees; placed instances keep their embedded copy",schema(json!({"name":{"type":"string"},"path":{"type":"string","maxLength":1024},"offset":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},"scale":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},"rotate":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3}}),&["name","path"])),
+        ("library.footprint.set_model","Attach or replace a 3D model reference on a project-library footprint: a file path with an optional offset, scale and rotation in millimetres and degrees; placed instances keep their embedded copy",schema(json!({"name":{"type":"string"},"path":{"type":"string","maxLength":1024},"offset":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},"scale":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},"rotate":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},"cad_part":{"type":"string","maxLength":128},"body_id":{"type":"string","maxLength":128}}),&["name","path"])),
         ("library.footprint.attach_starter_model","Attach a bundled starter 3D model to a project-library footprint when one matches its name or an explicit starter id, materializing the file into the user cache and recording the licence notice",schema(json!({"name":{"type":"string"},"id":{"type":"string","description":"starter model id; omit to match by footprint name"}}),&["name"])),
         ("library.footprint.set_model_transform","Change the offset, scale or rotation on an existing project-library 3D model without replacing its file path; use preset rotate_90, mirror or pin1_cycle for quick alignment, or give offset, scale and rotate arrays in millimetres and degrees; placed instances keep their embedded copy until footprint.refresh",schema(json!({"name":{"type":"string"},"offset":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},"scale":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},"rotate":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},"preset":{"type":"string","enum":["rotate_90","mirror","pin1_cycle"]}}),&["name"])),
-        ("library.footprint.embed_model","Store the converted compact model on a project-library footprint so the project renders without the original file; reads from the footprint path or an override on the desktop",schema(json!({"name":{"type":"string"},"path":{"type":"string","maxLength":1024}}),&["name"])),
+        ("library.footprint.embed_model","Store the converted compact model on a project-library footprint so the project renders without the original file; reads from the footprint path or an override on the desktop; optional design_path resolves companion paths relative to the saved design folder",schema(json!({"name":{"type":"string"},"path":{"type":"string","maxLength":1024},"design_path":{"type":"string","maxLength":1024}}),&["name"])),
+        ("library.footprint.export_body_step","Write the parametric body of a project-library footprint as an AP214 STEP file on disk without changing the design; the solid is the axis-aligned bounding box of the body",schema(json!({"name":{"type":"string"},"directory":{"type":"string","maxLength":1024}}),&["name","directory"])),
         ("library.footprint.clear_model","Remove the 3D model reference from a project-library footprint",schema(json!({"name":{"type":"string"}}),&["name"])),
         ("library.footprint.model_auto_align","Fit a footprint's 3D model to its pads from a triangle list in model space: tries quarter turns and an optional mirror, reports the residual in millimetres, and when apply is true writes the new offset, rotation and scale as one undoable step",schema(json!({"name":{"type":"string"},"positions":{"type":"array","items":{"type":"number"},"description":"model vertex positions as x,y,z triples in millimetres"},"indices":{"type":"array","items":{"type":"integer"},"description":"triangle corner indices, three per face"},"allow_flip":{"type":"boolean","description":"when true, also try mirroring the model about Y"},"apply":{"type":"boolean","description":"when false, preview only; default true"}}),&["name","positions"])),
-        ("library.footprint.export_companion_cad","Write a footprint package body as a companion CAD project with a STEP sidecar in a folder on disk, then attach the project as the footprint 3D model",schema(json!({"name":{"type":"string"},"directory":{"type":"string","maxLength":1024},"base_name":{"type":"string","maxLength":128},"height_mm":{"type":"number","minimum":0.05,"maximum":100}}),&["name","directory","base_name"])),
-        ("library.footprint.link_companion_cad","Attach a companion CAD project as the footprint 3D model, keeping an optional part name and stable body id for reimport alignment",schema(json!({"name":{"type":"string"},"path":{"type":"string","maxLength":1024},"cad_part":{"type":"string","maxLength":128},"body_id":{"type":"string","maxLength":128}}),&["name","path"])),
-        ("library.footprint.reimport_companion_cad","Mark a footprint companion CAD model for reload on the next 3D view refresh; alignment offset, scale and rotation stay as they are",schema(json!({"name":{"type":"string"}}),&["name"])),
-        ("library.companion.open_project","Open a companion CAD project file with the desktop CAD app configured on this machine",schema(json!({"path":{"type":"string","maxLength":1024}}),&["path"])),
+        ("library.footprint.export_companion_cad","Write a footprint package body as a companion CAD project with a STEP sidecar in a folder on disk, then attach the project as the footprint 3D model; optional design_path stores a model path relative to the saved design folder",schema(json!({"name":{"type":"string"},"directory":{"type":"string","maxLength":1024},"base_name":{"type":"string","maxLength":128},"height_mm":{"type":"number","minimum":0.05,"maximum":100},"design_path":{"type":"string","maxLength":1024}}),&["name","directory","base_name"])),
+        ("library.footprint.link_companion_cad","Attach a companion CAD project as the footprint 3D model, keeping an optional part name, stable body id and model transform for reimport alignment",schema(json!({"name":{"type":"string"},"path":{"type":"string","maxLength":1024},"cad_part":{"type":"string","maxLength":128},"body_id":{"type":"string","maxLength":128},"offset":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},"scale":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},"rotate":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3}}),&["name","path"])),
+        ("library.footprint.reimport_companion_cad","For a companion export stub, restamp integrity hashes from the STEP sidecar on disk and ask the 3D view to reload; native `.solidcraft` designs only set reload and refresh any embedded copy from the project bytes; optional design_path resolves companion paths relative to the saved design folder",schema(json!({"name":{"type":"string"},"design_path":{"type":"string","maxLength":1024}}),&["name"])),
+        ("library.companion.open_project","Open a companion CAD project file with the desktop CAD app configured on this machine; optional design_path resolves relative companion paths against the saved design folder",schema(json!({"path":{"type":"string","maxLength":1024},"design_path":{"type":"string","maxLength":1024}}),&["path"])),
         ("library.footprint.set_rules","Set design rule overrides on a project-library footprint: a local copper clearance and solder mask/paste margin shifts in millimetres; the clearance tightens clearance checks while the margins are recorded and exported",schema(json!({"name":{"type":"string"},"clearance":{"type":"number"},"mask_margin":{"type":"number"},"paste_margin":{"type":"number"}}),&["name"])),
         ("library.footprint.clear_rules","Remove the design rule overrides from a project-library footprint",schema(json!({"name":{"type":"string"}}),&["name"])),
         ("library.footprint.set_box_body","Set an explicit box body width, depth and height in millimetres on a project-library footprint for the 3D view and mechanical exports; placed instances keep their embedded copy until footprint.refresh brings the change across",schema(json!({"name":{"type":"string"},"width":{"type":"number","exclusiveMinimum":0.05,"maximum":100,"description":"body extent in x, millimetres"},"depth":{"type":"number","exclusiveMinimum":0.05,"maximum":100,"description":"body extent in y, millimetres"},"height":{"type":"number","exclusiveMinimum":0.05,"maximum":100,"description":"body extent above the board, millimetres"}}),&["name","width","depth","height"])),
         ("library.footprint.clear_box_body","Remove the explicit box body from a project-library footprint so 3D and exports fall back to pad-derived defaults",schema(json!({"name":{"type":"string"}}),&["name"])),
         ("library.footprint.renumber_pads","Renumber pads on a project-library footprint with an ordered old-to-new map; embedded copies, their placed pads and matching component pins follow, and a target number already held by an untouched pad is refused",schema(json!({"name":{"type":"string"},"renames":{"type":"array","maxItems":512,"items":{"type":"object","properties":{"old":{"type":"string","maxLength":32},"new":{"type":"string","maxLength":32}},"required":["old","new"],"additionalProperties":false}}}),&["name","renames"])),
         ("library.footprint.generate_courtyard","Generate a courtyard rectangle on a project-library footprint: the outline of its pads and artwork grown by a margin, replacing any courtyard the footprint already carries",schema(json!({"name":{"type":"string"},"margin":{"type":"number","minimum":0.1,"maximum":5,"description":"ring beyond the outermost copper and artwork, millimetres, at least 0.1 so the result passes the courtyard check"}}),&["name","margin"])),
-        ("library.footprint.generate","Build an IPC-style land pattern from a bounded family name and package parameters, then create or replace that footprint in the project library",schema(json!({"family":{"type":"string","enum":["chip_2terminal","sot","soic","tssop","ssop","msop","qfp","qfn","dfn","bga","lga","dip","header_single","header_double","radial","axial","sod","to_single"]},"density":{"type":"string","enum":["A","B","C"],"default":"B"},"name":{"type":"string","minLength":1,"maxLength":128},"description":{"type":"string"},"keywords":{"type":"string"},"pitch":{"type":"number"},"pin_count":{"type":"integer","minimum":1,"maximum":256},"body_x":{"type":"number"},"body_y":{"type":"number"},"body_z":{"type":"number"},"rows":{"type":"integer","minimum":2,"maximum":50},"cols":{"type":"integer","minimum":2,"maximum":50},"row_spacing":{"type":"number"},"terminal_width":{"type":"number"},"thermal":{"type":"boolean"}}),&["family","name"])),
+        ("library.footprint.generate","Build an IPC-style land pattern from a bounded family name and package parameters, then create or replace that footprint in the project library",schema(json!({"family":{"type":"string","enum":["chip_2terminal","sot","soic","tssop","ssop","msop","qfp","qfn","dfn","bga","lga","dip","header_single","header_double","radial","axial","sod","to_single"]},"density":{"type":"string","enum":["A","B","C"],"default":"B"},"name":{"type":"string","minLength":1,"maxLength":128},"description":{"type":"string"},"keywords":{"type":"string"},"pitch":{"type":"number"},"pin_count":{"type":"integer","minimum":1,"maximum":256},"body_x":{"type":"number"},"body_y":{"type":"number"},"body_z":{"type":"number"},"rows":{"type":"integer","minimum":2,"maximum":50},"cols":{"type":"integer","minimum":2,"maximum":50},"row_spacing":{"type":"number","description":"DIP and two row header row spacing; for sot, soic, tssop, ssop, msop and qfp the lead span tip to tip; 0 picks a typical value"},"terminal_width":{"type":"number"},"thermal":{"type":"boolean"}}),&["family","name"])),
         ("library.footprint.check","Read-only library-quality check on a project-library footprint by name or on an inline definition; returns structured findings",schema(json!({"name":{"type":"string"},"definition":{"type":"object"}}),&[])),
         ("library.pinpad.validate","Validate symbol pins against footprint pads and return structured findings for the Verified badge; auto-fills the map from matching numbers",schema(json!({"symbol_name":{"type":"string"},"symbol_definition":{"type":"object"},"footprint_name":{"type":"string"},"footprint_definition":{"type":"object"}}),&[])),
 
@@ -134,9 +136,13 @@ struct PlacePartParams {
     notice: Option<String>,
     reference: Option<String>,
     value: Option<String>,
+    /// Closed parameter keys stored on the library part and on the placed instance.
+    #[serde(default)]
+    parameters: std::collections::BTreeMap<String, String>,
     /// The schematic page the part goes on; Main when absent.
     sheet: Option<Id>,
 }
+
 /// Parameters of `library.symbol.upsert`: create or replace one project-library symbol.
 ///
 /// # Rules
@@ -371,6 +377,7 @@ fn land_pattern_params_from_command(a: &GenerateFootprintCommandParams) -> LandP
         body_width: a.body_y,
         row_spacing: a.row_spacing,
         lead_width: a.terminal_width,
+        pad_length: 0.0,
         lead_diameter: 0.0,
         grid_rows: a.rows,
         grid_cols: a.cols,
@@ -379,6 +386,7 @@ fn land_pattern_params_from_command(a: &GenerateFootprintCommandParams) -> LandP
         } else {
             0.0
         },
+        pad_number: String::new(),
     };
     if params.body_length <= 0.0 && a.body_z > 0.0 {
         params.body_length = a.body_z;
@@ -414,6 +422,9 @@ struct FileImportParams {
     path: Option<String>,
     #[serde(default)]
     text: Option<String>,
+    /// Contents of a binary library file, as base64.
+    #[serde(default)]
+    data: Option<String>,
     #[serde(default)]
     notice: Option<String>,
 }
@@ -457,6 +468,14 @@ struct PadSetParams {
     name: String,
     pad: FootprintPad,
 }
+/// Parameters of `library.footprint.scale` and `library.symbol.scale`: uniform scale about the origin.
+///
+/// # Rules
+/// - Library `name` is 1 to 128 bytes; `factor` is finite, above 0 and at most 1000.
+///
+/// # Dependencies
+/// - crates/geom/src/lib.rs
+/// - crates/library/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ScaleParams {
@@ -464,6 +483,14 @@ struct ScaleParams {
     factor: f64,
 }
 
+/// Parameters of `library.footprint.recenter` and `library.symbol.recenter`: slide the whole definition by `delta`.
+///
+/// # Rules
+/// - Library `name` is 1 to 128 bytes; each component of `delta` is finite and at most 1000 mm.
+///
+/// # Dependencies
+/// - crates/geom/src/lib.rs
+/// - crates/library/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RecenterParams {
@@ -471,6 +498,14 @@ struct RecenterParams {
     delta: Point,
 }
 
+/// Parameters of symbol and footprint rotate and mirror commands on a whole library definition.
+///
+/// # Rules
+/// - Library `name` is 1 to 128 bytes.
+/// - Rotate needs finite `degrees` within 100000 and no `axis`; mirror needs `axis` "y" and no `degrees`.
+///
+/// # Dependencies
+/// - crates/library/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct GeometryParams {
@@ -481,14 +516,40 @@ struct GeometryParams {
     axis: Option<String>,
 }
 
+/// Parameters of `library.symbol.set_extends`.
+///
+/// # Rules
+/// - Symbol `name` and parent `extends` are each 1 to 128 bytes; `extends` must name another symbol, not `name`.
+///
+/// # Dependencies
+/// - crates/library/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct SymbolExtendsParams {
+struct SetSymbolExtendsParams {
     name: String,
-    #[serde(default)]
-    extends: Option<String>,
+    extends: String,
 }
 
+/// Parameters of `library.symbol.clear_extends`.
+///
+/// # Rules
+/// - Symbol `name` is 1 to 128 bytes; no other fields are accepted.
+///
+/// # Dependencies
+/// - crates/library/src/lib.rs
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ClearSymbolExtendsParams {
+    name: String,
+}
+
+/// Parameters of `library.symbol.rename` and `library.footprint.rename`.
+///
+/// # Rules
+/// - `name` and `new_name` are each 1 to 128 bytes; `new_name` must not already name another library item.
+///
+/// # Dependencies
+/// - crates/library/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RenameParams {
@@ -496,6 +557,14 @@ struct RenameParams {
     new_name: String,
 }
 
+/// Parameters of `library.symbol.set_properties` and `library.footprint.set_properties`.
+///
+/// # Rules
+/// - Library `name` is 1 to 128 bytes; at least one optional field must be present.
+/// - Each set text field is at most 128 KiB; footprints accept description and keywords only.
+///
+/// # Dependencies
+/// - crates/library/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SetPropertyParams {
@@ -513,12 +582,26 @@ struct SetPropertyParams {
     #[serde(default)]
     set: Option<String>,
 }
+/// Parameters of `library.footprint.graphic_add`: append one graphic primitive to a footprint.
+///
+/// # Rules
+/// - Footprint `name` is 1 to 128 bytes; the graphic layer passes `graphic_layer`.
+///
+/// # Dependencies
+/// - crates/library/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct GraphicAddParams {
     name: String,
     graphic: Graphic,
 }
+/// Parameters of `library.footprint.graphic_set` and `library.symbol.graphic_set`: replace one graphic by index.
+///
+/// # Rules
+/// - Library `name` is 1 to 128 bytes; `index` must address an existing graphic; the new graphic layer passes `graphic_layer`.
+///
+/// # Dependencies
+/// - crates/library/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct GraphicSetParams {
@@ -526,12 +609,28 @@ struct GraphicSetParams {
     index: usize,
     graphic: Graphic,
 }
+/// Parameters of `library.footprint.graphic_remove` and `library.symbol.graphic_remove`: delete one graphic by index.
+///
+/// # Rules
+/// - Library `name` is 1 to 128 bytes; `index` must address an existing graphic.
+///
+/// # Dependencies
+/// - crates/library/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct GraphicRemoveParams {
     name: String,
     index: usize,
 }
+/// Parameters of `library.footprint.graphic_move` and `library.symbol.graphic_move`: offset one graphic by index.
+///
+/// # Rules
+/// - Library `name` is 1 to 128 bytes; `index` must address an existing graphic.
+/// - Each component of `delta` is finite and at most 1000 mm.
+///
+/// # Dependencies
+/// - crates/geom/src/lib.rs
+/// - crates/library/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct GraphicMoveParams {
@@ -539,6 +638,14 @@ struct GraphicMoveParams {
     index: usize,
     delta: Point,
 }
+/// Parameters of per-graphic rotate and mirror commands on footprints and symbols.
+///
+/// # Rules
+/// - Library `name` is 1 to 128 bytes; `index` must address an existing graphic.
+/// - Rotate needs finite `degrees` within 100000 and no `axis`; mirror needs `axis` "y" and no `degrees`.
+///
+/// # Dependencies
+/// - crates/library/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct GraphicTurnParams {
@@ -549,6 +656,15 @@ struct GraphicTurnParams {
     #[serde(default)]
     axis: Option<String>,
 }
+/// Parameters of `library.footprint.graphic_scale` and `library.symbol.graphic_scale`: scale one graphic by index.
+///
+/// # Rules
+/// - Library `name` is 1 to 128 bytes; `index` must address an existing graphic.
+/// - `factor` is finite, above 0 and at most 1000.
+///
+/// # Dependencies
+/// - crates/geom/src/lib.rs
+/// - crates/library/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct GraphicScaleParams {
@@ -556,6 +672,14 @@ struct GraphicScaleParams {
     index: usize,
     factor: f64,
 }
+/// Parameters of `library.footprint.graphic_clear`: remove footprint graphics, optionally filtered by layer.
+///
+/// # Rules
+/// - Footprint `name` is 1 to 128 bytes; when `layer` is present it must not be empty.
+/// - At least one graphic must be removed.
+///
+/// # Dependencies
+/// - crates/library/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct GraphicClearParams {
@@ -563,6 +687,13 @@ struct GraphicClearParams {
     #[serde(default)]
     layer: Option<String>,
 }
+/// Parameters of `library.symbol.graphic_add`: append artwork to a symbol unit and body style.
+///
+/// # Rules
+/// - Symbol `name` is 1 to 128 bytes; `unit` and `body_style` default to 1; the graphic layer passes `graphic_layer`.
+///
+/// # Dependencies
+/// - crates/library/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SymbolGraphicAddParams {
@@ -573,6 +704,13 @@ struct SymbolGraphicAddParams {
     body_style: Option<u32>,
     graphic: Graphic,
 }
+/// Parameters of `library.symbol.graphic_clear`: remove symbol graphics on one unit.
+///
+/// # Rules
+/// - Symbol `name` is 1 to 128 bytes; `unit` defaults to 1; at least one graphic on that unit must be removed.
+///
+/// # Dependencies
+/// - crates/library/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SymbolGraphicClearParams {
@@ -593,8 +731,14 @@ struct PinSetParams {
     name: String,
     pin: SymbolPin,
 }
-/// Input of `library.symbol.pin_remove`.
-/// A symbol keeps at least one pin.
+/// Parameters of `library.symbol.pin_remove`: drop one pin by number from a library symbol.
+///
+/// # Rules
+/// - Symbol `name` is 1 to 128 bytes; `pin` is 1 to 32 bytes and must exist.
+/// - The symbol keeps at least one pin after removal.
+///
+/// # Dependencies
+/// - crates/library/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct PinRemoveParams {
@@ -699,8 +843,15 @@ struct PartBodyResizeParams {
     width: f64,
     height: f64,
 }
-/// Input of `library.symbol.pin_move`.
-/// Each part of `delta` is finite and at most 1000 mm in size.
+/// Parameters of `library.symbol.pin_move`: offset one pin without changing its length or type.
+///
+/// # Rules
+/// - Symbol `name` is 1 to 128 bytes; `pin` is 1 to 32 bytes and must exist.
+/// - Each component of `delta` is finite and at most 1000 mm.
+///
+/// # Dependencies
+/// - crates/geom/src/lib.rs
+/// - crates/library/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct PinMoveParams {
@@ -708,8 +859,15 @@ struct PinMoveParams {
     pin: String,
     delta: Point,
 }
-/// Input of the symbol pin rotate and mirror commands.
-/// Rotate takes `degrees` and no `axis`. Mirror takes `axis` "y" and no `degrees`.
+/// Parameters of `library.symbol.pin_rotate` and `library.symbol.pin_mirror`.
+///
+/// # Rules
+/// - Symbol `name` is 1 to 128 bytes; `pin` is 1 to 32 bytes and must exist.
+/// - Rotate needs finite `degrees` within 100000 and no `axis`; mirror needs `axis` "y" and no `degrees`.
+///
+/// # Dependencies
+/// - crates/geom/src/lib.rs
+/// - crates/library/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct PinTurnParams {
@@ -831,6 +989,16 @@ struct CompanionExportParams {
     base_name: String,
     #[serde(default)]
     height_mm: Option<f64>,
+    #[serde(default)]
+    design_path: Option<String>,
+}
+/// Input of `library.footprint.reimport_companion_cad`.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReimportCompanionParams {
+    name: String,
+    #[serde(default)]
+    design_path: Option<String>,
 }
 /// Input of `library.companion.open_project`.
 /// `path` is 1 to 1024 bytes and names a companion CAD project file.
@@ -838,6 +1006,36 @@ struct CompanionExportParams {
 #[serde(deny_unknown_fields)]
 struct CompanionOpenParams {
     path: String,
+    #[serde(default)]
+    design_path: Option<String>,
+}
+
+fn companion_design_dir(design_path: Option<&str>) -> Option<&std::path::Path> {
+    design_path
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .and_then(|p| std::path::Path::new(p).parent())
+        .filter(|p| !p.as_os_str().is_empty())
+}
+
+fn companion_stored_model_path(
+    absolute: &std::path::Path,
+    design_path: Option<&str>,
+) -> Result<String, Error> {
+    let fallback = absolute
+        .to_str()
+        .ok_or_else(|| Error::Invalid("the export path is not valid text".into()))?
+        .to_owned();
+    let Some(dir) = companion_design_dir(design_path) else {
+        return Ok(fallback);
+    };
+    let Ok(relative) = absolute.strip_prefix(dir) else {
+        return Ok(fallback);
+    };
+    relative
+        .to_str()
+        .ok_or_else(|| Error::Invalid("the export path is not valid text".into()))
+        .map(|s| s.replace('\\', "/"))
 }
 /// Input of `library.footprint.set_model_transform`.
 /// Give a `preset` or explicit values, not both.
@@ -863,6 +1061,17 @@ struct EmbedModelParams {
     name: String,
     #[serde(default)]
     path: Option<String>,
+    #[serde(default)]
+    design_path: Option<String>,
+}
+/// Input of `library.footprint.export_body_step`.
+/// `directory` is 1 to 1024 bytes on the desktop.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+struct ExportBodyStepParams {
+    name: String,
+    directory: String,
 }
 /// Parameters of `library.footprint.set_rules`: local clearance and mask or paste margin overrides.
 ///
@@ -893,7 +1102,15 @@ struct BoxBodyParams {
     depth: f64,
     height: f64,
 }
-/// Input of `component.place_custom`: a project-library symbol and where it goes.
+/// Parameters of `component.place_custom`: place a project-library symbol on the schematic.
+///
+/// # Rules
+/// - `name` must name a project-library symbol; `position` is validated like other place commands.
+/// - Optional `sheet` is checked with `check_sheet`.
+///
+/// # Dependencies
+/// - crates/engine/src/lib.rs
+/// - crates/library/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Place {
@@ -907,7 +1124,13 @@ struct Place {
     #[serde(default)]
     sheet: Option<Id>,
 }
-/// Input of `footprint.assign_custom`: a component id and a project-library footprint name.
+/// Parameters of `footprint.assign_custom`: bind a board footprint to a component from the library.
+///
+/// # Rules
+/// - `id` must name a component; `name` must name a project-library footprint whose pads match the pins.
+///
+/// # Dependencies
+/// - crates/library/src/lib.rs
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Assign {
@@ -926,22 +1149,22 @@ struct LibraryFile {
 /// `library.footprint.set_model` stores; `library.import_online` shares it.
 ///
 /// # Rules
-/// - The path is 1 to 1024 bytes; offsets and rotations are finite and at most 100000 in size; scales are positive.
+/// - The path is 1 to 1024 bytes; offsets and rotations are finite and at most 100000 in size; scales are finite and non-zero.
 /// # Do not
 /// - Touch the project; this only builds the value.
 pub(super) fn build_model(a: &ModelParams) -> Result<pcbcraft_library::Model3D, Error> {
     if a.path.is_empty() || a.path.len() > 1024 {
         return Err(Error::Invalid("model path must be 1 to 1024 bytes".into()));
     }
-    let sane = |v: &Option<[f64; 3]>, positive: bool| {
+    let sane = |v: &Option<[f64; 3]>, scale: bool| {
         v.is_none_or(|t| {
             t.iter()
-                .all(|x| x.is_finite() && x.abs() <= 100_000.0 && (!positive || *x > 0.0))
+                .all(|x| x.is_finite() && x.abs() <= 100_000.0 && (!scale || *x != 0.0))
         })
     };
     if !sane(&a.offset, false) || !sane(&a.rotate, false) || !sane(&a.scale, true) {
         return Err(Error::Invalid(
-            "model transforms must be finite, scales positive".into(),
+            "model transforms must be finite; scales must be non-zero".into(),
         ));
     }
     let offset = a.offset.unwrap_or([0.0; 3]);
@@ -1054,6 +1277,31 @@ fn apply_model_transform(
     }
     pcbcraft_library::refresh_model_raw_source(model);
     Ok(())
+}
+
+/// Turn a footprint name into a single path segment for `<name>.step`.
+fn sanitized_step_basename(footprint_name: &str) -> Result<String, Error> {
+    if footprint_name.is_empty() || footprint_name.len() > 128 {
+        return Err(Error::Invalid(
+            "footprint name must be 1 to 128 bytes".into(),
+        ));
+    }
+    let base: String = footprint_name
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    if base.is_empty() || base == "." || base == ".." {
+        return Err(Error::Invalid(
+            "footprint name has no safe file name".into(),
+        ));
+    }
+    Ok(base)
 }
 
 #[derive(Deserialize)]
@@ -1285,30 +1533,38 @@ pub(super) fn run(
             #[cfg(target_arch = "wasm32")]
             {
                 Err(Error::Invalid(
-                    "embedding a model needs the desktop app".into(),
+                    "Embedding a model cannot be used in the browser yet.".into(),
                 ))
             }
             #[cfg(not(target_arch = "wasm32"))]
             {
                 let a: EmbedModelParams = parse(params)?;
-                let def = p
+                let index = p
                     .library
                     .footprints
-                    .iter_mut()
-                    .find(|s| s.name == a.name)
+                    .iter()
+                    .position(|s| s.name == a.name)
                     .ok_or_else(missing)?;
                 let path_owned: String = a
                     .path
                     .clone()
-                    .or_else(|| def.model.as_ref().map(|m| m.path.clone()))
+                    .or_else(|| {
+                        p.library.footprints[index]
+                            .model
+                            .as_ref()
+                            .map(|m| m.path.clone())
+                    })
                     .filter(|p| !p.is_empty())
                     .ok_or_else(|| {
                         Error::Invalid("set a model path on the footprint first".into())
                     })?;
-                let path = path_owned.as_str();
-                if path.len() > 1024 {
+                if path_owned.len() > 1024 {
                     return Err(Error::Invalid("model path must be 1 to 1024 bytes".into()));
                 }
+                let design_dir = companion_design_dir(a.design_path.as_deref());
+                let resolved = pcbcraft_io::resolve_model_path(p, &path_owned, None, design_dir);
+                let def = p.library.footprints.get_mut(index).ok_or_else(missing)?;
+                let path = resolved.as_str();
                 let bytes = std::fs::read(path)
                     .map_err(|_| Error::Invalid(format!("the model file {path} was not found")))?;
                 let (load_path, source) = if path
@@ -1345,15 +1601,16 @@ pub(super) fn run(
                 .map_err(|e| Error::Invalid(e.0))?;
                 match &mut def.model {
                     Some(m) => {
-                        if a.path.is_some() {
-                            m.path = path.to_owned();
+                        // Keep the caller's string: the resolved path is local to this machine.
+                        if let Some(given) = &a.path {
+                            m.path = given.clone();
                         }
                         m.embedded = embedded;
                     }
                     None => {
                         let mut m = build_model(&ModelParams {
                             name: a.name.clone(),
-                            path: path.to_owned(),
+                            path: path_owned.clone(),
                             offset: None,
                             scale: None,
                             rotate: None,
@@ -1366,6 +1623,53 @@ pub(super) fn run(
                 }
                 def.validate().map_err(|e| Error::Invalid(e.to_string()))?;
                 Ok(json!({"name": a.name, "embedded": true}))
+            }
+        }
+        "library.footprint.export_body_step" => {
+            let a: ExportBodyStepParams = parse(params)?;
+            let def = p
+                .library
+                .footprints
+                .iter()
+                .find(|s| s.name == a.name)
+                .ok_or_else(missing)?;
+            let body =
+                pcbcraft_library::ParamBody::from_footprint(def, None).map_err(Error::Invalid)?;
+            let text = pcbcraft_io::step_param_body(&body).map_err(Error::Invalid)?;
+            let file_name = format!("{}.step", sanitized_step_basename(&a.name)?);
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                if a.directory.is_empty() || a.directory.len() > 1024 {
+                    return Err(Error::Invalid(
+                        "export directory must be 1 to 1024 bytes".into(),
+                    ));
+                }
+                let directory = std::path::Path::new(&a.directory);
+                if directory
+                    .components()
+                    .any(|c| matches!(c, std::path::Component::ParentDir))
+                {
+                    return Err(Error::Invalid(
+                        "export directory must not contain ..".into(),
+                    ));
+                }
+                std::fs::create_dir_all(directory).map_err(|e| Error::Invalid(e.to_string()))?;
+                let path = directory.join(&file_name);
+                pcbcraft_io::atomic_write(&path, text.as_bytes()).map_err(Error::Invalid)?;
+                Ok(json!({
+                    "name": a.name,
+                    "path": path.to_string_lossy(),
+                    "file": file_name,
+                }))
+            }
+            #[cfg(target_arch = "wasm32")]
+            {
+                let _ = a.directory;
+                Ok(json!({
+                    "name": a.name,
+                    "file": file_name,
+                    "text": text,
+                }))
             }
         }
         "library.footprint.clear_model" => {
@@ -1400,11 +1704,21 @@ pub(super) fn run(
             let height = a
                 .height_mm
                 .unwrap_or(pcbcraft_io::part_bodies::DEFAULT_BODY_HEIGHT_MM);
+            if a.base_name.is_empty() || a.base_name.len() > 128 {
+                return Err(Error::Invalid(
+                    "the export name must be 1 to 128 characters".into(),
+                ));
+            }
             let body_id = def
                 .model
                 .as_ref()
                 .and_then(|m| m.body_id.clone())
                 .unwrap_or_else(|| format!("{}-body", def.name));
+            if body_id.is_empty() || body_id.len() > 128 {
+                return Err(Error::Invalid(
+                    "the body id must be 1 to 128 characters".into(),
+                ));
+            }
             let (project, _step) = pcbcraft_io::write_footprint_body(
                 &def,
                 std::path::Path::new(&a.directory),
@@ -1413,11 +1727,50 @@ pub(super) fn run(
                 height,
             )
             .map_err(Error::Invalid)?;
-            let path = project
+            let absolute = project
                 .to_str()
                 .ok_or_else(|| Error::Invalid("the export path is not valid text".into()))?
                 .to_owned();
-            let model = pcbcraft_io::model_reference(&path, &body_id, Some(&a.base_name));
+            let path = companion_stored_model_path(&project, a.design_path.as_deref())?;
+            let prior = p
+                .library
+                .footprints
+                .iter()
+                .find(|s| s.name == a.name)
+                .and_then(|s| s.model.as_ref());
+            let design_dir = companion_design_dir(a.design_path.as_deref());
+            let keep_transform = prior.is_some_and(|m| {
+                if !pcbcraft_io::is_companion_project_path(&m.path)
+                    || m.body_id.as_deref() != Some(body_id.as_str())
+                {
+                    return false;
+                }
+                if m.path == path {
+                    return true;
+                }
+                pcbcraft_io::resolve_model_path(p, &m.path, None, design_dir) == absolute
+            });
+            let model = build_model(&ModelParams {
+                name: a.name.clone(),
+                path: path.clone(),
+                offset: if keep_transform {
+                    prior.map(|m| m.offset)
+                } else {
+                    None
+                },
+                scale: if keep_transform {
+                    prior.map(|m| m.scale)
+                } else {
+                    None
+                },
+                rotate: if keep_transform {
+                    prior.map(|m| m.rotate)
+                } else {
+                    None
+                },
+                cad_part: Some(a.base_name.clone()),
+                body_id: Some(body_id),
+            })?;
             let def = p
                 .library
                 .footprints
@@ -1435,12 +1788,13 @@ pub(super) fn run(
                     "the model path must name a companion CAD project file".into(),
                 ));
             }
-            let body_id = a.body_id.clone().filter(|s| !s.is_empty()).ok_or_else(|| {
-                Error::Invalid("a stable body id is required for companion CAD models".into())
-            })?;
-            let cad_part = a.cad_part.clone().filter(|s| !s.is_empty());
+            if a.body_id.as_ref().is_none_or(|s| s.is_empty()) {
+                return Err(Error::Invalid(
+                    "a stable body id is required for companion CAD models".into(),
+                ));
+            }
             let path = a.path.clone();
-            let model = pcbcraft_io::model_reference(&path, &body_id, cad_part.as_deref());
+            let model = build_model(&a)?;
             let def = p
                 .library
                 .footprints
@@ -1452,20 +1806,90 @@ pub(super) fn run(
             Ok(json!({"name": a.name, "path": path}))
         }
         "library.footprint.reimport_companion_cad" => {
-            let a: Name = parse(params)?;
-            let path = p
+            let a: ReimportCompanionParams = parse(params)?;
+            let design_dir = companion_design_dir(a.design_path.as_deref());
+            let (stored_path, cad_part, had_embedded) = {
+                let model = p
+                    .library
+                    .footprints
+                    .iter()
+                    .find(|s| s.name == a.name)
+                    .ok_or_else(missing)?
+                    .model
+                    .as_ref()
+                    .filter(|m| pcbcraft_io::is_companion_project_path(&m.path))
+                    .ok_or_else(|| {
+                        Error::Invalid("this footprint has no companion CAD model".into())
+                    })?;
+                (
+                    model.path.clone(),
+                    model.cad_part.clone(),
+                    !model.embedded.is_empty(),
+                )
+            };
+            let path = pcbcraft_io::resolve_model_path(p, &stored_path, None, design_dir);
+            let mut bytes = pcbcraft_io::read_companion_project_file(&path).map_err(|_| {
+                Error::Invalid("the companion project file could not be read".into())
+            })?;
+            let interop_stub = pcbcraft_io::is_companion_interop_stub(&bytes);
+            let loaded = pcbcraft_io::load_model_with_part(&path, &bytes, cad_part.as_deref())
+                .map_err(|e| {
+                    Error::Invalid(format!(
+                        "the companion model could not be loaded from disk: {}",
+                        e.0
+                    ))
+                })?;
+            if interop_stub {
+                let def = p
+                    .library
+                    .footprints
+                    .iter()
+                    .find(|s| s.name == a.name)
+                    .ok_or_else(missing)?;
+                let pcbcraft_step = pcbcraft_io::step_footprint_package(
+                    def,
+                    pcbcraft_io::part_bodies::DEFAULT_BODY_HEIGHT_MM,
+                )
+                .map_err(|e| Error::Invalid(e.to_string()))?;
+                let export_baseline = pcbcraft_io::content_sha256_hex(pcbcraft_step.as_bytes());
+                pcbcraft_io::restamp_companion_integrity(&path, Some(&export_baseline))
+                    .map_err(Error::Invalid)?;
+                bytes = pcbcraft_io::read_companion_project_file(&path).map_err(|_| {
+                    Error::Invalid("the companion project file could not be read".into())
+                })?;
+            }
+            if let Some(m) = p
                 .library
                 .footprints
-                .iter()
+                .iter_mut()
                 .find(|s| s.name == a.name)
-                .ok_or_else(missing)?
-                .model
-                .as_ref()
-                .filter(|m| pcbcraft_io::is_companion_project_path(&m.path))
-                .ok_or_else(|| Error::Invalid("this footprint has no companion CAD model".into()))?
-                .path
-                .clone();
-            Ok(json!({"name": a.name, "path": path, "reload": true}))
+                .and_then(|s| s.model.as_mut())
+            {
+                if had_embedded {
+                    let digest = if interop_stub {
+                        let step_bytes = pcbcraft_io::resolve_step_bytes(
+                            &path,
+                            &bytes,
+                            cad_part.as_deref(),
+                            None,
+                        )
+                        .map_err(Error::Invalid)?;
+                        pcbcraft_io::source_digest(&step_bytes)
+                    } else {
+                        pcbcraft_io::source_digest(&bytes)
+                    };
+                    m.embedded = pcbcraft_io::encode_compact_base64(
+                        &loaded,
+                        pcbcraft_io::LOADER_VERSION,
+                        pcbcraft_io::STEP_TOLERANCE_MM,
+                        &digest,
+                    )
+                    .map_err(|e| Error::Invalid(e.0))?;
+                } else {
+                    m.embedded.clear();
+                }
+            }
+            Ok(json!({"name": a.name, "path": stored_path, "reload": true}))
         }
         "library.companion.open_project" => {
             let a: CompanionOpenParams = parse(params)?;
@@ -1477,19 +1901,21 @@ pub(super) fn run(
                     "the path must name a companion CAD project file".into(),
                 ));
             }
+            let design_dir = companion_design_dir(a.design_path.as_deref());
+            let path = pcbcraft_io::resolve_model_path(p, &a.path, None, design_dir);
             #[cfg(not(target_arch = "wasm32"))]
             {
-                open_companion_project(&a.path).map_err(Error::Invalid)?;
+                open_companion_project(&path).map_err(Error::Invalid)?;
             }
             #[cfg(target_arch = "wasm32")]
             {
-                let _ = a;
+                let _ = path;
                 Err(Error::Invalid(
-                    "Opening a companion CAD project needs the desktop app.".into(),
+                    "Opening a companion CAD project cannot be used in the browser yet.".into(),
                 ))
             }
             #[cfg(not(target_arch = "wasm32"))]
-            Ok(json!({"path": a.path}))
+            Ok(json!({"path": path}))
         }
         "library.footprint.set_rules" => {
             let a: RulesParams = parse(params)?;
@@ -1512,6 +1938,7 @@ pub(super) fn run(
                 clearance: a.clearance,
                 mask_margin: a.mask_margin,
                 paste_margin: a.paste_margin,
+                keepouts: def.rules.take().map(|r| r.keepouts).unwrap_or_default(),
             });
             def.validate().map_err(|e| Error::Invalid(e.to_string()))?;
             Ok(json!({"name": a.name, "rules": def.rules}))
@@ -1524,10 +1951,16 @@ pub(super) fn run(
                 .iter_mut()
                 .find(|s| s.name == a.name)
                 .ok_or_else(missing)?;
-            if def.rules.is_none() {
+            let Some(rules) = def.rules.take() else {
                 return Err(missing());
+            };
+            // The keepout areas are part of the land pattern, not an override.
+            if !rules.keepouts.is_empty() {
+                def.rules = Some(pcbcraft_library::FootprintRules {
+                    keepouts: rules.keepouts,
+                    ..Default::default()
+                });
             }
-            def.rules = None;
             def.validate().map_err(|e| Error::Invalid(e.to_string()))?;
             Ok(json!({"name": a.name}))
         }
@@ -1601,7 +2034,8 @@ pub(super) fn run(
                 ));
             };
             def.validate().map_err(|e| Error::Invalid(e.to_string()))?;
-            let findings = pcbcraft_library::check_footprint(&def);
+            let mut findings = pcbcraft_library::check_footprint(&def);
+            findings.extend(pcbcraft_library::check_footprint_drawing_view(&def));
             Ok(json!({"findings": findings}))
         }
         "library.pinpad.validate" => {
@@ -1945,7 +2379,9 @@ pub(super) fn run(
             p.library = file.library;
             Ok(json!({"symbols":p.library.symbols.len(),"footprints":p.library.footprints.len()}))
         }
-        "library.import_footprint_file" | "library.import_symbol_file" => {
+        "library.import_footprint_file"
+        | "library.import_symbol_file"
+        | "library.import_part_model" => {
             let a: FileImportParams = parse(params)?;
             let notice = a.notice.map(|n| n.trim().to_string());
             if notice
@@ -1954,16 +2390,50 @@ pub(super) fn run(
             {
                 return Err(Error::Invalid("notice must be 1 to 1024 bytes".into()));
             }
-            let text = match (a.path, a.text) {
-                (Some(path), None) => {
-                    pcbcraft_io::read_text(std::path::Path::new(&path)).map_err(Error::Invalid)?
+            let too_large = || Error::Invalid("the file exceeds 8 MiB".into());
+            let bytes = match (a.path, a.text, a.data) {
+                (Some(path), None, None) => {
+                    pcbcraft_io::read_bytes(std::path::Path::new(&path)).map_err(Error::Invalid)?
                 }
-                (None, Some(text)) if text.len() as u64 <= pcbcraft_io::MAX_FILE_BYTES => text,
-                (None, Some(_)) => return Err(Error::Invalid("the file exceeds 8 MiB".into())),
-                _ => return Err(Error::Invalid("give exactly one of path and text".into())),
+                (None, Some(text), None) => text.into_bytes(),
+                (None, None, Some(data)) => {
+                    // Four letters carry three bytes, so this bounds the decoded size too.
+                    if data.len() as u64 / 4 * 3 > pcbcraft_io::MAX_FILE_BYTES {
+                        return Err(too_large());
+                    }
+                    base64::Engine::decode(&base64::engine::general_purpose::STANDARD, data)
+                        .map_err(|_| Error::Invalid("data is not valid base64".into()))?
+                }
+                _ => {
+                    return Err(Error::Invalid(
+                        "give exactly one of path, text and data".into(),
+                    ));
+                }
             };
+            if bytes.len() as u64 > pcbcraft_io::MAX_FILE_BYTES {
+                return Err(too_large());
+            }
             let mut imported: Vec<String> = Vec::new();
-            if command == "library.import_footprint_file" {
+            let mut notes: Vec<String> = Vec::new();
+            let binary = pcbcraft_library::binary_library::is_binary_library(&bytes);
+            let text = if binary {
+                String::new()
+            } else {
+                String::from_utf8(bytes.clone()).map_err(|e| Error::Invalid(e.to_string()))?
+            };
+            if binary && command != "library.import_part_model" {
+                let added = if command == "library.import_footprint_file" {
+                    library_binary::add_footprints(p, &bytes)?
+                } else {
+                    library_binary::add_symbols(p, &bytes)?
+                };
+                imported = added.names;
+                notes = added.notes;
+            } else if command == "library.import_part_model" {
+                let added = library_binary::add_part_model(p, &text)?;
+                imported = added.names;
+                notes = added.notes;
+            } else if command == "library.import_footprint_file" {
                 let def = pcbcraft_library::read_footprint(&text)
                     .map_err(|e| Error::Invalid(e.to_string()))?;
                 def.validate().map_err(|e| Error::Invalid(e.to_string()))?;
@@ -1987,7 +2457,7 @@ pub(super) fn run(
                 p.library.notices.push(notice);
             }
             p.library.validate()?;
-            Ok(json!({"names": imported}))
+            Ok(json!({"names": imported, "notes": notes}))
         }
         "library.import_manufacturer_file" => {
             #[derive(Deserialize)]
@@ -2189,6 +2659,12 @@ pub(super) fn run(
                     .iter_mut()
                     .find(|f| f.name == a.name)
                     .ok_or_else(missing)?;
+                if footprint.pads.iter().filter(|q| q.number == number).count() > 1 {
+                    return Err(Error::Invalid(format!(
+                        "footprint {} has several pads numbered {number}; import the footprint again to change one",
+                        a.name
+                    )));
+                }
                 let replaced = footprint.pads.iter().any(|q| q.number == number);
                 if let Some(existing) = footprint.pads.iter_mut().find(|q| q.number == number) {
                     *existing = a.pad;
@@ -2269,26 +2745,31 @@ pub(super) fn run(
                 .iter_mut()
                 .find(|f| f.name == name)
                 .ok_or_else(missing)?;
-            let pad = footprint
-                .pads
-                .iter_mut()
-                .find(|q| q.number == a.pad)
-                .ok_or_else(|| Error::Invalid(format!("footprint {name} has no pad {}", a.pad)))?;
-            let moved = Point::new(pad.position.x + a.delta.x, pad.position.y + a.delta.y);
-            if !moved.valid() {
-                return Err(Error::Invalid(
-                    "the shifted pad left the board coordinate range".into(),
-                ));
+            if !footprint.pads.iter().any(|q| q.number == a.pad) {
+                return Err(Error::Invalid(format!(
+                    "footprint {name} has no pad {}",
+                    a.pad
+                )));
             }
-            pad.position = moved;
-            if let Some(drill) = &mut pad.drill {
-                let shifted = Point::new(drill.offset.x + a.delta.x, drill.offset.y + a.delta.y);
-                if !shifted.valid() {
+            // All pads of the pin move together.
+            for pad in footprint.pads.iter_mut().filter(|q| q.number == a.pad) {
+                let moved = Point::new(pad.position.x + a.delta.x, pad.position.y + a.delta.y);
+                if !moved.valid() {
                     return Err(Error::Invalid(
-                        "the shifted drill left the board coordinate range".into(),
+                        "the shifted pad left the board coordinate range".into(),
                     ));
                 }
-                drill.offset = shifted;
+                pad.position = moved;
+                if let Some(drill) = &mut pad.drill {
+                    let shifted =
+                        Point::new(drill.offset.x + a.delta.x, drill.offset.y + a.delta.y);
+                    if !shifted.valid() {
+                        return Err(Error::Invalid(
+                            "the shifted drill left the board coordinate range".into(),
+                        ));
+                    }
+                    drill.offset = shifted;
+                }
             }
             footprint
                 .validate()
@@ -2313,37 +2794,42 @@ pub(super) fn run(
                 .iter_mut()
                 .find(|f| f.name == name)
                 .ok_or_else(missing)?;
-            let pad = footprint
-                .pads
-                .iter_mut()
-                .find(|q| q.number == a.pad)
-                .ok_or_else(|| Error::Invalid(format!("footprint {name} has no pad {}", a.pad)))?;
-            if command == "library.footprint.pad_rotate" {
-                if !a.degrees.is_some_and(f64::is_finite) || a.degrees.unwrap_or(0.0).abs() > 1e5 {
-                    return Err(Error::Invalid(
-                        "rotation must be finite and within 100000 degrees".into(),
-                    ));
-                }
-                if a.axis.is_some() {
-                    return Err(Error::Invalid("rotation needs degrees, not an axis".into()));
-                }
-                let rad = a.degrees.unwrap_or(0.0).to_radians();
-                pad.position = rot(pad.position, rad.cos(), rad.sin())?;
-                pad.rotation = turn(pad.rotation, rad.sin())?;
-                if let Some(drill) = &mut pad.drill {
-                    drill.offset = rot(drill.offset, rad.cos(), rad.sin())?;
-                }
-            } else {
-                if a.axis.as_deref() != Some("y") {
-                    return Err(Error::Invalid("mirror needs axis \"y\"".into()));
-                }
-                if a.degrees.is_some() {
-                    return Err(Error::Invalid("mirror needs an axis, not degrees".into()));
-                }
-                pad.position = flip_x(pad.position);
-                pad.rotation = flip_angle(pad.rotation)?;
-                if let Some(drill) = &mut pad.drill {
-                    drill.offset = flip_x(drill.offset);
+            if !footprint.pads.iter().any(|q| q.number == a.pad) {
+                return Err(Error::Invalid(format!(
+                    "footprint {name} has no pad {}",
+                    a.pad
+                )));
+            }
+            for pad in footprint.pads.iter_mut().filter(|q| q.number == a.pad) {
+                if command == "library.footprint.pad_rotate" {
+                    if !a.degrees.is_some_and(f64::is_finite)
+                        || a.degrees.unwrap_or(0.0).abs() > 1e5
+                    {
+                        return Err(Error::Invalid(
+                            "rotation must be finite and within 100000 degrees".into(),
+                        ));
+                    }
+                    if a.axis.is_some() {
+                        return Err(Error::Invalid("rotation needs degrees, not an axis".into()));
+                    }
+                    let rad = a.degrees.unwrap_or(0.0).to_radians();
+                    pad.position = rot(pad.position, rad.cos(), rad.sin())?;
+                    pad.rotation = turn(pad.rotation, rad.sin(), rad.cos())?;
+                    if let Some(drill) = &mut pad.drill {
+                        drill.offset = rot(drill.offset, rad.cos(), rad.sin())?;
+                    }
+                } else {
+                    if a.axis.as_deref() != Some("y") {
+                        return Err(Error::Invalid("mirror needs axis \"y\"".into()));
+                    }
+                    if a.degrees.is_some() {
+                        return Err(Error::Invalid("mirror needs an axis, not degrees".into()));
+                    }
+                    pad.position = flip_x(pad.position);
+                    pad.rotation = flip_angle(pad.rotation)?;
+                    if let Some(drill) = &mut pad.drill {
+                        drill.offset = flip_x(drill.offset);
+                    }
                 }
             }
             footprint
@@ -2640,7 +3126,7 @@ pub(super) fn run(
                 }
                 let rad = a.degrees.unwrap_or(0.0).to_radians();
                 pin.position = rot(pin.position, rad.cos(), rad.sin())?;
-                pin.angle = turn(pin.angle, rad.sin())?;
+                pin.angle = turn(pin.angle, rad.sin(), rad.cos())?;
             } else {
                 if a.axis.as_deref() != Some("y") {
                     return Err(Error::Invalid("mirror needs axis \"y\"".into()));
@@ -3571,40 +4057,55 @@ pub(super) fn run(
             p.validate()?;
             Ok(json!({"name": a.new_name}))
         }
-        "library.symbol.set_extends" | "library.symbol.clear_extends" => {
-            let a: SymbolExtendsParams = parse(params)?;
+        "library.symbol.set_extends" => {
+            let a: SetSymbolExtendsParams = parse(params)?;
             if a.name.is_empty() || a.name.len() > 128 {
                 return Err(Error::Invalid("symbol names must be 1 to 128 bytes".into()));
             }
-            let parent = if command == "library.symbol.set_extends" {
-                let parent = a.extends.as_deref().unwrap_or_default();
-                if parent.is_empty() || parent.len() > 128 {
-                    return Err(Error::Invalid(
-                        "parent symbol name must be 1 to 128 bytes".into(),
-                    ));
-                }
-                Some(parent.to_owned())
-            } else {
-                None
-            };
-            let name = a.name.clone();
-            if let Some(parent) = &parent {
-                if *parent == name {
-                    return Err(Error::Invalid("a symbol cannot inherit from itself".into()));
-                }
-                if !p.library.symbols.iter().any(|s| s.name == *parent) {
-                    return Err(Error::Invalid(format!(
-                        "no symbol named {parent} to inherit from"
-                    )));
-                }
+            if a.extends.is_empty() || a.extends.len() > 128 {
+                return Err(Error::Invalid(
+                    "parent symbol name must be 1 to 128 bytes".into(),
+                ));
             }
+            if a.extends == a.name {
+                return Err(Error::Invalid("a symbol cannot inherit from itself".into()));
+            }
+            if !p.library.symbols.iter().any(|s| s.name == a.extends) {
+                return Err(Error::Invalid(format!(
+                    "no symbol named {} to inherit from",
+                    a.extends
+                )));
+            }
+            let name = a.name.clone();
+            let parent = a.extends;
             let symbol = p
                 .library
                 .symbols
                 .iter_mut()
                 .find(|s| s.name == name)
                 .ok_or_else(missing)?;
-            symbol.extends = parent;
+            symbol.extends = Some(parent);
+            let linked = symbol.extends.clone();
+            symbol
+                .validate()
+                .map_err(|e| Error::Invalid(e.to_string()))?;
+            p.library.validate()?;
+            p.validate()?;
+            Ok(json!({"name": name, "extends": linked}))
+        }
+        "library.symbol.clear_extends" => {
+            let a: ClearSymbolExtendsParams = parse(params)?;
+            if a.name.is_empty() || a.name.len() > 128 {
+                return Err(Error::Invalid("symbol names must be 1 to 128 bytes".into()));
+            }
+            let name = a.name.clone();
+            let symbol = p
+                .library
+                .symbols
+                .iter_mut()
+                .find(|s| s.name == name)
+                .ok_or_else(missing)?;
+            symbol.extends = None;
             let linked = symbol.extends.clone();
             symbol
                 .validate()
@@ -3758,6 +4259,9 @@ pub(super) fn run(
                 shift_graphic(art, &shift)?;
                 count += 1;
             }
+            for corner in keepout_corners(footprint) {
+                *corner = shift(*corner)?;
+            }
             if let Some(model) = &mut footprint.model {
                 model.offset = [
                     model.offset[0] - a.delta.x,
@@ -3848,6 +4352,9 @@ pub(super) fn run(
                 scale_graphic(art, &scale, scale_dim)?;
                 count += 1;
             }
+            for corner in keepout_corners(footprint) {
+                *corner = scale(*corner)?;
+            }
             if let Some(model) = &mut footprint.model {
                 model.offset = [
                     model.offset[0] * k,
@@ -3887,6 +4394,12 @@ pub(super) fn run(
             } else {
                 a.position
             };
+            if !a.parameters.is_empty() {
+                validate_placed_part_parameters(&a.parameters)?;
+            }
+            let part_value_owned = a.value.clone();
+            let part_value = part_value_owned.as_deref();
+            let mut library_symbol_name: Option<String> = None;
             let id = if let Some(kind) = a.kind.as_deref().filter(|_| a.symbol.is_none()) {
                 let template = TEMPLATES
                     .iter()
@@ -3921,6 +4434,7 @@ pub(super) fn run(
                         )
                     })?,
                 };
+                library_symbol_name = Some(name.clone());
                 let def = p
                     .library
                     .symbols
@@ -3946,6 +4460,32 @@ pub(super) fn run(
                 }
                 id
             };
+            if let Some(symbol_name) = library_symbol_name
+                && !a.parameters.is_empty()
+            {
+                let footprint_name = p
+                    .library
+                    .symbols
+                    .iter()
+                    .find(|s| s.name == symbol_name)
+                    .map(|s| s.footprint.clone())
+                    .unwrap_or_default();
+                store_placed_part_parameters(
+                    p,
+                    &symbol_name,
+                    &footprint_name,
+                    part_value,
+                    &a.parameters,
+                )?;
+                let component = p
+                    .components
+                    .iter_mut()
+                    .find(|c| c.id == id)
+                    .ok_or_else(missing)?;
+                for (key, value) in &a.parameters {
+                    set_component_field(component, key, Some(value))?;
+                }
+            }
             let mut out = json!({"id":id});
             if a.target == "board" {
                 let pads = p
@@ -4009,6 +4549,103 @@ pub(super) fn run(
     })())
 }
 
+const MAX_PLACED_PART_PARAMETERS: usize = 32;
+
+fn merge_placed_part_sidecar_fields(
+    existing: &mut Vec<pcbcraft_library::PartSidecarField>,
+    incoming: &[pcbcraft_library::PartSidecarField],
+) -> Result<(), Error> {
+    for field in incoming {
+        if let Some(slot) = existing.iter_mut().find(|f| f.key == field.key) {
+            slot.value.clone_from(&field.value);
+        } else if existing.len() >= MAX_PLACED_PART_PARAMETERS {
+            return Err(Error::Invalid(
+                "part sidecar supports at most 32 fields".into(),
+            ));
+        } else {
+            existing.push(field.clone());
+        }
+    }
+    Ok(())
+}
+
+fn validate_placed_part_parameters(
+    parameters: &std::collections::BTreeMap<String, String>,
+) -> Result<(), Error> {
+    if parameters.len() > MAX_PLACED_PART_PARAMETERS {
+        return Err(Error::Invalid(
+            "at most 32 parameters can come with a placed part".into(),
+        ));
+    }
+    for (key, value) in parameters {
+        if key.is_empty() || key.len() > 64 {
+            return Err(Error::Invalid(
+                "each part parameter key must be 1 to 64 bytes".into(),
+            ));
+        }
+        if value.len() > 256 {
+            return Err(Error::Invalid(
+                "each part parameter value must be at most 256 bytes".into(),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Store closed parameter keys on the project-library part record for one symbol.
+fn store_placed_part_parameters(
+    p: &mut Project,
+    symbol_name: &str,
+    footprint_name: &str,
+    value: Option<&str>,
+    parameters: &std::collections::BTreeMap<String, String>,
+) -> Result<(), Error> {
+    use pcbcraft_library::{
+        PART_SIDECAR_FORMAT, PART_SIDECAR_VERSION, PartSidecar, PartSidecarField,
+    };
+    let fields: Vec<PartSidecarField> = parameters
+        .iter()
+        .map(|(key, value)| PartSidecarField {
+            key: key.clone(),
+            value: value.clone(),
+        })
+        .collect();
+    let sidecar = PartSidecar {
+        format: PART_SIDECAR_FORMAT.into(),
+        version: PART_SIDECAR_VERSION,
+        symbol: symbol_name.to_owned(),
+        footprint: footprint_name.to_owned(),
+        value: value.unwrap_or("").to_owned(),
+        kind: String::new(),
+        fields,
+        alternates: Vec::new(),
+        provenance: None,
+    };
+    sidecar.validate().map_err(Error::Invalid)?;
+    if let Some(existing) = p
+        .library
+        .part_sidecars
+        .iter_mut()
+        .find(|part| part.symbol == symbol_name)
+    {
+        merge_placed_part_sidecar_fields(&mut existing.fields, &sidecar.fields)?;
+        if let Some(value) = value.filter(|v| !v.is_empty()) {
+            existing.value = value.to_owned();
+        }
+        if !footprint_name.is_empty() {
+            existing.footprint = footprint_name.to_owned();
+        }
+        existing.validate().map_err(Error::Invalid)?;
+    } else {
+        p.library.part_sidecars.push(sidecar);
+        p.library
+            .part_sidecars
+            .sort_by(|a, b| a.symbol.cmp(&b.symbol));
+    }
+    p.library.validate().map_err(Error::Invalid)?;
+    Ok(())
+}
+
 /// Put a part's symbol, and its footprint when it has one, into the project
 /// library; the symbol names the footprint it was imported with. Returns the
 /// symbol name and the footprint name when there is one.
@@ -4062,9 +4699,15 @@ fn push_notice(p: &mut Project, notice: &str) {
     }
 }
 
-/// Add or replace a footprint by name and keep the list sorted.
-/// The caller validates it.
-fn import_footprint(p: &mut Project, def: pcbcraft_library::FootprintDefinition) {
+/// Add or replace a footprint in the project library by name and keep the list sorted.
+///
+/// # Rules
+/// - The caller must validate `def` before calling.
+///
+/// # Dependencies
+/// - crates/doc/src/lib.rs
+/// - crates/library/src/lib.rs
+pub(super) fn import_footprint(p: &mut Project, def: pcbcraft_library::FootprintDefinition) {
     if let Some(existing) = p.library.footprints.iter_mut().find(|f| f.name == def.name) {
         *existing = def;
     } else {
@@ -4073,9 +4716,15 @@ fn import_footprint(p: &mut Project, def: pcbcraft_library::FootprintDefinition)
     p.library.footprints.sort_by(|a, b| a.name.cmp(&b.name));
 }
 
-/// Add or replace a symbol by name and keep the list sorted.
-/// The caller validates it.
-fn import_symbol(p: &mut Project, def: pcbcraft_library::SymbolDefinition) {
+/// Add or replace a symbol in the project library by name and keep the list sorted.
+///
+/// # Rules
+/// - The caller must validate `def` before calling.
+///
+/// # Dependencies
+/// - crates/doc/src/lib.rs
+/// - crates/library/src/lib.rs
+pub(super) fn import_symbol(p: &mut Project, def: pcbcraft_library::SymbolDefinition) {
     if let Some(existing) = p.library.symbols.iter_mut().find(|s| s.name == def.name) {
         *existing = def;
     } else {
@@ -4084,7 +4733,13 @@ fn import_symbol(p: &mut Project, def: pcbcraft_library::SymbolDefinition) {
     p.library.symbols.sort_by(|a, b| a.name.cmp(&b.name));
 }
 
-/// The layer of a graphic. It is refused unless 1 to 64 bytes long.
+/// Read the layer name from a graphic primitive.
+///
+/// # Rules
+/// - Refuses when the layer is empty or longer than 64 bytes.
+///
+/// # Dependencies
+/// - crates/library/src/lib.rs
 fn graphic_layer(graphic: &Graphic) -> Result<String, Error> {
     let layer = match graphic {
         Graphic::Line { layer, .. }
@@ -4100,8 +4755,14 @@ fn graphic_layer(graphic: &Graphic) -> Result<String, Error> {
     Ok(layer.clone())
 }
 
-/// Move every point of a graphic through `shift`.
-/// Widths, radii and sizes stay as they are.
+/// Move every point of a graphic through `shift`; widths, radii and text sizes stay unchanged.
+///
+/// # Rules
+/// - Propagates any error returned by `shift`.
+///
+/// # Dependencies
+/// - crates/geom/src/lib.rs
+/// - crates/library/src/lib.rs
 fn shift_graphic(
     g: &mut Graphic,
     shift: &dyn Fn(Point) -> Result<Point, Error>,
@@ -4133,8 +4794,14 @@ fn shift_graphic(
     Ok(())
 }
 
-/// Scale the points of a graphic through `scale`.
-/// Widths and radii go through `scale_dim`. A text size goes through `scale`.
+/// Scale graphic points through `scale`; widths and radii use `scale_dim`, text size uses `scale`.
+///
+/// # Rules
+/// - Propagates any error returned by `scale` or `scale_dim`.
+///
+/// # Dependencies
+/// - crates/geom/src/lib.rs
+/// - crates/library/src/lib.rs
 fn scale_graphic(
     g: &mut Graphic,
     scale: &dyn Fn(Point) -> Result<Point, Error>,
@@ -4191,8 +4858,13 @@ fn scale_graphic(
     Ok(())
 }
 
-/// Turn a point about the origin.
-/// A result outside the coordinate range is an error.
+/// Rotates a point about the origin by the given cosine and sine; refuses a result outside the board range.
+///
+/// # Rules
+/// - Returns `Error::Invalid` when the turned point fails `Point::valid`.
+///
+/// # Dependencies
+/// - crates/geom/src/lib.rs
 fn rot(p: Point, cos: f64, sin: f64) -> Result<Point, Error> {
     let out = Point::new(p.x * cos - p.y * sin, p.x * sin + p.y * cos);
     if out.valid() {
@@ -4204,10 +4876,12 @@ fn rot(p: Point, cos: f64, sin: f64) -> Result<Point, Error> {
     }
 }
 
-/// Add the angle whose sine is `sin` to `angle`, in degrees.
-/// The arcsine only covers turns from -90 to 90 degrees.
-fn turn(angle: f64, sin: f64) -> Result<f64, Error> {
-    let turned = angle + sin.clamp(-1.0, 1.0).asin().to_degrees();
+/// Add the rotation described by `sin` and `cos` to `angle`, in degrees.
+///
+/// # Rules
+/// - Returns `Error::Invalid` when the sum is not finite.
+fn turn(angle: f64, sin: f64, cos: f64) -> Result<f64, Error> {
+    let turned = angle + sin.atan2(cos).to_degrees();
     if turned.is_finite() {
         Ok(turned)
     } else {
@@ -4221,6 +4895,9 @@ fn flip_x(p: Point) -> Point {
 }
 
 /// Mirror an angle across the y axis, wrapped to above -180 and at most 180 degrees.
+///
+/// # Rules
+/// - Returns `Error::Invalid` when the wrapped angle is not finite.
 fn flip_angle(angle: f64) -> Result<f64, Error> {
     let mut turned = 180.0 - angle;
     while turned > 180.0 {
@@ -4236,7 +4913,14 @@ fn flip_angle(angle: f64) -> Result<f64, Error> {
     }
 }
 
-/// Turn a graphic about the origin. Text angle turns with it.
+/// Turn a graphic about the origin; text position and angle turn with it.
+///
+/// # Rules
+/// - Propagates `rot` and `turn` failures from underlying points and text angles.
+///
+/// # Dependencies
+/// - crates/geom/src/lib.rs
+/// - crates/library/src/lib.rs
 fn rotate_graphic(g: &mut Graphic, cos: f64, sin: f64) -> Result<(), Error> {
     match g {
         Graphic::Line { start, end, .. } => {
@@ -4264,14 +4948,20 @@ fn rotate_graphic(g: &mut Graphic, cos: f64, sin: f64) -> Result<(), Error> {
             position, angle, ..
         } => {
             *position = rot(*position, cos, sin)?;
-            *angle = turn(*angle, sin)?;
+            *angle = turn(*angle, sin, cos)?;
         }
     }
     Ok(())
 }
 
-/// Mirror a graphic across the y axis.
-/// Line and arc ends swap, and polyline points reverse.
+/// Mirror a graphic across the y axis; line and arc ends swap and polyline points reverse.
+///
+/// # Rules
+/// - Propagates `flip_angle` failures on text graphics.
+///
+/// # Dependencies
+/// - crates/geom/src/lib.rs
+/// - crates/library/src/lib.rs
 fn mirror_graphic(g: &mut Graphic) -> Result<(), Error> {
     match g {
         Graphic::Line { start, end, .. } => {
@@ -4308,14 +4998,20 @@ fn mirror_graphic(g: &mut Graphic) -> Result<(), Error> {
     Ok(())
 }
 
-/// Turn all pins and graphics of a symbol.
-/// Returns the pin and graphic counts.
+/// Turn all pins and graphics of a symbol about the origin.
+///
+/// # Rules
+/// - Returns the pin and graphic counts; propagates geometry errors from `rot` and `rotate_graphic`.
+///
+/// # Dependencies
+/// - crates/geom/src/lib.rs
+/// - crates/library/src/lib.rs
 fn rotate_symbol(symbol: &mut SymbolDefinition, degrees: f64) -> Result<(usize, usize), Error> {
     let rad = degrees.to_radians();
     let (cos, sin) = (rad.cos(), rad.sin());
     for pin in symbol.pins.iter_mut() {
         pin.position = rot(pin.position, cos, sin)?;
-        pin.angle = turn(pin.angle, sin)?;
+        pin.angle = turn(pin.angle, sin, cos)?;
     }
     let mut count = 0;
     for art in symbol.graphics.iter_mut() {
@@ -4326,11 +5022,17 @@ fn rotate_symbol(symbol: &mut SymbolDefinition, degrees: f64) -> Result<(usize, 
 }
 
 /// Mirror all pins and graphics of a symbol across the y axis.
-/// Returns the pin and graphic counts.
+///
+/// # Rules
+/// - Returns the pin and graphic counts; propagates `flip_angle` failures from pins and graphic text.
+///
+/// # Dependencies
+/// - crates/geom/src/lib.rs
+/// - crates/library/src/lib.rs
 fn mirror_symbol(symbol: &mut SymbolDefinition) -> Result<(usize, usize), Error> {
     for pin in symbol.pins.iter_mut() {
         pin.position = flip_x(pin.position);
-        pin.angle = -pin.angle;
+        pin.angle = flip_angle(pin.angle)?;
     }
     let mut count = 0;
     for art in symbol.graphics.iter_mut() {
@@ -4340,6 +5042,24 @@ fn mirror_symbol(symbol: &mut SymbolDefinition) -> Result<(usize, usize), Error>
     Ok((symbol.pins.len(), count))
 }
 
+/// Every corner of the keepout areas a footprint carries, so an edit of the whole
+/// footprint takes them along.
+fn keepout_corners(footprint: &mut FootprintDefinition) -> impl Iterator<Item = &mut Point> {
+    footprint
+        .rules
+        .iter_mut()
+        .flat_map(|r| r.keepouts.iter_mut())
+        .flat_map(|k| k.outline.iter_mut())
+}
+
+/// Turn every pad and footprint graphic about the origin; pad drill offsets turn with them.
+///
+/// # Rules
+/// - Returns the pad and graphic counts; propagates geometry errors from `rot` and `rotate_graphic`.
+///
+/// # Dependencies
+/// - crates/geom/src/lib.rs
+/// - crates/library/src/lib.rs
 fn rotate_footprint(
     footprint: &mut FootprintDefinition,
     degrees: f64,
@@ -4348,7 +5068,7 @@ fn rotate_footprint(
     let (cos, sin) = (rad.cos(), rad.sin());
     for pad in footprint.pads.iter_mut() {
         pad.position = rot(pad.position, cos, sin)?;
-        pad.rotation = turn(pad.rotation, sin)?;
+        pad.rotation = turn(pad.rotation, sin, cos)?;
         if let Some(drill) = &mut pad.drill {
             drill.offset = rot(drill.offset, cos, sin)?;
         }
@@ -4358,9 +5078,20 @@ fn rotate_footprint(
         rotate_graphic(art, cos, sin)?;
         count += 1;
     }
+    for corner in keepout_corners(footprint) {
+        *corner = rot(*corner, cos, sin)?;
+    }
     Ok((footprint.pads.len(), count))
 }
 
+/// Mirror every pad and footprint graphic across the y axis; pad drill offsets mirror with them.
+///
+/// # Rules
+/// - Returns the pad and graphic counts; propagates `flip_angle` failures from pads and graphics.
+///
+/// # Dependencies
+/// - crates/geom/src/lib.rs
+/// - crates/library/src/lib.rs
 fn mirror_footprint(footprint: &mut FootprintDefinition) -> Result<(usize, usize), Error> {
     for pad in footprint.pads.iter_mut() {
         pad.position = flip_x(pad.position);
@@ -4374,13 +5105,16 @@ fn mirror_footprint(footprint: &mut FootprintDefinition) -> Result<(usize, usize
         mirror_graphic(art)?;
         count += 1;
     }
+    for corner in keepout_corners(footprint) {
+        *corner = flip_x(*corner);
+    }
     Ok((footprint.pads.len(), count))
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 fn open_companion_project(path: &str) -> Result<(), String> {
     use std::process::Command;
-    let program = std::env::var("PCBCRAFT_COMPANION_CAD").unwrap_or_else(|_| "solidcraft".into());
+    let program = crate::companion_cad_launcher_program();
     Command::new(&program)
         .arg(path)
         .spawn()

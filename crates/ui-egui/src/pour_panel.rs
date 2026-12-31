@@ -92,7 +92,7 @@ impl PourDraft {
     }
 }
 
-/// What the Rules tab and the canvas remember about pours and keepouts.
+/// What the Analyze rule pages and the canvas remember about pours and keepouts.
 #[derive(Default)]
 pub(crate) struct PourState {
     /// The draft for the zone shown, with the stored settings it was copied
@@ -100,7 +100,7 @@ pub(crate) struct PourState {
     pub draft: Option<(Id, PourDraft, PourDraft)>,
     /// The last report, keyed by zone and revision so it refreshes itself.
     pub report: Option<(Id, u64, ReportLines)>,
-    /// Rules tab: the area being added is a keepout.
+    /// Net classes page: the area being added is a keepout.
     pub area_keepout: bool,
     /// Limit a drawn keepout to the routing layer.
     pub keepout_layer_only: bool,
@@ -116,7 +116,7 @@ pub(crate) struct PourState {
 /// - `name_of` turns the id of a starved footprint into words.
 ///
 /// # Dependencies
-/// - `crates/engine/src/lib.rs` (`zone.fill` result keys)
+/// - `crates/engine/src/lib.rs` for `zone.fill` result keys
 ///
 /// # Do not
 /// - Read the project here; the function stays pure so tests can feed it.
@@ -207,7 +207,8 @@ impl App {
     ///   status line and leaves the zone unchanged.
     ///
     /// # Dependencies
-    /// - `crates/engine/src/lib.rs` (`zone.pour`, `zone.fill`)
+    /// - `crates/engine/src/lib.rs` for `zone.pour`
+    /// - `crates/engine/src/lib.rs` for `zone.fill`
     ///
     /// # Do not
     /// - Send a command per field: Apply is the single undo step.
@@ -437,7 +438,7 @@ impl App {
         }
     }
 
-    /// Rules tab: the "Keep all copper out" checkbox and its layer limit.
+    /// Net classes page: the "Keep all copper out" checkbox and its layer limit.
     /// Returns true when the stricter-gap fields should be hidden.
     ///
     /// # Do not

@@ -9,7 +9,9 @@
 //!
 //! # Dependencies
 //! - crates/ui-egui/src/keymap.rs (`rebindable_actions`, `Keymap`)
-//! - crates/ui-egui/src/ui_kit/table.rs, segmented.rs, card.rs
+//! - crates/ui-egui/src/ui_kit/table.rs
+//! - crates/ui-egui/src/ui_kit/segmented.rs
+//! - crates/ui-egui/src/ui_kit/card.rs
 //! - crates/ui-egui/src/modifier_ui.rs (`keys_card`)
 //!
 //! # Do not
@@ -104,42 +106,35 @@ impl App {
                 )
                 .on_hover_text(t!("prefs.keys.single_key_shortcuts.tip"));
                 ui.add_space(theme::SPACE[2]);
-                ui.horizontal(|ui| {
-                    let search_name = t!("prefs.keys.search");
-                    ui.add(
-                        crate::targets::text_field(&mut self.prefs_ui.keys_search)
-                            .id_salt("prefs-keys-search")
-                            .hint_text(search_name.clone())
-                            .desired_width(240.0),
-                    )
-                    .named(&search_name)
-                    .on_hover_text(t!("prefs.keys.search.tip"));
-                    let labels = [
-                        t!("prefs.keys.filter.all"),
-                        t!("prefs.keys.area.tool"),
-                        t!("prefs.keys.area.layers"),
-                        t!("prefs.keys.area.view"),
-                    ];
-                    let tips = [
-                        t!("prefs.keys.filter.all.tip"),
-                        t!("prefs.keys.filter.tool.tip"),
-                        t!("prefs.keys.filter.layers.tip"),
-                        t!("prefs.keys.filter.view.tip"),
-                    ];
-                    let items: Vec<Segment<'_>> = labels
-                        .iter()
-                        .zip(tips.iter())
-                        .map(|(l, tip)| Segment::text(l, tip))
-                        .collect();
-                    let group = t!("prefs.keys.filter");
+                let labels = [
+                    t!("prefs.keys.filter.all"),
+                    t!("prefs.keys.area.tool"),
+                    t!("prefs.keys.area.layers"),
+                    t!("prefs.keys.area.view"),
+                ];
+                let tips = [
+                    t!("prefs.keys.filter.all.tip"),
+                    t!("prefs.keys.filter.tool.tip"),
+                    t!("prefs.keys.filter.layers.tip"),
+                    t!("prefs.keys.filter.view.tip"),
+                ];
+                let items: Vec<Segment<'_>> = labels
+                    .iter()
+                    .zip(tips.iter())
+                    .map(|(l, tip)| Segment::text(l, tip))
+                    .collect();
+                let group = t!("prefs.keys.filter");
+                let search_name = t!("prefs.keys.search");
+                let mut draw_filters = |ui: &mut egui::Ui, full_width: bool| {
                     segmented_styled(
                         ui,
                         "prefs-keys-area",
                         &mut self.prefs_ui.keys_area,
                         &items,
                         SegmentedStyle {
-                            full_width: false,
+                            full_width,
                             group_name: Some(&group),
+                            ..Default::default()
                         },
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -158,7 +153,34 @@ impl App {
                             self.keymap_notice = t!("prefs.keys.reset_done");
                         }
                     });
-                });
+                };
+                if ui.available_width() < 400.0 {
+                    ui.vertical(|ui| {
+                        let w = ui.available_width();
+                        ui.add(
+                            crate::targets::text_field(&mut self.prefs_ui.keys_search)
+                                .id_salt("prefs-keys-search")
+                                .hint_text(search_name.clone())
+                                .desired_width(w),
+                        )
+                        .named(&search_name)
+                        .on_hover_text(t!("prefs.keys.search.tip"));
+                        ui.add_space(theme::SPACE[1]);
+                        draw_filters(ui, true);
+                    });
+                } else {
+                    ui.horizontal(|ui| {
+                        ui.add(
+                            crate::targets::text_field(&mut self.prefs_ui.keys_search)
+                                .id_salt("prefs-keys-search")
+                                .hint_text(search_name.clone())
+                                .desired_width(240.0),
+                        )
+                        .named(&search_name)
+                        .on_hover_text(t!("prefs.keys.search.tip"));
+                        draw_filters(ui, false);
+                    });
+                }
                 ui.add_space(theme::SPACE[1]);
                 self.prefs_shortcut_rows(ui);
                 if !self.keymap_notice.is_empty() {

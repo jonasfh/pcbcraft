@@ -6,9 +6,13 @@
 //! - Visibility and locks are view state in `Preferences::hidden_layers` and `TreeView::locked`, named by `layers_tree::page_row_name`.
 //!
 //! # Dependencies
-//! - crates/engine/src/lib.rs (`schematic.set_page_setting`, `label.place`)
+//! - crates/engine/src/lib.rs for `schematic.set_page_setting`
+//! - crates/engine/src/lib.rs for `label.place`
 //! - crates/ui-egui/src/layers_tree.rs (`sheet_row_of`, `page_row_name`)
-//! - crates/ui-egui/src/ui_kit/form_row.rs, section.rs, select.rs, number_field.rs
+//! - crates/ui-egui/src/ui_kit/form_row.rs
+//! - crates/ui-egui/src/ui_kit/section.rs
+//! - crates/ui-egui/src/ui_kit/select.rs
+//! - crates/ui-egui/src/ui_kit/number_field.rs
 //!
 //! # Do not
 //! - Offer a way to delete a row; the four rows are fixed categories of a page.
@@ -155,7 +159,7 @@ impl App {
         );
         self.tool_call(
             "label.place",
-            json!({"kind": "power", "net": net, "position": {"x": at.x, "y": at.y}}),
+            json!({"kind": "power", "net": net, "position": {"x": at.x, "y": at.y}, "sheet": page}),
         );
     }
 
@@ -530,7 +534,7 @@ impl App {
                     .add(
                         crate::targets::text_field(&mut text)
                             .id(draft_id.with("field"))
-                            .hint_text("#rrggbb")
+                            .hint_text(t!("props.sheet.drawing.colour.hint"))
                             .desired_width(88.0),
                     )
                     .on_hover_text(t!("props.sheet.drawing.colour.tip"));

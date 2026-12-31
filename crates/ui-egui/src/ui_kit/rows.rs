@@ -31,6 +31,10 @@ pub const TREE_ROW_HEIGHT: f32 = 28.0;
 pub const FINDING_ROW_HEIGHT: f32 = 48.0;
 /// Height of a compact finding row.
 pub const FINDING_COMPACT_HEIGHT: f32 = 36.0;
+/// Height of an Output tab log line.
+pub const OUTPUT_LOG_ROW_HEIGHT: f32 = 36.0;
+/// Extra height when Show, Hide and Mute sit on their own line under the text.
+const FINDING_ACTIONS_BAND: f32 = 32.0;
 /// Indent per tree level.
 pub const TREE_INDENT: f32 = 16.0;
 /// Width of the lock cell and the eye cell.
@@ -418,6 +422,88 @@ pub enum Severity {
     Ok,
 }
 
+/// Status of one line on the Output tab.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OutputLineStatus {
+    /// Nothing wrong: green tick.
+    Ok,
+    /// A warning: gold triangle.
+    Warning,
+    /// An error: red circle.
+    Error,
+}
+
+/// One completed run line for [`output_log_row`].
+#[derive(Clone, Copy, Debug)]
+pub struct OutputLogLine<'a> {
+    /// Whole UTC seconds when the run finished.
+    pub at_secs: u64,
+    /// Row status icon and colour.
+    pub status: OutputLineStatus,
+    /// Run message shown after the time stamp.
+    pub text: &'a str,
+}
+
+/// Format whole UTC seconds as `HH:MM` for an Output log stamp.
+///
+/// Why: the sheet shows a short clock time without pulling in a calendar library.
+pub fn output_line_time_hhmm(secs: u64) -> String {
+    let in_day = secs % 86_400;
+    let hour = in_day / 3600;
+    let minute = (in_day % 3600) / 60;
+    format!("{hour:02}:{minute:02}")
+}
+
+/// An Output tab log line: status icon, `HH:MM` stamp and muted message.
+///
+/// Why: fabrication runs read like check rows, not plain labels.
+///
+/// # Rules
+/// - 36 high, 12 side padding, icon then Mono time then caption text.
+/// - Status is shown by icon shape, not colour alone.
+///
+/// # Do not
+/// - Omit the time or the icon; every line has both.
+pub fn output_log_row(ui: &mut Ui, line: &OutputLogLine<'_>) -> Response {
+    let t = theme::tokens(ui.ctx());
+    let (rect, response) = ui.allocate_exact_size(
+        Vec2::new(ui.available_width(), OUTPUT_LOG_ROW_HEIGHT),
+        Sense::hover(),
+    );
+    response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, line.text));
+    divider(ui, rect, &t);
+    let (icon, colour) = match line.status {
+        OutputLineStatus::Warning => (icons::WARNING, t.gold),
+        OutputLineStatus::Error => (icons::ERROR, t.red),
+        OutputLineStatus::Ok => (icons::OK, t.mask),
+    };
+    let icon_rect = Rect::from_min_size(
+        pos2(rect.min.x + 12.0, rect.center().y - ICON_SIZE / 2.0),
+        Vec2::splat(ICON_SIZE),
+    );
+    (icon.0)(ui.painter(), icon_rect, colour);
+    let time = output_line_time_hhmm(line.at_secs);
+    let time_galley = ui
+        .painter()
+        .layout_no_wrap(time, Role::Mono.font(), t.muted);
+    let time_x = icon_rect.max.x + 8.0;
+    ui.painter().galley(
+        pos2(time_x, rect.center().y - time_galley.size().y / 2.0),
+        time_galley,
+        t.muted,
+    );
+    let text_x = time_x + 44.0;
+    let text_galley =
+        ui.painter()
+            .layout_no_wrap(line.text.to_owned(), Role::Caption.font(), t.muted);
+    ui.painter().galley(
+        pos2(text_x, rect.center().y - text_galley.size().y / 2.0),
+        text_galley,
+        t.muted,
+    );
+    response.on_hover_text(line.text)
+}
+
 /// What a finding row shows.
 #[derive(Clone, Debug)]
 pub struct Finding<'a> {
@@ -433,6 +519,8 @@ pub struct Finding<'a> {
     pub selected: bool,
     /// The 36 high one-line variant used in the bottom sheet.
     pub compact: bool,
+    /// Show, Hide and Mute on a second line when the row is too narrow for one.
+    pub stack_actions: bool,
 }
 
 /// What happened in a finding row this frame.
@@ -453,7 +541,8 @@ pub struct FindingResponse {
 /// Why: check results read the same in the sheet and on a page.
 ///
 /// # Rules
-/// - 48 high, or 36 compact with one line.
+/// - 48 high, or 36 compact with one line, or the same plus 32 points when
+///   [`Finding::stack_actions`] is set.
 /// - Severity is shown by icon shape and by the title text, never by colour alone.
 ///
 /// # Dependencies
@@ -464,10 +553,15 @@ pub struct FindingResponse {
 /// - Hide the Show, Hide and Mute actions; every finding has all three.
 pub fn finding_row(ui: &mut Ui, finding: &Finding<'_>) -> FindingResponse {
     let t = theme::tokens(ui.ctx());
-    let height = if finding.compact {
+    let text_height = if finding.compact {
         FINDING_COMPACT_HEIGHT
     } else {
         FINDING_ROW_HEIGHT
+    };
+    let height = if finding.stack_actions {
+        text_height + FINDING_ACTIONS_BAND
+    } else {
+        text_height
     };
     let (rect, response) =
         ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::click());
@@ -486,52 +580,111 @@ pub fn finding_row(ui: &mut Ui, finding: &Finding<'_>) -> FindingResponse {
         Severity::Error => (icons::ERROR, t.red),
         Severity::Ok => (icons::OK, t.mask),
     };
+    let text_band = if finding.stack_actions {
+        Rect::from_min_max(rect.min, pos2(rect.max.x, rect.min.y + text_height))
+    } else {
+        rect
+    };
     let icon_rect = Rect::from_min_size(
-        pos2(rect.min.x + 12.0, rect.center().y - ICON_SIZE / 2.0),
+        pos2(
+            text_band.min.x + 12.0,
+            text_band.center().y - ICON_SIZE / 2.0,
+        ),
         Vec2::splat(ICON_SIZE),
     );
     (icon.0)(ui.painter(), icon_rect, colour);
-    let mut actions = ui.new_child(
-        egui::UiBuilder::new()
-            .max_rect(rect.shrink2(Vec2::new(12.0, 0.0)))
-            .layout(Layout::right_to_left(egui::Align::Center)),
-    );
-    actions.spacing_mut().item_spacing.x = 4.0;
-    let mute = button::ghost_button(
-        &mut actions,
-        None,
-        "Mute",
-        "Stop reporting this finding until the next run",
-        Size::Small,
-        true,
-    )
-    .clicked();
-    let hide = button::ghost_button(
-        &mut actions,
-        None,
-        "Hide",
-        "Take this finding out of the list",
-        Size::Small,
-        true,
-    )
-    .clicked();
-    let show = button::secondary_button(
-        &mut actions,
-        None,
-        "Show",
-        "Select the item on the board",
-        Size::Small,
-        true,
-    )
-    .clicked();
-    if let Some(text) = finding.chip {
-        actions.add_space(8.0);
-        chip::chip(&mut actions, text, "The net or part this finding is about");
-    }
-    let used = actions.min_rect().width();
+    let draw_actions = |actions_ui: &mut Ui, include_chip: bool, left_to_right: bool| {
+        actions_ui.spacing_mut().item_spacing.x = 4.0;
+        let mut press_show = false;
+        let mut press_hide = false;
+        let mut press_mute = false;
+        let mut add = |actions_ui: &mut Ui, left_to_right: bool| {
+            if left_to_right {
+                press_show = button::secondary_button(
+                    actions_ui,
+                    None,
+                    "Show",
+                    "Select the item on the board",
+                    Size::Small,
+                    true,
+                )
+                .clicked();
+                press_hide = button::ghost_button(
+                    actions_ui,
+                    None,
+                    "Hide",
+                    "Take this finding out of the list",
+                    Size::Small,
+                    true,
+                )
+                .clicked();
+                press_mute = button::ghost_button(
+                    actions_ui,
+                    None,
+                    "Mute",
+                    "Stop reporting this finding until the next run",
+                    Size::Small,
+                    true,
+                )
+                .clicked();
+            } else {
+                press_mute = button::ghost_button(
+                    actions_ui,
+                    None,
+                    "Mute",
+                    "Stop reporting this finding until the next run",
+                    Size::Small,
+                    true,
+                )
+                .clicked();
+                press_hide = button::ghost_button(
+                    actions_ui,
+                    None,
+                    "Hide",
+                    "Take this finding out of the list",
+                    Size::Small,
+                    true,
+                )
+                .clicked();
+                press_show = button::secondary_button(
+                    actions_ui,
+                    None,
+                    "Show",
+                    "Select the item on the board",
+                    Size::Small,
+                    true,
+                )
+                .clicked();
+            }
+        };
+        add(actions_ui, left_to_right);
+        if include_chip && let Some(text) = finding.chip {
+            actions_ui.add_space(8.0);
+            chip::chip(actions_ui, text, "The net or part this finding is about");
+        }
+        (press_show, press_hide, press_mute)
+    };
+    let (show, hide, mute, used) = if finding.stack_actions {
+        let action_rect = Rect::from_min_max(pos2(rect.min.x, text_band.max.y), rect.max);
+        let mut actions = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(action_rect.shrink2(Vec2::new(12.0, 0.0)))
+                .layout(Layout::left_to_right(egui::Align::Center)),
+        );
+        let acts = draw_actions(&mut actions, false, true);
+        (acts.0, acts.1, acts.2, 0.0)
+    } else {
+        let mut actions = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(rect.shrink2(Vec2::new(12.0, 0.0)))
+                .layout(Layout::right_to_left(egui::Align::Center)),
+        );
+        let acts = draw_actions(&mut actions, true, false);
+        (acts.0, acts.1, acts.2, actions.min_rect().width())
+    };
     let text_rect = Rect::from_min_max(
-        pos2(rect.min.x + 12.0 + ICON_SIZE + 8.0, rect.min.y),
-        pos2(rect.max.x - 12.0 - used - 8.0, rect.max.y),
+        pos2(text_band.min.x + 12.0 + ICON_SIZE + 8.0, text_band.min.y),
+        pos2(text_band.max.x - 12.0 - used - 8.0, text_band.max.y),
     );
     let mut text_ui = ui.new_child(egui::UiBuilder::new().max_rect(text_rect).layout(
         if finding.compact {
@@ -546,6 +699,12 @@ pub fn finding_row(ui: &mut Ui, finding: &Finding<'_>) -> FindingResponse {
     }
     text_ui.spacing_mut().item_spacing = Vec2::new(8.0, 0.0);
     text_ui.add(egui::Label::new(fonts::strong(finding.title).color(t.text)).truncate());
+    // Before the detail, which takes the rest of a narrow line.
+    if finding.stack_actions
+        && let Some(text) = finding.chip
+    {
+        chip::chip(&mut text_ui, text, "The net or part this finding is about");
+    }
     text_ui
         .add(egui::Label::new(fonts::text(Role::Body, finding.detail).color(t.muted)).truncate());
     FindingResponse {
@@ -594,6 +753,7 @@ mod tests {
                 chip: Some("VCC"),
                 selected: false,
                 compact: false,
+                stack_actions: false,
             };
             got.push(finding_row(ui, &f).row.rect.height());
             got.push(
@@ -602,8 +762,48 @@ mod tests {
                     .rect
                     .height(),
             );
+            got.push(
+                finding_row(
+                    ui,
+                    &Finding {
+                        compact: true,
+                        stack_actions: true,
+                        ..f
+                    },
+                )
+                .row
+                .rect
+                .height(),
+            );
         });
-        assert_eq!(got, vec![36.0, 28.0, 48.0, 36.0]);
+        assert_eq!(got, vec![36.0, 28.0, 48.0, 36.0, 68.0]);
+    }
+
+    /// Output log stamps use whole UTC seconds modulo a day.
+    #[test]
+    fn output_line_time_formats_as_hhmm() {
+        assert_eq!(output_line_time_hhmm(0), "00:00");
+        assert_eq!(output_line_time_hhmm(36_600), "10:10");
+    }
+
+    /// An Output log line is 36 high.
+    #[test]
+    fn output_log_row_height() {
+        let ctx = context(true);
+        let mut height = 0.0;
+        frame(&ctx, vec![], |ui| {
+            height = output_log_row(
+                ui,
+                &OutputLogLine {
+                    at_secs: 0,
+                    status: OutputLineStatus::Ok,
+                    text: "Wrote 2 files to /tmp/out",
+                },
+            )
+            .rect
+            .height();
+        });
+        assert!((height - OUTPUT_LOG_ROW_HEIGHT).abs() <= 0.6);
     }
 
     /// Eye and lock cells are named for the row and reported when pressed.

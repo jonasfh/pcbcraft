@@ -1,12 +1,13 @@
 //! Form row: a label column and a control column with a hairline divider.
 //!
-//! Context: design system 5.9. The label column is 200 wide on pages and dialogs and
-//! 104 in an aside; the control column takes the rest. A row is 40 high (36 in an
-//! aside), with an optional hint under the label and an error under the control.
-//! Local rules: the unit goes inside the control, never in the label; the divider is
-//! the `line` colour at 55 percent.
+//! Context: design system 5.9. Label column 200 on pages and dialogs, 104 in an aside;
+//! the control column takes the rest. Below 360 on a page or dialog and 260 in an aside
+//! the label stacks above the control. Row height 40 (36 in an aside), with optional
+//! hint and error lines.
+//! Local rules: the unit goes inside the control; the divider is `line` at 55 percent.
 //!
 //! # Dependencies
+//! - crates/text/src/lib.rs (`active_direction`)
 //! - crates/ui-egui/src/theme.rs
 //! - crates/ui-egui/src/ui_kit/icons.rs
 //! - crates/ui-egui/src/ui_kit/checkbox.rs
@@ -48,6 +49,8 @@ impl FormWidth {
 /// Below this row width an aside row stacks its label over its control, so the
 /// control keeps the whole width instead of what the 104 point label column leaves.
 const STACK_BELOW: f32 = 260.0;
+/// Below this row width a page or dialog row stacks the same way (Preferences at 320 points).
+const PAGE_STACK_BELOW: f32 = 360.0;
 
 /// Draw a form row: `label`, an optional `hint`, the control from `control`, and an
 /// optional `error` below it.
@@ -59,6 +62,7 @@ const STACK_BELOW: f32 = 260.0;
 /// - The returned value is whatever `control` returns.
 ///
 /// # Dependencies
+/// - crates/text/src/lib.rs (`active_direction`)
 /// - crates/ui-egui/src/theme.rs
 ///
 /// # Do not
@@ -75,57 +79,73 @@ pub fn form_row<R>(
     let total = ui.available_width();
     let start = ui.cursor().min;
     let h = width.row_height();
-    if width == FormWidth::Aside && total < STACK_BELOW {
+    if (width == FormWidth::Aside && total < STACK_BELOW)
+        || (width == FormWidth::Page && total < PAGE_STACK_BELOW)
+    {
         return stacked_row(ui, label, hint, error, control);
     }
+    let rtl = pcbcraft_text::active_direction() == pcbcraft_text::Direction::Rtl;
+    let label_block = |ui: &mut Ui| {
+        ui.allocate_ui_with_layout(
+            Vec2::new(width.label_width(), h),
+            Layout::left_to_right(egui::Align::Center),
+            |ui| {
+                ui.set_min_size(Vec2::new(width.label_width(), h));
+                if let Some(hint) = hint {
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        ui.add_space(4.0);
+                        ui.label(fonts::text(fonts::Role::Body, label).color(t.text));
+                        ui.label(fonts::caption(hint).color(t.muted));
+                    });
+                } else {
+                    ui.label(fonts::text(fonts::Role::Body, label).color(t.text));
+                }
+            },
+        );
+    };
+    let control_w = (total - width.label_width()).max(0.0);
+    let control_block = |ui: &mut Ui| {
+        ui.allocate_ui_with_layout(
+            Vec2::new(control_w, h),
+            Layout::left_to_right(egui::Align::Center),
+            |ui| {
+                ui.set_min_size(Vec2::new(control_w, h));
+                if error.is_none() {
+                    return control(ui);
+                }
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    ui.add_space((h - theme::CONTROL_HEIGHT) / 2.0);
+                    let r = control(ui);
+                    if let Some(error) = error {
+                        ui.horizontal(|ui| {
+                            let (r, _) =
+                                ui.allocate_exact_size(Vec2::splat(ICON_SIZE), Sense::hover());
+                            (icons::ERROR.0)(ui.painter(), r, t.red);
+                            ui.add_space(4.0);
+                            ui.label(fonts::caption(error).color(t.red));
+                        });
+                    }
+                    r
+                })
+                .inner
+            },
+        )
+        .inner
+    };
     let result = ui
         .horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
             ui.set_min_height(h);
-            ui.allocate_ui_with_layout(
-                Vec2::new(width.label_width(), h),
-                Layout::left_to_right(egui::Align::Center),
-                |ui| {
-                    ui.set_min_size(Vec2::new(width.label_width(), h));
-                    if let Some(hint) = hint {
-                        ui.vertical(|ui| {
-                            ui.spacing_mut().item_spacing.y = 0.0;
-                            ui.add_space(4.0);
-                            ui.label(fonts::text(fonts::Role::Body, label).color(t.text));
-                            ui.label(fonts::caption(hint).color(t.muted));
-                        });
-                    } else {
-                        ui.label(fonts::text(fonts::Role::Body, label).color(t.text));
-                    }
-                },
-            );
-            ui.allocate_ui_with_layout(
-                Vec2::new((total - width.label_width()).max(0.0), h),
-                Layout::left_to_right(egui::Align::Center),
-                |ui| {
-                    ui.set_min_size(Vec2::new((total - width.label_width()).max(0.0), h));
-                    if error.is_none() {
-                        return control(ui);
-                    }
-                    ui.vertical(|ui| {
-                        ui.spacing_mut().item_spacing.y = 2.0;
-                        ui.add_space((h - theme::CONTROL_HEIGHT) / 2.0);
-                        let r = control(ui);
-                        if let Some(error) = error {
-                            ui.horizontal(|ui| {
-                                let (r, _) =
-                                    ui.allocate_exact_size(Vec2::splat(ICON_SIZE), Sense::hover());
-                                (icons::ERROR.0)(ui.painter(), r, t.red);
-                                ui.add_space(4.0);
-                                ui.label(fonts::caption(error).color(t.red));
-                            });
-                        }
-                        r
-                    })
-                    .inner
-                },
-            )
-            .inner
+            if rtl {
+                let result = control_block(ui);
+                label_block(ui);
+                result
+            } else {
+                label_block(ui);
+                control_block(ui)
+            }
         })
         .inner;
     let bottom = ui.min_rect().max.y;
@@ -212,17 +232,24 @@ pub fn toggle_row(
     let total = ui.available_width();
     let start = ui.cursor().min;
     let h = width.row_height();
+    let rtl = pcbcraft_text::active_direction() == pcbcraft_text::Direction::Rtl;
     let response = ui
         .allocate_ui_with_layout(
             Vec2::new(total, h),
             Layout::left_to_right(egui::Align::Center),
             |ui| {
                 ui.set_min_size(Vec2::new(total, h));
-                ui.label(fonts::text(fonts::Role::Body, label).color(t.text));
-                ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-                    super::checkbox::checkbox(ui, checked, label, tip)
-                })
-                .inner
+                if rtl {
+                    let response = super::checkbox::checkbox(ui, checked, label, tip);
+                    ui.label(fonts::text(fonts::Role::Body, label).color(t.text));
+                    response
+                } else {
+                    ui.label(fonts::text(fonts::Role::Body, label).color(t.text));
+                    ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                        super::checkbox::checkbox(ui, checked, label, tip)
+                    })
+                    .inner
+                }
             },
         )
         .inner;
@@ -268,6 +295,25 @@ mod tests {
             );
             assert!(y_span >= h && y_span < h + 4.0, "{width:?}: y {y_span}");
         }
+    }
+
+    /// A page row stacks its label and control when the row is narrower than 360 points.
+    #[test]
+    fn a_page_row_stacks_when_the_panel_is_narrow() {
+        let ctx = context(true);
+        let mut control_x = 0.0;
+        frame(&ctx, vec![], |ui| {
+            ui.set_width(300.0);
+            let top = ui.cursor().min;
+            form_row(ui, FormWidth::Page, "Language", None, None, |ui| {
+                control_x = ui.cursor().min.x - top.x;
+                ui.label("v");
+            });
+        });
+        assert!(
+            control_x < 8.0,
+            "the control should sit under the label, not at x {control_x}"
+        );
     }
 
     /// A hint and an error make the row taller than the minimum.

@@ -15,6 +15,7 @@
 //! - crates/library/src/sources.rs
 use crate::cad::{CadFile, CadKind, CadRef, CadSource, LicenseInfo, MAX_FILE_BYTES, Provenance};
 use crate::cad_cache::CadCache;
+use crate::part_match::{Ranking, Wanted, libraries_for, rank_footprints, rank_symbols};
 use crate::sources::{
     Attribution, MAX_RESULTS, PartResult, PartSource, SetupCard, SourceError, check_query,
 };
@@ -62,8 +63,7 @@ pub enum FetchError {
 /// # Rules
 /// - Plain GET with no credentials or cookies; refuse answers over [`MAX_FILE_BYTES`].
 /// - Map HTTP 404 to [`FetchError::NotFound`] and 429 to [`FetchError::RateLimited`].
-/// - Non-blocking transports return [`FetchError::Pending`], so ask again next frame.
-///   `WebTransport::waiting` in crates/library/src/web_transport.rs says when to stop.
+/// - Non-blocking transports return [`FetchError::Pending`]; call [`Fetcher::poll`] each frame.
 ///
 /// # Do not
 /// - Retry in a loop; the source decides what to do with a failure.
@@ -71,7 +71,13 @@ pub enum FetchError {
 /// # Implementations
 /// - `apps/pcbcraft/src/online_http.rs`
 /// - `crates/library/src/web_transport.rs`
+/// - `crates/ui-egui/src/e2e/distributor_match.rs`
 /// - `crates/ui-egui/src/e2e/support.rs`
+/// - `crates/ui-egui/src/e2e/footprint_keepout.rs`
+/// - `crates/ui-egui/src/e2e/multi_pad.rs`
+/// - `crates/ui-egui/src/e2e/shared_library.rs`
+/// - `crates/library/src/shared_parts/tests.rs`
+/// - `crates/library/tests/open_library.rs`
 /// - `crates/ui-egui/src/sources.rs`
 /// - `apps/pcbcraft-web/src/transport.rs`
 pub trait Fetcher: Send + Sync {
@@ -179,6 +185,14 @@ const FOOTPRINT_FAMILIES: &[(&[&str], &[&str])] = &[
     (&["lga"], &["Package_LGA"]),
     (&["plcc", "lcc"], &["Package_LCC"]),
     (&["sod", "sma", "smb", "smc"], &["Diode_SMD"]),
+    // Radio modules are named after the maker's part, and their folder sorts after every
+    // folder a search without a family reads.
+    (
+        &[
+            "esp", "wroom", "wrover", "rfm", "nina", "dwm", "rak", "mdbt", "cyble", "rn", "nrf",
+        ],
+        &["RF_Module"],
+    ),
 ];
 
 /// Which kind of card a search returns.
@@ -345,6 +359,11 @@ impl OpenLibrarySource {
     pub fn with_clock(mut self, clock: Box<dyn Fn() -> u64 + Send + Sync>) -> Self {
         self.clock = clock;
         self
+    }
+
+    /// The transport, for another library read over the same connection and Offline switch.
+    pub fn fetcher(&self) -> &dyn Fetcher {
+        self.fetcher.as_ref()
     }
 
     /// The cache, so a settings page can show its size or purge it.
@@ -772,6 +791,68 @@ impl OpenLibrarySource {
         }
     }
 
+    /// The symbol and footprint names here that fit a distributor part. Only
+    /// folder listings are read; no part file is fetched.
+    ///
+    /// # Rules
+    /// - A folder that cannot be listed does not hide the others, unless its
+    ///   answer is still on the way.
+    pub fn match_part(&self, wanted: &Wanted) -> Result<(Ranking, Ranking), SourceError> {
+        let (symbol_libraries, footprint_libraries) = libraries_for(wanted);
+        let mut symbol_libraries: Vec<String> =
+            symbol_libraries.into_iter().map(str::to_owned).collect();
+        // A chip number also names its family library (`MCU_ST_STM32F1`).
+        let number = wanted.mpn.to_lowercase();
+        if number.starts_with("stm32") {
+            symbol_libraries.extend(
+                self.libraries(CadKind::Symbol)?
+                    .into_iter()
+                    .filter(|l| family_prefix_of(l, &number)),
+            );
+        }
+        let mut failure = None;
+        let mut names = |kind: CadKind, libraries: &[String]| {
+            let mut out: Vec<CadRef> = Vec::new();
+            for library in libraries {
+                match self.entries(kind, library) {
+                    Ok((entries, _)) => out.extend(entries),
+                    Err(e) => failure = failure.take().or(Some(e)),
+                }
+            }
+            out
+        };
+        let symbols = names(CadKind::Symbol, &symbol_libraries);
+        let footprint_libraries: Vec<String> =
+            footprint_libraries.into_iter().map(str::to_owned).collect();
+        let mut footprints = names(CadKind::Footprint, &footprint_libraries);
+        // A module's footprint is named after it and sits with its symbol.
+        if symbol_libraries.iter().any(|l| l == "RF_Module") {
+            footprints.extend(names(CadKind::Footprint, &["RF_Module".to_owned()]));
+        }
+        if let Some(e) = failure
+            && (e.to_string().contains("still answering")
+                || symbols.is_empty() && footprints.is_empty())
+        {
+            return Err(e);
+        }
+        let pairs = |list: &[CadRef]| {
+            list.iter()
+                .map(|r| (r.library.clone(), r.name.clone()))
+                .collect::<Vec<_>>()
+        };
+        let (symbols, footprints) = (pairs(&symbols), pairs(&footprints));
+        Ok((
+            rank_symbols(
+                wanted,
+                symbols.iter().map(|(l, n)| (l.as_str(), n.as_str())),
+            ),
+            rank_footprints(
+                wanted,
+                footprints.iter().map(|(l, n)| (l.as_str(), n.as_str())),
+            ),
+        ))
+    }
+
     /// Cards for a search, symbols and/or footprints.
     ///
     /// # Rules
@@ -888,6 +969,7 @@ impl OpenLibrarySource {
             datasheet_url: String::new(),
             product_url: self.page_url(r.kind, commit, &path),
             retrieved_at: (self.clock)(),
+            package: String::new(),
         }
     }
 }

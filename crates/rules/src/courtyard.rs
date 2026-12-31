@@ -12,9 +12,9 @@
 //! # Dependencies
 //! - crates/doc/src/lib.rs (`Footprint`, `Project`)
 //! - crates/library/src/lib.rs (`Graphic`)
-use super::Finding;
+use super::{Finding, FindingMarkers};
 use pcbcraft_doc::{Footprint, Id, Layer, Project};
-use pcbcraft_geom::Point;
+use pcbcraft_geom::{Point, point_in_polygon, point_segment};
 use pcbcraft_library::Graphic;
 
 /// Margin added to the drawn extent when a footprint has no courtyard, in
@@ -65,7 +65,7 @@ fn to_world(f: &Footprint, p: Point) -> Point {
     } else {
         p
     };
-    f.position.offset(local.rotate(-f.rotation))
+    f.place(local)
 }
 
 /// Convex hull by monotone chain; fewer than three points come back as given.
@@ -188,6 +188,31 @@ fn yards_of(project: &Project, f: &Footprint) -> Vec<Yard> {
         }
     }
     yards
+}
+
+/// True when any courtyard polygon of `f` meets the disk around `center` with `radius`.
+pub(crate) fn footprint_meets_hardware_circle(
+    project: &Project,
+    f: &Footprint,
+    center: Point,
+    radius: f64,
+    slack: f64,
+) -> bool {
+    for yard in yards_of(project, f) {
+        let poly = &yard.polygon;
+        if poly.len() < 3 {
+            continue;
+        }
+        if point_in_polygon(center, poly) {
+            return true;
+        }
+        for (a, b) in pcbcraft_geom::polygon_edges(poly) {
+            if point_segment(center, a, b) < radius - slack {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 /// Depth and push direction for two overlapping convex polygons, or `None` when apart.
@@ -359,6 +384,7 @@ pub(crate) fn courtyard_findings(project: &Project) -> Vec<Finding> {
             message,
             objects: vec![a_id, b_id],
             hint: None,
+            markers: FindingMarkers::default(),
         });
     }
     result
@@ -401,6 +427,7 @@ mod tests {
                         model: None,
                         rules: None,
                         box_body: None,
+                        source: None,
                         raw_source: String::new(),
                         unsupported: vec![],
                         retained: vec![],
@@ -509,7 +536,7 @@ mod tests {
     }
     #[test]
     fn rotated_courtyards_overlap_by_their_true_rectangles() {
-        // Part 2: x -2..2, y -0.5..0.5. Part 3 is a 3 by 0.4 strip turned 45
+        // Part 2: x -2..2, y -0.5..0.5. Part 3 is a 3 by 0.4 strip turned 315
         // degrees, running down to the right. Their bounding boxes overlap in both placements; only the
         // second placement lays the strip across part 2's corner.
         let mut p = Project::default();
@@ -526,7 +553,7 @@ mod tests {
             &mut p,
             3,
             Point::new(2.8, 1.2),
-            45.0,
+            315.0,
             Some((1.5, 0.2)),
             "F.CrtYd",
             None,

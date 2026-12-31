@@ -13,7 +13,16 @@ persistent accent and grid. Zoom about the cursor, middle-button pan. A drag
 held against an edge of the canvas scrolls the view that way. The speed rises
 with how far the pointer goes into the margin. A selection box, a part or a
 track end can therefore be taken past what is already on screen. Periodic
-project recovery, including on a normal close.
+project recovery, including on a normal close. The browser build shows a
+persistent warning when recovery storage is off for the open design, including
+when an older recovered copy may still load after a reload.
+
+## Automatic routing
+
+`route.auto` routes on one copper layer and places no vias. Its `method`
+parameter names the router; `walkaround` is the default and the only one built.
+It does not route on a board whose copper pour already covers the pads of other
+nets (#3442).
 
 ## Schematic
 
@@ -32,18 +41,19 @@ inclusion flags, bill of materials grouping.
 
 Front SMD and plated through-hole pads (circle, rectangle, roundrect, oval).
 Unplated footprint pads plus board mounting holes, routed slots and rectangular
-edge notches. Straight, two-segment orthogonal and arc tracks. Plated vias,
-including stitch grids. Teardrop copper grown where tracks meet pads and vias,
-removed in one pass, exported with other filled copper. Poured zones with
+edge notches. Straight, two-segment orthogonal and arc tracks. Vias, including
+stitch grids, follow plated holes, rivets or soldered wire from design rules.
+Teardrop copper grown where tracks meet pads and vias, removed in one pass,
+exported with other filled copper. Poured zones with
 cutouts; unfilled zones are outline only. Rectangular or polygonal outline,
-circular cutouts, Edge.Cuts export. Copper move, width and layer edits update
+board cut-outs of any closed shape, Edge.Cuts export. Copper move, width and layer edits update
 clearance findings. Step-and-repeat arrays, placement locks, edge docking,
 castellated pad flags.
 
 Net classes set default width, clearance, length targets and a maximum routed
 length that the design rule check enforces. Per-net length targets, width
 bounds, net-pair gaps, rectangular rule areas. Built-in interface rule profiles
-and profiles loaded from disk apply as one undo step from the Rules tab.
+and profiles loaded from disk apply as one undo step from Analyze > Rule sets.
 Assembly variants with do-not-populate sets and footprint swaps.
 
 ## Libraries
@@ -81,7 +91,7 @@ File > Export > More… > Compliance data report writes it into the make folder.
 
 ## Export
 
-RS-274X Gerber (front/back copper, outline with cutouts), Excellon (including
+RS-274X Gerber (every copper layer from the stack, outline with cutouts), Excellon (including
 plated/unplated split and oval slots), solder mask and paste, stencil SVG with
 pad apertures, drill map, fabrication readme, netlist, BOM CSV, DXF,
 pick-and-place and positive plots of drawn machine layers. Named output jobs

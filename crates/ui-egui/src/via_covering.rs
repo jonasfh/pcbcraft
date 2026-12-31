@@ -7,7 +7,7 @@
 //! # Dependencies
 //! - crates/doc/src/lib.rs
 //! - crates/engine/src/via_protection.rs
-//! - crates/text/strings/en.txt
+//! - crates/text/strings/en.json
 use super::*;
 use crate::a11y::Named;
 use pcbcraft_doc::ViaCovering;
@@ -124,7 +124,7 @@ impl App {
                     }
                 })
                 .response
-                .named("Via protection")
+                .named(&t!("via_protection.title"))
                 .on_hover_text(t!("via_protection.both.tip"));
         });
         ui.add_space(6.0);

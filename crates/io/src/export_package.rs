@@ -13,7 +13,7 @@
 //! # Do not
 //! - Add a writer id without a row in [`CONTENT_FORMATS`] and a branch in `render_content`.
 //! - Read the wall clock or the file system while building.
-use crate::package::{PackageEntry, package_manifest, package_zip};
+use crate::package::{PACKAGE_CREATION_DATE, PackageEntry, package_manifest, package_zip};
 use pcbcraft_doc::{PackageContent, PackageDef, Project, check_template};
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
@@ -87,10 +87,16 @@ pub static CONTENT_FORMATS: &[ContentFormat] = &[
         options: &[
             ("profile", &["generic"]),
             ("flavour", &["plain", "grouped"]),
+            ("dnp", &["list", "exclude"]),
         ],
         status: Status::Ready,
     },
-    ready("bom_xlsx", "Bill of materials (spreadsheet)"),
+    ContentFormat {
+        id: "bom_xlsx",
+        label: "Bill of materials (spreadsheet)",
+        options: &[("dnp", &["list", "exclude"])],
+        status: Status::Ready,
+    },
     ContentFormat {
         id: "cpl_csv",
         label: "Component placement (CSV)",
@@ -138,6 +144,23 @@ pub fn content_format(id: &str) -> Option<&'static ContentFormat> {
     CONTENT_FORMATS.iter().find(|f| f.id == id)
 }
 
+/// Refuses writer option pairs that each value allows alone but not together.
+fn validate_content_option_pairs(
+    package_id: &str,
+    format_id: &str,
+    options: &BTreeMap<String, String>,
+) -> Result<(), String> {
+    if format_id == "bom_csv" {
+        let grouped = options.get("flavour").is_some_and(|v| v == "grouped");
+        if !grouped && options.get("dnp").is_some_and(|v| v == "list") {
+            return Err(format!(
+                "{package_id}: dnp: list is not supported for the plain bill flavour; use grouped flavour"
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// Whether a package can run, and if not why.
 ///
 /// # Rules
@@ -172,6 +195,7 @@ pub fn availability(def: &PackageDef) -> Result<Availability, String> {
                 return Err(format!("{}: {k} cannot be {v} for {}", def.id, f.id));
             }
         }
+        validate_content_option_pairs(&def.id, &c.format, &c.options)?;
         if let Status::Unavailable(why, issue) = f.status {
             let line = format!("{}: {why} (#{issue})", f.label);
             if !reasons.contains(&line) {
@@ -415,6 +439,24 @@ fn text_entry(name: String, kind: &str, text: String) -> PackageEntry {
     }
 }
 
+fn package_bom_dnp(options: &BTreeMap<String, String>) -> Result<crate::BomDnp, String> {
+    match options.get("dnp").map(String::as_str) {
+        None | Some("list") => Ok(crate::BomDnp::List),
+        Some("exclude") => Ok(crate::BomDnp::Exclude),
+        Some(other) => Err(format!("unknown dnp option: {other}")),
+    }
+}
+
+fn package_plain_bom_dnp(options: &BTreeMap<String, String>) -> Result<crate::BomDnp, String> {
+    match options.get("dnp").map(String::as_str) {
+        None | Some("exclude") => Ok(crate::BomDnp::Exclude),
+        Some("list") => {
+            Err("dnp: list is not supported for the plain bill flavour; use grouped flavour".into())
+        }
+        Some(other) => Err(format!("unknown dnp option: {other}")),
+    }
+}
+
 fn render_content(
     p: &Project,
     c: &PackageContent,
@@ -504,19 +546,40 @@ fn render_content(
             }
             Ok(out)
         }
-        "stencil_cut" => one(
-            "svg",
-            crate::stencil_cut_svg(p, &crate::StencilOptions::default())?,
-        ),
+        "stencil_cut" => {
+            let cuts = crate::stencil_cut_files(p, &crate::StencilOptions::default())?;
+            let mut out = Vec::new();
+            let mut seen: Vec<String> = Vec::with_capacity(cuts.len());
+            for cut in cuts {
+                let side = if cut.side == pcbcraft_doc::Layer::Front {
+                    "top"
+                } else {
+                    "bottom"
+                };
+                let entry_name = name(Some(side), None, Some("svg"))?;
+                if seen.contains(&entry_name) {
+                    return Err(format!(
+                        "stencil cut exports share the name {entry_name}; put {{side}} in {}",
+                        c.name
+                    ));
+                }
+                seen.push(entry_name.clone());
+                out.push(text_entry(entry_name, &c.kind, cut.text));
+            }
+            Ok(out)
+        }
         "bom_csv" if c.options.get("flavour").is_some_and(|v| v == "grouped") => one(
             "csv",
-            crate::bom_artifact_csv(p, &[], variant, crate::BomDnp::List)?,
+            crate::bom_artifact_csv(p, &[], variant, package_bom_dnp(&c.options)?)?,
         ),
-        "bom_csv" => one("csv", crate::bom_csv(p, &[], variant)?),
+        "bom_csv" => one(
+            "csv",
+            crate::bom_csv_with_dnp(p, &[], variant, package_plain_bom_dnp(&c.options)?)?,
+        ),
         "bom_xlsx" => Ok(vec![PackageEntry {
             name: name(None, None, Some("xlsx"))?,
             kind: c.kind.clone(),
-            bytes: crate::bom_xlsx(p, &[], variant, crate::BomDnp::List)?,
+            bytes: crate::bom_xlsx(p, &[], variant, package_bom_dnp(&c.options)?)?,
         }]),
         "cpl_csv" => one("csv", cpl_prototype(p, variant)?),
         "ipc2581" => one("xml", crate::ipc2581_text(p)?),
@@ -595,7 +658,7 @@ pub struct PackageOutput {
 /// - Same design, same record, same variant: same bytes.
 ///
 /// # Dependencies
-/// - crates/io/src/package.rs for the archive and manifest.
+/// - crates/io/src/package.rs for the archive manifest
 ///
 /// # Do not
 /// - Write to disk; the engine command does that.
@@ -604,7 +667,7 @@ pub fn build_package(
     def: &PackageDef,
     variant: Option<&str>,
 ) -> Result<PackageOutput, String> {
-    build_package_with_previous(p, def, variant, None)
+    build_package_with_previous(p, def, variant, None, None)
 }
 
 /// Builds a package and compares its parts with an earlier package of the same design.
@@ -627,6 +690,7 @@ pub fn build_package_with_previous(
     def: &PackageDef,
     variant: Option<&str>,
     previous: Option<&[u8]>,
+    finding_counts: Option<crate::package::ExportFindingCounts>,
 ) -> Result<PackageOutput, String> {
     let previous_bom = match previous {
         None => None,
@@ -654,7 +718,7 @@ pub fn build_package_with_previous(
         )
     });
     let gerbers = if needs_gerbers {
-        crate::gerber_files(p)?
+        crate::gerber_files_at(p, PACKAGE_CREATION_DATE)?
     } else {
         BTreeMap::new()
     };
@@ -724,10 +788,13 @@ pub fn build_package_with_previous(
     let files = match def.container.as_str() {
         "zip" => {
             let archive = expand(&def.archive, &t, None, None, None)?;
-            vec![(archive, package_zip(p, &def.id, variant, &entries)?)]
+            vec![(
+                archive,
+                package_zip(p, &def.id, variant, &entries, finding_counts)?,
+            )]
         }
         "folder" => {
-            let manifest = package_manifest(p, &def.id, variant, &entries)?;
+            let manifest = package_manifest(p, &def.id, variant, &entries, finding_counts)?;
             let mut files = vec![(
                 crate::package::MANIFEST_NAME.to_string(),
                 manifest.into_bytes(),
@@ -951,6 +1018,249 @@ mod tests {
         assert!(
             String::from_utf8_lossy(grouped).contains("# 0 lines, 0 parts"),
             "the grouped list ends with its summary line"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn bom_package_entries_honour_dnp_option() -> Result<(), String> {
+        use pcbcraft_doc::{Component, PackageContent, Pin, Variant};
+        use pcbcraft_geom::Point;
+        let mut p = Project {
+            name: "TestBoard".into(),
+            ..Project::default()
+        };
+        for (id, reference) in [(1, "R1"), (2, "R2")] {
+            p.components.push(Component {
+                sourcing: Default::default(),
+                sheet: 0,
+                instance: None,
+                prototype: None,
+                id,
+                reference: reference.into(),
+                value: "10k".into(),
+                kind: "resistor".into(),
+                position: Point::new(10.0, 10.0),
+                rotation: 0.0,
+                pins: vec![
+                    Pin {
+                        number: "1".into(),
+                        offset: Point::new(-1.0, 0.0),
+                        net: None,
+                        electrical_type: "passive".into(),
+                        direction: None,
+                        appearances: vec![],
+                        name: String::new(),
+                        unit: 1,
+                    },
+                    Pin {
+                        number: "2".into(),
+                        name: String::new(),
+                        offset: Point::new(1.0, 0.0),
+                        net: None,
+                        electrical_type: "passive".into(),
+                        direction: None,
+                        unit: 1,
+                        appearances: vec![],
+                    },
+                ],
+                units: vec![],
+                library_symbol: None,
+                library_footprint: None,
+                fields: vec![],
+                compliance: Default::default(),
+                include_in_bom: true,
+                include_in_placement: true,
+                part: None,
+            });
+        }
+        p.variants.push(Variant {
+            name: "Build A".into(),
+            note: None,
+            dnp: vec![2],
+            omitted_parts: Default::default(),
+            footprints: vec![],
+        });
+        p.validate()?;
+
+        let mut def = bundled_packages()
+            .iter()
+            .find(|d| d.id == "assembly_workbook")
+            .cloned()
+            .ok_or("missing")?;
+        def.files.push(PackageContent {
+            kind: "bom".into(),
+            format: "bom_csv".into(),
+            name: "{project}-bom-plain-{rev}.{ext}".into(),
+            options: std::collections::BTreeMap::from([("flavour".into(), "plain".into())]),
+        });
+        for f in &mut def.files {
+            f.options.insert("dnp".into(), "exclude".into());
+        }
+        assert!(availability(&def)?.available);
+        let out = build_package(&p, &def, Some("Build A"))?;
+        let (_, grouped) = out
+            .files
+            .iter()
+            .find(|(n, _)| n.ends_with("-grouped-A.csv"))
+            .ok_or("no grouped list was rendered")?;
+        let text = String::from_utf8_lossy(grouped);
+        assert!(!text.contains("DNP"));
+        assert!(!text.contains("R2"));
+        assert!(text.contains("R1"));
+        let (_, plain) = out
+            .files
+            .iter()
+            .find(|(n, _)| n.ends_with("-bom-plain-A.csv"))
+            .ok_or("no plain list was rendered")?;
+        let plain_text = String::from_utf8_lossy(plain);
+        assert!(!plain_text.contains("R2"));
+        assert!(plain_text.contains("R1"));
+
+        let mut def_plain_default = bundled_packages()
+            .iter()
+            .find(|d| d.id == "assembly_workbook")
+            .cloned()
+            .ok_or("missing")?;
+        def_plain_default.files = vec![PackageContent {
+            kind: "bom".into(),
+            format: "bom_csv".into(),
+            name: "{project}-bom-plain-{rev}.{ext}".into(),
+            options: std::collections::BTreeMap::from([("flavour".into(), "plain".into())]),
+        }];
+        let out_plain_default = build_package(&p, &def_plain_default, Some("Build A"))?;
+        let (_, plain_default) = out_plain_default
+            .files
+            .iter()
+            .find(|(n, _)| n.ends_with("-bom-plain-A.csv"))
+            .ok_or("no plain list was rendered")?;
+        let plain_default_text = String::from_utf8_lossy(plain_default);
+        assert!(!plain_default_text.contains("R2"));
+        assert!(plain_default_text.contains("R1"));
+
+        let mut def_list = bundled_packages()
+            .iter()
+            .find(|d| d.id == "assembly_workbook")
+            .cloned()
+            .ok_or("missing")?;
+        def_list.files = vec![PackageContent {
+            kind: "bom".into(),
+            format: "bom_csv".into(),
+            name: "{project}-bom-plain-{rev}.{ext}".into(),
+            options: std::collections::BTreeMap::from([
+                ("flavour".into(), "plain".into()),
+                ("dnp".into(), "list".into()),
+            ]),
+        }];
+        match availability(&def_list) {
+            Ok(_) => return Err("dnp: list on plain bill flavour should be refused".into()),
+            Err(msg) => {
+                assert!(
+                    msg.contains("plain"),
+                    "refusal should name the flavour: {msg}"
+                );
+                assert!(
+                    msg.contains("list"),
+                    "refusal should name the option: {msg}"
+                );
+            }
+        }
+        assert!(
+            build_package(&p, &def_list, Some("Build A")).is_err(),
+            "build should stay refused after validation"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn package_stencil_cut_refuses_a_shared_name_without_side_in_the_template() -> Result<(), String>
+    {
+        use pcbcraft_doc::{Component, Footprint, Layer, PackageContent, PackageDef};
+        use pcbcraft_geom::Point;
+        use std::collections::BTreeMap;
+
+        let mut p = Project {
+            name: "project".into(),
+            ..Default::default()
+        };
+        let at = Point::new(10.0, 20.0);
+        let pad = pcbcraft_doc::Pad {
+            number: "1".into(),
+            diameter: 0.8,
+            offset: Point::default(),
+            geometry: Some(pcbcraft_library::FootprintPad {
+                number: "1".into(),
+                pad_type: "smd".into(),
+                shape: "rect".into(),
+                position: Point::default(),
+                rotation: 0.0,
+                size: Point::new(1.2, 0.8),
+                layers: vec!["F.Cu".into(), "F.Paste".into(), "F.Mask".into()],
+                drill: None,
+                roundrect_ratio: None,
+                chamfer: None,
+                polygon: vec![],
+                raw_source: String::new(),
+            }),
+            castellated: Default::default(),
+            net: Default::default(),
+        };
+        let smd_fp = |footprint_id: u64, component_id: u64, side: Option<Layer>| Footprint {
+            id: footprint_id,
+            component: component_id,
+            position: at,
+            rotation: 0.0,
+            pads: vec![pad.clone()],
+            side,
+            ..Default::default()
+        };
+        p.board.footprints = vec![smd_fp(3, 1, None), smd_fp(4, 2, Some(Layer::Back))];
+        let component = |id: u64, reference: &str| Component {
+            id,
+            reference: reference.into(),
+            value: "part".into(),
+            kind: "resistor".into(),
+            position: Point::default(),
+            rotation: 0.0,
+            pins: vec![],
+            units: vec![],
+            library_symbol: None,
+            library_footprint: None,
+            fields: vec![],
+            sheet: 0,
+            compliance: Default::default(),
+            include_in_bom: true,
+            include_in_placement: true,
+            instance: Default::default(),
+            part: None,
+            prototype: Default::default(),
+            sourcing: Default::default(),
+        };
+        p.components = vec![component(1, "U1"), component(2, "U2")];
+        crate::test_support::embed_pad_geometry(&mut p);
+        p.validate()?;
+
+        let def = PackageDef {
+            id: "stencil_shared_cut".into(),
+            name: "Stencil cut collision test".into(),
+            audience: "test".into(),
+            container: "zip".into(),
+            archive: "{project}-stencil-{rev}.zip".into(),
+            experimental: false,
+            files: vec![PackageContent {
+                kind: "svg".into(),
+                format: "stencil_cut".into(),
+                options: BTreeMap::new(),
+                name: "{project}-stencil-cut.{ext}".into(),
+            }],
+        };
+        let err = match build_package(&p, &def, None) {
+            Err(message) => message,
+            Ok(_) => return Err("expected stencil cut name collision".into()),
+        };
+        assert!(
+            err.contains("{side}") && err.contains("project-stencil-cut.svg"),
+            "the package builder names the shared file and the fix: {err}"
         );
         Ok(())
     }
