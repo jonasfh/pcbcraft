@@ -47,13 +47,11 @@ fn profile_ci_overrides(text: &str) -> Vec<SlowOverride> {
     for line in text.lines() {
         let line = line.trim();
         if line == "[[profile.ci.overrides]]" {
-            if in_override {
-                if let Some(periods) = terminate_after {
-                    out.push(SlowOverride {
-                        filter: filter.clone(),
-                        terminate_after: periods,
-                    });
-                }
+            if in_override && let Some(periods) = terminate_after {
+                out.push(SlowOverride {
+                    filter: filter.clone(),
+                    terminate_after: periods,
+                });
             }
             in_override = true;
             filter.clear();
@@ -78,13 +76,11 @@ fn profile_ci_overrides(text: &str) -> Vec<SlowOverride> {
             }
         }
     }
-    if in_override {
-        if let Some(periods) = terminate_after {
-            out.push(SlowOverride {
-                filter,
-                terminate_after: periods,
-            });
-        }
+    if in_override && let Some(periods) = terminate_after {
+        out.push(SlowOverride {
+            filter,
+            terminate_after: periods,
+        });
     }
     out
 }
