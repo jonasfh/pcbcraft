@@ -249,6 +249,15 @@ fn legend(p: &Project, side: Layer) -> (Region, usize) {
     (poly::union(&pieces, &[]), dropped)
 }
 
+/// True when the board has at least one SMD pad on `side` that would get a paste opening.
+fn side_has_paste_openings(p: &Project, side: Layer) -> bool {
+    p.board.footprints.iter().any(|fp| {
+        fp.pads
+            .iter()
+            .any(|pad| gerber::pad_on_side(fp, pad, side) && gerber::pad_is_smd(pad))
+    })
+}
+
 /// Paste stencil openings of one side, shrunk about each pad's own centre and
 /// pulled in by half the stencil cut kerf from the machine profile.
 fn paste(p: &Project, side: Layer, reduction_pct: f64, kerf_mm: f64) -> Result<Vec<Ring>, String> {
@@ -853,7 +862,8 @@ fn ordered(mut setups: Vec<Setup>, order: &[String]) -> Vec<Setup> {
 /// # Rules
 /// - Refuses a board that does not fit the lens field, saying both sizes.
 /// - Refuses stencil kerf on the profile outside 0 to 0.5 mm with the same
-///   message as the stencil cut export.
+///   message as the stencil cut export when the board has paste openings on
+///   either side.
 ///
 /// # Do not
 /// - Write to disk; the caller owns the files.
@@ -1063,7 +1073,9 @@ pub fn fiber_laser_package(
         .and_then(|op| op.kerf_offset_mm)
         .filter(|k| k.is_finite())
         .unwrap_or(0.0);
-    stencil::validate_stencil_kerf_mm(stencil_kerf_mm)?;
+    if side_has_paste_openings(p, Layer::Front) || side_has_paste_openings(p, Layer::Back) {
+        stencil::validate_stencil_kerf_mm(stencil_kerf_mm)?;
+    }
     for (step, title, side, frame) in [
         ("stencil-top", "Paste stencil, top", Layer::Front, top),
         (
@@ -1923,6 +1935,34 @@ mod tests {
             .ok_or("fixture preset has no stencil-cut row")?;
         op.kerf_offset_mm = Some(kerf_mm);
         Ok(machine)
+    }
+
+    #[test]
+    fn no_paste_on_either_side_exports_with_out_of_range_stencil_kerf() -> Result<(), String> {
+        let machine = machine_with_stencil_kerf(0.51)?;
+        let package = fiber_laser_package(&two_sided(), &machine, &FiberLaserOptions::default())?;
+        for step in ["top-copper", "drills", "outline"] {
+            if !package.steps.iter().any(|s| s == step) {
+                return Err(format!(
+                    "export without paste must still include {step} when stencil kerf is bad"
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn paste_on_either_side_refuses_export_with_out_of_range_stencil_kerf() -> Result<(), String> {
+        const MSG: &str = "stencil kerf must be 0 to 0.5 mm";
+        let p = two_sided_with_paste()?;
+        let machine = machine_with_stencil_kerf(0.51)?;
+        let laser = fiber_laser_package(&p, &machine, &FiberLaserOptions::default());
+        if !laser.as_ref().is_err_and(|e| e == MSG) {
+            return Err(format!(
+                "fiber laser export with paste must refuse bad kerf with {MSG:?}, got {laser:?}"
+            ));
+        }
+        Ok(())
     }
 
     #[test]
