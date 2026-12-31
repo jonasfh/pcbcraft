@@ -40,7 +40,7 @@ const SHOT_CATALOG_RS: &str = "crates/ui-egui/src/shots/catalog.rs";
 const E2E_SESSION_RS: &str = "crates/ui-egui/src/e2e_session.rs";
 const ROOT_DOC_LINK_FILES: [&str; 3] = ["CONTRIBUTING.md", "README.md", "AGENTS.md"];
 
-/// A run of consecutive `///` or `//!` lines, prefix removed.
+/// A run of consecutive lines with the same doc prefix (`///` or `//!`), prefix removed.
 struct Block {
     start: usize,
     lines: Vec<String>,
@@ -76,25 +76,43 @@ pub struct Ratchet {
     pending: BTreeSet<String>,
 }
 
+/// True when `line` is an inner (`//!`) or outer (`///`) doc comment.
+fn doc_prefix_inner(line: &str) -> Option<bool> {
+    let t = line.trim_start();
+    if t.starts_with("//!") {
+        Some(true)
+    } else if t.starts_with("///") {
+        Some(false)
+    } else {
+        None
+    }
+}
+
+/// Strips the `///` or `//!` prefix and one optional space from one doc line.
+fn doc_line_body(line: &str) -> String {
+    let t = line.trim_start();
+    let rest = t.get(3..).unwrap_or("");
+    rest.strip_prefix(' ').unwrap_or(rest).to_string()
+}
+
 /// Collects the doc blocks of one file in order.
 fn parse_blocks(text: &str) -> Vec<Block> {
     let all: Vec<&str> = text.lines().collect();
     let mut blocks = Vec::new();
     let mut i = 0;
     while i < all.len() {
-        let is_doc = |s: &str| {
-            let t = s.trim_start();
-            t.starts_with("///") || t.starts_with("//!")
-        };
-        if !all.get(i).is_some_and(|s| is_doc(s)) {
+        let Some(inner) = all.get(i).and_then(|s| doc_prefix_inner(s)) else {
             i += 1;
             continue;
-        }
+        };
         let start = i;
         let mut lines = Vec::new();
-        while let Some(s) = all.get(i).filter(|s| is_doc(s)) {
-            let body = s.trim_start().get(3..).unwrap_or("");
-            lines.push(body.strip_prefix(' ').unwrap_or(body).to_string());
+        while all
+            .get(i)
+            .and_then(|s| doc_prefix_inner(s))
+            .is_some_and(|same| same == inner)
+        {
+            lines.push(doc_line_body(all[i]));
             i += 1;
         }
         let mut j = i;
@@ -1222,6 +1240,71 @@ mod tests {
 
     fn exists_in(known: &'static [&'static str]) -> impl Fn(&str) -> bool {
         move |p| known.contains(&p)
+    }
+
+    #[test]
+    fn adjacent_inner_and_outer_doc_lines_are_two_blocks() {
+        let text = fx("|//! Module header.\n\
+             |//! # Dependencies\n\
+             |//! - crates/geom/src/view.rs\n\
+             |/// Transmission-line impedance models for printed traces.\n\
+             |pub mod impedance {}");
+        let blocks = parse_blocks(&text);
+        assert_eq!(blocks.len(), 2);
+        assert!(blocks[0].lines.iter().any(|l| l.contains("view.rs")));
+        assert!(
+            blocks[1]
+                .lines
+                .iter()
+                .any(|l| l.contains("Transmission-line"))
+        );
+    }
+
+    #[test]
+    fn last_dependency_item_excludes_following_outer_doc_text() -> Result<(), String> {
+        let text = fx("|//! # Dependencies\n\
+             |//! - crates/geom/src/view.rs\n\
+             |/// Transmission-line impedance models for printed traces.\n\
+             |pub mod impedance {}");
+        let inner = parse_blocks(&text)
+            .into_iter()
+            .find(|b| b.lines.iter().any(|l| l.starts_with("# Dependencies")))
+            .ok_or("expected inner dependency block")?;
+        let deps = sections(&inner);
+        let section = deps
+            .iter()
+            .find(|s| s.name == "Dependencies")
+            .ok_or("expected Dependencies section")?;
+        if section.items.len() != 1 {
+            return Err(format!(
+                "expected one dependency item, got {}",
+                section.items.len()
+            ));
+        }
+        let (_, item) = &section.items[0];
+        if !item.contains("view.rs") || item.contains("Transmission-line") {
+            return Err(format!(
+                "dependency item must not include outer doc text: {item:?}"
+            ));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn following_item_retains_its_own_doc_block() -> Result<(), String> {
+        let text = fx("|//! # Dependencies\n\
+             |//! - crates/geom/src/view.rs\n\
+             |/// Transmission-line impedance models for printed traces.\n\
+             |pub mod impedance {}");
+        let blocks = parse_blocks(&text);
+        let outer = blocks
+            .iter()
+            .find(|b| b.lines.iter().any(|l| l.contains("Transmission-line")))
+            .ok_or("expected outer doc block after dependency list")?;
+        if outer.lines.len() != 1 || outer.lines[0].contains("view.rs") {
+            return Err("outer block should only contain the mod doc line".into());
+        }
+        Ok(())
     }
 
     fn traits_of(file: &str, text: &str) -> Vec<TraitDef> {
