@@ -11,7 +11,7 @@ use std::path::Path;
 
 const CREATED: &str = "2026-10-29T00:00:00Z";
 const EXAMPLES: [&str; 5] = [
-    "../io/tests/fixtures/sample_led_panel_base.json",
+    "../crates/io/tests/fixtures/sample_led_panel_base.json",
     "showcase.pcbcraft",
     "showcase-with-findings.pcbcraft",
     "dual-amplifier.pcbcraft",
