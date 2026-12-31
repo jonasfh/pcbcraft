@@ -229,7 +229,13 @@ fn pads_for_package(pkg: &PackageVariant) -> Result<Vec<FootprintPad>, String> {
                 number += 1;
             }
             if thermal {
-                pads.push(smd(number, 0.0, 0.0, land.tab_width_mm, land.tab_length_mm));
+                pads.push(smd(
+                    number,
+                    land.tab_x_mm,
+                    land.tab_y_mm,
+                    land.tab_width_mm,
+                    land.tab_length_mm,
+                ));
             }
         }
         LandStyle::Sot223 => {
