@@ -723,11 +723,6 @@ mod tests {
                 outcome = paint(ui);
             });
         });
-        frame(&ctx, vec![], |ui| {
-            ui.push_id(parent, |ui| {
-                outcome = paint(ui);
-            });
-        });
         let why = outcome
             .and_then(|r| r.err())
             .ok_or("typing 60 in the field must refuse, not commit 50 mm")?;
