@@ -91,6 +91,7 @@ pub use collab::{
     apply_room_command, command_lock_scope, encode_peer_snapshot, replay_ops_after,
     resync_strategy, shareable_room_command, update_collab_seq_in_room,
 };
+pub use cutout::cutout_shape;
 pub use dry_run::{ChangeSummary, DryRun};
 pub use finding_set::FabricationFindingCounts;
 pub use legalize::{MAX_PASSES, Plan, plan_moves};
