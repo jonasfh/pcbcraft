@@ -11576,7 +11576,7 @@ mod tests {
             ..Default::default()
         });
         project.board.tracks.push(pcbcraft_doc::Track {
-            id: 1,
+            id: 100,
             net: 1,
             start: Point::new(0.0, 0.0),
             end: Point::new(5.0, 0.0),
