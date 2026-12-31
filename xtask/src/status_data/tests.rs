@@ -220,6 +220,22 @@ fn golden_for_the_recorded_snapshot() {
 }
 
 #[test]
+fn available_status_defaults_differ_from_desktop_only() {
+    let doc = make(&snapshot());
+    for f in doc["features"].as_array().into_iter().flatten() {
+        let status = f["listed_status"].as_str().unwrap_or("");
+        let platforms = &f["platforms"];
+        if status == "available" {
+            assert_eq!(platforms["desktop"], "tier-1");
+            assert_eq!(platforms["browser"], "tier-2");
+        }
+        if status == "desktop" {
+            assert_eq!(platforms["browser"], "tier-3");
+        }
+    }
+}
+
+#[test]
 fn counts_equal_the_lists_beside_them() {
     let doc = make(&snapshot());
     let total: u64 = doc["counts"]["issues_by_state"]
