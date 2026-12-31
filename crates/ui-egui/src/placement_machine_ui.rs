@@ -803,12 +803,8 @@ impl App {
         {
             return hit.result.clone();
         }
-        let session = self.session.lock().ok()?;
-        let executed = session.execute(
-            "cam.isolation_paths",
-            params.clone(),
-            Some(self.revision),
-        );
+        let mut session = self.session.lock().ok()?;
+        let executed = session.execute("cam.isolation_paths", params.clone(), Some(self.revision));
         match executed {
             Ok(out) => {
                 let Some(result) = out.pointer("/result").cloned() else {
@@ -1124,7 +1120,8 @@ mod cnc_isolation_cache_tests {
             app.cnc_isolation_preview(&ctx, &machine).is_none(),
             "copper outside the work area must refuse the preview"
         );
-        let hit = read_isolation_cache(&ctx, &machine.id).ok_or("refusal must store a cache row")?;
+        let hit =
+            read_isolation_cache(&ctx, &machine.id).ok_or("refusal must store a cache row")?;
         assert!(cnc_isolation_preview_cache_fresh(
             hit.revision,
             &hit.machine_id,
@@ -1143,7 +1140,7 @@ mod cnc_isolation_cache_tests {
     #[test]
     fn repaint_with_unchanged_key_does_not_call_engine_after_refusal() -> Result<(), String> {
         let ctx = egui::Context::default();
-        let (mut app, machine, shared) = app_with_mill_outside_work_area()?;
+        let (app, machine, shared) = app_with_mill_outside_work_area()?;
         assert!(app.cnc_isolation_preview(&ctx, &machine).is_none());
         let net = app.project.nets.first().ok_or("a routed net")?.id;
         shared
