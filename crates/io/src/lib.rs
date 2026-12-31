@@ -485,9 +485,9 @@ pub fn atomic_write(_path: &Path, _bytes: &[u8]) -> Result<(), String> {
 }
 /// Save a project to a JSON file at the given path.
 ///
-/// When `previous_path` names another file and the new path sits in a different folder, the
-/// `companion-cad` tree beside the old design is copied beside the new one so folder-relative
-/// companion model paths keep working.
+/// When `previous_path` names another file and the new path sits in a different folder, each
+/// referenced companion model file and its STEP sidecars are copied beside the new design so
+/// folder-relative companion model paths keep working.
 /// # Rules
 /// - Validates the project before saving
 /// - Uses atomic write to prevent corruption
@@ -11546,6 +11546,17 @@ mod tests {
             in1.contains(".Line 0.250000"),
             "the inner plane track is written in the in1_cu feature file"
         );
+        for other in ["f_cu", "in2_cu", "b_cu"] {
+            let text = String::from_utf8(
+                stored_zip_entry(&package, &format!("{prefix}/features/{other}"))
+                    .map_err(|e| e.to_string())?,
+            )
+            .map_err(|_| format!("{other} features are not UTF-8"))?;
+            assert!(
+                !text.contains(".Line 0.250000"),
+                "the inner plane track must only appear in the in1_cu feature file, not {other}"
+            );
+        }
         Ok(())
     }
 
