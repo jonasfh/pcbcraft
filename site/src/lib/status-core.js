@@ -38,6 +38,12 @@ export function badgeLabelsForFeature(feature) {
   };
 }
 
+/** Pill labels in display order: delivery state, maturity level, then tested proof. */
+export function badgePillLabelsOrdered(feature) {
+  const labels = badgeLabelsForFeature(feature);
+  return [labels.state, labels.maturity, labels.proof].filter((label) => label !== null);
+}
+
 const DATA_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'data');
 
 export function loadStatusData(dir = DATA_DIR, env = process.env) {

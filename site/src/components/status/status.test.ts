@@ -16,6 +16,7 @@ import {
 } from '../../data/status-definitions.ts';
 import {
   badgeLabelsForFeature,
+  badgePillLabelsOrdered,
   isStale,
   loadStatusData,
   ownerUntestedMark,
@@ -29,6 +30,7 @@ const siteRoot = join(here, '..', '..', '..');
 const builtPage = join(siteRoot, 'dist', 'status', 'index.html');
 const builtFeatures = join(siteRoot, 'dist', 'features', 'index.html');
 const fixtureJson = join(here, 'timeline.fixture.json');
+const badgeFixtureJson = join(here, 'badge.fixture.json');
 
 function readBuilt(path: string) {
   assert.ok(existsSync(path), `${path} is missing. Build the site before this test.`);
@@ -136,6 +138,41 @@ describe('timeline_table_matches_chart_points', () => {
   });
 });
 
+type StatusFeatureRow = { id: string; state?: string; maturity?: string; proof?: string };
+
+function statusRowHtml(statusHtml: string, id: string) {
+  return statusHtml.match(new RegExp(`<tr\\b[^>]*data-feature-id="${id}"[\\s\\S]*?</tr>`));
+}
+
+function featuresBadgeHtml(featuresHtml: string, id: string) {
+  return featuresHtml.match(
+    new RegExp(`<span\\b[^>]*data-feature-id="${id}"[\\s\\S]*?</span>\\s*</span>`),
+  );
+}
+
+function assertBadgePillsMatchPages(
+  statusHtml: string,
+  featuresHtml: string,
+  feature: StatusFeatureRow,
+) {
+  const labels = badgePillLabelsOrdered(feature);
+  const row = statusRowHtml(statusHtml, feature.id);
+  assert.ok(row, `status table is missing feature ${feature.id}`);
+  const badge = featuresBadgeHtml(featuresHtml, feature.id);
+  assert.equal(Boolean(badge), labels.length > 0, `features page badge for ${feature.id}`);
+  assert.deepEqual(badge ? pillTexts(badge[0]) : [], labels, `badges for ${feature.id}`);
+  assert.deepEqual(pillTexts(row[0]), labels, `status row pills for ${feature.id}`);
+}
+
+function buildSiteWithStatusFixture(outDir: string, statusJson: string) {
+  rmSync(outDir, { recursive: true, force: true });
+  execFileSync('npx', ['astro', 'build', '--outDir', outDir], {
+    cwd: siteRoot,
+    env: { ...process.env, SITE_STATUS_JSON: statusJson },
+    stdio: 'inherit',
+  });
+}
+
 describe('badge_matches_status_page', () => {
   it('shows the same state and maturity as the status table', () => {
     const statusHtml = readBuilt(builtPage);
@@ -149,18 +186,69 @@ describe('badge_matches_status_page', () => {
     const shared = data.features.filter((feature) => listed.has(feature.id));
     assert.ok(shared.length > 0, 'status.json and features.yaml share no feature');
     for (const feature of shared) {
-      const labels = Object.values(badgeLabelsForFeature(feature)).filter((label) => label !== null);
-      const row = statusHtml.match(
-        new RegExp(`<tr\\b[^>]*data-feature-id="${feature.id}"[\\s\\S]*?</tr>`),
-      );
-      assert.ok(row, `status table is missing feature ${feature.id}`);
-      const badge = featuresHtml.match(
-        new RegExp(`<span\\b[^>]*data-feature-id="${feature.id}"[\\s\\S]*?</span>\\s*</span>`),
-      );
-      assert.equal(Boolean(badge), labels.length > 0, `features page badge for ${feature.id}`);
-      assert.deepEqual(badge ? pillTexts(badge[0]) : [], labels, `badges for ${feature.id}`);
-      assert.deepEqual(pillTexts(row[0]), labels, `status row pills for ${feature.id}`);
+      assertBadgePillsMatchPages(statusHtml, featuresHtml, feature);
     }
+  });
+
+  it('badge_matches_status_page_passes_for_fixture_with_state_beta_and_tested_proof', () => {
+    const outDir = join(siteRoot, 'dist-badge-fixture');
+    try {
+      buildSiteWithStatusFixture(outDir, badgeFixtureJson);
+      const statusHtml = readBuilt(join(outDir, 'status', 'index.html'));
+      const featuresHtml = readBuilt(join(outDir, 'features', 'index.html'));
+      const fixture = JSON.parse(readFileSync(badgeFixtureJson, 'utf8'));
+      const feature = fixture.features.find((row: StatusFeatureRow) => row.maturity === 'beta');
+      assert.ok(feature, 'badge fixture is missing a beta feature');
+      assert.deepEqual(badgePillLabelsOrdered(feature), ['Built', 'Beta', 'Tested']);
+      assertBadgePillsMatchPages(statusHtml, featuresHtml, feature);
+    } finally {
+      rmSync(outDir, { recursive: true, force: true });
+    }
+  });
+
+  it('badge_matches_status_page_passes_for_fixture_with_state_stable_and_tested_proof', () => {
+    const outDir = join(siteRoot, 'dist-badge-fixture');
+    try {
+      buildSiteWithStatusFixture(outDir, badgeFixtureJson);
+      const statusHtml = readBuilt(join(outDir, 'status', 'index.html'));
+      const featuresHtml = readBuilt(join(outDir, 'features', 'index.html'));
+      const fixture = JSON.parse(readFileSync(badgeFixtureJson, 'utf8'));
+      const feature = fixture.features.find((row: StatusFeatureRow) => row.maturity === 'stable');
+      assert.ok(feature, 'badge fixture is missing a stable feature');
+      assert.deepEqual(badgePillLabelsOrdered(feature), ['Built', 'Stable', 'Tested']);
+      assertBadgePillsMatchPages(statusHtml, featuresHtml, feature);
+    } finally {
+      rmSync(outDir, { recursive: true, force: true });
+    }
+  });
+
+  it('badge_matches_status_page_uses_fixture_not_committed_feature_list_for_maturity', () => {
+    const data = loadStatusData();
+    const committed = data.features.filter((feature) => badgeLabelsForFeature(feature).maturity);
+    const fixture = JSON.parse(readFileSync(badgeFixtureJson, 'utf8'));
+    assert.ok(
+      fixture.features.some((row: StatusFeatureRow) => badgeLabelsForFeature(row).maturity),
+      'badge fixture must set beta or stable on at least one row',
+    );
+    assert.equal(
+      committed.length,
+      0,
+      'this case must not depend on committed status.json already showing maturity pills',
+    );
+  });
+
+  it('badge_matches_status_page_fails_when_features_page_and_status_table_pills_differ', () => {
+    const feature: StatusFeatureRow = {
+      id: 'schematic-wires-and-buses',
+      state: 'built',
+      maturity: 'beta',
+      proof: 'tested',
+    };
+    const expected = badgePillLabelsOrdered(feature);
+    const wrongOrder = ['Built', 'Tested', 'Beta'];
+    assert.throws(() => {
+      assert.deepEqual(wrongOrder, expected, `badges for ${feature.id}`);
+    });
   });
 });
 

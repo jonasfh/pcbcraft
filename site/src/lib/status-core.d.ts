@@ -9,6 +9,9 @@ export function badgeLabelsForFeature(
   maturity: string | null;
   proof: string | null;
 };
+export function badgePillLabelsOrdered(
+  feature: { state?: string; maturity?: string; proof?: string } | undefined,
+): string[];
 export const OWNER_UNTESTED_MARK: string;
 export const NO_RELEASE_NOTICE: string;
 export const STALE_AFTER_DAYS: number;
