@@ -64,7 +64,8 @@ pub enum GeneratedOutput {
 ///
 /// # Rules
 /// - Artifacts: runs only when `artifacts` is empty and `output_jobs` is not.
-/// - Pdf jobs: rewrites legacy `fab_drawing` records at `board.pdf` to `package`.
+/// - Pdf jobs: on a v3 file only, rewrites legacy `fab_drawing` records at
+///   `board.pdf` to `package`.
 /// - Sourcing: copies free-form `MPN`, `Manufacturer`, `Description` and supplier number
 ///   fields into the typed record (`Project::adopt_free_form_sourcing`); originals stay.
 /// - Ids start above the highest id in use.
@@ -75,12 +76,21 @@ pub enum GeneratedOutput {
 ///
 /// # Do not
 /// - Call it after validation; `load` runs it before `validate`.
-pub fn migrate_loaded_project(project: &mut Project) -> Result<(), String> {
+///
+/// `source_file_version` is the format version in the file before migration,
+/// or `None` when the project was not read from a saved design (treat as current).
+pub fn migrate_loaded_project(
+    project: &mut Project,
+    source_file_version: Option<u32>,
+) -> Result<(), String> {
     if project.artifacts.is_empty() && !project.output_jobs.is_empty() {
         let mut next = project.ids().max().unwrap_or(0).saturating_add(1);
         project.migrate_output_jobs_to_artifacts(&mut next)?;
     }
-    project.migrate_legacy_pdf_fab_drawing_artifacts();
+    let file_version = source_file_version.unwrap_or(project.version);
+    if file_version < 4 {
+        project.migrate_legacy_pdf_fab_drawing_artifacts();
+    }
     project.adopt_free_form_sourcing();
     // Files from before component kinds were stored carry "library"; give
     // each part the kind its symbol and footprint imply.
