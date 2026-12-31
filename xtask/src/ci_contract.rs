@@ -5,6 +5,7 @@
 //! - `ci.yml` ends with one aggregating job named `CI result`.
 //! - Tagged releases are created with `gh release create --draft`; nightly packages reuse `build-dist.yml`.
 //! - `ci/standalone-test-packages.txt` lists the same names as [`crate::ci_select::STANDALONE_TEST_PACKAGES`].
+//! - The Changes job enables Rust stages for [`crate::ci_select::GUIDE_TEST_PREFIXES`] the same way selection sets [`crate::ci_select::Plan::guide`].
 //! - When CI installs Clippy and `docs/ci.md` mentions it, `rust-toolchain.toml` must list `clippy` under `[toolchain]`; comment lines do not count.
 //!
 //! # Dependencies
@@ -55,6 +56,7 @@ pub fn check(root: &Path) -> Result<(), String> {
     draft_tag_release(&release_yml)?;
     local_toolchain_lists_clippy(root)?;
     standalone_test_packages_file(root)?;
+    guide_test_paths_in_changes(&ci_yml)?;
 
     println!(
         "ci-contract: gate, nightly packages, screenshots, draft release and local toolchain match docs"
@@ -88,6 +90,30 @@ fn standalone_test_packages_file(root: &Path) -> Result<(), String> {
             "{STANDALONE_PACKAGES_FILE} ({from_file:?}) must match ci_select::STANDALONE_TEST_PACKAGES ({from_rust:?})"
         ))
     }
+}
+
+/// The workflow must treat guide and shot paths like `Plan::guide`, not as documentation-only.
+fn guide_test_paths_in_changes(ci_yml: &str) -> Result<(), String> {
+    let needle = "^docs/(guide|shots)/";
+    if !ci_yml.contains(needle) {
+        let prefixes: Vec<&str> = crate::ci_select::GUIDE_TEST_PREFIXES.to_vec();
+        return Err(format!(
+            "{GATE_WORKFLOW} must enable Rust stages for paths under {}",
+            prefixes.join(" or ")
+        ));
+    }
+    for prefix in crate::ci_select::GUIDE_TEST_PREFIXES {
+        let segment = prefix
+            .strip_prefix("docs/")
+            .and_then(|rest| rest.strip_suffix('/'))
+            .ok_or_else(|| format!("unexpected guide prefix: {prefix}"))?;
+        if !ci_yml.contains(segment) {
+            return Err(format!(
+                "{GATE_WORKFLOW} must mention `{segment}` so {prefix} changes run the guide tests"
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn gate_job(ci_yml: &str) -> Result<(), String> {
@@ -348,6 +374,12 @@ mod tests {
     #[test]
     fn pipeline_contract_holds_on_this_repository() -> Result<(), String> {
         check(&fixture_root())
+    }
+
+    #[test]
+    fn changes_must_enable_rust_for_guide_test_paths() -> Result<(), String> {
+        let root = fixture_root();
+        guide_test_paths_in_changes(&read(&root, GATE_WORKFLOW)?)
     }
 
     #[test]
