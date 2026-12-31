@@ -629,6 +629,137 @@ fn raster_grey8(r: &Raster) -> Result<GrayImage, String> {
     }
 }
 
+fn svg_ink_fill(invert: bool) -> &'static str {
+    if invert { "white" } else { "black" }
+}
+
+fn svg_clear_fill(invert: bool) -> &'static str {
+    if invert { "black" } else { "white" }
+}
+
+fn append_svg_fab_stroke(
+    out: &mut String,
+    fab_points: &[Point],
+    width_mm: f64,
+    closed: bool,
+    opts: &RasterOptions,
+    w: f64,
+    stroke: &str,
+) {
+    if fab_points.len() < 2 {
+        return;
+    }
+    let d: String = fab_points
+        .iter()
+        .enumerate()
+        .map(|(i, pt)| {
+            let x = fab_x_mm(*pt, opts, w);
+            let y = pt.y + opts.margin_mm;
+            if i == 0 {
+                format!("M {x:.6} {y:.6}")
+            } else {
+                format!("L {x:.6} {y:.6}")
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ");
+    let z = if closed { " Z" } else { "" };
+    out.push_str(&format!(
+        "<path d=\"{d}{z}\" fill=\"none\" stroke=\"{stroke}\" stroke-width=\"{width_mm}\"/>\n"
+    ));
+}
+
+fn fab_x_mm(fab: Point, opts: &RasterOptions, w: f64) -> f64 {
+    let x = fab.x + opts.margin_mm;
+    if opts.mirror { w - x } else { x }
+}
+
+fn append_svg_outline(out: &mut String, p: &Project, opts: &RasterOptions, w: f64, invert: bool) {
+    let edge = profile_edge(p);
+    append_svg_fab_stroke(out, &edge, 0.12, true, opts, w, svg_ink_fill(invert));
+}
+
+fn append_svg_registration(
+    out: &mut String,
+    p: &Project,
+    opts: &RasterOptions,
+    w: f64,
+    reg: RegistrationMarks,
+    invert: bool,
+) {
+    let board_w = p.board.width;
+    let board_h = p.board.height;
+    let inset = reg.inset_mm;
+    let corners = [
+        Point::new(inset, inset),
+        Point::new(board_w - inset, inset),
+        Point::new(board_w - inset, board_h - inset),
+        Point::new(inset, board_h - inset),
+    ];
+    let ink = svg_ink_fill(invert);
+    let paper = svg_clear_fill(invert);
+    for corner in corners {
+        let fab = fabrication_point(p, corner);
+        let cx = fab_x_mm(fab, opts, w);
+        let cy = fab.y + opts.margin_mm;
+        match reg.shape {
+            RegMarkShape::Cross => {
+                let half = reg.size_mm / 2.0;
+                out.push_str(&format!(
+                    "<line x1=\"{:.6}\" y1=\"{cy:.6}\" x2=\"{:.6}\" y2=\"{cy:.6}\" stroke=\"{ink}\" stroke-width=\"0.12\"/>\n",
+                    cx - half,
+                    cx + half
+                ));
+                out.push_str(&format!(
+                    "<line x1=\"{cx:.6}\" y1=\"{:.6}\" x2=\"{cx:.6}\" y2=\"{:.6}\" stroke=\"{ink}\" stroke-width=\"0.12\"/>\n",
+                    cy - half,
+                    cy + half
+                ));
+            }
+            RegMarkShape::Ring => {
+                let outer = reg.size_mm / 2.0;
+                let inner = (outer * 0.6).max(0.05);
+                out.push_str(&format!(
+                    "<circle cx=\"{cx:.6}\" cy=\"{cy:.6}\" r=\"{outer}\" fill=\"{ink}\"/>\n"
+                ));
+                out.push_str(&format!(
+                    "<circle cx=\"{cx:.6}\" cy=\"{cy:.6}\" r=\"{inner}\" fill=\"{paper}\"/>\n"
+                ));
+            }
+        }
+    }
+}
+
+fn append_svg_drill_marks(
+    out: &mut String,
+    p: &Project,
+    opts: &RasterOptions,
+    w: f64,
+    size_mm: f64,
+    invert: bool,
+) {
+    if !(0.05..=10.0).contains(&size_mm) {
+        return;
+    }
+    let half = size_mm / 2.0;
+    let stroke = svg_ink_fill(invert);
+    for center in drill_centers(p) {
+        let fab = fabrication_point(p, center);
+        let cx = fab_x_mm(fab, opts, w);
+        let cy = fab.y + opts.margin_mm;
+        out.push_str(&format!(
+            "<line x1=\"{:.6}\" y1=\"{cy:.6}\" x2=\"{:.6}\" y2=\"{cy:.6}\" stroke=\"{stroke}\" stroke-width=\"0.12\"/>\n",
+            cx - half,
+            cx + half
+        ));
+        out.push_str(&format!(
+            "<line x1=\"{cx:.6}\" y1=\"{:.6}\" x2=\"{cx:.6}\" y2=\"{:.6}\" stroke=\"{stroke}\" stroke-width=\"0.12\"/>\n",
+            cy - half,
+            cy + half
+        ));
+    }
+}
+
 /// Write the same layer as a vector SVG instead of sampling pixels.
 ///
 /// The shapes go straight to SVG primitives, so the file stays exact at any
@@ -636,6 +767,8 @@ fn raster_grey8(r: &Raster) -> Result<GrayImage, String> {
 ///
 /// # Rules
 /// - `opts.validate()` runs first, mirroring `layer_raster`.
+/// - `invert`, `outline`, `registration` and `drill_marks` follow the same
+///   order and geometry as `rasterize_shapes`.
 ///
 /// # Dependencies
 /// - crates/io/src/layers.rs
@@ -644,18 +777,16 @@ pub fn raster_svg(p: &Project, opts: &RasterOptions) -> Result<String, String> {
     let collected = layer_shapes(p, opts.layer)?;
     let w = p.board.width + 2.0 * opts.margin_mm;
     let h = p.board.height + 2.0 * opts.margin_mm;
+    let invert = opts.invert;
+    let paper = svg_clear_fill(invert);
+    let ink = svg_ink_fill(invert);
     let mut out = format!(
         "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}mm\" height=\"{h}mm\" viewBox=\"0 0 {w} {h}\">\n\
-         <rect width=\"{w}\" height=\"{h}\" fill=\"white\"/>\n"
+         <rect width=\"{w}\" height=\"{h}\" fill=\"{paper}\"/>\n"
     );
-    let tx = |fab: Point| {
-        let x = fab.x + opts.margin_mm;
-        if opts.mirror {
-            format!("{:.6}", w - x)
-        } else {
-            format!("{:.6}", x)
-        }
-    };
+    if opts.outline {
+        append_svg_outline(&mut out, p, opts, w, invert);
+    }
     for shape in &collected.shapes {
         match shape {
             Shape::Polygon(points, pol) => {
@@ -664,18 +795,20 @@ pub fn raster_svg(p: &Project, opts: &RasterOptions) -> Result<String, String> {
                         .iter()
                         .enumerate()
                         .map(|(i, pt)| {
+                            let x = fab_x_mm(*pt, opts, w);
+                            let y = pt.y + opts.margin_mm;
                             if i == 0 {
-                                format!("M {} {}", tx(*pt), pt.y + opts.margin_mm)
+                                format!("M {x:.6} {y:.6}")
                             } else {
-                                format!("L {} {}", tx(*pt), pt.y + opts.margin_mm)
+                                format!("L {x:.6} {y:.6}")
                             }
                         })
                         .collect::<Vec<_>>()
                         .join(" ");
                     let fill = if *pol == ShapePolarity::Positive {
-                        "black"
+                        ink
                     } else {
-                        "white"
+                        paper
                     };
                     out.push_str(&format!(
                         "<path d=\"{d} Z\" fill=\"{fill}\" stroke=\"none\"/>\n"
@@ -692,10 +825,12 @@ pub fn raster_svg(p: &Project, opts: &RasterOptions) -> Result<String, String> {
                         .iter()
                         .enumerate()
                         .map(|(i, pt)| {
+                            let x = fab_x_mm(*pt, opts, w);
+                            let y = pt.y + opts.margin_mm;
                             if i == 0 {
-                                format!("M {} {}", tx(*pt), pt.y + opts.margin_mm)
+                                format!("M {x:.6} {y:.6}")
                             } else {
-                                format!("L {} {}", tx(*pt), pt.y + opts.margin_mm)
+                                format!("L {x:.6} {y:.6}")
                             }
                         })
                         .collect::<Vec<_>>()
@@ -708,43 +843,32 @@ pub fn raster_svg(p: &Project, opts: &RasterOptions) -> Result<String, String> {
                 }
                 if !d.is_empty() {
                     out.push_str(&format!(
-                        "<path d=\"{d}\" fill=\"black\" fill-rule=\"evenodd\" stroke=\"none\"/>\n"
+                        "<path d=\"{d}\" fill=\"{ink}\" fill-rule=\"evenodd\" stroke=\"none\"/>\n"
                     ));
                 }
             }
             Shape::Disk(center, r, pol) => {
                 let fill = if *pol == ShapePolarity::Positive {
-                    "black"
+                    ink
                 } else {
-                    "white"
+                    paper
                 };
                 out.push_str(&format!(
-                    "<circle cx=\"{}\" cy=\"{}\" r=\"{r}\" fill=\"{fill}\"/>\n",
-                    tx(*center),
+                    "<circle cx=\"{:.6}\" cy=\"{:.6}\" r=\"{r}\" fill=\"{fill}\"/>\n",
+                    fab_x_mm(*center, opts, w),
                     center.y + opts.margin_mm
                 ));
             }
             Shape::Stroke(points, width, closed, _) => {
-                if points.len() >= 2 {
-                    let d: String = points
-                        .iter()
-                        .enumerate()
-                        .map(|(i, pt)| {
-                            if i == 0 {
-                                format!("M {} {}", tx(*pt), pt.y + opts.margin_mm)
-                            } else {
-                                format!("L {} {}", tx(*pt), pt.y + opts.margin_mm)
-                            }
-                        })
-                        .collect::<Vec<_>>()
-                        .join(" ");
-                    let z = if *closed { " Z" } else { "" };
-                    out.push_str(&format!(
-                        "<path d=\"{d}{z}\" fill=\"none\" stroke=\"black\" stroke-width=\"{width}\"/>\n"
-                    ));
-                }
+                append_svg_fab_stroke(&mut out, points, *width, *closed, opts, w, ink);
             }
         }
+    }
+    if let Some(reg) = opts.registration {
+        append_svg_registration(&mut out, p, opts, w, reg, invert);
+    }
+    if let Some(mark_mm) = opts.drill_marks {
+        append_svg_drill_marks(&mut out, p, opts, w, mark_mm, invert);
     }
     out.push_str("</svg>\n");
     Ok(out)
@@ -933,6 +1057,188 @@ mod tests {
             }
         }
         ink
+    }
+
+    fn fab_stroke_hits(
+        pt: Point,
+        fab_points: &[Point],
+        width_mm: f64,
+        closed: bool,
+        p: &Project,
+        opts: &RasterOptions,
+    ) -> bool {
+        let pts: Vec<Point> = fab_points
+            .iter()
+            .map(|fab| fab_point_to_svg_mm(p, opts, *fab))
+            .collect();
+        if pts.len() < 2 {
+            return false;
+        }
+        let radius = (width_mm / 2.0).max(0.05);
+        let count = pts.len();
+        let segments = if closed && count > 2 {
+            count
+        } else {
+            count.saturating_sub(1)
+        };
+        for i in 0..segments {
+            let a = pts[i];
+            let b = pts[(i + 1) % count];
+            if pcbcraft_geom::point_segment(pt, a, b) <= radius {
+                return true;
+            }
+        }
+        false
+    }
+
+    fn svg_ink_pixel_dark(invert: bool) -> bool {
+        !invert
+    }
+
+    fn svg_clear_pixel_dark(invert: bool) -> bool {
+        invert
+    }
+
+    fn svg_export_pixel_dark_at(
+        shapes: &[Shape],
+        p: &Project,
+        opts: &RasterOptions,
+        at: Point,
+    ) -> bool {
+        let pt = board_point_in_svg_mm(p, opts, at);
+        let mut dark = svg_clear_pixel_dark(opts.invert);
+        if opts.outline {
+            let edge = profile_edge(p);
+            if fab_stroke_hits(pt, &edge, 0.12, true, p, opts) {
+                dark = svg_ink_pixel_dark(opts.invert);
+            }
+        }
+        for shape in shapes {
+            match shape {
+                Shape::Polygon(points, pol) => {
+                    let ring: Vec<Point> = points
+                        .iter()
+                        .map(|fab| fab_point_to_svg_mm(p, opts, *fab))
+                        .collect();
+                    if point_in_polygon_ring(&ring, pt) {
+                        dark = if *pol == ShapePolarity::Positive {
+                            svg_ink_pixel_dark(opts.invert)
+                        } else {
+                            svg_clear_pixel_dark(opts.invert)
+                        };
+                    }
+                }
+                Shape::EvenOddRegion(rings) => {
+                    let rings_mm: Vec<Vec<Point>> = rings
+                        .iter()
+                        .map(|ring| {
+                            ring.iter()
+                                .map(|fab| fab_point_to_svg_mm(p, opts, *fab))
+                                .collect()
+                        })
+                        .collect();
+                    if point_in_even_odd(&rings_mm, pt) {
+                        dark = svg_ink_pixel_dark(opts.invert);
+                    }
+                }
+                Shape::Disk(center, r, pol) => {
+                    let c = fab_point_to_svg_mm(p, opts, *center);
+                    if pt.distance(c) <= *r {
+                        dark = if *pol == ShapePolarity::Positive {
+                            svg_ink_pixel_dark(opts.invert)
+                        } else {
+                            svg_clear_pixel_dark(opts.invert)
+                        };
+                    }
+                }
+                Shape::Stroke(points, width, closed, pol) => {
+                    if fab_stroke_hits(pt, points, *width, *closed, p, opts) {
+                        dark = if *pol == ShapePolarity::Positive {
+                            svg_ink_pixel_dark(opts.invert)
+                        } else {
+                            svg_clear_pixel_dark(opts.invert)
+                        };
+                    }
+                }
+            }
+        }
+        if let Some(reg) = opts.registration {
+            let board_w = p.board.width;
+            let board_h = p.board.height;
+            let inset = reg.inset_mm;
+            let corners = [
+                Point::new(inset, inset),
+                Point::new(board_w - inset, inset),
+                Point::new(board_w - inset, board_h - inset),
+                Point::new(inset, board_h - inset),
+            ];
+            for corner in corners {
+                let fab = fabrication_point(p, corner);
+                let center = fab_point_to_svg_mm(p, opts, fab);
+                match reg.shape {
+                    RegMarkShape::Cross => {
+                        let half = reg.size_mm / 2.0;
+                        let h_seg = (
+                            Point::new(center.x - half, center.y),
+                            Point::new(center.x + half, center.y),
+                        );
+                        let v_seg = (
+                            Point::new(center.x, center.y - half),
+                            Point::new(center.x, center.y + half),
+                        );
+                        if pcbcraft_geom::point_segment(pt, h_seg.0, h_seg.1) <= 0.06
+                            || pcbcraft_geom::point_segment(pt, v_seg.0, v_seg.1) <= 0.06
+                        {
+                            dark = svg_ink_pixel_dark(opts.invert);
+                        }
+                    }
+                    RegMarkShape::Ring => {
+                        let outer = reg.size_mm / 2.0;
+                        let inner = (outer * 0.6).max(0.05);
+                        let dist = pt.distance(center);
+                        if dist <= outer {
+                            dark = if dist <= inner {
+                                svg_clear_pixel_dark(opts.invert)
+                            } else {
+                                svg_ink_pixel_dark(opts.invert)
+                            };
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(mark_mm) = opts.drill_marks {
+            if (0.05..=10.0).contains(&mark_mm) {
+                let half = mark_mm / 2.0;
+                for center in drill_centers(p) {
+                    let fab = fabrication_point(p, center);
+                    let c = fab_point_to_svg_mm(p, opts, fab);
+                    let h_seg = (Point::new(c.x - half, c.y), Point::new(c.x + half, c.y));
+                    let v_seg = (Point::new(c.x, c.y - half), Point::new(c.x, c.y + half));
+                    if pcbcraft_geom::point_segment(pt, h_seg.0, h_seg.1) <= 0.06
+                        || pcbcraft_geom::point_segment(pt, v_seg.0, v_seg.1) <= 0.06
+                    {
+                        dark = svg_ink_pixel_dark(opts.invert);
+                    }
+                }
+            }
+        }
+        dark
+    }
+
+    fn assert_svg_matches_png_at(
+        img: &GrayImage,
+        shapes: &[Shape],
+        p: &Project,
+        opts: &RasterOptions,
+        at: Point,
+        label: &str,
+    ) -> Result<(), String> {
+        let px = pixel_at_board(img, p, opts, at);
+        let png_dark = px < 128;
+        let svg_dark = svg_export_pixel_dark_at(shapes, p, opts, at);
+        assert_eq!(png_dark, svg_dark, "{label}");
+        Ok(())
     }
 
     fn pad_project(diameter_mm: f64) -> Result<Project, String> {
@@ -1259,6 +1565,134 @@ mod tests {
             err.contains("64 million"),
             "reason should cite limit: {err}"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn invert_changes_svg_output_to_match_png_or_errors_clearly() -> Result<(), String> {
+        let p = pad_project(10.0)?;
+        let mut opts = base_opts(FabLayer::CopperTop);
+        opts.invert = true;
+        let raster = layer_raster(&p, &opts)?;
+        let RasterPixels::Grey(img) = raster.pixels else {
+            return Err("expected grey".into());
+        };
+        let svg = raster_svg(&p, &opts)?;
+        assert!(
+            svg.contains("<rect") && svg.contains("fill=\"black\""),
+            "inverted export uses dark paper"
+        );
+        let shapes = layer_shapes(&p, FabLayer::CopperTop)?.shapes;
+        for at in [
+            Point::new(5.0, 5.0),
+            Point::new(20.0, 20.0),
+            Point::new(35.0, 35.0),
+        ] {
+            assert_svg_matches_png_at(&img, &shapes, &p, &opts, at, "invert sample")?;
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn outline_changes_svg_output_to_match_png_or_errors_clearly() -> Result<(), String> {
+        let p = pad_project(8.0)?;
+        let mut opts = base_opts(FabLayer::CopperTop);
+        opts.outline = true;
+        let raster = layer_raster(&p, &opts)?;
+        let RasterPixels::Grey(img) = raster.pixels else {
+            return Err("expected grey".into());
+        };
+        let svg = raster_svg(&p, &opts)?;
+        assert!(
+            svg.contains("stroke-width=\"0.12\""),
+            "outline export draws a board edge stroke"
+        );
+        let shapes = layer_shapes(&p, FabLayer::CopperTop)?.shapes;
+        assert_svg_matches_png_at(
+            &img,
+            &shapes,
+            &p,
+            &opts,
+            Point::new(1.0, 20.0),
+            "board outline stroke",
+        )?;
+        Ok(())
+    }
+
+    #[test]
+    fn registration_changes_svg_output_to_match_png_or_errors_clearly() -> Result<(), String> {
+        let p = pad_project(5.0)?;
+        let mut opts = base_opts(FabLayer::Profile);
+        opts.registration = Some(RegistrationMarks {
+            inset_mm: 2.0,
+            size_mm: 1.0,
+            shape: RegMarkShape::Cross,
+        });
+        let raster = layer_raster(&p, &opts)?;
+        let RasterPixels::Grey(img) = raster.pixels else {
+            return Err("expected grey".into());
+        };
+        let svg = raster_svg(&p, &opts)?;
+        assert!(
+            svg.contains("<line"),
+            "registration export draws fiducial lines"
+        );
+        let shapes = layer_shapes(&p, FabLayer::Profile)?.shapes;
+        assert_svg_matches_png_at(
+            &img,
+            &shapes,
+            &p,
+            &opts,
+            Point::new(2.0, 2.0),
+            "top left registration mark",
+        )?;
+        Ok(())
+    }
+
+    #[test]
+    fn drill_marks_changes_svg_output_to_match_png_or_errors_clearly() -> Result<(), String> {
+        let mut p = Project::default();
+        p.board.width = 30.0;
+        p.board.height = 30.0;
+        p.nets.push(pcbcraft_doc::Net {
+            id: 2,
+            name: "N".into(),
+            ..Default::default()
+        });
+        p.board.vias.push(pcbcraft_doc::Via {
+            id: 1,
+            net: 2,
+            position: Point::new(10.0, 12.0),
+            diameter: 1.4,
+            drill: 0.8,
+            from_layer: None,
+            to_layer: None,
+            covering: None,
+            backdrill: Default::default(),
+            covering_bottom: Default::default(),
+            preserved: Default::default(),
+        });
+        p.validate()?;
+        let mut opts = base_opts(FabLayer::CopperTop);
+        opts.drill_marks = Some(1.0);
+        let raster = layer_raster(&p, &opts)?;
+        let RasterPixels::Grey(img) = raster.pixels else {
+            return Err("expected grey".into());
+        };
+        let svg = raster_svg(&p, &opts)?;
+        assert!(
+            svg.contains("<line"),
+            "drill mark export draws centre crosses"
+        );
+        let shapes = layer_shapes(&p, FabLayer::CopperTop)?.shapes;
+        assert_svg_matches_png_at(
+            &img,
+            &shapes,
+            &p,
+            &opts,
+            Point::new(10.0, 12.0),
+            "via drill centre mark",
+        )?;
         Ok(())
     }
 
