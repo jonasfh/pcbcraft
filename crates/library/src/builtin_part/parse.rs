@@ -211,6 +211,12 @@ pub struct LandPattern {
     /// Tab pad size away from the body, or the length of a centre exposed pad.
     #[serde(default)]
     pub tab_length_mm: f64,
+    /// Exposed-pad centre x on `module_u` parts when the drawing offset is not the pad origin.
+    #[serde(default)]
+    pub tab_x_mm: f64,
+    /// Exposed-pad centre y on `module_u` parts when the drawing offset is not the pad origin.
+    #[serde(default)]
+    pub tab_y_mm: f64,
     /// Side of the square exposed pad numbered `EP` on `quad` packages; zero when none.
     #[serde(default)]
     pub thermal_size_mm: f64,

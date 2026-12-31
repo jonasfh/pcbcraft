@@ -6,8 +6,9 @@ use esp32_pin_consts::pin_names::{
 };
 use esp32_pin_consts::wroom::{
     WROOM_ANTENNA_ZONE_MM, WROOM_BODY_LENGTH_MM, WROOM_BODY_OFFSET_Y_MM, WROOM_BODY_WIDTH_MM,
-    WROOM_EXPOSED_LENGTH_MM, WROOM_EXPOSED_WIDTH_MM, WROOM_KEEPOUT_X_MAX_MM,
-    WROOM_KEEPOUT_X_MIN_MM, WROOM_KEEPOUT_Y_MAX_MM, WROOM_KEEPOUT_Y_MIN_MM, WROOM_LAND_DRAWING,
+    WROOM_EXPOSED_CENTER_X_MM, WROOM_EXPOSED_CENTER_Y_MM, WROOM_EXPOSED_LENGTH_MM,
+    WROOM_EXPOSED_WIDTH_MM, WROOM_KEEPOUT_X_MAX_MM, WROOM_KEEPOUT_X_MIN_MM, WROOM_KEEPOUT_Y_MAX_MM,
+    WROOM_KEEPOUT_Y_MIN_MM, WROOM_LAND_DRAWING,
 };
 use pcbcraft_geom::Point;
 use pcbcraft_library::{
@@ -221,6 +222,8 @@ fn wroom_1_part_file_geometry_matches_the_land_pattern_figure() -> Result<(), St
     assert_eq!(pkg.body_length_mm, WROOM_BODY_LENGTH_MM);
     assert_eq!(pkg.body_width_mm, WROOM_BODY_WIDTH_MM);
     assert_eq!(pkg.body_offset_y_mm, WROOM_BODY_OFFSET_Y_MM);
+    assert_eq!(pkg.land.tab_x_mm, WROOM_EXPOSED_CENTER_X_MM);
+    assert_eq!(pkg.land.tab_y_mm, WROOM_EXPOSED_CENTER_Y_MM);
     let ko = pkg
         .antenna_keepout
         .as_ref()
@@ -238,9 +241,13 @@ fn wroom_1_part_file_geometry_matches_the_land_pattern_figure() -> Result<(), St
 }
 
 #[test]
-fn wroom_1_exposed_pad_sits_at_the_land_pattern_origin() -> Result<(), String> {
+fn wroom_1_exposed_pad_matches_the_land_pattern_figure() -> Result<(), String> {
     let part = make("esp32-s3-wroom-1", "module")?;
-    pad_center_matches(&part.footprint, "41", Point::new(0.0, 0.0))?;
+    pad_center_matches(
+        &part.footprint,
+        "41",
+        Point::new(WROOM_EXPOSED_CENTER_X_MM, WROOM_EXPOSED_CENTER_Y_MM),
+    )?;
     let pad = part
         .footprint
         .pads

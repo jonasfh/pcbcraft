@@ -1,8 +1,8 @@
 ---
-type: test
+type: fix
 area: library
 issues: [2425]
-user_visible: false
-docs: n/a: tests only cite existing part file headers
-summary: Library tests check ESP32-S3 WROOM-1 and MINI-1 module land geometry against Figure 11-1.
+user_visible: true
+docs: [crates/library/data/parts/SCHEMA.md, crates/library/src/builtin_part/parse.rs]
+summary: ESP32-S3-WROOM-1 module footprints place the exposed thermal pad where Figure 11-1 shows it.
 ---
