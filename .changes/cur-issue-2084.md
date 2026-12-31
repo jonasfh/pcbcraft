@@ -1,8 +1,8 @@
 ---
-type: fix
+type: test
 area: sim
 issues: [2084]
 user_visible: false
-docs: n/a: CI content check only, ADR text unchanged
-summary: The simulation ADR check now requires each engine choice to appear in section 10.
+docs: [xtask/src/doc_simulation_decision.rs]
+summary: Tests now prove that the simulation ADR check rejects any engine choice placed before or after section 10.
 ---
