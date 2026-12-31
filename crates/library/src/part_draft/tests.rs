@@ -200,6 +200,35 @@ fn a_value_without_a_page_or_not_on_its_page_blocks() -> Outcome {
 }
 
 #[test]
+fn pin_pad_pitch_must_agree_before_accept() -> Outcome {
+    let mut draft = read(INA180)?;
+    let text = facts(&draft);
+    draft.pins.pop();
+    let Err(AcceptError::Issues(issues)) = accept(&draft, &text, &all_ticked(&draft)) else {
+        return Err("expected pin count to block accept".into());
+    };
+    assert!(issues.iter().any(|i| i.code == "pin_count"), "{issues:#?}");
+    assert!(
+        issues
+            .iter()
+            .any(|i| i.message.contains("5 leads") && i.message.contains("pin")),
+        "{issues:#?}"
+    );
+    let mut draft = read(LM358)?;
+    draft.field_mut(F::Pitch).value = Some(Span::exact(2.54));
+    let text = facts(&draft);
+    assert!(blocks(&draft, &text).contains(&"pitch_too_long"));
+    let Err(AcceptError::Issues(pitch_issues)) = accept(&draft, &text, &all_ticked(&draft)) else {
+        return Err("expected pitch to block accept".into());
+    };
+    assert!(
+        pitch_issues.iter().any(|i| i.code == "pitch_too_long"),
+        "{pitch_issues:#?}"
+    );
+    Ok(())
+}
+
+#[test]
 fn pins_that_disagree_with_the_package_block() -> Outcome {
     let mut draft = read(INA180)?;
     let text = facts(&draft);
