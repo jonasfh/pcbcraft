@@ -592,6 +592,7 @@ fn land_pattern(package: Node<'_, '_>, code: &str) -> Result<FootprintDefinition
         model: None,
         rules: None,
         box_body: None,
+        source: None,
         raw_source: String::new(),
         unsupported: Vec::new(),
         retained: Vec::new(),
