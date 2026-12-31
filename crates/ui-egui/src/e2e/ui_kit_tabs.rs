@@ -192,7 +192,7 @@ fn header_rule_y_in_card(out: &egui::FullOutput, card: egui::Rect, line: Color32
             if y <= card.min.y + 1.0 || y >= card.max.y - 1.0 {
                 return None;
             }
-            let span = points[0].x.abs_diff(points[1].x);
+            let span = (points[0].x - points[1].x).abs();
             if span < card.width() * 0.5 {
                 return None;
             }
