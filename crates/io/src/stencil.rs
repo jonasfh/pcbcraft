@@ -41,6 +41,10 @@ fn default_cut_file_name() -> String {
     "stencil-cut-{side}.svg".into()
 }
 
+/// Names `stencil_files` always writes besides cut SVGs.
+const STENCIL_PACKAGE_OUTPUT_NAMES: &[&str] =
+    &["paste-top.gbr", "paste-bottom.gbr", "manifest.json"];
+
 impl Default for StencilOptions {
     fn default() -> Self {
         Self {
@@ -87,6 +91,14 @@ pub fn validate_stencil_options(o: &StencilOptions) -> Result<(), String> {
     }
     if name.contains('/') || name.contains('\\') {
         return Err("stencil cut file name must be a single file name".into());
+    }
+    for layer in [Layer::Front, Layer::Back] {
+        let resolved = stencil_cut_relative_name(name, layer);
+        if STENCIL_PACKAGE_OUTPUT_NAMES.contains(&resolved.as_str()) {
+            return Err(format!(
+                "stencil cut file name {resolved} is already used by another file in the stencil package"
+            ));
+        }
     }
     Ok(())
 }
@@ -756,6 +768,34 @@ mod stencil_tests {
             .ok_or("bottom side cut")?;
         assert_eq!(top.name, "stencil-cut-top.svg");
         assert_eq!(bottom.name, "stencil-cut-bottom.svg");
+        Ok(())
+    }
+
+    #[test]
+    fn stencil_cut_file_name_equal_to_another_output_is_refused() -> Result<(), String> {
+        for bad in [
+            "paste-top.gbr",
+            "paste-bottom.gbr",
+            "manifest.json",
+            "paste-{side}.gbr",
+        ] {
+            let opts = StencilOptions {
+                cut_file_name: bad.into(),
+                ..StencilOptions::default()
+            };
+            let err = match validate_stencil_options(&opts) {
+                Err(message) => message,
+                Ok(()) => {
+                    return Err(format!(
+                        "expected refusal for stencil cut file name {bad:?}"
+                    ));
+                }
+            };
+            assert!(
+                err.contains("stencil cut file name") && err.contains("stencil package"),
+                "collision with another output is reported clearly: {err}"
+            );
+        }
         Ok(())
     }
 
