@@ -275,6 +275,33 @@ fn the_verification_pill_does_not_overlap_other_card_text_or_buttons_at_default_
         used.y >= pill_at.y + 4.0,
         "meta and used count should stay below the wrapped pill"
     );
+    assert!(
+        library_card_shows_text(&ctx, &mut app, CARD, "Used 0"),
+        "the used count should be whole on the card, not cut off at its bottom edge"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_with_a_narrow_library_sees_the_pill_and_the_used_count_on_one_card()
+-> Result<(), String> {
+    const CARD: &str = "TEST-R8";
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    seed_soic8_part_record(&shared, CARD, true, long_part_record_manufacturer())?;
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    app.change_tab(Tab::Library);
+    let ctx = egui::Context::default();
+    set_library_aside_width(&ctx, 240.0);
+    settled(&ctx, &mut app);
+    assert!(
+        library_card_shows_text(&ctx, &mut app, CARD, "Unverified"),
+        "the narrowest library still shows whether the part is verified"
+    );
+    assert!(
+        library_card_shows_text(&ctx, &mut app, CARD, "Used 0"),
+        "a long manufacturer name does not push the used count off the narrow card"
+    );
     Ok(())
 }
 

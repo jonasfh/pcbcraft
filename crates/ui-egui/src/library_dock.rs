@@ -3204,6 +3204,18 @@ impl App {
         let title_height = title.size().y;
         painter.galley(egui::pos2(text_left, y), title, Color32::WHITE);
         y += title_height + 2.0;
+        let caption_font = crate::fonts::Role::Caption.font();
+        let record_verification = badge_tip.is_some() && !imported && !outside;
+        // Decided before any line under the title is laid out, because a pill on a line of its
+        // own leaves the manufacturer and the source one row each on the fixed height card.
+        let record_pill_wraps = record_verification
+            && badge.is_some_and(|(label, ink)| {
+                let pill = painter.layout_no_wrap(label.to_owned(), caption_font.clone(), ink);
+                let full =
+                    painter.layout(source.to_owned(), caption_font.clone(), accent, text_width);
+                let beside = text_left + full.size().x + 6.0;
+                beside + pill.size().x + 8.0 >= rect.right() - 6.0
+            });
         if !what.is_empty() {
             let mut job = egui::text::LayoutJob::simple(
                 what.to_owned(),
@@ -3212,7 +3224,8 @@ impl App {
                 text_width,
             );
             // The Imported badge may need a line of its own, so its card keeps one for it.
-            job.wrap.max_rows = if imported { 1 } else { 2 };
+            // A part record card does the same once its verification pill has to wrap.
+            job.wrap.max_rows = if imported || record_pill_wraps { 1 } else { 2 };
             job.wrap.break_anywhere = false;
             job.wrap.overflow_character = Some('\u{2026}');
             let galley = painter.layout_job(job);
@@ -3220,29 +3233,12 @@ impl App {
             painter.galley(egui::pos2(text_left, y), galley, Color32::WHITE);
             y += h + 2.0;
         }
-        let caption_font = crate::fonts::Role::Caption.font();
-        let record_verification = badge_tip.is_some() && !imported && !outside;
-        let mut source_job = egui::text::LayoutJob::simple(
-            source.to_owned(),
-            caption_font.clone(),
-            accent,
-            text_width,
-        );
-        if record_verification && let Some((label, ink)) = badge {
-            let badge_galley = painter.layout_no_wrap(label.to_owned(), caption_font.clone(), ink);
-            let probe = painter.layout_job(egui::text::LayoutJob::simple(
-                source.to_owned(),
-                caption_font.clone(),
-                accent,
-                text_width,
-            ));
-            let beside = text_left + probe.size().x + 6.0;
-            let fits_beside = beside + badge_galley.size().x + 8.0 < rect.right() - 6.0;
-            if !fits_beside {
-                source_job.wrap.max_rows = 1;
-                source_job.wrap.break_anywhere = false;
-                source_job.wrap.overflow_character = Some('\u{2026}');
-            }
+        let mut source_job =
+            egui::text::LayoutJob::simple(source.to_owned(), caption_font, accent, text_width);
+        if record_pill_wraps {
+            source_job.wrap.max_rows = 1;
+            source_job.wrap.break_anywhere = false;
+            source_job.wrap.overflow_character = Some('\u{2026}');
         }
         let source_galley = painter.layout_job(source_job);
         let mut line_height = source_galley.size().y;
@@ -3267,7 +3263,7 @@ impl App {
         if let Some((label, ink, stroke)) = pill_text {
             let badge = painter.layout_no_wrap(label, crate::fonts::Role::Caption.font(), ink);
             let beside = text_left + source_width + 6.0;
-            let fits = beside + badge.size().x + 8.0 < rect.right() - 6.0;
+            let fits = !record_pill_wraps && beside + badge.size().x + 8.0 < rect.right() - 6.0;
             let left = if fits { beside } else { text_left };
             // An open library card names its source and licence, which fills the line at the
             // default dock width. The Imported badge then goes under it instead of vanishing.
