@@ -336,8 +336,6 @@ pub(super) struct ViewOutline<'a> {
 
 /// Outward rim width for the view-only gold edge, in board millimetres.
 const EDGE_RIM_MM: f64 = 0.35;
-/// Cap miter extension so sharp corners and carved mouths cannot throw vertices far off the board.
-const EDGE_BAND_MITER_LIMIT: f64 = 3.0;
 
 fn push_band_quad(part: &mut MeshPart, corners: [[f64; 3]; 4], outward_up: bool) {
     let base = part.positions.len() as u32;
@@ -397,11 +395,7 @@ fn offset_vertices_outward(ring: &[Point], distance: f64) -> Vec<[f64; 2]> {
         } else {
             distance / dot
         };
-        let scale = if dot < 0.5 {
-            distance
-        } else {
-            raw.min(distance * EDGE_BAND_MITER_LIMIT)
-        };
+        let scale = if dot < 0.5 { distance } else { raw };
         out.push([curr.x + nx * scale, curr.y + ny * scale]);
     }
     out
@@ -1397,6 +1391,8 @@ fn blur(map: &mut [u8], w: usize, h: usize) {
 #[cfg(test)]
 mod mark_tests {
     use super::*;
+    /// Upper bound checked on miter offset scale in [`offset_vertices_outward`] tests.
+    const EDGE_BAND_MITER_MAX_SCALE: f64 = 2.0;
     use crate::board3d::View3d;
     use pcbcraft_doc::Project;
     use pcbcraft_io::{MeshLayers, board_mesh};
@@ -1916,6 +1912,31 @@ mod mark_tests {
     }
 
     #[test]
+    fn the_miter_offset_never_exceeds_twice_the_rim_width_on_obtuse_corners() {
+        use pcbcraft_geom::Point;
+        let ring = vec![
+            Point::new(0.0, 0.0),
+            Point::new(10.0, 0.0),
+            Point::new(10.0, 10.0),
+            Point::new(0.0, 10.0),
+        ];
+        let distance = 1.0;
+        let off = offset_vertices_outward(&ring, distance);
+        assert_eq!(off.len(), ring.len());
+        let max_scale = EDGE_BAND_MITER_MAX_SCALE;
+        for (i, pt) in off.iter().enumerate() {
+            let curr = &ring[i];
+            let dx = pt[0] - curr.x;
+            let dy = pt[1] - curr.y;
+            let len = (dx * dx + dy * dy).sqrt();
+            assert!(
+                len <= distance * max_scale + 1e-9,
+                "vertex {i}: offset {len} exceeds {max_scale} times the rim width"
+            );
+        }
+    }
+
+    #[test]
     fn the_edge_band_offset_stays_near_sharp_corners_and_carved_mouths() -> Result<(), String> {
         use pcbcraft_doc::Project;
         use pcbcraft_geom::Point;
@@ -1949,7 +1970,7 @@ mod mark_tests {
             let band = outline_edge_band_from_ring(&ring, project.board.thickness);
             (ring, band)
         };
-        let cap = EDGE_RIM_MM * EDGE_BAND_MITER_LIMIT + 0.05;
+        let cap = EDGE_RIM_MM * EDGE_BAND_MITER_MAX_SCALE + 0.05;
         for (label, (ring, band)) in [("acute tip", acute), ("carved mouth", carved)] {
             let spread = max_in_plane_band_offset(&ring, &band);
             assert!(
