@@ -174,8 +174,8 @@ fn a_kept_mouser_part_with_null_description_lists_with_an_empty_description()
 }
 
 #[test]
-fn a_kept_mouser_part_with_null_mouser_part_number_and_category_lists_with_empty_sku_and_kind(
-) -> Result<(), pcbcraft_library::sources::SourceError> {
+fn a_kept_mouser_part_with_null_mouser_part_number_and_category_lists_with_empty_sku_and_kind()
+-> Result<(), pcbcraft_library::sources::SourceError> {
     let body = r#"{
         "SearchResults": {
             "Parts": [{
