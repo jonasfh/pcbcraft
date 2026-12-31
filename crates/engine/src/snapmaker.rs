@@ -100,6 +100,20 @@ fn positive_number(params: &Value, key: &str) -> Result<Option<f64>, String> {
     }
 }
 
+fn outline_tabs(params: &Value) -> Result<u64, String> {
+    const ERR: &str = "tabs must be 0 to 16";
+    match params.get("tabs") {
+        None | Some(Value::Null) => Ok(4),
+        Some(v) => {
+            let n = v.as_f64().ok_or_else(|| ERR.to_string())?;
+            if !n.is_finite() || n < 0.0 || n > 16.0 || n.fract() != 0.0 {
+                return Err(ERR.into());
+            }
+            Ok(n as u64)
+        }
+    }
+}
+
 struct Pick {
     diameter_mm: f64,
     feed_mm_min: f64,
@@ -273,10 +287,7 @@ pub(super) fn run(p: &Project, command: &str, params: &Value) -> Result<Value, S
                 ));
             }
             let percent = percent_checked(tool.spindle_percent, &s)?;
-            let tabs = params.get("tabs").and_then(Value::as_u64).unwrap_or(4);
-            if tabs > 16 {
-                return Err("tabs must be 0 to 16".into());
-            }
+            let tabs = outline_tabs(params)?;
             let options = OutlineOptions {
                 tool: DrillMillTool {
                     number: 1,
@@ -389,6 +400,75 @@ mod tests {
             None,
         );
         assert!(profile.is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn refused_tab_values_return_error_without_file() -> Result<(), Error> {
+        let mut s = Session::default();
+        let before = s.revision;
+        for tabs in [json!(4.5), json!(-1), json!("6")] {
+            let refused = s.execute(
+                "cam.snapmaker_outline",
+                json!({"profile_id":A350T,"tool_id":"iso-0.2","tabs":tabs}),
+                None,
+            );
+            assert!(refused.is_err_and(|e| e.to_string().contains("tabs must be 0 to 16")));
+        }
+        assert_eq!(s.revision, before);
+        Ok(())
+    }
+
+    #[test]
+    fn missing_or_null_tabs_defaults_to_four_tabs() -> Result<(), Error> {
+        let mut s = Session::default();
+        let explicit = s.execute(
+            "cam.snapmaker_outline",
+            json!({"profile_id":A350T,"tool_id":"iso-0.2","tabs":4}),
+            None,
+        )?;
+        let missing = s.execute(
+            "cam.snapmaker_outline",
+            json!({"profile_id":A350T,"tool_id":"iso-0.2"}),
+            None,
+        )?;
+        let null_tabs = s.execute(
+            "cam.snapmaker_outline",
+            json!({"profile_id":A350T,"tool_id":"iso-0.2","tabs":null}),
+            None,
+        )?;
+        let body = |out: &Value| -> Result<&str, Error> {
+            out["result"]["files"][0]["body"]
+                .as_str()
+                .ok_or_else(|| Error::Invalid("no file".into()))
+        };
+        assert_eq!(body(&missing)?, body(&explicit)?);
+        assert_eq!(body(&null_tabs)?, body(&explicit)?);
+        Ok(())
+    }
+
+    #[test]
+    fn whole_number_tabs_from_zero_to_sixteen_still_work() -> Result<(), Error> {
+        let mut s = Session::default();
+        let zero = s.execute(
+            "cam.snapmaker_outline",
+            json!({"profile_id":A350T,"tool_id":"iso-0.2","tabs":0}),
+            None,
+        )?;
+        let sixteen = s.execute(
+            "cam.snapmaker_outline",
+            json!({"profile_id":A350T,"tool_id":"iso-0.2","tabs":16}),
+            None,
+        )?;
+        let read_body = |out: &Value| -> Result<&str, Error> {
+            out["result"]["files"][0]["body"]
+                .as_str()
+                .ok_or_else(|| Error::Invalid("no file".into()))
+        };
+        let z_body = read_body(&zero)?;
+        let s_body = read_body(&sixteen)?;
+        assert_ne!(z_body, s_body);
+        assert!(z_body.starts_with(";Header Start\n"));
         Ok(())
     }
 
