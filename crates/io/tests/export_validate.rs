@@ -90,7 +90,7 @@ fn odb_zip_with_renamed_feature(bytes: &[u8], from: &str, to: &str) -> Result<Ve
         .iter()
         .filter(|name| name.as_str() != from)
         .map(|name| stored_zip_entry(bytes, name).map(|body| (name.clone(), body)))
-        .chain(std::iter::once((to.to_string(), body)))
+        .chain(std::iter::once(Ok((to.to_string(), body))))
         .collect::<Result<_, _>>()?;
     zip_entries(&entries)
 }
