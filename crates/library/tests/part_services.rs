@@ -10,14 +10,19 @@ fn library_tests_use_fixtures_and_never_reach_samacsys() -> Result<(), String> {
         Some("https://componentsearchengine.com/search?term=ESP32-WROOM-32E")
     );
     for each in &PART_SERVICES {
-        assert!(
-            each.search_prefix.starts_with("https://"),
-            "{} must use https",
-            each.id
-        );
-        assert!(
-            each.search_url("ab")
-                .is_some_and(|u| u.starts_with(each.search_prefix)),
+        let Some(url_ab) = each.search_url("ab") else {
+            return Err(format!("{} must build a search link", each.id));
+        };
+        assert!(url_ab.starts_with("https://"), "{} must use https", each.id);
+        let Some(prefix) = url_ab.strip_suffix("ab") else {
+            return Err(format!(
+                "{} search link must end with the query text",
+                each.id
+            ));
+        };
+        assert_eq!(
+            each.search_url("cd").as_deref(),
+            Some(&format!("{prefix}cd")),
             "{} search stays a static address",
             each.id
         );
