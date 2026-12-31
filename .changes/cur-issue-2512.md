@@ -3,6 +3,6 @@ type: fix
 area: site
 issues: [2512]
 user_visible: true
-docs: [site/src/components/status/StatusBadge.astro, site/src/components/status/FeatureTable.astro]
+docs: n/a: only the order of existing pills changes and no guide describes that order
 summary: Status and features pages now show feature pills in the same order as the status table.
 ---
