@@ -70,8 +70,10 @@ The model is edited on the footprint in the project's library with `library.foot
 (offset in millimetres, rotation in degrees, scale), one undo step per change. Scale factors must
 be finite and non-zero. A negative scale on one axis mirrors the model; zero scale is rejected. A
 footprint that is not in the project's library shows its model read-only. A part with no model
-file shows the generated body. Saving the design to another folder copies the `companion-cad` tree
-beside the old file when needed so folder-relative companion model paths still resolve.
+file shows the generated body. Saving the design to another folder copies each referenced
+companion model file and its STEP sidecars into the same relative paths beside the new file when
+needed so folder-relative companion model paths still resolve. Other files under `companion-cad`
+stay beside the old design.
 
 ## Parts from the open library
 
@@ -286,6 +288,14 @@ The file can be a text symbol or footprint file, or a binary `.SchLib` symbol li
 - Vias under a part, keepout shapes, pictures, text frames and symbol text parameters are left out. The message after the import names what was left out.
 
 From a command, `library.import_symbol_file` and `library.import_footprint_file` take `path`, `text` (the contents of a text file) or `data` (the contents of a binary file, as base64), at most 8 MiB, and an optional `notice`. Their answer lists the added `names` and the `notes` about what was left out.
+
+A PartModel file (`.xml`) from the JEP30 part data standard may be imported the same way, or with `library.import_part_model`.
+
+- The pin table becomes a symbol. Pin types come from the stated direction and ground marks. Power pins stay unspecified when the file does not settle them. A drawn symbol in the file sets the side and order of the pins.
+- The recommended land pattern becomes a footprint when the file gives every pad its place, shape and number.
+- Nothing is worked out from package dimensions. The message after the import says what the file does not state.
+- When a footprint or symbol name is already taken by different geometry, the import keeps both and the notes name the new library entry. A repeat import of the same file changes nothing.
+- The reader was written from the first edition of the schemas and one file of version 5.0.0. Newer schema downloads need a standards-body account and have not been checked here.
 
 ## Shared part libraries
 
