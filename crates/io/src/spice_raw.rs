@@ -335,13 +335,7 @@ fn read_ascii_values(
             )?);
         }
     }
-    let rest = lines.collect::<Vec<_>>().join("\n");
-    let tail = rest.trim_start();
-    if !rest.is_empty()
-        && !tail.starts_with("Title:")
-        && !tail.starts_with("Plotname:")
-        && !tail.starts_with("Date:")
-    {
+    if lines.next().is_some() {
         return Err("the Values section has more points than the header names".to_string());
     }
     Ok(columns)
