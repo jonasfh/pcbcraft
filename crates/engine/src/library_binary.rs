@@ -219,6 +219,36 @@ mod tests {
             .map_err(|e| e.to_string())?;
         assert_eq!(out["result"]["names"], json!(["TEST100", "DR5"]));
         assert!(out["result"]["notes"].to_string().contains("power pins"));
+        let dr5 = s
+            .project
+            .library
+            .footprints
+            .iter()
+            .find(|f| f.name == "DR5")
+            .ok_or("no DR5 footprint")?;
+        assert!(dr5.box_body.is_some(), "{:?}", dr5.unsupported);
+        let no_height = FULL.replacen("<PartHeight><Maximum>1450</Maximum></PartHeight>", "", 1);
+        s.undo().map_err(|e| e.to_string())?;
+        s.execute(
+            "library.import_part_model",
+            json!({"text": no_height}),
+            None,
+        )
+        .map_err(|e| e.to_string())?;
+        let dr5 = s
+            .project
+            .library
+            .footprints
+            .iter()
+            .find(|f| f.name == "DR5")
+            .ok_or("no DR5 footprint")?;
+        assert!(dr5.box_body.is_none());
+        let on_fp = dr5
+            .unsupported
+            .iter()
+            .find(|n| n.contains("3D body was left out"))
+            .ok_or_else(|| format!("{:?}", dr5.unsupported))?;
+        assert!(on_fp.contains("DR5"), "{on_fp}");
         s.undo().map_err(|e| e.to_string())?;
         assert!(s.project.library.symbols.is_empty());
         let out = s
