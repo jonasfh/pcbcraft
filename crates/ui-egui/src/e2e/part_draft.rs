@@ -137,9 +137,19 @@ pub(crate) fn pick(ctx: &egui::Context, app: &mut App) -> Result<(), String> {
     // Once placed, the project's own symbol has the same name in a row above this one.
     let mut below = 0.0;
     for _ in 0..3 {
-        let at =
-            leftmost_painted_text_center_filtered(ctx, app, MPN, |c| c.y > below && c.x < 400.0)?
-                .ok_or("the row is not painted")?;
+        let started = pcbcraft_clock::instant_now();
+        let at = loop {
+            if let Some(center) = leftmost_painted_text_center_filtered(ctx, app, MPN, |c| {
+                c.y > below && c.x < 400.0
+            })? {
+                break center;
+            }
+            if started.elapsed() > WORKER_ANSWER_LIMIT {
+                break None;
+            }
+            frame(ctx, app, vec![], egui::Modifiers::NONE);
+        };
+        let at = at.ok_or("the row is not painted")?;
         tap_at(ctx, app, at)?;
         if app.distributor_place.draft.is_some() {
             return Ok(());
