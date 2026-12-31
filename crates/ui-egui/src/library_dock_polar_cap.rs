@@ -323,21 +323,21 @@ impl App {
                     )
                     .truncate(),
                 );
-                if kind == PolarCapKind::Electrolytic {
-                    if let Ok((_, body_l, body_w)) = electrolytic_land_dims(
+                if kind == PolarCapKind::Electrolytic
+                    && let Ok((_, body_l, body_w)) = electrolytic_land_dims(
                         self.dock.polar_cap.value,
                         self.dock.polar_cap.voltage,
                         self.dock.polar_cap.pitch,
-                    ) {
-                        let length = format_electrolytic_body_mm(body_l);
-                        let width = format_electrolytic_body_mm(body_w);
-                        ui.label(fonts::caption(t!(
-                            "library.dock.polar_cap.body_size",
-                            length = length,
-                            width = width
-                        )))
-                        .on_hover_text(t!("library.dock.polar_cap.body_size.tip"));
-                    }
+                    )
+                {
+                    let length = format_electrolytic_body_mm(body_l);
+                    let width = format_electrolytic_body_mm(body_w);
+                    ui.label(fonts::caption(t!(
+                        "library.dock.polar_cap.body_size",
+                        length = length,
+                        width = width
+                    )))
+                    .on_hover_text(t!("library.dock.polar_cap.body_size.tip"));
                 }
             }
             Err(said) => {
