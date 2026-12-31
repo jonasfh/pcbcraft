@@ -48681,12 +48681,11 @@ mod tests {
             )
             .is_err()
         );
-        s.execute(
-            "library.symbol.clear_extends",
-            json!({"name": "LM358"}),
-            None,
-        )?;
-        assert_eq!(symbol(&s, "LM358")?.extends, None);
+        assert_eq!(
+            symbol(&s, "LM358")?.extends.as_deref(),
+            Some("LM2904"),
+            "inheritance link is set before the refused clear"
+        );
         assert!(
             s.execute(
                 "library.symbol.clear_extends",
@@ -48696,6 +48695,17 @@ mod tests {
             .is_err(),
             "extends on clear_extends is refused"
         );
+        assert_eq!(
+            symbol(&s, "LM358")?.extends.as_deref(),
+            Some("LM2904"),
+            "refused clear_extends leaves the inheritance link in place"
+        );
+        s.execute(
+            "library.symbol.clear_extends",
+            json!({"name": "LM358"}),
+            None,
+        )?;
+        assert_eq!(symbol(&s, "LM358")?.extends, None);
         assert!(
             s.execute(
                 "library.symbol.clear_extends",
