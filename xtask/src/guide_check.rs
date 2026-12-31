@@ -330,12 +330,8 @@ fn line_opens_with_list_marker(line: &str) -> bool {
 /// Drops nested `>` blockquote markers from the start of prose.
 fn strip_leading_blockquote_markers(text: &str) -> &str {
     let mut t = text.trim_start();
-    loop {
-        if let Some(rest) = t.strip_prefix('>') {
-            t = rest.trim_start();
-        } else {
-            break;
-        }
+    while let Some(rest) = t.strip_prefix('>') {
+        t = rest.trim_start();
     }
     t
 }
