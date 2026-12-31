@@ -1290,6 +1290,44 @@ mod tests {
     }
 
     #[test]
+    fn all_four_locale_files_define_decoupling_limit_range() {
+        const KEY: &str = "rules.fab.decoupling_limit.range";
+        for (name, blob) in [
+            ("de.txt", GERMAN_DE),
+            ("es.txt", SPANISH_ES),
+            ("fr.txt", FRENCH_FR),
+            ("pt-BR.txt", PORTUGUESE_PT_BR),
+        ] {
+            let defined = parse(blob).0.iter().any(|(k, _)| k == KEY);
+            assert!(defined, "{name} should define {KEY}");
+        }
+    }
+
+    #[test]
+    fn each_translation_keeps_low_and_high_placeholders() {
+        const KEY: &str = "rules.fab.decoupling_limit.range";
+        for (name, blob) in [
+            ("de.txt", GERMAN_DE),
+            ("es.txt", SPANISH_ES),
+            ("fr.txt", FRENCH_FR),
+            ("pt-BR.txt", PORTUGUESE_PT_BR),
+        ] {
+            let value = parse(blob)
+                .0
+                .into_iter()
+                .find(|(k, _)| k == KEY)
+                .map(|(_, v)| v);
+            assert!(
+                value
+                    .as_ref()
+                    .is_some_and(|v| v.contains("{low}") && v.contains("{high}")),
+                "{name} should define {KEY} with {{low}} and {{high}}: {:?}",
+                value
+            );
+        }
+    }
+
+    #[test]
     fn french_place_by_rule_none_uses_negation_ne() {
         let french = Catalog::english().with_language("fr", FRENCH_FR);
         let none = french.get("board.inspector.place_by_rule.none");
