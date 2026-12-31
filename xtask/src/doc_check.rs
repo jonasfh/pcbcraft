@@ -1277,15 +1277,14 @@ mod tests {
 
     #[test]
     fn existing_build_sh_gen_py_notes_txt_logo_png_on_dependency_lines_pass() {
-        for name in ["build.sh", "gen.py", "notes.txt", "logo.png"] {
+        const CASES: &[(&str, &[&str])] = &[
+            ("build.sh", &["build.sh"]),
+            ("gen.py", &["gen.py"]),
+            ("notes.txt", &["notes.txt"]),
+            ("logo.png", &["logo.png"]),
+        ];
+        for (name, known) in CASES {
             let text = fx(&format!("|//! # Dependencies\n|//! - {name}\n"));
-            let known: &'static [&'static str] = match name {
-                "build.sh" => &["build.sh"],
-                "gen.py" => &["gen.py"],
-                "notes.txt" => &["notes.txt"],
-                "logo.png" => &["logo.png"],
-                _ => unreachable!(),
-            };
             let ok = check_paths("f.rs", &parse_blocks(&text), &exists_in(known));
             assert!(ok.is_empty(), "{name}: {ok:?}");
         }
