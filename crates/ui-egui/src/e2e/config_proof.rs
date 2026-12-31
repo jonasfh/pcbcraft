@@ -95,18 +95,18 @@ fn stories_leave_the_real_folders_untouched(
     Ok(())
 }
 
-/// Board, start screen and settings stories. Target under 150 s on hosted runners.
+/// Board, start screen and settings stories. Target under 90 s on hosted runners.
 #[test]
 fn the_ui_suite_leaves_the_real_configuration_folder_untouched_board_files_settings()
 -> Result<(), String> {
     stories_leave_the_real_folders_untouched(
         "suite-a",
         &["e2e::board3d", "e2e::files_home", "e2e::settings"],
-        8,
+        12,
     )
 }
 
-/// Datasheet, online and tour stories. Target under 150 s on hosted runners.
+/// Datasheet, online and tour stories. Target under 90 s on hosted runners.
 #[test]
 fn the_ui_suite_leaves_the_real_configuration_folder_untouched_datasheet_online_tours()
 -> Result<(), String> {
@@ -117,7 +117,12 @@ fn the_ui_suite_leaves_the_real_configuration_folder_untouched_datasheet_online_
     )
 }
 
+/// Target under 90 s on hosted runners.
 #[test]
 fn the_library_stories_leave_the_real_configuration_folder_untouched() -> Result<(), String> {
-    stories_leave_the_real_folders_untouched("library", &["e2e::library::", "e2e::library_dock"], 8)
+    stories_leave_the_real_folders_untouched(
+        "library",
+        &["e2e::library::", "e2e::library_dock"],
+        20,
+    )
 }

@@ -620,19 +620,19 @@ fn e2e_audit_walk_shard(shard: WalkShard) -> Result<(), String> {
     Ok(())
 }
 
-/// Part of `cargo xtask e2e`: main tabs and settings. Target under 150 s on hosted runners.
+/// Part of `cargo xtask e2e`: main tabs and settings. Target under 90 s on hosted runners.
 #[test]
 fn e2e_audit_walk_tabs() -> Result<(), String> {
     e2e_audit_walk_shard(WalkShard::Tabs)
 }
 
-/// Part of `cargo xtask e2e`: Analyze entry pages. Target under 150 s on hosted runners.
+/// Part of `cargo xtask e2e`: Analyze entry pages. Target under 90 s on hosted runners.
 #[test]
 fn e2e_audit_walk_analyze() -> Result<(), String> {
     e2e_audit_walk_shard(WalkShard::Analyze)
 }
 
-/// Part of `cargo xtask e2e`: Library and Preferences. Target under 150 s on hosted runners.
+/// Part of `cargo xtask e2e`: Library and Preferences. Target under 90 s on hosted runners.
 #[test]
 fn e2e_audit_walk_library() -> Result<(), String> {
     e2e_audit_walk_shard(WalkShard::Library)

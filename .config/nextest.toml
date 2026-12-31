@@ -11,32 +11,32 @@ slow-timeout = { period = "60s", terminate-after = 5 }
 
 # Split walk shards: each stays under half of the default slow limit on hosted runners.
 [[profile.ci.overrides]]
-filter = "test(=e2e_audit_walk_tabs)"
+filter = "test(=e2e::audit::e2e_audit_walk_tabs)"
 priority = 100
 slow-timeout = { period = "60s", terminate-after = 3 }
 
 [[profile.ci.overrides]]
-filter = "test(=e2e_audit_walk_analyze)"
+filter = "test(=e2e::audit::e2e_audit_walk_analyze)"
 priority = 100
 slow-timeout = { period = "60s", terminate-after = 3 }
 
 [[profile.ci.overrides]]
-filter = "test(=e2e_audit_walk_library)"
+filter = "test(=e2e::audit::e2e_audit_walk_library)"
 priority = 100
 slow-timeout = { period = "60s", terminate-after = 3 }
 
 [[profile.ci.overrides]]
-filter = "test(=the_ui_suite_leaves_the_real_configuration_folder_untouched_board_files_settings)"
+filter = "test(=e2e::config_proof::the_ui_suite_leaves_the_real_configuration_folder_untouched_board_files_settings)"
 priority = 100
 slow-timeout = { period = "60s", terminate-after = 3 }
 
 [[profile.ci.overrides]]
-filter = "test(=the_ui_suite_leaves_the_real_configuration_folder_untouched_datasheet_online_tours)"
+filter = "test(=e2e::config_proof::the_ui_suite_leaves_the_real_configuration_folder_untouched_datasheet_online_tours)"
 priority = 100
 slow-timeout = { period = "60s", terminate-after = 3 }
 
 [[profile.ci.overrides]]
-filter = "test(=the_library_stories_leave_the_real_configuration_folder_untouched)"
+filter = "test(=e2e::config_proof::the_library_stories_leave_the_real_configuration_folder_untouched)"
 priority = 100
 slow-timeout = { period = "60s", terminate-after = 3 }
 
