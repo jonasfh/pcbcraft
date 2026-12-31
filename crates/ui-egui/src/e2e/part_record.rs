@@ -1,7 +1,8 @@
 //! Stories for project-library part records: verification badge and Verify now.
 use super::super::*;
 use super::support::{
-    frame, leftmost_painted_text_center_filtered, painted_text_at, paints_text,
+    frame, leftmost_painted_text_center_filtered, library_card_shows_text,
+    library_card_text_rect_starting_with, painted_text_at_on_library_card, paints_text,
     paints_while_hovering, scrolled_to,
 };
 use super::workbench::{centre_of, settled};
@@ -196,8 +197,8 @@ fn a_part_record_card_with_a_long_source_line_still_shows_its_verified_or_unveri
     set_library_aside_width(&ctx, 320.0);
     settled(&ctx, &mut app);
     assert!(
-        paints_text(&ctx, &mut app, "Unverified")?,
-        "the verification pill stays visible when the source line leaves no room beside it"
+        library_card_shows_text(&ctx, &mut app, "TEST-SOIC8-LONG-SRC", "Unverified"),
+        "the verification pill stays visible on its card when the source line leaves no room beside it"
     );
     Ok(())
 }
@@ -213,6 +214,10 @@ fn hovering_the_wrapped_verification_pill_shows_the_matching_tooltip() -> Result
     let ctx = egui::Context::default();
     set_library_aside_width(&ctx, 320.0);
     settled(&ctx, &mut app);
+    assert!(
+        library_card_shows_text(&ctx, &mut app, "TEST-SOIC8-WRAP-TIP", "Unverified"),
+        "the wrapped pill should paint inside its part record card"
+    );
     let tip = t!("part.record.unverified.tip");
     let pill_at = leftmost_painted_text_center_filtered(&ctx, &mut app, "Unverified", |c| {
         c.x > 120.0 && c.x < 720.0
@@ -237,18 +242,24 @@ fn the_verification_pill_does_not_overlap_other_card_text_or_buttons_at_default_
     let ctx = egui::Context::default();
     set_library_aside_width(&ctx, 320.0);
     settled(&ctx, &mut app);
-    let source_line = long_part_record_source_line();
-    let source_at = painted_text_at(&ctx, &mut app, &source_line)?
-        .ok_or("the card should paint the full part record source line")?;
+    const CARD: &str = "TEST-SOIC8-LAYOUT";
+    assert!(
+        library_card_shows_text(&ctx, &mut app, CARD, "Unverified"),
+        "the wrapped pill should stay inside the card clip"
+    );
+    let source_line =
+        library_card_text_rect_starting_with(&ctx, &mut app, CARD, &t!("part.record.card.source"))
+            .ok_or("the card should paint the part record source line")?;
     let pill_at = leftmost_painted_text_center_filtered(&ctx, &mut app, "Unverified", |c| {
         c.x > 120.0 && c.x < 720.0
     })?
     .ok_or("the wrapped verification pill should paint")?;
     assert!(
-        pill_at.y >= source_at.y + 8.0,
+        pill_at.y >= source_line.bottom() + 2.0,
         "the pill should sit on its own row under the source line, not on top of it"
     );
-    let used = painted_text_at(&ctx, &mut app, "Used 0")?.ok_or("the used count should paint")?;
+    let used = painted_text_at_on_library_card(&ctx, &mut app, CARD, "Used 0")?
+        .ok_or("the used count should paint on the same card")?;
     assert!(
         used.y >= pill_at.y + 4.0,
         "meta and used count should stay below the wrapped pill"

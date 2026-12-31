@@ -123,6 +123,106 @@ pub(crate) fn waits_for_control(
 ///
 /// A card clips its own words to its row, so two texts with the same clip are on the same card
 /// and words on the card above or below never count.
+/// True when `needle` is painted and fully visible on the library card row that shows `card_label`.
+pub(crate) fn library_card_shows_text(
+    ctx: &egui::Context,
+    app: &mut App,
+    card_label: &str,
+    needle: &str,
+) -> bool {
+    for _ in 0..3 {
+        let output = frame(ctx, app, vec![], egui::Modifiers::NONE);
+        let clips_for = |word: &str| -> Vec<Rect> {
+            output
+                .shapes
+                .iter()
+                .filter_map(|shape| match &shape.shape {
+                    egui::Shape::Text(text) if text.galley.text() == word => Some(shape.clip_rect),
+                    _ => None,
+                })
+                .collect()
+        };
+        let card_clips = clips_for(card_label);
+        for shape in &output.shapes {
+            if let egui::Shape::Text(text) = &shape.shape
+                && text.galley.text() == needle
+                && card_clips.contains(&shape.clip_rect)
+            {
+                let badge = egui::Rect::from_min_size(text.pos, text.galley.size());
+                let center = text.pos + text.galley.size() / 2.0;
+                if shape.clip_rect.contains(center) && shape.clip_rect.contains_rect(badge) {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+/// Top-left of `needle` on the library card row that also paints `card_label` exactly.
+/// Bounding box of the first text on `card_label`'s row whose galley starts with `prefix`.
+pub(crate) fn library_card_text_rect_starting_with(
+    ctx: &egui::Context,
+    app: &mut App,
+    card_label: &str,
+    prefix: &str,
+) -> Option<egui::Rect> {
+    for _ in 0..3 {
+        let output = frame(ctx, app, vec![], egui::Modifiers::NONE);
+        let clips_for = |word: &str| -> Vec<Rect> {
+            output
+                .shapes
+                .iter()
+                .filter_map(|shape| match &shape.shape {
+                    egui::Shape::Text(text) if text.galley.text() == word => Some(shape.clip_rect),
+                    _ => None,
+                })
+                .collect()
+        };
+        let card_clips = clips_for(card_label);
+        for shape in &output.shapes {
+            if let egui::Shape::Text(text) = &shape.shape
+                && card_clips.contains(&shape.clip_rect)
+                && text.galley.text().starts_with(prefix)
+            {
+                return Some(egui::Rect::from_min_size(text.pos, text.galley.size()));
+            }
+        }
+    }
+    None
+}
+
+pub(crate) fn painted_text_at_on_library_card(
+    ctx: &egui::Context,
+    app: &mut App,
+    card_label: &str,
+    needle: &str,
+) -> Result<Option<egui::Pos2>, String> {
+    for _ in 0..3 {
+        let output = frame(ctx, app, vec![], egui::Modifiers::NONE);
+        let clips_for = |word: &str| -> Vec<Rect> {
+            output
+                .shapes
+                .iter()
+                .filter_map(|shape| match &shape.shape {
+                    egui::Shape::Text(text) if text.galley.text() == word => Some(shape.clip_rect),
+                    _ => None,
+                })
+                .collect()
+        };
+        let card_clips = clips_for(card_label);
+        for shape in &output.shapes {
+            if let egui::Shape::Text(text) = &shape.shape
+                && text.galley.text() == needle
+                && card_clips.contains(&shape.clip_rect)
+            {
+                return Ok(Some(text.pos));
+            }
+        }
+    }
+    Ok(None)
+}
+
 pub(crate) fn one_card_paints(
     ctx: &egui::Context,
     app: &mut App,

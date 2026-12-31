@@ -3220,12 +3220,31 @@ impl App {
             painter.galley(egui::pos2(text_left, y), galley, Color32::WHITE);
             y += h + 2.0;
         }
-        let source_galley = painter.layout(
+        let caption_font = crate::fonts::Role::Caption.font();
+        let record_verification = badge_tip.is_some() && !imported && !outside;
+        let mut source_job = egui::text::LayoutJob::simple(
             source.to_owned(),
-            crate::fonts::Role::Caption.font(),
+            caption_font.clone(),
             accent,
             text_width,
         );
+        if record_verification && let Some((label, ink)) = badge {
+            let badge_galley = painter.layout_no_wrap(label.to_owned(), caption_font.clone(), ink);
+            let probe = painter.layout_job(egui::text::LayoutJob::simple(
+                source.to_owned(),
+                caption_font.clone(),
+                accent,
+                text_width,
+            ));
+            let beside = text_left + probe.size().x + 6.0;
+            let fits_beside = beside + badge_galley.size().x + 8.0 < rect.right() - 6.0;
+            if !fits_beside {
+                source_job.wrap.max_rows = 2;
+                source_job.wrap.break_anywhere = false;
+                source_job.wrap.overflow_character = Some('\u{2026}');
+            }
+        }
+        let source_galley = painter.layout_job(source_job);
         let mut line_height = source_galley.size().y;
         let source_width = source_galley.size().x;
         painter.galley(egui::pos2(text_left, y), source_galley, Color32::WHITE);
@@ -3253,7 +3272,6 @@ impl App {
             // An open library card names its source and licence, which fills the line at the
             // default dock width. The Imported badge then goes under it instead of vanishing.
             // A part record verification pill uses the same wrap when the source line is full.
-            let record_verification = badge_tip.is_some() && !imported && !outside;
             if !fits && (imported || record_verification) {
                 y += line_height + 2.0;
                 line_height = badge.size().y + 1.0;
