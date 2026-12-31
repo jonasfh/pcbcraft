@@ -271,7 +271,7 @@ fn components_array_lists_clippy(array_text: &str) -> bool {
                 .trim_start_matches('[')
                 .trim_end_matches(']')
                 .trim()
-                .trim_matches('"');
+                .trim_matches(&['"', '\''][..]);
             if token == "clippy" {
                 return true;
             }
@@ -389,8 +389,26 @@ mod tests {
     }
 
     #[test]
-    fn parses_clippy_in_a_one_line_components_array_literal() {
+    fn single_quoted_clippy_component_is_accepted() {
+        assert!(components_array_lists_clippy("['clippy']"));
+    }
+
+    #[test]
+    fn double_quoted_clippy_component_is_still_accepted() {
         assert!(components_array_lists_clippy("[\"clippy\"]"));
+    }
+
+    #[test]
+    fn commented_out_clippy_component_is_still_refused() {
+        assert!(!components_array_lists_clippy(
+            "[\n  \"rustfmt\",\n  # \"clippy\",\n]"
+        ));
+    }
+
+    #[test]
+    fn accepts_single_quoted_components_including_clippy() {
+        let text = "[toolchain]\nchannel = \"1.99.1\"\ncomponents = ['clippy']\n";
+        assert!(toolchain_text_lists_clippy(text));
     }
 
     #[test]
