@@ -672,7 +672,7 @@ fn keyboard_cursor_rows() -> [(String, String); 3] {
     [
         (
             "K".to_owned(),
-            t!("shortcut.turn_the_keyboard_cursor_on_and_off"),
+            pcbcraft_text::lookup(KEYBOARD_CURSOR_TOGGLE_LABEL, &[]),
         ),
         (
             "L".to_owned(),
@@ -1126,14 +1126,16 @@ mod tests {
     }
 
     #[test]
-    fn keyboard_cursor_k_row_uses_text_catalog_keys() {
+    fn keyboard_cursor_k_row_uses_text_catalog_keys() -> Result<(), String> {
         let expected = pcbcraft_text::lookup(KEYBOARD_CURSOR_TOGGLE_LABEL, &[]);
         let rows = Keymap::default_bindings().rows_for_help();
-        let Some((key, action, context)) = rows.iter().find(|(k, _, _)| k == "K") else {
-            panic!("the shortcut list must mention K");
-        };
+        let (_key, action, context) = rows
+            .iter()
+            .find(|(k, _, _)| k == "K")
+            .ok_or("the shortcut list must mention K".to_owned())?;
         assert_eq!(action, &expected);
         assert_eq!(context, &t!("shortcut.context.pcb_tab"));
+        Ok(())
     }
 
     #[test]
