@@ -94,6 +94,8 @@ fn a_newcomer_places_a_part_from_the_shared_library_after_comparing_it() -> Resu
         &mut app,
         "checkbox:I compared the pins with the datasheet",
     )?;
+    let wires = app.project.drawn_wires.len();
+    let nets = app.project.nets.len();
     tap_id(&ctx, &mut app, "button:Place")?;
     // The part itself, and the one part its record says it needs.
     assert_eq!(app.project.components.len(), parts + 2, "{}", app.message);
@@ -101,6 +103,26 @@ fn a_newcomer_places_a_part_from_the_shared_library_after_comparing_it() -> Resu
     assert!(placed.library_footprint.is_some());
     let record = app.project.library.parts.last().ok_or("no part record")?;
     assert_eq!(record.requirements.len(), 2, "what it needs stays with it");
+    assert!(
+        app.project.drawn_wires.len() > wires || app.project.nets.len() > nets,
+        "support parts bring wires or nets"
+    );
+    app.tool_call("undo", json!({}));
+    assert_eq!(
+        app.project.components.len(),
+        parts,
+        "one undo removes the part and its support parts"
+    );
+    assert_eq!(
+        app.project.drawn_wires.len(),
+        wires,
+        "one undo removes the wires too"
+    );
+    assert_eq!(
+        app.project.nets.len(),
+        nets,
+        "one undo removes the nets too"
+    );
     Ok(())
 }
 
