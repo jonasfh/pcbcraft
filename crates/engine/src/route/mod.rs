@@ -10,6 +10,7 @@
 //! - crates/geom/src/lib.rs
 //! - crates/rules/src/lib.rs
 mod drag;
+pub(crate) mod method;
 mod shove;
 pub(crate) mod walk;
 
