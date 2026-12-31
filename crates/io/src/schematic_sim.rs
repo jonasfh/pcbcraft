@@ -17,7 +17,7 @@
 
 use crate::spice_netlist::spice_comment_fragment;
 use pcbcraft_doc::{Component, Id, Project};
-use pcbcraft_sim::{Element, Netlist, check, parse_value};
+use pcbcraft_sim::{Element, Netlist, check, parse_value, solve_dc};
 use std::collections::BTreeMap;
 
 const MAX_NETS: usize = pcbcraft_sim::MAX_NODES;
@@ -1497,7 +1497,13 @@ mod tests {
     #[test]
     fn parallel_inductors_are_refused_as_a_loop() -> Result<(), String> {
         let built = build_schematic_netlist_for_dc(&parallel_inductors_project())?;
-        let err = check(&built.net).err().unwrap_or_default();
+        let names: Vec<&str> = built.net.elements().iter().map(|e| e.name()).collect();
+        if names != ["V1", "R1", "L1", "L2"] {
+            return Err(format!("unexpected stamped elements: {names:?}"));
+        }
+        let err = solve_dc(&built.net)
+            .err()
+            .unwrap_or_else(|| "parallel inductors were solved".into());
         if !err.contains("L1") || !err.contains("L2") || !err.contains("loop") {
             return Err(format!(
                 "wanted L1 and L2 named in a loop refusal, got: {err}"
