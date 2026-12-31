@@ -158,11 +158,28 @@ pub fn validate_odb_package(bytes: &[u8]) -> Result<(), String> {
     if copper_keys.is_empty() {
         return Err("ODB++ matrix lists no copper layers".into());
     }
+    let mut seen_keys = std::collections::BTreeSet::new();
+    for key in &copper_keys {
+        if !seen_keys.insert(key.clone()) {
+            return Err(format!(
+                "ODB++ matrix lists copper layer {key} more than once"
+            ));
+        }
+    }
     let features_prefix = format!("{prefix}features/");
-    let copper_features: Vec<&String> = names
+    let mut copper_features: Vec<&String> = Vec::new();
+    let mut seen_feature_names = std::collections::BTreeSet::new();
+    for name in names
         .iter()
         .filter(|name| name.starts_with(&features_prefix) && name.as_str() != misc_path.as_str())
-        .collect();
+    {
+        if !seen_feature_names.insert(name.as_str()) {
+            return Err(format!(
+                "ODB++ package lists copper feature file {name} more than once"
+            ));
+        }
+        copper_features.push(name);
+    }
     for key in &copper_keys {
         let path = format!("{features_prefix}{key}");
         if !copper_features.iter().any(|name| name.as_str() == path) {
