@@ -241,10 +241,11 @@ fn chain_raw_segments(raw: &[DxfRawSeg]) -> Result<Vec<DxfRawSeg>, String> {
 /// Midpoint on a DXF arc along the counter-clockwise sweep from start to end.
 fn dxf_arc_mid(center: Point, radius: f64, start_deg: f64, end_deg: f64) -> Option<Point> {
     let (start, end) = dxf_arc_endpoints(center, radius, start_deg, end_deg);
-    let mut sweep = (end_deg - start_deg).to_radians();
-    if sweep <= 0.0 {
-        sweep += 2.0 * PI;
+    let mut sweep_deg = (end_deg - start_deg).rem_euclid(360.0);
+    if sweep_deg == 0.0 {
+        sweep_deg = 360.0;
     }
+    let sweep = sweep_deg.to_radians();
     let mid_angle = start_deg.to_radians() + sweep / 2.0;
     let mid = Point::new(
         center.x + radius * mid_angle.cos(),
@@ -520,7 +521,7 @@ mod tests {
     }
 
     #[test]
-    fn dxf_import_arc_crossing_zero_degrees_midpoint_on_ccw_sweep() -> Result<(), String> {
+    fn start_350_end_10_midpoint_unchanged() -> Result<(), String> {
         let center = Point::new(50.0, 50.0);
         let mid = dxf_arc_mid(center, 10.0, 350.0, 10.0)
             .ok_or("small arc crossing 0 degrees should have a midpoint")?;
@@ -528,6 +529,45 @@ mod tests {
         assert!(
             points_close(mid, expect),
             "midpoint should sit on the counter-clockwise sweep across 0 degrees"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn start_720_end_90_midpoint_at_45_degrees() -> Result<(), String> {
+        let center = Point::new(0.0, 0.0);
+        let mid =
+            dxf_arc_mid(center, 10.0, 720.0, 90.0).ok_or("quarter arc should have a midpoint")?;
+        let expect = Point::new(10.0 * FRAC_1_SQRT_2, 10.0 * FRAC_1_SQRT_2);
+        assert!(
+            points_close(mid, expect),
+            "multi-turn start angles should normalise to the same quarter arc midpoint"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn start_0_end_450_midpoint_at_45_degrees() -> Result<(), String> {
+        let center = Point::new(0.0, 0.0);
+        let mid =
+            dxf_arc_mid(center, 10.0, 0.0, 450.0).ok_or("quarter arc should have a midpoint")?;
+        let expect = Point::new(10.0 * FRAC_1_SQRT_2, 10.0 * FRAC_1_SQRT_2);
+        assert!(
+            points_close(mid, expect),
+            "end angles past one full turn should normalise to the same quarter arc midpoint"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn equal_start_and_end_still_full_turn() -> Result<(), String> {
+        let center = Point::new(0.0, 0.0);
+        let mid =
+            dxf_arc_mid(center, 10.0, 90.0, 90.0).ok_or("full turn should have a midpoint")?;
+        let expect = Point::new(0.0, 10.0);
+        assert!(
+            points_close(mid, expect),
+            "equal start and end angles should still use a full counter-clockwise turn"
         );
         Ok(())
     }
