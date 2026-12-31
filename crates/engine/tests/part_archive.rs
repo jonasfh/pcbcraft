@@ -46,7 +46,6 @@ fn snapmagic_import_shows_definition_source_and_licence_before_use() -> Result<(
             "data": archive(STEP)?,
             "service":"snapmagic",
             "part_number":"ZIP-1",
-            "notice":"ZIP-1: SnapMagic terms apply; see the service site."
         }),
         None,
     )?;

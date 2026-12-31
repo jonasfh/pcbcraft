@@ -170,6 +170,8 @@ pub(crate) struct Dock {
     reveal: u8,
     /// Symbol and footprint file import: the dialog and the files dropped on the window.
     pub(crate) drop: crate::library_drop::DropState,
+    /// Part service link clicked last on the Library tab; used for the next archive import.
+    part_service_pick: Option<String>,
     /// Folders to read instead of the user's installed ones (tests).
     pub(crate) roots: Option<Vec<std::path::PathBuf>>,
     sent: String,
@@ -290,6 +292,7 @@ impl Default for Dock {
             test_point: Default::default(),
             reveal: 0,
             drop: Default::default(),
+            part_service_pick: None,
             roots: None,
             sent: String::new(),
             wanted: String::new(),
@@ -1166,7 +1169,12 @@ impl App {
             self.dock_empty_state(ui, &text);
         }
         // Under the cards, so the links never push a result out of the dock.
-        crate::part_service_ui::links(ui, self.part_search.trim(), self.muted());
+        crate::part_service_ui::links(
+            ui,
+            self.part_search.trim(),
+            self.muted(),
+            &mut self.part_service_pick,
+        );
         self.dock_library_notices(ui);
     }
 

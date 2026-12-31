@@ -21,7 +21,13 @@ use pcbcraft_library::zip_read::MAX_ARCHIVE_BYTES;
 ///
 /// # Rules
 /// - Nothing is drawn for a search shorter than two characters.
-pub(crate) fn links(ui: &mut egui::Ui, part_number: &str, muted: egui::Color32) {
+/// - A click records which service the person searched in `pick` for the next import.
+pub(crate) fn links(
+    ui: &mut egui::Ui,
+    part_number: &str,
+    muted: egui::Color32,
+    pick: &mut Option<String>,
+) {
     if part_number.chars().count() < 2 {
         return;
     }
@@ -45,8 +51,12 @@ pub(crate) fn links(ui: &mut egui::Ui, part_number: &str, muted: egui::Color32) 
                     part = part_number
                 )
             };
-            ui.add(egui::Hyperlink::from_label_and_url(service.name, url).open_in_new_tab(true))
+            let link = ui
+                .add(egui::Hyperlink::from_label_and_url(service.name, url).open_in_new_tab(true))
                 .on_hover_text(tip);
+            if link.clicked() {
+                *pick = Some(service.id.to_owned());
+            }
         }
     });
 }
@@ -102,8 +112,21 @@ impl App {
         if let Some(note) = note.map(str::trim).filter(|n| !n.is_empty()) {
             params["notice"] = json!(note);
         }
+        if let Some(id) = self
+            .distributor_place
+            .part_service_pick
+            .as_deref()
+            .or(self.dock.part_service_pick.as_deref())
+        {
+            params["service"] = json!(id);
+        }
         if let Some(draft) = &self.distributor_place.draft {
             params["part_number"] = json!(draft.part.mpn);
+        } else {
+            let q = self.part_search.trim();
+            if !q.is_empty() {
+                params["part_number"] = json!(q);
+            }
         }
         let before = self.revision;
         self.run("library.import_part_archive", params);

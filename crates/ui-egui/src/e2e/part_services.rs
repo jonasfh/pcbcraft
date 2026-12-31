@@ -85,6 +85,9 @@ fn a_newcomer_chooses_snapmagic_part_in_library_tab() -> Result<(), String> {
         waits_for_text(&ctx, &mut app, "SnapMagic")?,
         "the Library tab links to SnapMagic search"
     );
+    let snapmagic = leftmost_painted_text_center_filtered(&ctx, &mut app, "SnapMagic", |_| true)?
+        .ok_or("the SnapMagic link is on screen")?;
+    tap_at(&ctx, &mut app, snapmagic)?;
     let zip = pcbcraft_io::zip_entries(&[
         ("ZIP_U.kicad_sym".into(), SYMBOL.as_bytes().to_vec()),
         ("ZIP_FP.kicad_mod".into(), FOOTPRINT.as_bytes().to_vec()),
@@ -101,6 +104,16 @@ fn a_newcomer_chooses_snapmagic_part_in_library_tab() -> Result<(), String> {
             .iter()
             .any(|s| s.name == "ZIP_U"),
         "the imported symbol is in the project library"
+    );
+    let notice = app
+        .project
+        .library
+        .notices
+        .first()
+        .ok_or("import records a source notice")?;
+    assert!(
+        notice.contains("SnapMagic") && notice.contains("terms"),
+        "the notice names SnapMagic and its terms: {notice}"
     );
     Ok(())
 }

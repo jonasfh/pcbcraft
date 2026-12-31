@@ -400,9 +400,14 @@ fn a_newcomer_chooses_snapmagic_part_in_distributor_placing_dialog() -> Result<(
     let card = row(&ctx, &mut app, "SAMPLE-LDO-33")?;
     tap_at(&ctx, &mut app, card)?;
     assert!(
-        waits_for_text(&ctx, &mut app, "SnapMagic")?,
+        leftmost_painted_text_center_in_dialog(&ctx, &mut app, "SnapMagic", "distributor-place")?
+            .is_some(),
         "the placing dialog links to SnapMagic search"
     );
+    let snapmagic =
+        leftmost_painted_text_center_in_dialog(&ctx, &mut app, "SnapMagic", "distributor-place")?
+            .ok_or("the SnapMagic link is in the placing dialog")?;
+    tap_at(&ctx, &mut app, snapmagic)?;
     let zip = pcbcraft_io::zip_entries(&[
         (
             "ZIP_U.kicad_sym".into(),
@@ -431,5 +436,15 @@ fn a_newcomer_chooses_snapmagic_part_in_distributor_placing_dialog() -> Result<(
         .ok_or("placing dialog")?;
     assert_eq!(draft.symbol, SymbolPick::Project("ZIP_U".into()));
     assert_eq!(draft.footprint, FootPick::Project("ZIP_FP".into()));
+    let notice = app
+        .project
+        .library
+        .notices
+        .first()
+        .ok_or("import records a source notice")?;
+    assert!(
+        notice.contains("SnapMagic") && notice.contains("SAMPLE-LDO-33"),
+        "the notice names the service and part: {notice}"
+    );
     Ok(())
 }
