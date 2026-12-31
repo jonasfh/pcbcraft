@@ -5309,7 +5309,7 @@
   "prefs.done": "Done",
   "prefs.done.tip": "Close Preferences. Every change is already saved.",
   "prefs.reset": "Reset to defaults",
-  "prefs.reset.tip": "Put the settings on this tab back to how the app first starts. Saved assistant connections and keys stay.",
+  "prefs.reset.tip": "Put the settings on this tab back to how the app first starts. Saved assistant connections and keys stay; disconnected assistants stay disconnected and the AI apps connection checkbox keeps its value.",
   "prefs.reset_done": "Settings on this tab are back to their defaults.",
   "prefs.tab.appearance": "Appearance",
   "prefs.tab.appearance.tip": "Theme, accent colour, interface size, grid, pad labels and the minimap.",
