@@ -77,17 +77,17 @@ pub struct DraftedPart {
     pub body: String,
 }
 
+/// Largest body height in millimetres from the reviewed height field.
+fn body_height_mm(draft: &PartDraft) -> Option<f64> {
+    draft.field(F::Height).found().and_then(Span::most)
+}
+
 /// The 3D body of a reviewed package, as the text the 3D view and the exports read.
 ///
 /// # Rules
 /// - Sizes are the reviewed ones; the height is the largest the datasheet allows.
 /// - A datasheet draws a module's can but seldom gives its size. The can is drawn over the part
 ///   of the module that has pads beside it, which leaves an antenna end bare.
-/// Height shared by the part record and the 3D body: the largest the datasheet allows.
-fn body_height_mm(draft: &PartDraft) -> Option<f64> {
-    draft.field(F::Height).found().and_then(Span::most)
-}
-
 fn body_text(draft: &PartDraft) -> String {
     use DraftFamily as D;
     let (Some(family), Some(x), Some(y), Some(height)) = (
