@@ -102,11 +102,40 @@ fn part_from_part_db_is_choosable_in_library_tab() -> Result<(), String> {
         "the Library tab lists the dated Part-DB answer"
     );
     let card = row_label(&ctx, &mut app, "ESP32-WROOM-32E")?;
-    tap_at(&ctx, &mut app, card)?;
+    let secondary = egui::PointerButton::Secondary;
+    frame(
+        &ctx,
+        &mut app,
+        vec![egui::Event::PointerMoved(card)],
+        egui::Modifiers::NONE,
+    );
+    frame(
+        &ctx,
+        &mut app,
+        vec![
+            egui::Event::PointerButton {
+                pos: card,
+                button: secondary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            },
+            egui::Event::PointerButton {
+                pos: card,
+                button: secondary,
+                pressed: false,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ],
+        egui::Modifiers::NONE,
+    );
+    assert!(
+        paints_text(&ctx, &mut app, "Place on schematic")?,
+        "the Part-DB card menu offers placing"
+    );
+    tap_id(&ctx, &mut app, "button:Place on schematic")?;
     assert!(
         waits_for_text(&ctx, &mut app, "Place ESP32-WROOM-32E")?,
-        "choosing the row in the Library tab opens the same dialog: {}",
-        app.message
+        "placing from the Library tab opens the distributor dialog"
     );
     Ok(())
 }
