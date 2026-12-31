@@ -69,12 +69,34 @@ pub fn stencil_options_from_settings(
     Ok(opts)
 }
 
-/// Refuse kerf values the laser and stencil cut exports both accept.
+const STENCIL_KERF_RANGE_MSG: &str = "stencil kerf must be 0 to 0.5 mm";
+
+fn stencil_kerf_acceptable(kerf_mm: f64) -> bool {
+    (0.0..=0.5).contains(&kerf_mm) && kerf_mm.is_finite()
+}
+
+/// Refuse kerf values the standalone stencil cut export accepts.
 pub fn validate_stencil_kerf_mm(kerf_mm: f64) -> Result<(), String> {
-    if !(0.0..=0.5).contains(&kerf_mm) || !kerf_mm.is_finite() {
-        return Err("stencil kerf must be 0 to 0.5 mm".into());
+    if stencil_kerf_acceptable(kerf_mm) {
+        Ok(())
+    } else {
+        Err(STENCIL_KERF_RANGE_MSG.into())
     }
-    Ok(())
+}
+
+/// Refuse kerf on a machine profile laser operation row; names the profile and row.
+pub(crate) fn validate_stencil_kerf_on_profile_row(
+    profile_name: &str,
+    row_name: &str,
+    kerf_mm: f64,
+) -> Result<(), String> {
+    if stencil_kerf_acceptable(kerf_mm) {
+        Ok(())
+    } else {
+        Err(format!(
+            "\"{profile_name}\", row {row_name}: {STENCIL_KERF_RANGE_MSG}"
+        ))
+    }
 }
 
 pub fn validate_stencil_options(o: &StencilOptions) -> Result<(), String> {

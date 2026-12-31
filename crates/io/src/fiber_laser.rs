@@ -852,8 +852,8 @@ fn ordered(mut setups: Vec<Setup>, order: &[String]) -> Vec<Setup> {
 ///
 /// # Rules
 /// - Refuses a board that does not fit the lens field, saying both sizes.
-/// - Refuses stencil kerf on the profile outside 0 to 0.5 mm with the same
-///   message as the stencil cut export.
+/// - Refuses stencil kerf on the profile outside 0 to 0.5 mm, naming the
+///   profile and the `stencil-cut` row plus the allowed range.
 ///
 /// # Do not
 /// - Write to disk; the caller owns the files.
@@ -1063,7 +1063,7 @@ pub fn fiber_laser_package(
         .and_then(|op| op.kerf_offset_mm)
         .filter(|k| k.is_finite())
         .unwrap_or(0.0);
-    stencil::validate_stencil_kerf_mm(stencil_kerf_mm)?;
+    stencil::validate_stencil_kerf_on_profile_row(&machine.name, "stencil-cut", stencil_kerf_mm)?;
     for (step, title, side, frame) in [
         ("stencil-top", "Paste stencil, top", Layer::Front, top),
         (
@@ -1925,15 +1925,68 @@ mod tests {
         Ok(machine)
     }
 
+    fn fiber_laser_stencil_kerf_refusal(profile_name: &str) -> String {
+        format!("\"{profile_name}\", row stencil-cut: stencil kerf must be 0 to 0.5 mm")
+    }
+
+    fn fiber_laser_stencil_kerf_error(kerf_mm: f64) -> Result<String, String> {
+        let p = two_sided_with_paste()?;
+        let machine = machine_with_stencil_kerf(kerf_mm)?;
+        match fiber_laser_package(&p, &machine, &FiberLaserOptions::default()) {
+            Err(e) => Ok(e),
+            Ok(_) => Err(format!("kerf {kerf_mm} should be refused")),
+        }
+    }
+
+    #[test]
+    fn stencil_kerf_error_names_machine_profile() -> Result<(), String> {
+        let msg = fiber_laser_stencil_kerf_error(0.51)?;
+        let profile = machine()?.name;
+        if !msg.contains(&profile) {
+            return Err(format!("error must name profile {profile:?}, got {msg:?}"));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn stencil_kerf_error_names_stencil_cut_row() -> Result<(), String> {
+        let msg = fiber_laser_stencil_kerf_error(-0.01)?;
+        if !msg.contains("stencil-cut") {
+            return Err(format!("error must name stencil-cut row, got {msg:?}"));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn stencil_kerf_error_states_zero_to_half_mm_range() -> Result<(), String> {
+        let msg = fiber_laser_stencil_kerf_error(0.51)?;
+        if !msg.contains("0 to 0.5 mm") {
+            return Err(format!("error must state 0 to 0.5 mm range, got {msg:?}"));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn stencil_kerf_error_contains_profile_name_and_row_name() -> Result<(), String> {
+        let machine = machine_with_stencil_kerf(0.51)?;
+        let expected = fiber_laser_stencil_kerf_refusal(&machine.name);
+        let msg = fiber_laser_stencil_kerf_error(0.51)?;
+        if msg != expected {
+            return Err(format!("expected {expected:?}, got {msg:?}"));
+        }
+        Ok(())
+    }
+
     #[test]
     fn a_newcomer_is_refused_a_negative_stencil_kerf() -> Result<(), String> {
         const MSG: &str = "stencil kerf must be 0 to 0.5 mm";
         let p = two_sided_with_paste()?;
         let machine = machine_with_stencil_kerf(-0.01)?;
+        let laser_msg = fiber_laser_stencil_kerf_refusal(&machine.name);
         let laser = fiber_laser_package(&p, &machine, &FiberLaserOptions::default());
-        if !laser.as_ref().is_err_and(|e| e == MSG) {
+        if !laser.as_ref().is_err_and(|e| e == laser_msg) {
             return Err(format!(
-                "fiber laser export must refuse negative kerf with {MSG:?}, got {laser:?}"
+                "fiber laser export must refuse negative kerf with {laser_msg:?}, got {laser:?}"
             ));
         }
         let opts = stencil::StencilOptions {
@@ -1954,10 +2007,11 @@ mod tests {
         const MSG: &str = "stencil kerf must be 0 to 0.5 mm";
         let p = two_sided_with_paste()?;
         let machine = machine_with_stencil_kerf(0.51)?;
+        let laser_msg = fiber_laser_stencil_kerf_refusal(&machine.name);
         let laser = fiber_laser_package(&p, &machine, &FiberLaserOptions::default());
-        if !laser.as_ref().is_err_and(|e| e == MSG) {
+        if !laser.as_ref().is_err_and(|e| e == laser_msg) {
             return Err(format!(
-                "fiber laser export must refuse oversized kerf with {MSG:?}, got {laser:?}"
+                "fiber laser export must refuse oversized kerf with {laser_msg:?}, got {laser:?}"
             ));
         }
         let opts = stencil::StencilOptions {
