@@ -791,7 +791,7 @@ fn finds(query: &str, text: &str) -> bool {
 /// - Part number, maker, symbol, footprint and category are searched.
 ///
 /// # Dependencies
-/// - `dock_gather_cards` (part record loop)
+/// - crates/ui-egui/src/library_dock.rs (`dock_gather_cards`)
 fn part_record_matches_search(query: &str, part: &pcbcraft_library::Part) -> bool {
     query.is_empty()
         || finds(query, &part.mpn)
