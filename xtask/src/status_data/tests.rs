@@ -282,6 +282,34 @@ fn issues_line_beats_subject_number() {
 }
 
 #[test]
+fn a_current_number_that_is_also_an_old_number_resolves_to_the_current_issue() {
+    let mut snap = snapshot();
+    if let Some(list) = snap["issues"].as_array_mut() {
+        list.push(json!({
+            "number": 782,
+            "title": "Overlap case: current fork number",
+            "url": "https://github.com/wdunn001/pcbcraft/issues/782",
+            "state": "open",
+            "tags_line": "**Tags:** `status:open` `ready`",
+            "migrated_from": null,
+            "depends_line": ""
+        }));
+    }
+    snap["pulls"] = json!([{
+        "number": 99,
+        "title": "Work for current #782",
+        "url": "https://github.com/wdunn001/pcbcraft/pull/99",
+        "merged_at": "2026-10-29T16:00:00Z",
+        "merge_sha": "189779d",
+        "issues_line": "Issues: #782"
+    }]);
+    let doc = make(&snap);
+    assert_eq!(issue(&doc, 782)["merges"].as_array().map(Vec::len), Some(1));
+    assert_eq!(issue(&doc, 625)["merges"], json!([]));
+    assert_eq!(issue(&doc, 782)["state"], "ready");
+}
+
+#[test]
 fn subject_number_is_the_fallback() {
     let mut snap = snapshot();
     snap["pulls"] = json!([{"number": 1, "title": "Fix (#781)", "url": "p", "merged_at": "2026-10-29T16:00:00Z",

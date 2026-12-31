@@ -444,22 +444,15 @@ struct Resolver {
     migrated: HashMap<u64, u64>,
     /// Fork numbers present in the snapshot.
     known: BTreeSet<u64>,
-    /// References that matched an old number and a different fork number.
-    ambiguous: BTreeSet<u64>,
 }
 
 impl Resolver {
-    /// Old numbers win: merge messages written before the move use them.
+    /// Current fork numbers win when the snapshot lists that issue; otherwise map old numbers.
     fn resolve(&mut self, n: u64) -> Option<u64> {
-        match (self.migrated.get(&n).copied(), self.known.contains(&n)) {
-            (Some(fork), true) if fork != n => {
-                self.ambiguous.insert(n);
-                Some(fork)
-            }
-            (Some(fork), _) => Some(fork),
-            (None, true) => Some(n),
-            (None, false) => None,
+        if self.known.contains(&n) {
+            return Some(n);
         }
+        self.migrated.get(&n).copied()
     }
     /// Resolves a list, dropping what matches nothing and returning the dropped count.
     fn resolve_all(&mut self, list: &[u64]) -> (Vec<u64>, usize) {
@@ -863,7 +856,6 @@ pub fn generate(
     let mut resolver = Resolver {
         migrated: HashMap::new(),
         known: BTreeSet::new(),
-        ambiguous: BTreeSet::new(),
     };
     for issue in &raw_issues {
         let n = issue["number"].as_u64().unwrap_or(0);
@@ -999,10 +991,6 @@ pub fn generate(
     if built_unproven > 0 {
         warnings.push(format!("{built_unproven} issues are tagged status:built without a merge on main and a green run"));
     }
-    for n in &resolver.ambiguous {
-        warnings.push(format!("reference #{n} matches an old-tracker number and a different issue; the old number was used"));
-    }
-
     // Features.
     let issue_row =
         |n: u64| -> Option<&Value> { issues_out.iter().find(|i| i["number"].as_u64() == Some(n)) };
@@ -1676,7 +1664,6 @@ pub fn check_feature_rules(features_yaml: &str, doc: &Value) -> Result<Vec<Strin
     let mut resolver = Resolver {
         migrated: HashMap::new(),
         known: BTreeSet::new(),
-        ambiguous: BTreeSet::new(),
     };
     for issue in doc["issues"].as_array().into_iter().flatten() {
         let n = issue["number"].as_u64().unwrap_or(0);
