@@ -16,7 +16,7 @@ import {
   selectDownloads,
   unlistedDownloads,
 } from '../src/lib/release-downloads.js';
-import { astroDocRedirects } from './doc-redirects.mjs';
+import { astroDocRedirectPublicPath, astroDocRedirects } from './doc-redirects.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const siteRoot = join(here, '..');
@@ -92,7 +92,8 @@ function distPage(sitePath) {
 
 test('each_doc_redirect_has_a_page_that_points_at_the_new_url', () => {
   const redirects = astroDocRedirects(base);
-  for (const [from, to] of Object.entries(redirects)) {
+  for (const [sourceKey, to] of Object.entries(redirects)) {
+    const from = astroDocRedirectPublicPath(base, sourceKey);
     const source = distPage(from);
     const dest = distPage(to);
     assert.ok(existsSync(dest), `redirect target missing: ${to}`);
