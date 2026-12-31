@@ -5,6 +5,8 @@
 //! - A STEP model inside a footprint file is converted and stored with the footprint. When it
 //!   cannot be, the footprint still arrives and the notes say the model did not.
 //! - Every note of the readers goes back to the caller with the name of its definition.
+//! - PartModel imports keep unlike geometry under a new name with a note, link symbols to the
+//!   footprint this import stored, and treat identical content as a no-op.
 //!
 //! # Dependencies
 //! - crates/library/src/schlib.rs
@@ -20,6 +22,8 @@ use super::*;
 use pcbcraft_library::part_model::read_part_model;
 use pcbcraft_library::pcblib::{PcbLibOptions, read_pcblib};
 use pcbcraft_library::schlib::read_schlib;
+use pcbcraft_library::{FootprintDefinition, SymbolDefinition};
+use std::collections::BTreeMap;
 
 /// Most definitions one file may add in one step.
 const MAX_DEFINITIONS: usize = 512;
@@ -51,12 +55,18 @@ fn check_count(count: usize) -> Result<(), Error> {
 ///
 /// # Rules
 /// - A file that gives neither is refused, and the error says what it lacks.
+/// - Footprints are stored before symbols. A name already held by different geometry is kept
+///   under a new name and the notes say so; identical geometry is left unchanged.
+/// - Each symbol links to the footprint instance this import produced, not an older same-named
+///   footprint.
+/// - Identical content imported again changes nothing and adds no second library row.
 ///
 /// # Dependencies
 /// - crates/library/src/part_model.rs
 ///
 /// # Do not
 /// - Fill in what the file does not state.
+/// - Replace a library footprint or symbol when the name matches unlike content.
 pub(super) fn add_part_model(p: &mut Project, xml: &str) -> Result<Added, Error> {
     let found = read_part_model(xml).map_err(invalid)?;
     if found.symbols.is_empty() && found.footprints.is_empty() {
@@ -66,18 +76,129 @@ pub(super) fn add_part_model(p: &mut Project, xml: &str) -> Result<Added, Error>
         )));
     }
     let mut names = Vec::new();
-    for symbol in found.symbols {
-        names.push(symbol.name.clone());
-        import_symbol(p, symbol);
+    let mut notes = found.missing;
+    let mut footprint_alias: BTreeMap<String, String> = BTreeMap::new();
+    for mut footprint in found.footprints {
+        let from_file = footprint.name.clone();
+        let plan = plan_footprint_import(p, &footprint)?;
+        footprint.name = plan.stored_name.clone();
+        footprint_alias.insert(from_file, footprint.name.clone());
+        if let Some(note) = plan.note {
+            notes.push(note);
+        }
+        if plan.write {
+            names.push(footprint.name.clone());
+            import_footprint(p, footprint);
+        }
     }
-    for footprint in found.footprints {
-        names.push(footprint.name.clone());
-        import_footprint(p, footprint);
+    for mut symbol in found.symbols {
+        if let Some(link) = footprint_alias.get(symbol.footprint.trim()) {
+            symbol.footprint = link.clone();
+        }
+        let plan = plan_symbol_import(p, &symbol)?;
+        if let Some(note) = plan.note {
+            notes.push(note);
+        }
+        if plan.write {
+            symbol.name = plan.stored_name.clone();
+            symbol.value = plan.stored_name.clone();
+            names.push(symbol.name.clone());
+            import_symbol(p, symbol);
+        }
     }
-    Ok(Added {
-        names,
-        notes: found.missing,
-    })
+    notes.truncate(MAX_NOTES);
+    Ok(Added { names, notes })
+}
+
+/// Whether a footprint from a PartModel file should be written and under which name.
+struct FootprintImportPlan {
+    stored_name: String,
+    write: bool,
+    note: Option<String>,
+}
+
+/// Whether a symbol from a PartModel file should be written and under which name.
+struct SymbolImportPlan {
+    stored_name: String,
+    write: bool,
+    note: Option<String>,
+}
+
+fn plan_footprint_import(
+    p: &Project,
+    footprint: &FootprintDefinition,
+) -> Result<FootprintImportPlan, Error> {
+    match p
+        .library
+        .footprints
+        .iter()
+        .find(|f| f.name == footprint.name)
+    {
+        None => Ok(FootprintImportPlan {
+            stored_name: footprint.name.clone(),
+            write: true,
+            note: None,
+        }),
+        Some(existing) if existing == footprint => Ok(FootprintImportPlan {
+            stored_name: footprint.name.clone(),
+            write: false,
+            note: None,
+        }),
+        Some(_) => {
+            let stored_name = free_library_name(&footprint.name, |n| {
+                p.library.footprints.iter().any(|f| f.name == n)
+            })?;
+            Ok(FootprintImportPlan {
+                stored_name: stored_name.clone(),
+                write: true,
+                note: Some(format!(
+                    "{}: A different footprint already had this name; the import was stored as {}.",
+                    footprint.name, stored_name
+                )),
+            })
+        }
+    }
+}
+
+fn plan_symbol_import(p: &Project, symbol: &SymbolDefinition) -> Result<SymbolImportPlan, Error> {
+    match p.library.symbols.iter().find(|s| s.name == symbol.name) {
+        None => Ok(SymbolImportPlan {
+            stored_name: symbol.name.clone(),
+            write: true,
+            note: None,
+        }),
+        Some(existing) if existing == symbol => Ok(SymbolImportPlan {
+            stored_name: symbol.name.clone(),
+            write: false,
+            note: None,
+        }),
+        Some(_) => {
+            let stored_name = free_library_name(&symbol.name, |n| {
+                p.library.symbols.iter().any(|s| s.name == n)
+            })?;
+            Ok(SymbolImportPlan {
+                stored_name: stored_name.clone(),
+                write: true,
+                note: Some(format!(
+                    "{}: A different symbol already had this name; the import was stored as {}.",
+                    symbol.name, stored_name
+                )),
+            })
+        }
+    }
+}
+
+/// First `name_2`, `name_3`, ... that is not taken.
+fn free_library_name(name: &str, taken: impl Fn(&str) -> bool) -> Result<String, Error> {
+    for n in 2..=99 {
+        let candidate = format!("{name}_{n}");
+        if !taken(&candidate) {
+            return Ok(candidate);
+        }
+    }
+    Err(Error::Invalid(format!(
+        "no free name found for {name} in the project library"
+    )))
 }
 
 /// Add every symbol of a `.SchLib` file.
@@ -206,6 +327,102 @@ mod tests {
             .as_ref()
             .ok_or_else(|| format!("no model: {}", out["result"]["notes"]))?;
         assert!(!model.embedded.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn importing_matching_name_different_footprint_does_not_silently_overwrite()
+    -> Result<(), String> {
+        const FULL: &str = include_str!("../../library/tests/fixtures/part_model/current.xml");
+        let file = read_part_model(FULL).map_err(|e| e.to_string())?;
+        let mut decoy = file
+            .footprints
+            .first()
+            .ok_or("fixture part model has no footprint")?
+            .clone();
+        decoy
+            .pads
+            .get_mut(0)
+            .ok_or("fixture footprint has no pads")?
+            .position
+            .x = 999.0;
+        let mut s = Session::default();
+        s.project.library.footprints.push(decoy.clone());
+        let out = s
+            .execute("library.import_part_model", json!({"text": FULL}), None)
+            .map_err(|e| e.to_string())?;
+        let kept = s
+            .project
+            .library
+            .footprints
+            .iter()
+            .find(|f| f.name == "DR5")
+            .ok_or("original DR5 footprint is missing")?;
+        assert_eq!(kept.pads[0].position.x, 999.0);
+        let notes = out["result"]["notes"].to_string();
+        assert!(
+            notes.contains("stored as DR5_2"),
+            "expected a rename note, got {notes}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn symbols_from_same_part_model_file_link_to_imported_footprint() -> Result<(), String> {
+        const FULL: &str = include_str!("../../library/tests/fixtures/part_model/current.xml");
+        let file = read_part_model(FULL).map_err(|e| e.to_string())?;
+        let incoming = file
+            .footprints
+            .first()
+            .ok_or("fixture part model has no footprint")?
+            .clone();
+        let mut decoy = incoming.clone();
+        decoy
+            .pads
+            .get_mut(0)
+            .ok_or("fixture footprint has no pads")?
+            .position
+            .x = 999.0;
+        let mut s = Session::default();
+        s.project.library.footprints.push(decoy);
+        s.execute("library.import_part_model", json!({"text": FULL}), None)
+            .map_err(|e| e.to_string())?;
+        let symbol = s
+            .project
+            .library
+            .symbols
+            .iter()
+            .find(|sym| sym.name == "TEST100")
+            .ok_or("imported symbol is missing")?;
+        assert_ne!(
+            symbol.footprint, "DR5",
+            "the symbol must not point at the pre-existing footprint name"
+        );
+        let linked = s
+            .project
+            .library
+            .footprints
+            .iter()
+            .find(|f| f.name == symbol.footprint)
+            .ok_or("linked footprint is missing")?;
+        assert_eq!(linked, &incoming);
+        Ok(())
+    }
+
+    #[test]
+    fn importing_identical_part_model_again_does_not_create_second_copy() -> Result<(), String> {
+        const FULL: &str = include_str!("../../library/tests/fixtures/part_model/current.xml");
+        let mut s = Session::default();
+        s.execute("library.import_part_model", json!({"text": FULL}), None)
+            .map_err(|e| e.to_string())?;
+        let footprints = s.project.library.footprints.len();
+        let symbols = s.project.library.symbols.len();
+        let out = s
+            .execute("library.import_part_model", json!({"text": FULL}), None)
+            .map_err(|e| e.to_string())?;
+        assert_eq!(s.project.library.footprints.len(), footprints);
+        assert_eq!(s.project.library.symbols.len(), symbols);
+        assert_eq!(out["result"]["names"], json!([]));
         Ok(())
     }
 
