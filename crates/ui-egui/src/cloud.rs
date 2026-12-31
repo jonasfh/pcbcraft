@@ -26,6 +26,7 @@ const OPENS: [&str; 2] = ["pcbcraft", "json"];
 const MIMES: [&str; 2] = ["application/x-pcbcraft", "application/json"];
 
 /// Stable substring of [`craft_ui::cloud::save`] when the open entry is not writable.
+#[cfg(test)]
 pub(crate) const READ_ONLY_SAVE_REFUSAL_MARK: &str = "reading only";
 
 /// Opens a URL in the user browser for cloud sign-in and provider linking.
