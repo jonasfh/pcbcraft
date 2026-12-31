@@ -287,7 +287,8 @@ fn electrolytic_pitch_floor(code: &str) -> Result<(f64, f64, f64), String> {
 
 /// Typical radial can diameter at 16 V, scaled slightly for other voltage ratings.
 fn electrolytic_value_body_diameter_mm(capacitance_f: f64, voltage_v: f64) -> f64 {
-    let uf = capacitance_f / 1e-6;
+    // Microfarads from `capacitance_f / 1e-6` can sit slightly above a tier boundary (for example 1000 uF).
+    let uf = (capacitance_f / 1e-6 * 1_000.0).round() / 1_000.0;
     let base = if uf < 4.7 {
         4.0
     } else if uf < 22.0 {
