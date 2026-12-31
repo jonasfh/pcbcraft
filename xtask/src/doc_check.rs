@@ -297,6 +297,53 @@ fn slash_file_path_tokens(item: &str) -> Vec<String> {
     out
 }
 
+/// True when `item` names an engine command id outside parentheses.
+fn item_has_depth_zero_command_name(item: &str) -> bool {
+    let mut depth = 0i32;
+    let mut token = String::new();
+    for c in item.chars() {
+        match c {
+            '(' => {
+                depth += 1;
+                token.clear();
+            }
+            ')' => {
+                depth = depth.saturating_sub(1);
+                token.clear();
+            }
+            _ if depth > 0 => {}
+            _ if c.is_whitespace() || c == ',' => {
+                if !token.is_empty() && command_name_token(&list_item_word_token(&token)) {
+                    return true;
+                }
+                token.clear();
+            }
+            _ => token.push(c),
+        }
+    }
+    !token.is_empty() && command_name_token(&list_item_word_token(&token))
+}
+
+/// Repo-root paths named on one dependency or implementations list item.
+fn dependency_list_path_tokens(item: &str) -> Vec<String> {
+    let mut paths = Vec::new();
+    let primary = item_path(item);
+    if dependency_path_token(&primary) {
+        paths.push(primary);
+    }
+    for p in slash_file_path_tokens(item) {
+        if !paths.iter().any(|existing| existing == &p) {
+            paths.push(p);
+        }
+    }
+    for p in parenthetical_path_tokens(item) {
+        if !paths.iter().any(|existing| existing == &p) {
+            paths.push(p);
+        }
+    }
+    paths
+}
+
 /// True when the item names more than one path on one line.
 fn item_lists_multiple_paths(item: &str) -> bool {
     let mut path_count = 0usize;
@@ -308,7 +355,10 @@ fn item_lists_multiple_paths(item: &str) -> bool {
     }
     path_count += parenthetical_path_tokens(item).len();
     path_count = path_count.max(slash_file_path_tokens(item).len());
-    path_count > 1
+    if path_count > 1 {
+        return true;
+    }
+    path_count >= 1 && item_has_depth_zero_command_name(item)
 }
 
 fn push_path_existence_error(
@@ -355,13 +405,9 @@ fn check_paths(file: &str, blocks: &[Block], exists: &dyn Fn(&str) -> bool) -> V
                                 "{file}:{line}: use one path per line; split the list item"
                             ));
                         } else {
-                            push_path_existence_error(
-                                &mut errors,
-                                file,
-                                line,
-                                &item_path(&item),
-                                exists,
-                            );
+                            for path in dependency_list_path_tokens(&item) {
+                                push_path_existence_error(&mut errors, file, line, &path, exists);
+                            }
                         }
                     }
                 }
@@ -1236,6 +1282,49 @@ mod tests {
         assert!(
             bad.is_empty(),
             "command names must not be treated as file paths: {bad:?}"
+        );
+    }
+
+    #[test]
+    fn comma_form_fails_when_crates_gone_rs_missing() {
+        let text = fx("|//!\n|//! # Dependencies\n|//! - `track.add`, `crates/gone.rs`\n");
+        let bad = check_paths("f.rs", &parse_blocks(&text), &exists_in(&[]));
+        assert_eq!(bad.len(), 1);
+        assert!(
+            bad[0].contains("one path per line") || bad[0].contains("crates/gone.rs"),
+            "expected path or split message: {bad:?}"
+        );
+    }
+
+    #[test]
+    fn in_form_fails_when_crates_gone_rs_missing() {
+        let text = fx("|//!\n|//! # Dependencies\n|//! - `track.add` in crates/gone.rs\n");
+        let bad = check_paths("f.rs", &parse_blocks(&text), &exists_in(&[]));
+        assert_eq!(bad.len(), 1);
+        assert!(
+            bad[0].contains("one path per line") || bad[0].contains("crates/gone.rs"),
+            "expected path or split message: {bad:?}"
+        );
+    }
+
+    #[test]
+    fn command_names_only_line_still_passes() {
+        let text = fx("|//!\n|//! # Dependencies\n|//! - `track.add`, `zone.place`\n");
+        assert!(check_paths("f.rs", &parse_blocks(&text), &exists_in(&[])).is_empty());
+    }
+
+    #[test]
+    fn existing_file_with_command_names_in_parens_still_passes() {
+        let text = fx(
+            "|//!\n|//! # Dependencies\n|//! - crates/engine/src/lib.rs commands (`track.add`, `zone.place`)\n",
+        );
+        assert!(
+            check_paths(
+                "f.rs",
+                &parse_blocks(&text),
+                &exists_in(&["crates/engine/src/lib.rs"]),
+            )
+            .is_empty()
         );
     }
 
