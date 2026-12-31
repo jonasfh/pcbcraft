@@ -361,9 +361,9 @@ fn pad_shape_label(shape: &str) -> String {
 /// - Words come from the text catalog; unknown types show as stored.
 ///
 /// # Dependencies
-/// - `crates/text/strings/en.json`
-/// - `crates/text/strings/en.json`
-/// - `crates/text/strings/en.json`
+/// - `crates/text/strings/en.json` for `library.library_editor.front_smd`
+/// - `crates/text/strings/en.json` for `library.library_editor.plated_through_hole`
+/// - `crates/text/strings/en.json` for `library.library_editor.unplated_hole`
 ///
 /// # Do not
 /// - Change the stored type names; the library and the writers match them.
@@ -385,7 +385,7 @@ fn pad_type_label(pad_type: &str) -> String {
 /// - Outline problems show in red from `pcbcraft_library::custom_polygon_error`.
 ///
 /// # Dependencies
-/// - `crates/library/src/lib.rs` (`PadChamfer`, `ChamferCorners`, `MAX_PAD_POLYGON_VERTICES`, `custom_polygon_error`)
+/// - `crates/library/src/lib.rs` (`PadChamfer`, `ChamferCorners`, `MAX_PAD_POLYGON_VERTICES`, `custom_polygon_error`).
 /// - `crates/ui-egui/src/a11y.rs` for `name_control`.
 ///
 /// # Do not
@@ -2181,8 +2181,7 @@ impl App {
     ///
     /// # Dependencies
     /// - crates/ui-egui/src/authoring.rs (library_editor_canvas, footprint_wizard)
-    /// - crates/text/strings/en.json
-    /// - `library.editor`
+    /// - crates/text/strings/en.json for library.editor string keys
     ///
     /// # Do not
     /// - Change the save flow without updating the tool call names.

@@ -60,7 +60,7 @@ impl Drop for ReducedMotionReaderGuard {
 /// - When a reader is installed, it runs before native probes.
 ///
 /// # Dependencies
-/// - `crates/ui-egui/src/lib.rs` `Preferences::default` calls it once for a new profile
+/// - `crates/ui-egui/src/lib.rs` `Preferences::default` calls it once for a new profile.
 ///
 /// # Do not
 /// - Call it every frame; native paths may start a process.
@@ -176,8 +176,8 @@ const LINE_SCROLL_POINTS: f32 = 40.0;
 /// - Same units and sign as `smooth_scroll_delta`.
 ///
 /// # Dependencies
-/// - `crates/ui-egui/src/canvas.rs` board zoom
-/// - `crates/ui-egui/src/authoring.rs` library editor zoom
+/// - `crates/ui-egui/src/canvas.rs` board zoom.
+/// - `crates/ui-egui/src/authoring.rs` library editor zoom.
 ///
 /// # Do not
 /// - Use it for dragging or panning; those follow the pointer anyway.

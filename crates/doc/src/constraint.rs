@@ -21,7 +21,7 @@
 //! - No cycles in the driver chain.
 //!
 //! # Dependencies
-//! - crates/geom/src/lib.rs Point type for all position calculations
+//! - crates/geom/src/lib.rs Point type for all position calculations.
 //! - crates/doc/src/lib.rs for `Project` and `Id`
 
 use crate::Id;
@@ -58,7 +58,7 @@ pub enum ConstraintKind {
 /// - Param carries the name of a project parameter to resolve.
 ///
 /// # Dependencies
-/// - crates/doc/src/lib.rs Parameter type for resolved values
+/// - crates/doc/src/lib.rs Parameter type for resolved values.
 ///
 /// # Do not
 /// - Do not add expression support; that lands in a later ticket.
@@ -83,7 +83,7 @@ pub enum ConstraintValue {
 /// - The value can be a number or a parameter name.
 ///
 /// # Dependencies
-/// - crates/doc/src/lib.rs Id type for object references
+/// - crates/doc/src/lib.rs Id type for object references.
 ///
 /// # Do not
 /// - Do not store constraints here; this is the data type only.
@@ -108,7 +108,7 @@ pub struct Constraint {
 ///   object is placed value millimetres along +x from the driver.
 ///
 /// # Dependencies
-/// - crates/geom/src/lib.rs Point type for position arithmetic
+/// - crates/geom/src/lib.rs Point type for position arithmetic.
 ///
 /// # Do not
 /// - Do not use this to move objects; it only computes the target position.
@@ -146,7 +146,7 @@ impl crate::Project {
     /// - No cycles.
     ///
     /// # Dependencies
-    /// - crates/doc/src/lib.rs Project type
+    /// - crates/doc/src/lib.rs Project type.
     ///
     /// # Do not
     /// - Do not call this from the hot path; it is for validation only.
@@ -230,7 +230,7 @@ impl crate::Project {
     /// - Only removes constraints with dangling ids.
     ///
     /// # Dependencies
-    /// - crates/doc/src/lib.rs Project type
+    /// - crates/doc/src/lib.rs Project type.
     pub(crate) fn prune_constraints(&mut self) {
         let mut i = 0;
         while i < self.constraints.len() {

@@ -4,7 +4,7 @@
 //! evidence, never a listing or certification.
 //!
 //! # Dependencies
-//! - crates/rules/src/compliance/lists.rs parses the three bundled lists
+//! - crates/rules/src/compliance/lists.rs parses the three bundled lists.
 //! - crates/doc/src/compliance.rs supplies the part data
 //! - crates/doc/src/lib.rs `ComplianceProjectSettings`
 use super::lists::{

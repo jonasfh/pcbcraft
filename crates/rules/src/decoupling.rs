@@ -155,7 +155,7 @@ struct CapPath<'a> {
 ///   nothing, and the first capacitor pad reached wins.
 ///
 /// # Dependencies
-/// - crates/rules/src/lib.rs (`copper`, `touching`, `Grid`, `Copper`)
+/// - crates/rules/src/lib.rs (`copper`, `touching`, `Grid`, `Copper`).
 ///
 /// # Do not
 /// - Fall back to a pad centre to pad centre straight line when nothing touches.
@@ -484,8 +484,8 @@ fn is_return_net(project: &Project, net: Id) -> bool {
 /// - A pin with no copper path to its capacitor is left to `unrouted`.
 ///
 /// # Dependencies
-/// - crates/doc/src/lib.rs `DecouplingRule::limit_for` gives the limit
-/// - crates/rules/src/lib.rs `copper`, `touching` and `Grid` give the path
+/// - crates/doc/src/lib.rs `DecouplingRule::limit_for` gives the limit.
+/// - crates/rules/src/lib.rs `copper`, `touching` and `Grid` give the path.
 ///
 /// # Do not
 /// - Measure a straight line. Parts with no copper between them are unconnected.

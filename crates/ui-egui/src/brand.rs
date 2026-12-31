@@ -72,7 +72,7 @@ fn decode(bytes: &[u8]) -> Option<image::RgbaImage> {
 /// - The result is a 256 by 256 RGBA image.
 ///
 /// # Dependencies
-/// - `apps/pcbcraft/src/main.rs` `egui_viewport` is the caller
+/// - `apps/pcbcraft/src/main.rs` `egui_viewport` is the caller.
 ///
 /// # Do not
 /// - Fall back to a blank icon with a panic; callers keep the default icon on `None`.
@@ -92,8 +92,8 @@ pub fn window_icon() -> Option<egui::IconData> {
 /// - The alt text is the catalog name `brand.mark`.
 ///
 /// # Dependencies
-/// - crates/text/strings/en.json
-/// - crates/text/strings/en.json
+/// - crates/text/strings/en.json for `brand.mark`
+/// - crates/text/strings/en.json for `brand.mark.tip`
 ///
 /// # Do not
 /// - Make the image clickable here; the app bar wraps it in its own button.

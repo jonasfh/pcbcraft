@@ -5065,7 +5065,7 @@ pub struct BomArtifact {
 /// - No panic paths: all arithmetic is checked.
 ///
 /// # Dependencies
-/// - crates/io/src/lib.rs for the bill writers that print these ranges
+/// - crates/io/src/lib.rs for the bill writers that print these ranges.
 ///
 /// # Do not
 /// - Do not change the range threshold; it is part of the API.

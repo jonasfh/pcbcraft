@@ -12,7 +12,6 @@
 //! - crates/geom/src/poly.rs
 //! - crates/geom/src/track_corner.rs
 //! - crates/geom/src/view.rs
-//
 /// Transmission-line impedance models for printed traces.
 pub mod impedance;
 /// Serpentine path geometry for length tuning.

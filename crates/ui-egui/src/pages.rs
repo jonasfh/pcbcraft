@@ -37,7 +37,7 @@ fn rename_key() -> egui::Id {
 ///
 /// # Dependencies
 /// - crates/doc/src/lib.rs (`Project::root_sheet_name`, `Project::sheets`)
-/// - crates/text/strings/en.json
+/// - crates/text/strings/en.json for `schematic.pages.root`
 ///
 /// # Do not
 /// - Build a page name anywhere else.
@@ -115,7 +115,7 @@ impl App {
     /// - Page 0 is the Main page: Rename and Remove are disabled and say why.
     ///
     /// # Dependencies
-    /// - crates/ui-egui/src/ui_kit/menu.rs (`Menu`, `Item`)
+    /// - crates/ui-egui/src/ui_kit/menu.rs (`Menu`, `Item`).
     ///
     /// # Do not
     /// - Run a command here; `page_switcher` runs the returned [`PageAct`].
@@ -395,7 +395,9 @@ impl App {
     /// - Page changes go through `add_page`, `rename_page` and `remove_page`.
     ///
     /// # Dependencies
-    /// - crates/engine/src/lib.rs
+    /// - crates/engine/src/lib.rs for `schematic.new_sheet`
+    /// - crates/engine/src/lib.rs for `schematic.rename_sheet`
+    /// - crates/engine/src/lib.rs for `schematic.remove_sheet`
     ///
     /// # Do not
     /// - Call it for the board tab. Do not edit sheets directly. Do not add Add, Rename or Remove buttons back to the strip.

@@ -39,7 +39,7 @@ pub(crate) fn name_control(response: &Response, name: &str, selected: Option<boo
 /// - `selected` is the keyboard or pointer highlight on the row.
 ///
 /// # Dependencies
-/// - `crates/ui-egui/src/layers_tree.rs` calls this on every painted row
+/// - `crates/ui-egui/src/layers_tree.rs` calls this on every painted row.
 ///
 /// # Do not
 /// - Use on toolbar buttons; those use [`name_control`].
@@ -122,7 +122,7 @@ impl Named for Response {
 /// - Does nothing while no screen reader is attached.
 ///
 /// # Dependencies
-/// - `crates/ui-egui/src/lib.rs` status panel is the only caller
+/// - `crates/ui-egui/src/lib.rs` status panel is the only caller.
 ///
 /// # Do not
 /// - Use `Live::Assertive`; status messages must never interrupt speech.

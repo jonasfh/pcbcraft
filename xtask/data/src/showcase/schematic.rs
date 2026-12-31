@@ -9,11 +9,10 @@
 //! # Dependencies
 //! - xtask/data/src/showcase/design.rs (pin to net assignments)
 //! - xtask/data/src/showcase/mod.rs (`Gen`, `outward`)
-//! - crates/engine/src/lib.rs
-//! - `wire.draw`
-//! - `wire.connect`
-//! - `label.place`
-//! - `schematic.place_port`
+//! - crates/engine/src/lib.rs for `wire.draw`
+//! - crates/engine/src/lib.rs for `wire.connect`
+//! - crates/engine/src/lib.rs for `label.place`
+//! - crates/engine/src/lib.rs for `schematic.place_port`
 //!
 //! # Do not
 //! - Change a net: this file only draws what the netlist already says.
@@ -134,7 +133,7 @@ pub const U3_UNITS: &[(u32, f64, f64)] = &[(2, 86.0, 21.0), (3, 90.0, 60.0), (4,
 /// - Total: a reference without a spot gives `None`, never a panic.
 ///
 /// # Dependencies
-/// - `xtask/data/src/showcase/schematic.rs` (`SPOTS`)
+/// - `xtask/data/src/showcase/schematic.rs` (`SPOTS`).
 ///
 /// # Do not
 /// - Look a part up by anything but its reference.

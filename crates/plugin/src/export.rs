@@ -66,7 +66,7 @@ pub struct ExportTemplate {
 /// - Template files must be at most `MAX_TEMPLATE_BYTES`.
 ///
 /// # Dependencies
-/// - crates/plugin/SCHEMA.md export template section
+/// - crates/plugin/SCHEMA.md export template section.
 ///
 /// # Do not
 /// - Execute code or read the network; templates are data only.

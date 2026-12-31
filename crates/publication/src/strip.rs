@@ -6,7 +6,7 @@
 //! - Record one note per removed line.
 //!
 //! # Dependencies
-//! - crates/publication/src/privacy.rs provides the scan functions
+//! - crates/publication/src/privacy.rs provides the scan functions.
 //!
 //! # Do not
 //! - Edit line contents; only remove complete lines.

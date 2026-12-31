@@ -164,7 +164,8 @@ fn repo_file_extension(ext: &str) -> bool {
 /// True when `token` is an engine command id (`track.add`), not a repo path.
 fn command_name_token(token: &str) -> bool {
     let t = token.trim().trim_matches('`');
-    if !t.contains('.') || t.contains('/') {
+    let t = t.trim_end_matches(|c: char| matches!(c, '.' | '!' | '?' | ':' | ';' | ','));
+    if !t.contains('.') || t.contains('/') || t.starts_with('.') {
         return false;
     }
     if let Some(ext) = Path::new(t).extension().and_then(|e| e.to_str())
@@ -172,8 +173,14 @@ fn command_name_token(token: &str) -> bool {
     {
         return false;
     }
-    t.chars()
-        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '.')
+    t.split('.').all(|segment| {
+        let mut chars = segment.chars();
+        let Some(first) = chars.next() else {
+            return false;
+        };
+        (first.is_ascii_lowercase() || first == '_')
+            && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+    })
 }
 
 /// True when `token` is a bare filename in a parenthetical list, not a command id.
@@ -279,6 +286,7 @@ fn parenthetical_path_tokens(item: &str) -> Vec<String> {
 fn list_item_word_token(word: &str) -> String {
     word.trim_matches('`')
         .trim_matches(|c: char| c == '(' || c == ')' || c == ',')
+        .trim_end_matches(|c: char| matches!(c, '.' | '!' | '?' | ':' | ';'))
         .split('#')
         .next()
         .unwrap_or("")
@@ -1223,6 +1231,17 @@ mod tests {
             "f.rs",
             &parse_blocks(&text),
             &exists_in(&["crates/a/src/lib.rs"]),
+        );
+        assert!(bad.is_empty());
+    }
+
+    #[test]
+    fn prose_ending_in_a_period_after_one_path_is_accepted() {
+        let text = fx("|//! # Dependencies\n|//! - crates/io/src/lib.rs for the file writes.\n");
+        let bad = check_paths(
+            "f.rs",
+            &parse_blocks(&text),
+            &exists_in(&["crates/io/src/lib.rs"]),
         );
         assert!(bad.is_empty());
     }

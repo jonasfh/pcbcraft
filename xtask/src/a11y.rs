@@ -6,7 +6,7 @@
 //! the test that enforces it.
 //!
 //! # Dependencies
-//! - crates/ui-egui/src/e2e/a11y_gate.rs writes the walk report for the job summary
+//! - crates/ui-egui/src/e2e/a11y_gate.rs writes the walk report for the job summary.
 //! - crates/ui-egui/src/contrast.rs
 //! - crates/ui-egui/src/target_size.rs
 //! - crates/ui-egui/src/e2e/shell.rs

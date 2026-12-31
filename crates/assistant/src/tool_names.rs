@@ -26,7 +26,7 @@ const CLIPPED_KEEP: usize = WIRE_MAX - 5;
 /// - Legal names without a dot come back unchanged.
 ///
 /// # Dependencies
-/// - `crates/assistant/src/api.rs` writes it into the tool lists
+/// - `crates/assistant/src/api.rs` writes it into the tool lists.
 ///
 /// # Do not
 /// - Use this to go back to the MCP name; [`ToolNames::mcp_name`] does that.

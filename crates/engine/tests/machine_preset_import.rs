@@ -5,7 +5,7 @@
 //!
 //! # Dependencies
 //! - machine-profiles/
-//! - crates/engine/src/lib.rs
+//! - crates/engine/src/lib.rs for `machine.import`
 use pcbcraft_engine::{Error, Session};
 use serde_json::json;
 

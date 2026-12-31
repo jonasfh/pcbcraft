@@ -5,7 +5,7 @@
 //! - Emails listed in `PrivacyOptions::allowed_emails` are ignored.
 //!
 //! # Dependencies
-//! - crates/publication/src/scan.rs aggregates findings
+//! - crates/publication/src/scan.rs aggregates findings.
 //!
 //! # Do not
 //! - Log or store matched secret text beyond a short rule label.

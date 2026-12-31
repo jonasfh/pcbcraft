@@ -7,7 +7,7 @@
 //! paints in the colour it is given.
 //!
 //! # Dependencies
-//! - crates/ui-egui/src/ui_kit/icons.rs (grid helpers `pt` and `line`, `Icon`)
+//! - crates/ui-egui/src/ui_kit/icons.rs (grid helpers `pt` and `line`, `Icon`).
 //!
 //! # Do not
 //! - Add a product or brand mark; swap this file for the shared set when #612 lands.

@@ -124,7 +124,7 @@ pub struct PlacementColumn {
 /// - Checked by [`PlacementFlavour::validate`] before any file is written.
 ///
 /// # Dependencies
-/// - crates/io/data/placement-flavours.toml holds the bundled records
+/// - crates/io/data/placement-flavours.toml holds the bundled records.
 ///
 /// # Do not
 /// - Add a field without a default when the record is read from a saved project.

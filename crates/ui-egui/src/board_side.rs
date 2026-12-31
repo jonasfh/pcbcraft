@@ -23,7 +23,7 @@ pub(crate) const VIEW_FROM_BELOW: &str = "view.from_below";
 /// - Takes an empty object; `App::run` flips the preference.
 ///
 /// # Dependencies
-/// - `crates/ui-egui/src/lib.rs` `App::run` intercepts the id; the console list chains this entry
+/// - `crates/ui-egui/src/lib.rs` `App::run` intercepts the id; the console list chains this entry.
 ///
 /// # Do not
 /// - Send this id to `Session::execute`; the engine does not know it.

@@ -10,9 +10,8 @@
 //!
 //! # Dependencies
 //! - crates/doc/src/lib.rs (`NetClass`)
-//! - crates/engine/src/lib.rs
-//! - `netclass.add`
-//! - `netclass.remove`
+//! - crates/engine/src/lib.rs for `netclass.add`
+//! - crates/engine/src/lib.rs for `netclass.remove`
 //! - crates/ui-egui/src/project_settings/classes.rs (`add_net_class`, `settings_one_class`)
 //! - crates/ui-egui/src/rules_fab.rs (`class_pair_section`)
 //! - crates/ui-egui/src/analyze/rules.rs (`board_areas_section`)

@@ -350,7 +350,7 @@ fn pour(
 /// - The memory holds the latest [`MEMO_SIZE`] pours of any thread; the oldest goes first.
 ///
 /// # Dependencies
-/// - crates/doc/src/fill.rs (`pour` reads exactly what `key` hashes)
+/// - crates/doc/src/fill.rs (`pour` reads exactly what `key` hashes).
 ///
 /// # Do not
 /// - Read a new input in `pour` without adding it to `key`.
@@ -594,8 +594,8 @@ impl Keepout {
 ///   test of both.
 ///
 /// # Dependencies
-/// - `crates/doc/src/fill.rs` (`items`) builds the list
-/// - `crates/doc/src/lib.rs` (`Project::via_span_layers`) decides which vias reach the layer
+/// - `crates/doc/src/fill.rs` (`items`) builds the list.
+/// - `crates/doc/src/lib.rs` (`Project::via_span_layers`) decides which vias reach the layer.
 ///
 /// # Do not
 /// - Use this to edit the board; it reports, it never changes the document.

@@ -106,7 +106,7 @@ fn options(a: &Params) -> Result<GerberOptions, Error> {
 /// - `mutating` is false for a read-only call; a directory then refuses.
 ///
 /// # Dependencies
-/// - crates/io/src/lib.rs for the file writes
+/// - crates/io/src/lib.rs for the file writes.
 ///
 /// # Do not
 /// - Return file contents; the names and sizes are the preview.
