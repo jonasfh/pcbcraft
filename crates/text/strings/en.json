@@ -1684,6 +1684,7 @@
   "shortcut.switch_the_route_layer_between": "Switch the route layer between front and back",
   "shortcut.keys.shift_arrows": "Shift+arrows",
   "shortcut.move_the_keyboard_cursor_ten": "Move the keyboard cursor ten grid steps",
+  "shortcut.turn_the_keyboard_cursor_on_and_off": "Turn the keyboard cursor on and off",
   "command.unmapped.tip": "This control runs an engine command.",
   "error.nothing_to_undo": "nothing to undo",
   "error.nothing_to_redo": "nothing to redo",
