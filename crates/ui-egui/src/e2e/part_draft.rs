@@ -132,46 +132,17 @@ pub(crate) fn found() -> Result<(egui::Context, App), String> {
     Ok((ctx, app))
 }
 
-/// Where the part number is painted on the distributor's own row.
-///
-/// Once placed, the project's symbol and part record have the same name in rows above it. A row
-/// clips its words to itself, so the one that also names the distributor is the one to click.
-fn distributor_row(ctx: &egui::Context, app: &mut App) -> Option<egui::Pos2> {
-    let output = frame(ctx, app, vec![], egui::Modifiers::NONE);
-    let painted = |word: &str| -> Vec<(egui::Rect, egui::Pos2)> {
-        output
-            .shapes
-            .iter()
-            .filter_map(|shape| match &shape.shape {
-                egui::Shape::Text(text) if text.galley.text() == word => {
-                    let center = text.pos + text.galley.size() / 2.0;
-                    let seen = shape.clip_rect.contains(center) && center.x < left_aside();
-                    seen.then_some((shape.clip_rect, center))
-                }
-                _ => None,
-            })
-            .collect()
-    };
-    let shops = painted("Mouser");
-    painted(MPN)
-        .into_iter()
-        .find(|(row, _)| shops.iter().any(|(shop, _)| shop == row))
-        .map(|(_, center)| center)
-}
-
 /// Click the distributor's row, which opens the place dialog.
+///
+/// Once placed, the project's own symbol and part record have rows with the same part number,
+/// so the row is found by its part number and its source.
 pub(crate) fn pick(ctx: &egui::Context, app: &mut App) -> Result<(), String> {
-    scrolled_to_exact_at(ctx, app, "Mouser", left_aside() / 2.0)?;
-    // Let a scroll come to rest before aiming.
-    for _ in 0..3 {
-        frame(ctx, app, vec![], egui::Modifiers::NONE);
-    }
-    let at = distributor_row(ctx, app).ok_or("the row is not painted")?;
-    tap_at(ctx, app, at)?;
+    tap_id(ctx, app, "button:INA#A#IDBVR, Mouser")?;
     if app.distributor_place.draft.is_some() {
-        return Ok(());
+        Ok(())
+    } else {
+        Err(format!("the row opens no dialog: {}", app.message))
     }
-    Err(format!("the row opens no dialog: {}", app.message))
 }
 
 /// Click the row and open the datasheet window, with the page text read.
