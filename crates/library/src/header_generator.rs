@@ -570,10 +570,11 @@ impl HeaderConnectorKind {
 
 /// Sort key for pin preview rows: all-digit labels by numeric value, then others by text.
 fn pin_number_sort_key(s: &str) -> (u8, u32, &str) {
-    if !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()) {
-        if let Ok(n) = s.parse::<u32>() {
-            return (0, n, "");
-        }
+    if !s.is_empty()
+        && s.bytes().all(|b| b.is_ascii_digit())
+        && let Ok(n) = s.parse::<u32>()
+    {
+        return (0, n, "");
     }
     (1, 0, s)
 }
