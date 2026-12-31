@@ -98,7 +98,7 @@ fn row_center(ctx: &egui::Context, app: &mut App, label: &str) -> Result<egui::P
 }
 
 #[test]
-fn inventree_part_appears_in_library_tab() -> Result<(), String> {
+fn a_newcomer_finds_inventree_parts_in_the_library_dock() -> Result<(), String> {
     let http = Arc::new(Recorded::new()?);
     let (ctx, mut app) = dock(http.clone(), inventree_store()?);
     search_dock(&ctx, &mut app)?;
@@ -119,7 +119,7 @@ fn inventree_part_appears_in_library_tab() -> Result<(), String> {
 }
 
 #[test]
-fn inventree_part_appears_in_distributor_placing_dialog() -> Result<(), String> {
+fn a_newcomer_opens_the_place_dialog_from_an_inventree_row() -> Result<(), String> {
     let http = Arc::new(Recorded::new()?);
     let (ctx, mut app) = dock(http, inventree_store()?);
     search_dock(&ctx, &mut app)?;
@@ -133,7 +133,7 @@ fn inventree_part_appears_in_distributor_placing_dialog() -> Result<(), String> 
 }
 
 #[test]
-fn imported_definition_shows_preview_and_source_notice() -> Result<(), String> {
+fn a_newcomer_reads_preview_and_source_in_the_inventree_place_dialog() -> Result<(), String> {
     let http = Arc::new(Recorded::new()?);
     let (ctx, mut app) = dock(http, inventree_store()?);
     search_dock(&ctx, &mut app)?;
