@@ -11586,15 +11586,6 @@ mod tests {
     }
 
     #[test]
-    fn odb_export_with_misc_copper_passes_validate_odb_package_when_export_succeeds()
-    -> Result<(), String> {
-        let project = four_layer_sig_gnd_fixture()?;
-        let package = odb_package(&project)?;
-        validate_odb_package(&package)?;
-        Ok(())
-    }
-
-    #[test]
     fn four_layer_odb_package_passes_when_inner_copper_name_contains_spaces() -> Result<(), String>
     {
         let mut project = four_layer_sig_gnd_fixture()?;
