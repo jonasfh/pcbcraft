@@ -242,7 +242,7 @@ fn tantalum_molded(
         format!(
             "CAPC{metric}X{height_hundredths:02}{density}",
             metric = metric_code(body_l, body_w),
-            height_hundredths,
+            height_hundredths = height_hundredths,
             density = density.suffix()
         ),
     ))
