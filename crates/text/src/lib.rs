@@ -2007,7 +2007,17 @@ pub mod scan {
         out
     }
 
+    fn helper_call_name_starts_at(code: &str, name_start: usize) -> bool {
+        if name_start == 0 {
+            return true;
+        }
+        let prev = code.as_bytes()[name_start - 1];
+        !(prev.is_ascii_alphanumeric() || prev == b'_')
+    }
+
     /// Count `{name}(` in production `source`, not the helper's own `fn` line.
+    ///
+    /// Only whole names count: a longer identifier whose suffix equals `name` is ignored.
     pub fn plural_message_helper_calls(source: &str, name: &str) -> usize {
         let code = without_cfg_test_items(source);
         let needle = format!("{name}(");
@@ -2024,7 +2034,7 @@ pub mod scan {
             let rel = abs - line_start;
             let before_name = line[..rel].trim_end();
             let is_def = before_name.ends_with("fn") || before_name.ends_with("pub fn");
-            if !is_def {
+            if !is_def && helper_call_name_starts_at(&code, abs) {
                 count += 1;
             }
             from = abs + needle.len();
@@ -2599,6 +2609,44 @@ mod plural_tests {
         assert_eq!(
             scan::plural_message_helper_calls(only_def, "loaded_layers_message"),
             0
+        );
+    }
+
+    #[test]
+    fn letter_digit_or_underscore_before_name_is_not_counted() {
+        let sample = r#"
+fn demo() {
+    let _ = xhelper(1);
+    let _ = _helper(2);
+    let _ = helper(3);
+}
+"#;
+        assert_eq!(scan::plural_message_helper_calls(sample, "helper"), 1);
+    }
+
+    #[test]
+    fn bare_path_and_method_helper_calls_still_counted() {
+        let sample = r#"
+fn demo() {
+    let _ = helper(1);
+    let _ = msg::helper(2);
+    let _ = ctx.helper(3);
+}
+"#;
+        assert_eq!(scan::plural_message_helper_calls(sample, "helper"), 3);
+    }
+
+    #[test]
+    fn longer_name_ending_in_helper_name_is_not_counted() {
+        let sample = r#"
+fn demo() {
+    let _ = not_loaded_layers_message(c);
+    let _ = loaded_layers_message(c, 1, "x");
+}
+"#;
+        assert_eq!(
+            scan::plural_message_helper_calls(sample, "loaded_layers_message"),
+            1
         );
     }
 
