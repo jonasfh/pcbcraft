@@ -2,7 +2,6 @@
 //! rings everywhere else.
 use pcbcraft_doc::{Cutout, Project, segment_arc};
 use pcbcraft_geom::{Arc, Point};
-use std::f64::consts::PI;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum EdgeSegment {
