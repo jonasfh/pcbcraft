@@ -161,7 +161,7 @@ pub fn read_part_model(xml: &str) -> Result<PartModel, Error> {
     }
 
     let kinds = PinKinds::read(root);
-    let tables: Vec<(&str, Vec<Terminal>)> = pin_tables(root, &kinds)?;
+    let tables: Vec<(&str, Vec<Terminal>)> = pin_tables(root, &kinds, &mut missing)?;
     if tables.is_empty() {
         missing.insert("No symbol: the file has no table of pin names and numbers.".into());
     }
@@ -313,25 +313,41 @@ fn pin_kind(stated: &[Node<'_, '_>]) -> Option<&'static str> {
 }
 
 /// The pin tables, each with the id of its package (empty when the file has one for all).
+///
+/// # Rules
+/// - A pin number that already appeared in the same table is dropped; the number is named in
+///   `missing` so the import is not silent.
 fn pin_tables<'a, 'i>(
     root: Node<'a, 'i>,
     kinds: &PinKinds<'a, 'i>,
+    missing: &mut BTreeSet<String>,
 ) -> Result<Vec<(&'a str, Vec<Terminal>)>, Error> {
     let mut out: Vec<(&str, Vec<Terminal>)> = Vec::new();
     for holder in all(root, "PackageTerminalMap").chain(all(root, "TerminalMap-Array")) {
         let mut table: Vec<Terminal> = Vec::new();
         let mut seen: BTreeSet<&str> = BTreeSet::new();
+        let mut repeated: BTreeSet<String> = BTreeSet::new();
         for map in children(holder, "TerminalMap") {
             let kind = kinds.of(map);
             // Older files wrap each pair in a Map element.
             let nested: Vec<Node> = children(map, "Map").collect();
             let rows = if nested.is_empty() { vec![map] } else { nested };
             for row in rows {
-                let numbers: Vec<String> = children(row, "TerminalNumber")
-                    .filter_map(|n| Some(n.text()?.trim()))
-                    .filter(|n| !n.is_empty() && seen.insert(n))
-                    .map(str::to_owned)
-                    .collect();
+                let mut numbers: Vec<String> = Vec::new();
+                for n in children(row, "TerminalNumber") {
+                    let Some(raw) = n.text() else {
+                        continue;
+                    };
+                    let pin = raw.trim();
+                    if pin.is_empty() {
+                        continue;
+                    }
+                    if seen.insert(pin) {
+                        numbers.push(pin.to_owned());
+                    } else {
+                        repeated.insert(pin.to_owned());
+                    }
+                }
                 if !numbers.is_empty() {
                     table.push(Terminal {
                         name: text(row, "TerminalName").to_owned(),
@@ -340,6 +356,21 @@ fn pin_tables<'a, 'i>(
                     });
                 }
             }
+        }
+        if !repeated.is_empty() {
+            let list: Vec<String> = repeated.into_iter().collect();
+            let note = if list.len() == 1 {
+                format!(
+                    "The pin table repeats pin number {}; a later row is dropped.",
+                    list[0]
+                )
+            } else {
+                format!(
+                    "The pin table repeats pin numbers {}; a later row is dropped for each.",
+                    list.join(", ")
+                )
+            };
+            missing.insert(note);
         }
         if seen.len() > MAX_PINS {
             return Err(Error::Limit("pin count"));
