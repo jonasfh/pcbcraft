@@ -780,20 +780,21 @@ fn improve_routed(
 
     let mut rng = Rng::new(opts.seed.wrapping_add(0x524F_5545_4D50));
     let mut kept = 0u32;
-    let measure_cost = |routed: &[RoutedConnection]| -> f64 {
-        match opts.improve_measure_nets {
+    let improve_measure_nets = opts.improve_measure_nets;
+    let measure_cost = |p: &Project, routed: &[RoutedConnection]| -> f64 {
+        match improve_measure_nets {
             Some(nets) => routed_copper_cost_nets(p, routed, nets),
             None => routed_copper_cost(p, routed),
         }
     };
-    let measure_length = |routed: &[RoutedConnection]| -> f64 {
-        match opts.improve_measure_nets {
+    let measure_length = |p: &Project, routed: &[RoutedConnection]| -> f64 {
+        match improve_measure_nets {
             Some(nets) => routed_track_length_nets(p, routed, nets),
             None => routed_track_length(p, routed),
         }
     };
-    let mut best_cost = measure_cost(routed);
-    let mut best_track_length = measure_length(routed);
+    let mut best_cost = measure_cost(p, routed);
+    let mut best_track_length = measure_length(p, routed);
     let max_tries = opts.max_attempts.min(candidates.len() as u32 * 16);
     let routed_nets: BTreeSet<Id> = routed.iter().map(|r| r.conn.net).collect();
     let trial_mode = match opts.mode {
@@ -881,8 +882,8 @@ fn improve_routed(
             continue;
         }
 
-        let trial_cost = measure_cost(routed);
-        let trial_track_length = measure_length(routed);
+        let trial_cost = measure_cost(p, routed);
+        let trial_track_length = measure_length(p, routed);
         if trial_cost + 1e-6 < best_cost && trial_track_length <= best_track_length + 1e-6 {
             best_cost = trial_cost;
             best_track_length = trial_track_length;
