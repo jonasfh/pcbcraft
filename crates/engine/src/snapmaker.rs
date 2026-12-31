@@ -426,6 +426,29 @@ mod tests {
     }
 
     #[test]
+    fn cam_snapmaker_drill_on_board_with_no_holes_says_no_holes() -> Result<(), Error> {
+        let mut s = Session::default();
+        s.project.board.width = 40.0;
+        s.project.board.height = 30.0;
+        s.project.board.thickness = 1.6;
+        let before = s.revision;
+        let refused = s.execute(
+            "cam.snapmaker_drill",
+            json!({"profile_id": A350T, "tool_ids": ["drill-0.8"]}),
+            None,
+        );
+        let msg = refused
+            .as_ref()
+            .err()
+            .map(|e| e.to_string())
+            .ok_or_else(|| Error::Invalid("expected refusal".into()))?;
+        assert!(msg.contains("no holes to drill"), "{msg}");
+        assert!(!msg.contains("never starts the spindle"), "{msg}");
+        assert_eq!(s.revision, before);
+        Ok(())
+    }
+
+    #[test]
     fn missing_or_null_tabs_defaults_to_four_tabs() -> Result<(), Error> {
         let mut s = Session::default();
         let explicit = s.execute(
