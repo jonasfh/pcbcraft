@@ -183,8 +183,11 @@ fn imported_definition_is_shown_before_use_with_source_and_licence() -> Result<(
         ("ZIP_FP.kicad_mod".into(), FOOTPRINT.as_bytes().to_vec()),
     ])?;
     let notice = "Use only under the Component Search Engine terms.";
-    app.dock.drop.note = Some(notice.into());
-    app.import_library_file("cse.zip", Ok(zip));
+    assert!(
+        app.import_part_archive("cse.zip", &zip, Some(notice)),
+        "the archive should import: {}",
+        app.message
+    );
     assert!(
         app.project.library.notices.iter().any(|n| n == notice),
         "the typed licence notice should stay with the library: {:?}",
