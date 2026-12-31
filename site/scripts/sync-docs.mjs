@@ -71,8 +71,10 @@ function rewriteLinks(body, file, map) {
     .join('\n');
 }
 
-function describe(body) {
-  for (const para of body.split(/\n\s*\n/)) {
+/** First plain paragraph for Starlight front matter, with HTML comments removed. */
+export function describe(body) {
+  const withoutComments = body.replace(/<!--[\s\S]*?-->/g, '');
+  for (const para of withoutComments.split(/\n\s*\n/)) {
     const text = para.trim();
     if (!text || /^(#|```|\||[-*] |\d+\. |>)/.test(text)) continue;
     const plain = text.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[`*_]/g, '').replace(/\s+/g, ' ');
