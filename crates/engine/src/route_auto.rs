@@ -1910,6 +1910,49 @@ mod tests {
         Ok(())
     }
 
+    /// Pad positions for R1 through R3 after `board.sync`, which replaces pads from the library.
+    fn apply_detour_pad_layout(s: &mut Session) -> Result<(), Error> {
+        let r1 = s
+            .project
+            .component_by_reference("R1")
+            .ok_or_else(|| Error::Invalid("R1".into()))?
+            .id;
+        let r2 = s
+            .project
+            .component_by_reference("R2")
+            .ok_or_else(|| Error::Invalid("R2".into()))?
+            .id;
+        let r3 = s
+            .project
+            .component_by_reference("R3")
+            .ok_or_else(|| Error::Invalid("R3".into()))?
+            .id;
+        for f in s.project.board.footprints.iter_mut() {
+            if f.component != r1 && f.component != r2 && f.component != r3 {
+                continue;
+            }
+            f.position = Point::new(0.0, 0.0);
+            for pad in &mut f.pads {
+                match (f.component, pad.number.as_str()) {
+                    (c, "1") if c == r1 => pad.offset = Point::new(8.0, -20.0),
+                    (c, "2") if c == r1 => pad.offset = Point::new(52.0, -20.0),
+                    (c, "1") if c == r2 => {
+                        pad.offset = Point::new(30.0, -14.0);
+                        pad.diameter = 2.5;
+                    }
+                    (c, "2") if c == r2 => {
+                        pad.offset = Point::new(30.0, -26.0);
+                        pad.diameter = 2.5;
+                    }
+                    (c, "1") if c == r3 => pad.offset = Point::new(42.0, -20.0),
+                    (c, "2") if c == r3 => pad.offset = Point::new(48.0, -20.0),
+                    _ => {}
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Two nets across a blocking pad: the fixed net order can leave a long first route
     /// that the improvement pass shortens by ripping both connections and reversing order.
     fn detour_auto_route_fixture() -> Result<Session, Error> {
@@ -1944,36 +1987,7 @@ mod tests {
         )?;
 
         s.execute("board.sync", json!({}), None)?;
-        let r1 = s
-            .project
-            .component_by_reference("R1")
-            .ok_or_else(|| Error::Invalid("R1".into()))?
-            .id;
-        let r2 = s
-            .project
-            .component_by_reference("R2")
-            .ok_or_else(|| Error::Invalid("R2".into()))?
-            .id;
-        for f in s.project.board.footprints.iter_mut() {
-            f.position = Point::new(0.0, 0.0);
-            for pad in &mut f.pads {
-                match (f.component, pad.number.as_str()) {
-                    (c, "1") if c == r1 => pad.offset = Point::new(8.0, -20.0),
-                    (c, "2") if c == r1 => pad.offset = Point::new(52.0, -20.0),
-                    (c, "1") if c == r2 => {
-                        pad.offset = Point::new(30.0, -14.0);
-                        pad.diameter = 2.5;
-                    }
-                    (c, "2") if c == r2 => {
-                        pad.offset = Point::new(30.0, -26.0);
-                        pad.diameter = 2.5;
-                    }
-                    (c, "1") if c == r3 => pad.offset = Point::new(42.0, -20.0),
-                    (c, "2") if c == r3 => pad.offset = Point::new(48.0, -20.0),
-                    _ => {}
-                }
-            }
-        }
+        apply_detour_pad_layout(&mut s)?;
         Ok(s)
     }
 
@@ -2000,6 +2014,7 @@ mod tests {
             .ok_or_else(|| Error::Invalid("n_open".into()))?;
         place_resistor_pair(&mut s, "R4", n_open, 5.0, 35.0)?;
         s.execute("board.sync", json!({}), None)?;
+        apply_detour_pad_layout(&mut s)?;
         assert!(
             airwires(&s.project).iter().any(|w| w.net == n_open),
             "fixture must include a foreign net that is still open"
