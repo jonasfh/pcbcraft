@@ -142,7 +142,7 @@ pub(crate) fn pick(ctx: &egui::Context, app: &mut App) -> Result<(), String> {
             if let Some(center) = leftmost_painted_text_center_filtered(ctx, app, MPN, |c| {
                 c.y > below && c.x < 400.0
             })? {
-                break center;
+                break Some(center);
             }
             if started.elapsed() > WORKER_ANSWER_LIMIT {
                 break None;
