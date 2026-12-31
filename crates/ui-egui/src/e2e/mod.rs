@@ -69,6 +69,7 @@ mod i18n;
 mod images;
 mod impedance_target;
 mod import_dialog;
+mod inventree;
 mod keymap;
 mod layer_shape;
 mod layers;
