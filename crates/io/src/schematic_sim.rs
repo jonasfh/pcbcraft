@@ -17,7 +17,7 @@
 
 use crate::spice_netlist::spice_comment_fragment;
 use pcbcraft_doc::{Component, Id, Project};
-use pcbcraft_sim::{Element, Netlist, check, parse_value, solve_dc};
+use pcbcraft_sim::{Element, Netlist, check, parse_value};
 use std::collections::BTreeMap;
 
 const MAX_NETS: usize = pcbcraft_sim::MAX_NODES;
@@ -635,6 +635,7 @@ pub(crate) fn ferrite_divider_project() -> Project {
 mod tests {
     use super::*;
     use pcbcraft_doc::{Component, ComponentField, Net, Pin, Project};
+    use pcbcraft_sim::solve_dc;
 
     fn error_lists_r_l_v_and_i(err: &str) {
         for letter in ["R", "L", "V", "I"] {
