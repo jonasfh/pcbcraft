@@ -362,6 +362,25 @@ impl Card {
         }
     }
 
+    /// Preference key from before distributor rows used the seller number in `key()`.
+    pub(crate) fn legacy_favourite_key(&self) -> Option<String> {
+        match self {
+            Card::Online(p, _) if !p.sku.is_empty() => {
+                Some(format!("online/{}/{}", p.source, p.mpn))
+            }
+            _ => None,
+        }
+    }
+
+    /// Whether this card is starred, including keys saved before SKU-based identity.
+    pub(crate) fn is_favourited(&self, favourites: &[String]) -> bool {
+        if favourites.contains(&self.key()) {
+            return true;
+        }
+        self.legacy_favourite_key()
+            .is_some_and(|legacy| legacy != self.key() && favourites.contains(&legacy))
+    }
+
     pub(crate) fn name(&self) -> String {
         match self {
             Card::BuiltIn(_, label) => (*label).to_owned(),
@@ -1382,7 +1401,7 @@ impl App {
         }
         let favourites = self.preferences.library_favourites.clone();
         if self.dock.favourites_only {
-            cards.retain(|c| favourites.contains(&c.key()));
+            cards.retain(|c| c.is_favourited(&favourites));
         }
         let total = cards.len();
         let footprints = cards.iter().filter(|c| c.has_footprint()).count();
@@ -2672,7 +2691,7 @@ impl App {
             _ => Color32::from_rgb(230, 180, 60),
         };
         let key = card.key();
-        let starred = self.preferences.library_favourites.contains(&key);
+        let starred = card.is_favourited(&self.preferences.library_favourites);
         let width = ui.available_width();
         // The id comes from the part, not from its place in the list: a line that comes or goes
         // above the cards while a search runs would otherwise close this card's open menu.
@@ -3345,6 +3364,19 @@ impl App {
         }
     }
 
+    fn dock_toggle_favourite_card(&mut self, card: &Card) {
+        let all = &mut self.preferences.library_favourites;
+        if card.is_favourited(all) {
+            let key = card.key();
+            all.retain(|k| k != &key);
+            if let Some(legacy) = card.legacy_favourite_key() {
+                all.retain(|k| k != &legacy);
+            }
+        } else {
+            all.push(card.key());
+        }
+    }
+
     /// Place an online card on the first of several quick clicks on it.
     ///
     /// # Rules
@@ -3422,7 +3454,7 @@ impl App {
                 Card::Online(part, _) => self.dock_fetch_online_import(ctx, part),
                 _ => {}
             },
-            CardAction::Favourite => self.dock_toggle_favourite(card.key()),
+            CardAction::Favourite => self.dock_toggle_favourite_card(card),
             CardAction::Datasheet(url) => {
                 self.open_datasheet(ctx, url);
             }

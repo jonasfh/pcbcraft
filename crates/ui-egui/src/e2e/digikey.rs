@@ -1007,3 +1007,58 @@ fn a_newcomer_opens_each_digi_key_packaging_row_and_places_the_one_they_picked()
     );
     Ok(())
 }
+
+fn library_card_star_rect(app: &App, card_key: &str) -> Result<egui::Rect, String> {
+    let id = format!("library-card-star-{card_key}");
+    app.icon_rects()
+        .get(&id)
+        .copied()
+        .ok_or_else(|| format!("{id} is not on screen"))
+}
+
+fn hover_pointer(ctx: &egui::Context, app: &mut App, pos: egui::Pos2) {
+    frame(
+        ctx,
+        app,
+        vec![egui::Event::PointerMoved(pos)],
+        egui::Modifiers::NONE,
+    );
+}
+
+#[test]
+fn a_newcomer_keeps_a_star_saved_with_the_old_online_key_and_can_unstar_it() -> Result<(), String> {
+    const FIRST_SKU: &str = "296-NE555P-ND";
+    const MPN: &str = "NE555P";
+    const LEGACY: &str = "online/Digi-Key/NE555P";
+    let card_key = format!("online/Digi-Key/{FIRST_SKU}");
+    let http = Arc::new(Recorded::with_variations()?);
+    let (ctx, mut app) = library_tab_dock(http, keyed_store()?)?;
+    app.preferences
+        .library_favourites
+        .push(LEGACY.to_owned());
+    search_for(&ctx, &mut app, MPN)?;
+    assert!(
+        waits_for_text(&ctx, &mut app, FIRST_SKU)?,
+        "the search row is on screen: {}",
+        app.distributors_state()
+    );
+    let row = dock_row_center(&ctx, &mut app, FIRST_SKU)?;
+    hover_pointer(&ctx, &mut app, row);
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    library_card_star_rect(&app, &card_key)?;
+    tap_at(
+        &ctx,
+        &mut app,
+        library_card_star_rect(&app, &card_key)?.center(),
+    )?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert!(
+        !app.preferences
+            .library_favourites
+            .iter()
+            .any(|k| k == LEGACY || k == &card_key),
+        "unstarring drops the legacy key and does not leave the SKU key: {:?}",
+        app.preferences.library_favourites
+    );
+    Ok(())
+}
