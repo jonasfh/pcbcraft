@@ -12,6 +12,9 @@ const FIXTURES: &str = "../library/tests/fixtures/sources";
 const EXAMPLE_BASE: &str = "https://parts.example/app";
 const PART_MPN: &str = "R 10k";
 const SOURCE_NAME: &str = "InvenTree";
+const PART_DESCRIPTION: &str = "0603 resistor";
+const SERVER_PART_NUMBER: &str = "3";
+const PLACE_DIALOG: &str = "distributor-place";
 
 struct Recorded {
     body: Vec<u8>,
@@ -140,16 +143,30 @@ fn imported_definition_shows_preview_and_source_notice() -> Result<(), String> {
     let card = row_center(&ctx, &mut app, PART_MPN)?;
     tap_at(&ctx, &mut app, card)?;
     assert!(
-        waits_for_text(&ctx, &mut app, "0603 resistor")?,
-        "the dialog previews the description from the server"
+        waits_for_text(&ctx, &mut app, &format!("Place {PART_MPN}"))?,
+        "the row opens the place dialog"
+    );
+    let draft = app
+        .distributor_place
+        .draft
+        .as_ref()
+        .ok_or("no place dialog")?;
+    assert_eq!(
+        draft.part.description, PART_DESCRIPTION,
+        "the dialog draft holds the server description"
+    );
+    assert_eq!(draft.part.source, SOURCE_NAME, "the draft names the server");
+    assert_eq!(
+        draft.part.sku, SERVER_PART_NUMBER,
+        "the draft holds the server part number for the facts line"
     );
     assert!(
-        paints_text_tall(&ctx, &mut app, "Import a file")?,
-        "when the server names no drawing, the manual import path is shown"
+        paints_text_in_dialog(&ctx, &mut app, "InvenTree number 3", PLACE_DIALOG)?,
+        "the dialog facts line shows the server name and part number"
     );
     assert!(
-        paints_text_tall(&ctx, &mut app, SOURCE_NAME)?,
-        "the place dialog keeps the source name beside the server id"
+        paints_text_in_dialog(&ctx, &mut app, "Import a file", PLACE_DIALOG)?,
+        "when the server names no drawing, the manual import path is shown in the dialog"
     );
     Ok(())
 }
