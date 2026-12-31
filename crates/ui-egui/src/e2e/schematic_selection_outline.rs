@@ -450,8 +450,11 @@ fn selecting_several_schematic_parts_does_not_change_right_panel_width_or_zoom()
         );
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
         if id == mcu_id {
+            // Column captions are painted in capitals. The whole caption must match, so
+            // the "Pin functions" section header does not count as the table.
+            let caption = t!("props.mcu_pins.col_function").to_uppercase();
             assert!(
-                paints_text(&ctx, &mut app, &t!("props.mcu_pins.col_function"))?,
+                painted_text_at(&ctx, &mut app, &caption)?.is_some(),
                 "selecting the MCU should show the pin function table that widened the dock"
             );
         }
