@@ -2,9 +2,9 @@
 use pcbcraft_doc::{Component, Footprint, Hole, Layer, Net, Pad, Pin, Project, Track, Via};
 use pcbcraft_geom::Point;
 use pcbcraft_io::{
-    DrillMillTool, DrillOptions, DrillOrder, IsolationOptions, OutlineCompensation,
-    OutlineOptions, RubRegion, Side, Spindle, Tabs, Tool, ToolChange, builtin_machine_profile,
-    drill_gcode, isolation_gcode, outline_gcode, snapmaker_cnc_profile, snapmaker_drill_cam_profile,
+    DrillMillTool, DrillOptions, DrillOrder, IsolationOptions, OutlineCompensation, OutlineOptions,
+    RubRegion, Side, Spindle, Tabs, Tool, ToolChange, builtin_machine_profile, drill_gcode,
+    isolation_gcode, outline_gcode, snapmaker_cnc_profile, snapmaker_drill_cam_profile,
     snapmaker_files, snapmaker_finalize, snapmaker_settings, spindle_percent,
 };
 
@@ -368,7 +368,10 @@ fn snapmaker_drill_three_tool_sizes_yields_three_files_each_with_header_and_boun
         alignment_holes: vec![],
         tool_change: ToolChange::NewFile,
     };
-    let files = snapmaker_files(drill_gcode(&p, &options, &snapmaker_drill_cam_profile(&s))?, &s)?;
+    let files = snapmaker_files(
+        drill_gcode(&p, &options, &snapmaker_drill_cam_profile(&s))?,
+        &s,
+    )?;
     assert_eq!(files.len(), 3);
     let mut max_xs = Vec::new();
     for (_, text) in &files {
@@ -407,7 +410,10 @@ fn snapmaker_outline_file_has_header_and_no_arcs() -> Result<(), String> {
         compensation: OutlineCompensation::Outside,
         cutouts: false,
     };
-    let text = snapmaker_finalize(&outline_gcode(&p, &options, &snapmaker_drill_cam_profile(&s))?, &s)?;
+    let text = snapmaker_finalize(
+        &outline_gcode(&p, &options, &snapmaker_drill_cam_profile(&s))?,
+        &s,
+    )?;
     assert!(text.starts_with(";Header Start\n"));
     assert!(!text.lines().any(arc_word));
     assert!(text.ends_with("M400\nM5\n"));

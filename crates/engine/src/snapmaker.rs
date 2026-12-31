@@ -9,8 +9,8 @@
 //! Local rules: every refusal is a plain sentence naming the value and its limit.
 use super::*;
 use pcbcraft_io::{
-    drill_mill_tool, resolve_mill_tool, snapmaker_drill_cam_profile, DrillOptions, DrillOrder,
-    OutlineCompensation, OutlineOptions, Side, SnapmakerSettings, Spindle, Tabs, ToolChange,
+    DrillOptions, DrillOrder, OutlineCompensation, OutlineOptions, Side, SnapmakerSettings,
+    Spindle, Tabs, ToolChange, drill_mill_tool, resolve_mill_tool, snapmaker_drill_cam_profile,
 };
 
 const COMMANDS: [&str; 3] = [
@@ -146,8 +146,7 @@ pub(super) fn run(p: &Project, command: &str, params: &Value) -> Result<Value, S
     let (profile, s) = lookup(p, params)?;
     match command {
         "cam.snapmaker_isolation" => {
-            let resolved =
-                resolve_mill_tool(&profile, text(params, "tool_id")?, params)?;
+            let resolved = resolve_mill_tool(&profile, text(params, "tool_id")?, params)?;
             let depth = positive_number(params, "depth_mm")?
                 .ok_or_else(|| "depth_mm must be greater than zero".to_string())?;
             if depth > p.board.thickness {
@@ -250,8 +249,7 @@ pub(super) fn run(p: &Project, command: &str, params: &Value) -> Result<Value, S
                 compensation: OutlineCompensation::Outside,
                 cutouts: false,
             };
-            let text =
-                pcbcraft_io::outline_gcode(p, &options, &snapmaker_drill_cam_profile(&s))?;
+            let text = pcbcraft_io::outline_gcode(p, &options, &snapmaker_drill_cam_profile(&s))?;
             Ok(files_json(
                 pcbcraft_io::snapmaker_files(vec![("board-outline.nc".into(), text)], &s)?,
                 &s.profile_id,
