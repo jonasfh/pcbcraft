@@ -10908,14 +10908,14 @@ mod tests {
     #[test]
     fn board_layout_camera_screen_matches_board_view_screen() {
         let cam = Camera {
-            center: Point::new(5.0, 3.0),
-            zoom: 2.5,
+            center: Point::new(0.0, 0.0),
+            zoom: 1024.0,
             mirror: false,
             turns: 0,
             up: true,
         };
         let rect = Rect::from_center_size(egui::Pos2::new(400.0, 300.0), Vec2::new(800.0, 600.0));
-        let world = Point::new(7.0, 8.0);
+        let world = Point::new(-0.390625 + 1e-9, 0.0);
         let from_camera = cam.screen(world, rect);
         let from_geom = pcbcraft_geom::view::board_view_screen(
             world,
@@ -10923,15 +10923,8 @@ mod tests {
             f64::from(cam.zoom),
             Point::new(f64::from(rect.center().x), f64::from(rect.center().y)),
         );
-        assert!(
-            (f64::from(from_camera.x) - from_geom.x).abs() < 1e-6
-                && (f64::from(from_camera.y) - from_geom.y).abs() < 1e-6,
-            "camera ({}, {}) should match geom ({}, {})",
-            from_camera.x,
-            from_camera.y,
-            from_geom.x,
-            from_geom.y
-        );
+        assert_eq!(from_camera.x, from_geom.x as f32);
+        assert_eq!(from_camera.y, from_geom.y as f32);
     }
 
     #[test]
