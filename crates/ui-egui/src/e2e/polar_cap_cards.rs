@@ -137,6 +137,25 @@ fn a_newcomer_clicks_each_chip_on_the_electrolytic_card_and_places_the_part() ->
 }
 
 #[test]
+fn a_newcomer_makes_a_1000_microfarad_electrolytic_from_its_card_and_places_it()
+-> Result<(), String> {
+    let (ctx, mut app) = dock();
+    open_card(&ctx, &mut app, "Electrolytic capacitor generator")?;
+    press(&ctx, &mut app, "Button 1000 uF", "1000 uF")?;
+    let made = generate_electrolytic(1000e-6, "16 V", "P2.5", "positive_pad_1")?;
+    let value_label = app.dock.polar_cap.value_label();
+    assert_makes_line(&ctx, &mut app, &made, &value_label)?;
+    place_and_check_footprint_and_value(
+        &ctx,
+        &mut app,
+        &made,
+        &value_label,
+        PolarCapKind::Electrolytic,
+    )?;
+    Ok(())
+}
+
+#[test]
 fn a_newcomer_clicks_each_chip_on_the_tantalum_card_and_places_the_part() -> Result<(), String> {
     let (ctx, mut app) = dock();
     open_card(&ctx, &mut app, "Tantalum capacitor generator")?;
