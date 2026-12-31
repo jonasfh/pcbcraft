@@ -1,6 +1,6 @@
 //! SPICE raw result files: operating point, transient and AC fixtures.
 
-use pcbcraft_io::{read_spice_raw, SpiceRawSample};
+use pcbcraft_io::{SpiceRawSample, read_spice_raw};
 
 fn load(name: &str) -> Result<Vec<u8>, String> {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
