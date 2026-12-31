@@ -355,7 +355,7 @@ impl App {
     /// # Rules
     /// - `known` is the footprint list before the command; only newer ids flip.
     /// - Does nothing unless the active routing layer is the bottom.
-    /// - Every flip goes through one engine batch, which is one undo step.
+    /// - Each engine batch holds at most 128 flips; several batches squash to one undo step.
     ///
     /// Returns how many undo steps the flips used (0 or 1).
     pub(crate) fn adopt_active_layer(&mut self, known: &std::collections::BTreeSet<Id>) -> usize {
@@ -373,33 +373,42 @@ impl App {
         if fresh.is_empty() {
             return 0;
         }
-        let commands: Vec<pcbcraft_engine::Command> = fresh
-            .into_iter()
-            .map(|id| pcbcraft_engine::Command {
-                command: "footprint.flip".into(),
-                params: json!({"id": id}),
-            })
-            .collect();
-        let outcome = self
-            .session
-            .lock()
-            .map_err(|_| t!("dialogs.run.session_unavailable"))
-            .and_then(|mut s| {
-                s.batch(&commands, Some(self.revision))
-                    .map_err(|e| e.to_string())
-            });
-        match outcome {
-            Ok(_) => {
-                self.canvas_refusal = None;
-                self.refresh();
-                1
-            }
-            Err(e) => {
-                self.canvas_refusal = Some(e.clone());
-                self.message = e;
-                self.refresh();
-                0
+        let mut flip_steps = 0;
+        for chunk in fresh.chunks(128) {
+            let commands: Vec<pcbcraft_engine::Command> = chunk
+                .iter()
+                .map(|id| pcbcraft_engine::Command {
+                    command: "footprint.flip".into(),
+                    params: json!({"id": id}),
+                })
+                .collect();
+            let outcome = self
+                .session
+                .lock()
+                .map_err(|_| t!("dialogs.run.session_unavailable"))
+                .and_then(|mut s| {
+                    s.batch(&commands, Some(self.revision))
+                        .map_err(|e| e.to_string())
+                });
+            match outcome {
+                Ok(_) => {
+                    self.canvas_refusal = None;
+                    flip_steps += 1;
+                    self.refresh();
+                }
+                Err(e) => {
+                    self.canvas_refusal = Some(e.clone());
+                    self.message = e;
+                    self.refresh();
+                    return 0;
+                }
             }
         }
+        if flip_steps > 1
+            && let Ok(mut session) = self.session.lock()
+        {
+            session.squash_last_undo(flip_steps);
+        }
+        usize::from(flip_steps > 0)
     }
 }

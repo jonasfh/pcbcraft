@@ -208,3 +208,63 @@ fn a_newcomer_flips_a_part_from_its_right_click_menu() -> Result<(), String> {
     );
     Ok(())
 }
+
+#[test]
+fn adopting_the_active_layer_flips_more_than_a_batch_of_new_footprints() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    app.tool_call("sample_design", json!({}));
+    app.route_layer = pcbcraft_doc::Layer::Back;
+    let known = crate::board_side::footprint_ids(&app.project);
+    let commands: Vec<pcbcraft_engine::Command> = (0..130)
+        .map(|i| pcbcraft_engine::Command {
+            command: "pad.add".into(),
+            params: json!({"shape":"circle","width":0.5,
+                   "position":{"x":2.0 + f64::from(i % 26) * 2.0,"y":2.0 + f64::from(i / 26) * 2.0}}),
+        })
+        .collect();
+    for chunk in commands.chunks(128) {
+        app.session
+            .lock()
+            .map_err(|_| "session lock")?
+            .batch(chunk, Some(app.revision))
+            .map_err(|e| e.to_string())?;
+        app.refresh();
+    }
+    let fresh: Vec<pcbcraft_doc::Id> = app
+        .project
+        .board
+        .footprints
+        .iter()
+        .filter(|f| !known.contains(&f.id) && f.board_side() == pcbcraft_doc::Layer::Front)
+        .map(|f| f.id)
+        .collect();
+    assert!(
+        fresh.len() > 128,
+        "the fixtures add more than one engine batch of new top-side pads"
+    );
+    let steps = app.adopt_active_layer(&known);
+    assert_eq!(steps, 1, "flips squash to one undo step");
+    assert!(
+        app.canvas_refusal.is_none(),
+        "adoption should not hit the batch limit: {}",
+        app.message
+    );
+    for id in fresh {
+        let side = app
+            .project
+            .board
+            .footprints
+            .iter()
+            .find(|f| f.id == id)
+            .map(|f| f.board_side())
+            .ok_or("each new pad should stay on the board")?;
+        assert_eq!(
+            side,
+            pcbcraft_doc::Layer::Back,
+            "every fresh footprint moves to the bottom"
+        );
+    }
+    Ok(())
+}
