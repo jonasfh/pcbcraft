@@ -1567,6 +1567,11 @@ mod tests {
             pixel_at_board(&img, &p, &opts, island) < 128,
             "the island renders as copper"
         );
+        let hole_bare = Point::new(28.0, 10.0);
+        assert!(
+            pixel_at_board(&img, &p, &opts, hole_bare) >= 128,
+            "the host zone cutout stays bare away from the inner pour"
+        );
         let svg = raster_svg(&p, &opts)?;
         assert!(
             !even_odd_svg_has_redundant_white_hole_paths(&svg),
@@ -1577,6 +1582,10 @@ mod tests {
             pixel_at_board(&img, &p, &opts, island) < 128,
             svg_export_copper_at(&shapes, &p, &opts, island),
             "the island matches between PNG and SVG export"
+        );
+        assert!(
+            !svg_export_copper_at(&shapes, &p, &opts, hole_bare),
+            "the host zone cutout stays bare in SVG export away from the inner pour"
         );
         Ok(())
     }
