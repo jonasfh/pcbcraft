@@ -266,7 +266,12 @@ fn components_array_lists_clippy(array_text: &str) -> bool {
     for line in array_text.lines() {
         let active = active_line(line);
         for part in active.split(',') {
-            let token = part.trim().trim_matches('"');
+            let token = part
+                .trim()
+                .trim_start_matches('[')
+                .trim_end_matches(']')
+                .trim()
+                .trim_matches('"');
             if token == "clippy" {
                 return true;
             }
@@ -381,6 +386,11 @@ mod tests {
     fn accepts_single_line_components_including_clippy() {
         let text = "[toolchain]\nchannel = \"1.99.1\"\ncomponents = [\"clippy\"]\n";
         assert!(toolchain_text_lists_clippy(text));
+    }
+
+    #[test]
+    fn parses_clippy_in_a_one_line_components_array_literal() {
+        assert!(components_array_lists_clippy("[\"clippy\"]"));
     }
 
     #[test]
