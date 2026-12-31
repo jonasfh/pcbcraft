@@ -855,6 +855,59 @@ mod tests {
         )
     }
 
+    const LAYER_CHANGE_NOTE_SLUG: &str = "cur-issue-2182";
+    const LAYER_CHANGE_NOTE_SUMMARY: &str = "The English layer change title is still Layer change; other languages can show a translated title from the check.layer_change catalog entry.";
+
+    #[test]
+    fn the_summary_says_the_english_title_is_unchanged() -> Result<(), String> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let path = find_changeset_file(&root, LAYER_CHANGE_NOTE_SLUG)?;
+        let text =
+            std::fs::read_to_string(&path).map_err(|e| format!("read {}: {e}", path.display()))?;
+        let c = parse(LAYER_CHANGE_NOTE_SLUG, &text)
+            .map_err(|e| format!("parse layer change note: {e}"))?;
+        if c.summary != LAYER_CHANGE_NOTE_SUMMARY {
+            return Err(format!(
+                "expected summary {LAYER_CHANGE_NOTE_SUMMARY:?}, got {:?} (issue #2866)",
+                c.summary
+            ));
+        }
+        let lower = c.summary.to_ascii_lowercase();
+        for needle in ["english", "still", "layer change"] {
+            if !lower.contains(needle) {
+                return Err(format!(
+                    "layer change note summary must mention English unchanged ({needle:?}, issue #2866)"
+                ));
+            }
+        }
+        if c.summary.contains("fallback") {
+            return Err(
+                "layer change note must not imply fallback vs catalog changed English (issue #2866)"
+                    .into(),
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn the_summary_says_the_title_can_be_shown_translated_in_other_languages() -> Result<(), String> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let path = find_changeset_file(&root, LAYER_CHANGE_NOTE_SLUG)?;
+        let text =
+            std::fs::read_to_string(&path).map_err(|e| format!("read {}: {e}", path.display()))?;
+        let c = parse(LAYER_CHANGE_NOTE_SLUG, &text)
+            .map_err(|e| format!("parse layer change note: {e}"))?;
+        let lower = c.summary.to_ascii_lowercase();
+        for needle in ["other languages", "translated", "check.layer_change"] {
+            if !lower.contains(needle) {
+                return Err(format!(
+                    "layer change note summary must say locales can translate ({needle:?}, issue #2866)"
+                ));
+            }
+        }
+        Ok(())
+    }
+
     const ISSUE_1330_TOOLTIP_DOC_SLUG: &str = "cur-issue-1330";
     const ISSUE_1330_TOOLTIP_DOC_SUMMARY: &str = "Tooltip doc examples must name catalog keys that exist in en.json and appear as t!(...) in the UI.";
 
