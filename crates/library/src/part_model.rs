@@ -231,7 +231,7 @@ fn package_code<'a>(p: Node<'a, '_>) -> &'a str {
 struct PinKinds<'a, 'i> {
     /// Property blocks by their id.
     properties: BTreeMap<&'a str, Node<'a, 'i>>,
-    /// Type by the id of a terminal map; `None` when its links disagree.
+    /// Type by the id of a terminal map; `None` when its links disagree or power and I/O both apply.
     linked: BTreeMap<&'a str, Option<&'static str>>,
 }
 
@@ -244,13 +244,20 @@ impl<'a, 'i> PinKinds<'a, 'i> {
                 .collect(),
             linked: BTreeMap::new(),
         };
+        let mut power = BTreeSet::new();
         for link in all(root, "ElectricalMap") {
-            let Some(kind) = out.stated(link) else {
+            let named = out.named_properties(link);
+            let carries_power = named.iter().any(|p| child(*p, "Power").is_some());
+            let ids: Vec<&str> = children(link, "Terminal")
+                .flat_map(|t| children(t, "TerminalMapID"))
+                .filter_map(|i| Some(i.text()?.trim()))
+                .collect();
+            if carries_power {
+                power.extend(ids.iter().copied());
+            }
+            let Some(kind) = pin_kind(&named) else {
                 continue;
             };
-            let ids = children(link, "Terminal")
-                .flat_map(|t| children(t, "TerminalMapID"))
-                .filter_map(|i| Some(i.text()?.trim()));
             for id in ids {
                 out.linked
                     .entry(id)
@@ -258,15 +265,27 @@ impl<'a, 'i> PinKinds<'a, 'i> {
                     .or_insert(Some(kind));
             }
         }
+        for id in power {
+            if matches!(
+                out.linked.get(id).copied().flatten(),
+                Some("input" | "output")
+            ) {
+                out.linked.insert(id, None);
+            }
+        }
         out
+    }
+
+    /// The properties an element names by id.
+    fn named_properties(&self, n: Node<'a, 'i>) -> Vec<Node<'a, 'i>> {
+        children(n, "PropertyID")
+            .filter_map(|i| self.properties.get(i.text()?.trim()).copied())
+            .collect()
     }
 
     /// The type given by the properties an element names.
     fn stated(&self, n: Node<'a, 'i>) -> Option<&'static str> {
-        let named: Vec<Node> = children(n, "PropertyID")
-            .filter_map(|i| self.properties.get(i.text()?.trim()).copied())
-            .collect();
-        pin_kind(&named)
+        pin_kind(&self.named_properties(n))
     }
 
     /// The type of a terminal map: older files name the properties on the map itself.
