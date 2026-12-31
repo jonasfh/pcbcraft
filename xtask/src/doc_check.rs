@@ -328,7 +328,7 @@ fn item_has_depth_zero_command_name(item: &str) -> bool {
 fn dependency_list_path_tokens(item: &str) -> Vec<String> {
     let mut paths = Vec::new();
     let primary = item_path(item);
-    if dependency_path_token(&primary) {
+    if !primary.is_empty() && !command_name_token(&primary) {
         paths.push(primary);
     }
     for p in slash_file_path_tokens(item) {
