@@ -282,7 +282,7 @@ fn sentence_length_errors(body: &str, rel: &str) -> Vec<String> {
         }
         let content = strip_line_prefix(t);
         for sentence in split_sentences(content) {
-            let words = sentence.trim().split_whitespace().count();
+            let words = sentence.split_whitespace().count();
             if words > MAX_WORDS {
                 errors.push(format!(
                     "{rel}: sentence has {words} words (limit {MAX_WORDS}): {sentence}"
