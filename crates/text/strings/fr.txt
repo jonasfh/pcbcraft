@@ -3448,7 +3448,6 @@ props.side_top.tip = Placer la pièce sur le dessus de la carte.
 props.side_bottom.tip = Placer la pièce sur le dessous de la carte.
 props.pins = Broches
 props.pins.tip = Chaque broche et le réseau auquel elle est reliée.
-props.pin_net.tip = Le réseau auquel cette broche est reliée.
 props.pin_unassigned = non assignée
 props.mcu_pins = Fonctions de broche
 props.mcu_pins.tip = Chaque broche, la fonction choisie dans la conception firmware, le net du schéma et la validité de l'affectation.

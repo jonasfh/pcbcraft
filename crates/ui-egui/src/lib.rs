@@ -105,6 +105,7 @@ mod motion;
 mod no_connect;
 mod number_entry;
 mod outline_arcs;
+mod pad_info;
 mod pad_tool;
 mod page_part;
 mod page_scope;
@@ -1525,6 +1526,10 @@ pub struct App {
     edit: editing::EditState,
     view3d: board3d::View3d,
     highlight_net: Option<Id>,
+    /// The pad or pin picked by a click or a pin table row.
+    pin_focus: Option<pad_info::PinFocus>,
+    /// The pad or pin under the pointer.
+    pin_hover: Option<pad_info::PinFocus>,
     selected_unit: u32,
     route_layer: pcbcraft_doc::Layer,
     /// What the drawing tools draw on; the Layers tree, toolbar and status bar share it.
@@ -2535,6 +2540,8 @@ impl App {
             edit: editing::EditState::default(),
             view3d: board3d::View3d::for_config(&config),
             highlight_net: None,
+            pin_focus: None,
+            pin_hover: None,
             selected_unit: 1,
             route_layer: pcbcraft_doc::Layer::Front,
             target: draw_target::Target::Copper(pcbcraft_doc::Layer::Front),
