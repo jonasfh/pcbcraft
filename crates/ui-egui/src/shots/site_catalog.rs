@@ -10,6 +10,7 @@
 //! # Dependencies
 //! - site/shots.json
 //! - crates/ui-egui/src/shots/mod.rs (`render_shot` is not used; this harness settles inline)
+//! - crates/ui-egui/src/e2e_session.rs (`private_config`)
 //! - crates/engine/src/lib.rs (`Session::sample`)
 //! - crates/io/src/lib.rs (`load_for_open`)
 //!
