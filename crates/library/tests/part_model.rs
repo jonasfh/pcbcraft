@@ -189,7 +189,7 @@ fn partmodel_fixtures_are_hand_authored_or_licence_allowed_in_repo() {
     assert!(FIRST.contains("Written by hand"));
 }
 
-fn repeat_pin_note<'a>(missing: &'a [String]) -> Option<&'a str> {
+fn repeat_pin_note(missing: &[String]) -> Option<&str> {
     missing
         .iter()
         .find(|m| m.contains("repeats pin number"))
