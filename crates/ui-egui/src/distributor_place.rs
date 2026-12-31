@@ -149,8 +149,6 @@ pub(crate) struct Draft {
 #[derive(Default)]
 pub(crate) struct State {
     pub(crate) draft: Option<Box<Draft>>,
-    /// Part service link clicked in the placing dialog; used for the next archive import.
-    pub(crate) part_service_pick: Option<String>,
 }
 
 fn shape_text(shape: PartShape) -> String {
@@ -866,6 +864,9 @@ impl App {
             Outcome::Cancel => keep = false,
             Outcome::Open => {}
         }
+        if !keep {
+            self.clear_part_service_pick();
+        }
         if keep {
             match (pressed, &own) {
                 (Row::Make, _) => self.part_draft_open(ctx, &draft.part),
@@ -1151,12 +1152,7 @@ impl App {
             make_footprint(ui, &mut draft.wizard);
         }
         self.distributor_place_open_rows(ui, draft);
-        crate::part_service_ui::links(
-            ui,
-            &draft.part.mpn,
-            muted,
-            &mut self.distributor_place.part_service_pick,
-        );
+        crate::part_service_ui::links(ui, &draft.part.mpn, muted, &mut self.dock.part_service_pick);
         let mut find = false;
         ui.horizontal(|ui| {
             let field = ui

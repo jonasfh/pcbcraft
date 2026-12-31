@@ -170,8 +170,8 @@ pub(crate) struct Dock {
     reveal: u8,
     /// Symbol and footprint file import: the dialog and the files dropped on the window.
     pub(crate) drop: crate::library_drop::DropState,
-    /// Part service link clicked last on the Library tab; used for the next archive import.
-    pub(crate) part_service_pick: Option<String>,
+    /// Latest part service link click, anywhere in the window; used for the next archive import.
+    pub(crate) part_service_pick: Option<crate::part_service_ui::PartServicePick>,
     /// Folders to read instead of the user's installed ones (tests).
     pub(crate) roots: Option<Vec<std::path::PathBuf>>,
     sent: String,

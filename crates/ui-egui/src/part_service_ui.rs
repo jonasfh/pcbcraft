@@ -5,6 +5,7 @@
 //! - A link opens the person's own browser; the app asks the service nothing.
 //! - A browser build and the desktop show the same links and take the same file.
 //! - After an import the open "Place a distributor part" dialog picks what arrived.
+//! - The latest service link click is consumed by the next archive import, then cleared.
 //!
 //! # Dependencies
 //! - crates/engine/src/part_archive.rs
@@ -19,16 +20,23 @@ use pcbcraft_library::part_archive::read_part_archive;
 use pcbcraft_library::part_services::PART_SERVICES;
 use pcbcraft_library::zip_read::MAX_ARCHIVE_BYTES;
 
+/// A part service link the person opened for a specific part number.
+#[derive(Clone, Debug)]
+pub(crate) struct PartServicePick {
+    pub(crate) service: String,
+    pub(crate) part_number: String,
+}
+
 /// One line of links, one per service, each searching for `part_number`.
 ///
 /// # Rules
 /// - Nothing is drawn for a search shorter than two characters.
-/// - A click records which service the person searched in `pick` for the next import.
+/// - A click replaces `pick` with that service and this `part_number` for the next import.
 pub(crate) fn links(
     ui: &mut egui::Ui,
     part_number: &str,
     muted: egui::Color32,
-    pick: &mut Option<String>,
+    pick: &mut Option<PartServicePick>,
 ) {
     if part_number.chars().count() < 2 {
         return;
@@ -57,13 +65,21 @@ pub(crate) fn links(
                 .add(egui::Hyperlink::from_label_and_url(service.name, url).open_in_new_tab(true))
                 .on_hover_text(tip);
             if link.clicked() {
-                *pick = Some(service.id.to_owned());
+                *pick = Some(PartServicePick {
+                    service: service.id.to_owned(),
+                    part_number: part_number.to_owned(),
+                });
             }
         }
     });
 }
 
 impl App {
+    /// Forget any part service link waiting for an archive import.
+    pub(crate) fn clear_part_service_pick(&mut self) {
+        self.dock.part_service_pick = None;
+    }
+
     /// Import for a chosen file, or for a typed path on the desktop. True when it worked.
     pub(crate) fn import_archive_file(
         &mut self,
@@ -114,25 +130,15 @@ impl App {
         if let Some(note) = note.map(str::trim).filter(|n| !n.is_empty()) {
             params["notice"] = json!(note);
         }
-        if let Some(id) = self
-            .distributor_place
-            .part_service_pick
-            .as_deref()
-            .or(self.dock.part_service_pick.as_deref())
-        {
-            params["service"] = json!(id);
-        }
-        if let Some(draft) = &self.distributor_place.draft {
-            params["part_number"] = json!(draft.part.mpn);
-        } else {
-            let q = self.part_search.trim();
-            if !q.is_empty() {
-                params["part_number"] = json!(q);
-            }
+        let pick = self.dock.part_service_pick.take();
+        if let Some(pick) = &pick {
+            params["service"] = json!(pick.service);
+            params["part_number"] = json!(pick.part_number);
         }
         let before = self.revision;
         self.run("library.import_part_archive", params);
         if self.revision == before {
+            self.dock.part_service_pick = pick;
             return false;
         }
         let modelled = self.project.library.footprints.iter().any(|held| {
