@@ -56,6 +56,19 @@ pub fn documented_interface_url() -> &'static str {
     DOCUMENTED_INTERFACE_URL
 }
 
+/// Product page link when the placing dialog row came from the LCSC catalogue.
+pub fn catalogue_page_for_row(
+    source_name: &str,
+    product_code: &str,
+    product_url: &str,
+) -> Option<String> {
+    let from_lcsc = service().is_some_and(|s| source_name == s.name);
+    if !from_lcsc {
+        return None;
+    }
+    catalogue_page(product_code, product_url)
+}
+
 /// Product page link from a search row: prefer the URL the API gave, else build from the code.
 pub fn catalogue_page(product_code: &str, product_url: &str) -> Option<String> {
     let url = product_url.trim();

@@ -1149,7 +1149,8 @@ impl App {
             make_footprint(ui, &mut draft.wizard);
         }
         self.distributor_place_open_rows(ui, draft);
-        let catalogue = pcbcraft_library::lcsc_drawings::catalogue_page(
+        let catalogue = pcbcraft_library::lcsc_drawings::catalogue_page_for_row(
+            &draft.part.source,
             &draft.part.sku,
             &draft.part.product_url,
         );

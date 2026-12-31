@@ -1,7 +1,7 @@
 //! LCSC catalogue drawings: terms links, manual import preview, no network.
 use pcbcraft_library::lcsc_drawings::{
-    self, LcscImportPreview, SERVICE_ID, catalogue_page, default_import_notice, preview_import,
-    product_page_url,
+    self, LcscImportPreview, SERVICE_ID, catalogue_page, catalogue_page_for_row,
+    default_import_notice, preview_import, product_page_url,
 };
 use pcbcraft_library::part_services::part_service;
 
@@ -61,6 +61,27 @@ fn imported_definition_shows_preview_source_and_licence() -> Result<(), String> 
     assert_preview_names(&preview);
     let notice = default_import_notice("0402WGF5101TCE");
     assert!(notice.contains("catalogue terms"));
+    Ok(())
+}
+
+#[test]
+fn element14_row_does_not_get_an_lcsc_product_link() -> Result<(), String> {
+    assert!(
+        catalogue_page("9338900", "").is_some(),
+        "a bare code alone would build an LCSC address"
+    );
+    assert!(
+        catalogue_page_for_row("element14", "9338900", "").is_none(),
+        "another distributor's order code must not become an LCSC link"
+    );
+    assert_eq!(
+        catalogue_page_for_row(
+            "LCSC",
+            "C25905",
+            "https://www.lcsc.com/product-detail/C25905.html",
+        ),
+        Some("https://www.lcsc.com/product-detail/C25905.html".into())
+    );
     Ok(())
 }
 

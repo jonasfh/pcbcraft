@@ -8,6 +8,14 @@ use pcbcraft_library::lcsc::KEYWORD_SEARCH_URL;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+const SYMBOL: &str = r#"(kicad_symbol_lib (version 20211014) (generator test)
+  (symbol "ZIP_U"
+    (symbol "ZIP_U_1_1"
+      (pin passive line (at 0 0 0) (length 2.54) (name "A") (number "1")))))"#;
+
+const FOOTPRINT: &str = r#"(footprint "ZIP_FP" (layer "F.Cu")
+  (pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu" "F.Mask" "F.Paste")))"#;
+
 struct RecordedLcsc;
 
 /// Contract: crates/platform/src/http.rs
@@ -47,6 +55,30 @@ fn app_with_lcsc() -> Result<(egui::Context, App), String> {
     Ok((ctx, app))
 }
 
+fn open_lcsc_placing_dialog(ctx: &egui::Context, app: &mut App) -> Result<(), String> {
+    app.tool_call("sample_design", json!({}));
+    for _ in 0..3 {
+        frame(ctx, app, vec![], egui::Modifiers::NONE);
+    }
+    app.change_tab(Tab::Schematic);
+    frame(ctx, app, vec![], egui::Modifiers::NONE);
+    app.part_search = "0402WGF5101TCE".into();
+    waits_until(ctx, app, |app| app.distributors_settled());
+    assert!(
+        waits_for_text(ctx, app, "0402WGF5101TCE")?,
+        "the LCSC answer lists the part: {}",
+        app.distributors_state()
+    );
+    let card = row(ctx, app, "0402WGF5101TCE")?;
+    tap_at(ctx, app, card)?;
+    assert!(
+        waits_for_text(ctx, app, "Place 0402WGF5101TCE")?,
+        "clicking the LCSC row opens placing: {}",
+        app.message
+    );
+    Ok(())
+}
+
 fn row(ctx: &egui::Context, app: &mut App, label: &str) -> Result<egui::Pos2, String> {
     let output = frame(ctx, app, vec![], egui::Modifiers::NONE);
     output
@@ -84,27 +116,7 @@ fn a_newcomer_sees_lcsc_part_service_links_on_the_library_tab() -> Result<(), St
 #[test]
 fn a_newcomer_opens_the_distributor_dialog_for_an_lcsc_part() -> Result<(), String> {
     let (ctx, mut app) = app_with_lcsc()?;
-    app.tool_call("sample_design", json!({}));
-    for _ in 0..3 {
-        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    }
-    app.change_tab(Tab::Schematic);
-    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-
-    app.part_search = "0402WGF5101TCE".into();
-    waits_until(&ctx, &mut app, |app| app.distributors_settled());
-    assert!(
-        waits_for_text(&ctx, &mut app, "0402WGF5101TCE")?,
-        "the LCSC answer lists the part: {}",
-        app.distributors_state()
-    );
-    let card = row(&ctx, &mut app, "0402WGF5101TCE")?;
-    tap_at(&ctx, &mut app, card)?;
-    assert!(
-        waits_for_text(&ctx, &mut app, "Place 0402WGF5101TCE")?,
-        "clicking the LCSC row opens placing: {}",
-        app.message
-    );
+    open_lcsc_placing_dialog(&ctx, &mut app)?;
     assert!(
         paints_text_tall(&ctx, &mut app, "LCSC product page")?,
         "the catalogue product link is shown"
@@ -112,6 +124,39 @@ fn a_newcomer_opens_the_distributor_dialog_for_an_lcsc_part() -> Result<(), Stri
     assert!(
         paints_text_tall(&ctx, &mut app, "LCSC")?,
         "the LCSC search link is shown"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_importing_while_placing_an_lcsc_part_records_the_lcsc_notice() -> Result<(), String> {
+    let (ctx, mut app) = app_with_lcsc()?;
+    open_lcsc_placing_dialog(&ctx, &mut app)?;
+    assert!(
+        app.distributor_place
+            .draft
+            .as_ref()
+            .is_some_and(|d| d.part.source == "LCSC"),
+        "the open placing row is from LCSC"
+    );
+    let zip = pcbcraft_io::zip_entries(&[
+        ("ZIP_U.kicad_sym".into(), SYMBOL.as_bytes().to_vec()),
+        ("ZIP_FP.kicad_mod".into(), FOOTPRINT.as_bytes().to_vec()),
+    ])?;
+    assert!(
+        app.import_part_archive("hand.zip", &zip, None),
+        "{}",
+        app.message
+    );
+    let notice = app.project.library.notices.first().ok_or_else(|| {
+        format!(
+            "no library notice after import: {:?}",
+            app.project.library.notices
+        )
+    })?;
+    assert!(
+        notice.contains("downloaded by hand from LCSC"),
+        "the open LCSC dialog tags import_part_archive: {notice}"
     );
     Ok(())
 }
