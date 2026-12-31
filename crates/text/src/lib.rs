@@ -1922,17 +1922,261 @@ pub mod scan {
         "ComboBox::from_label(",
     ];
 
-    fn update_bracket_nesting(line: &str, brace: &mut i32, paren: &mut i32, bracket: &mut i32) {
-        for c in line.chars() {
-            match c {
-                '{' => *brace += 1,
-                '}' => *brace -= 1,
-                '(' => *paren += 1,
-                ')' => *paren -= 1,
-                '[' => *bracket += 1,
-                ']' => *bracket -= 1,
+    enum OpenString {
+        Normal,
+        Raw { hashes: usize },
+    }
+
+    struct BracketNestScan {
+        in_block_comment: bool,
+        open_string: Option<OpenString>,
+    }
+
+    fn utf8_char_len(bytes: &[u8], at: usize) -> Option<usize> {
+        let tail = bytes.get(at..)?;
+        let text = std::str::from_utf8(tail).ok()?;
+        let ch = text.chars().next()?;
+        Some(ch.len_utf8())
+    }
+
+    fn skip_char_literal_escape(bytes: &[u8], i: &mut usize) {
+        *i += 1;
+        if *i >= bytes.len() {
+            return;
+        }
+        match bytes[*i] {
+            b'x' => {
+                *i += 1;
+                for _ in 0..2 {
+                    if *i < bytes.len() && bytes[*i].is_ascii_hexdigit() {
+                        *i += 1;
+                    }
+                }
+            }
+            b'u' => {
+                *i += 1;
+                if *i < bytes.len() && bytes[*i] == b'{' {
+                    *i += 1;
+                    while *i < bytes.len() && bytes[*i] != b'}' {
+                        if bytes[*i].is_ascii_hexdigit() || bytes[*i] == b'_' {
+                            *i += 1;
+                        } else {
+                            break;
+                        }
+                    }
+                    if *i < bytes.len() && bytes[*i] == b'}' {
+                        *i += 1;
+                    }
+                }
+            }
+            _ => {
+                *i += 1;
+            }
+        }
+    }
+
+    fn skip_char_literal_or_lifetime(bytes: &[u8], i: &mut usize) {
+        *i += 1;
+        if *i >= bytes.len() {
+            return;
+        }
+        if bytes[*i] == b'\\' {
+            skip_char_literal_escape(bytes, i);
+            if *i < bytes.len() && bytes[*i] == b'\'' {
+                *i += 1;
+            }
+            return;
+        }
+        let start = *i;
+        if let Some(len) = utf8_char_len(bytes, start) {
+            *i += len;
+            if *i < bytes.len() && bytes[*i] == b'\'' {
+                *i += 1;
+                return;
+            }
+        }
+        *i = start;
+        while *i < bytes.len() && (bytes[*i].is_ascii_alphanumeric() || bytes[*i] == b'_') {
+            *i += 1;
+        }
+    }
+
+    /// Advance inside a normal or byte string; return true when the closing
+    /// quote was consumed.
+    fn advance_normal_string(bytes: &[u8], i: &mut usize) -> bool {
+        while *i < bytes.len() {
+            if bytes[*i] == b'\\' {
+                if *i + 1 < bytes.len() && bytes[*i + 1] == b'\n' {
+                    *i += 2;
+                    continue;
+                }
+                if *i + 1 < bytes.len() {
+                    *i += 2;
+                    continue;
+                }
+                *i += 1;
+                continue;
+            }
+            if bytes[*i] == b'"' {
+                *i += 1;
+                return true;
+            }
+            *i += 1;
+        }
+        false
+    }
+
+    /// Advance inside a raw string body; return true when the closing `"#…`
+    /// delimiter was consumed.
+    fn advance_raw_string(bytes: &[u8], i: &mut usize, hashes: usize) -> bool {
+        while *i < bytes.len() {
+            if bytes[*i] == b'"' {
+                let mut j = *i + 1;
+                let mut seen = 0usize;
+                while j < bytes.len() && bytes[j] == b'#' && seen < hashes {
+                    seen += 1;
+                    j += 1;
+                }
+                if seen == hashes {
+                    *i = j;
+                    return true;
+                }
+            }
+            *i += 1;
+        }
+        false
+    }
+
+    fn raw_string_hashes_after_r(bytes: &[u8], i: &mut usize) -> Option<usize> {
+        let start = *i;
+        let mut hashes = 0usize;
+        while *i < bytes.len() && bytes[*i] == b'#' {
+            hashes += 1;
+            *i += 1;
+        }
+        if *i >= bytes.len() || bytes[*i] != b'"' {
+            *i = start;
+            return None;
+        }
+        *i += 1;
+        Some(hashes)
+    }
+
+    fn try_skip_literal(bytes: &[u8], i: &mut usize, scan: &mut BracketNestScan) -> bool {
+        let at = *i;
+        if bytes[at] == b'b' && at + 1 < bytes.len() {
+            let mut j = at + 1;
+            if bytes[j] == b'"' {
+                *i = j + 1;
+                if !advance_normal_string(bytes, i) {
+                    scan.open_string = Some(OpenString::Normal);
+                }
+                return true;
+            }
+            if bytes[j] == b'\'' {
+                *i = j;
+                skip_char_literal_or_lifetime(bytes, i);
+                return true;
+            }
+            if bytes[j] == b'r' {
+                j += 1;
+                let mut k = j;
+                if let Some(hashes) = raw_string_hashes_after_r(bytes, &mut k) {
+                    *i = k;
+                    if !advance_raw_string(bytes, i, hashes) {
+                        scan.open_string = Some(OpenString::Raw { hashes });
+                    }
+                    return true;
+                }
+            }
+        }
+        if bytes[at] == b'r' {
+            let mut j = at + 1;
+            if let Some(hashes) = raw_string_hashes_after_r(bytes, &mut j) {
+                *i = j;
+                if !advance_raw_string(bytes, i, hashes) {
+                    scan.open_string = Some(OpenString::Raw { hashes });
+                }
+                return true;
+            }
+        }
+        if bytes[at] == b'"' {
+            *i = at + 1;
+            if !advance_normal_string(bytes, i) {
+                scan.open_string = Some(OpenString::Normal);
+            }
+            return true;
+        }
+        if bytes[at] == b'\'' {
+            skip_char_literal_or_lifetime(bytes, i);
+            return true;
+        }
+        false
+    }
+
+    /// Update nesting counters on `line`, skipping literals and comments.
+    fn update_bracket_nesting(
+        line: &str,
+        scan: &mut BracketNestScan,
+        brace: &mut i32,
+        paren: &mut i32,
+        bracket: &mut i32,
+    ) {
+        let bytes = line.as_bytes();
+        let mut i = 0usize;
+        while i < bytes.len() {
+            if let Some(ref mode) = scan.open_string {
+                let closed = match mode {
+                    OpenString::Normal => advance_normal_string(bytes, &mut i),
+                    OpenString::Raw { hashes } => advance_raw_string(bytes, &mut i, *hashes),
+                };
+                if closed {
+                    scan.open_string = None;
+                } else {
+                    break;
+                }
+                continue;
+            }
+            if scan.in_block_comment {
+                if bytes[i] == b'*' && i + 1 < bytes.len() && bytes[i + 1] == b'/' {
+                    scan.in_block_comment = false;
+                    i += 2;
+                } else {
+                    i += 1;
+                }
+                continue;
+            }
+            if bytes[i] == b'/' && i + 1 < bytes.len() && bytes[i + 1] == b'/' {
+                break;
+            }
+            if bytes[i] == b'/' && i + 1 < bytes.len() && bytes[i + 1] == b'*' {
+                i += 2;
+                loop {
+                    if i >= bytes.len() {
+                        scan.in_block_comment = true;
+                        break;
+                    }
+                    if bytes[i] == b'*' && i + 1 < bytes.len() && bytes[i + 1] == b'/' {
+                        i += 2;
+                        break;
+                    }
+                    i += 1;
+                }
+                continue;
+            }
+            if try_skip_literal(bytes, &mut i, scan) {
+                continue;
+            }
+            match bytes[i] {
+                b'{' => *brace += 1,
+                b'}' => *brace -= 1,
+                b'(' => *paren += 1,
+                b')' => *paren -= 1,
+                b'[' => *bracket += 1,
+                b']' => *bracket -= 1,
                 _ => {}
             }
+            i += 1;
         }
     }
 
@@ -1977,7 +2221,11 @@ pub mod scan {
         paren: i32,
         bracket: i32,
         comma_ok: bool,
+        nest_scan: &BracketNestScan,
     ) -> bool {
+        if nest_scan.open_string.is_some() || nest_scan.in_block_comment {
+            return false;
+        }
         if !nesting_balanced(brace, paren, bracket) {
             return false;
         }
@@ -1997,6 +2245,10 @@ pub mod scan {
         let mut bracket = 0i32;
         let mut comma_ok = false;
         let mut awaiting_field_kind = false;
+        let mut nest_scan = BracketNestScan {
+            in_block_comment: false,
+            open_string: None,
+        };
         for line in source.lines() {
             let trimmed = line.trim();
             if trimmed == "#[cfg(test)]" {
@@ -2006,6 +2258,10 @@ pub mod scan {
                 bracket = 0;
                 comma_ok = false;
                 awaiting_field_kind = true;
+                nest_scan = BracketNestScan {
+                    in_block_comment: false,
+                    open_string: None,
+                };
                 continue;
             }
             if trimmed.starts_with("#[cfg(test)] ") {
@@ -2013,11 +2269,13 @@ pub mod scan {
                 brace = 0;
                 paren = 0;
                 bracket = 0;
+                nest_scan.in_block_comment = false;
+                nest_scan.open_string = None;
                 let rest = trimmed["#[cfg(test)]".len()..].trim_start();
                 comma_ok = cfg_test_item_may_end_on_comma(rest);
                 awaiting_field_kind = false;
-                update_bracket_nesting(rest, &mut brace, &mut paren, &mut bracket);
-                if cfg_test_skip_may_end(rest, brace, paren, bracket, comma_ok) {
+                update_bracket_nesting(rest, &mut nest_scan, &mut brace, &mut paren, &mut bracket);
+                if cfg_test_skip_may_end(rest, brace, paren, bracket, comma_ok, &nest_scan) {
                     skip = false;
                     comma_ok = false;
                 }
@@ -2031,11 +2289,13 @@ pub mod scan {
                 if trimmed == "where" || trimmed.starts_with("where ") {
                     comma_ok = false;
                 }
-                update_bracket_nesting(line, &mut brace, &mut paren, &mut bracket);
-                if cfg_test_skip_may_end(trimmed, brace, paren, bracket, comma_ok) {
+                update_bracket_nesting(line, &mut nest_scan, &mut brace, &mut paren, &mut bracket);
+                if cfg_test_skip_may_end(trimmed, brace, paren, bracket, comma_ok, &nest_scan) {
                     skip = false;
                     comma_ok = false;
                     awaiting_field_kind = false;
+                    nest_scan.in_block_comment = false;
+                    nest_scan.open_string = None;
                 }
                 continue;
             }
@@ -2729,6 +2989,263 @@ fn demo(ui: &u8) {
         assert!(stripped.contains("title"));
         assert!(stripped.contains("Still scanned"));
         assert!(!stripped.contains("fixture"));
+    }
+
+    #[test]
+    fn unmatched_open_paren_in_string_keeps_following_production_line() {
+        let sample = r#"
+#[cfg(test)]
+fn fixture() {
+    let _ = "still open (";
+}
+fn prod(ui: &u8) {
+    ui.label("production literal");
+}
+"#;
+        let stripped = scan::without_cfg_test_items(sample);
+        assert!(stripped.contains("production literal"));
+        assert!(!stripped.contains("still open"));
+    }
+
+    #[test]
+    fn unmatched_open_bracket_in_string_keeps_following_production_line() {
+        let sample = r#"
+#[cfg(test)]
+fn fixture() {
+    let _ = "still open [";
+}
+fn prod(ui: &u8) {
+    ui.label("production literal");
+}
+"#;
+        let stripped = scan::without_cfg_test_items(sample);
+        assert!(stripped.contains("production literal"));
+    }
+
+    #[test]
+    fn unmatched_open_brace_in_string_keeps_following_production_line() {
+        let sample = r#"
+#[cfg(test)]
+fn fixture() {
+    let _ = "still open {";
+}
+fn prod(ui: &u8) {
+    ui.label("production literal");
+}
+"#;
+        let stripped = scan::without_cfg_test_items(sample);
+        assert!(stripped.contains("production literal"));
+    }
+
+    #[test]
+    fn unmatched_open_in_character_literal_keeps_following_production_line() {
+        let sample = r#"
+#[cfg(test)]
+fn fixture() {
+    let _ = '(';
+}
+fn prod(ui: &u8) {
+    ui.label("production literal");
+}
+"#;
+        let stripped = scan::without_cfg_test_items(sample);
+        assert!(stripped.contains("production literal"));
+    }
+
+    #[test]
+    fn unmatched_open_in_line_comment_keeps_following_production_line() {
+        let sample = r#"
+#[cfg(test)]
+fn fixture() {
+    // still open (
+    let _ = 1;
+}
+fn prod(ui: &u8) {
+    ui.label("production literal");
+}
+"#;
+        let stripped = scan::without_cfg_test_items(sample);
+        assert!(stripped.contains("production literal"));
+    }
+
+    #[test]
+    fn unmatched_open_in_block_comment_keeps_following_production_line() {
+        let sample = r#"
+#[cfg(test)]
+fn fixture() {
+    /* still open ( */
+    let _ = 1;
+}
+fn prod(ui: &u8) {
+    ui.label("production literal");
+}
+"#;
+        let stripped = scan::without_cfg_test_items(sample);
+        assert!(stripped.contains("production literal"));
+    }
+
+    #[test]
+    fn unmatched_closing_in_string_does_not_end_skip_early() {
+        let sample = r#"
+#[cfg(test)]
+fn fixture() {
+    let _ = "}";
+    ui.label("test only literal");
+}
+fn prod(ui: &u8) {
+    ui.label("production literal");
+}
+"#;
+        let stripped = scan::without_cfg_test_items(sample);
+        assert!(stripped.contains("production literal"));
+        assert!(!stripped.contains("test only literal"));
+    }
+
+    #[test]
+    fn unmatched_closing_in_comment_does_not_end_skip_early() {
+        let sample = r#"
+#[cfg(test)]
+fn fixture() {
+    // fake }
+    ui.label("test only literal");
+}
+fn prod(ui: &u8) {
+    ui.label("production literal");
+}
+"#;
+        let stripped = scan::without_cfg_test_items(sample);
+        assert!(stripped.contains("production literal"));
+        assert!(!stripped.contains("test only literal"));
+    }
+
+    #[test]
+    fn lifetime_is_not_treated_as_character_literal() {
+        let sample = r#"
+#[cfg(test)]
+fn fixture<'a>(value: &'a str) {
+    ui.label("test only literal");
+}
+fn prod(ui: &u8) {
+    ui.label("production literal");
+}
+"#;
+        let stripped = scan::without_cfg_test_items(sample);
+        assert!(stripped.contains("production literal"));
+        assert!(!stripped.contains("test only literal"));
+    }
+
+    #[test]
+    fn raw_string_brackets_do_not_change_nesting() {
+        let sample = r##"
+#[cfg(test)]
+fn fixture() {
+    let _ = r#"contains [ ( { not code"#;
+}
+fn prod(ui: &u8) {
+    ui.label("production literal");
+}
+"##;
+        let stripped = scan::without_cfg_test_items(sample);
+        assert!(stripped.contains("production literal"));
+        assert!(!stripped.contains("contains"));
+    }
+
+    #[test]
+    fn backslash_continued_string_in_cfg_test_keeps_following_production_line() {
+        let sample = r#"
+#[cfg(test)]
+fn fixture() {
+    assert!(ok, "first part \
+        second part");
+}
+fn prod(ui: &u8) {
+    ui.label("production literal");
+}
+"#;
+        let stripped = scan::without_cfg_test_items(sample);
+        assert!(stripped.contains("production literal"));
+        assert!(!stripped.contains("second part"));
+    }
+
+    #[test]
+    fn multiline_raw_string_in_cfg_test_keeps_following_production_line() {
+        let sample = r##"
+#[cfg(test)]
+fn fixture() {
+    let _ = r#"line one
+still open ("#;
+}
+fn prod(ui: &u8) {
+    ui.label("production literal");
+}
+"##;
+        let stripped = scan::without_cfg_test_items(sample);
+        assert!(stripped.contains("production literal"));
+        assert!(!stripped.contains("still open"));
+    }
+
+    #[test]
+    fn cfg_test_const_with_multiline_raw_string_does_not_end_skip_on_string_line() {
+        let sample = r##"
+#[cfg(test)]
+const SAMPLE: &str = r#"fn demo(ui: &u8) {
+    ui.label("first");
+    ui.label("test only literal");
+}"#;
+fn prod() {}
+"##;
+        let stripped = scan::without_cfg_test_items(sample);
+        assert!(stripped.contains("fn prod"));
+        assert!(!stripped.contains("test only literal"));
+        assert!(!stripped.contains("first"));
+    }
+
+    #[test]
+    fn non_ascii_char_literal_in_cfg_test_keeps_following_production_line() {
+        let sample = r#"
+#[cfg(test)]
+fn fixture() {
+    assert_eq!(c, '→');
+}
+fn prod(ui: &u8) {
+    ui.label("production literal");
+}
+"#;
+        let stripped = scan::without_cfg_test_items(sample);
+        assert!(stripped.contains("production literal"));
+        assert!(!stripped.contains("assert_eq"));
+    }
+
+    #[test]
+    fn unicode_escape_char_literal_in_cfg_test_keeps_following_production_line() {
+        let sample = r#"
+#[cfg(test)]
+fn fixture() {
+    f('\u{2014}');
+}
+fn prod(ui: &u8) {
+    ui.label("production literal");
+}
+"#;
+        let stripped = scan::without_cfg_test_items(sample);
+        assert!(stripped.contains("production literal"));
+        assert!(!stripped.contains("\\u{2014}"));
+    }
+
+    #[test]
+    fn hex_escape_char_literal_in_cfg_test_keeps_following_production_line() {
+        let sample = r#"
+#[cfg(test)]
+fn fixture() {
+    f('\x7f');
+}
+fn prod(ui: &u8) {
+    ui.label("production literal");
+}
+"#;
+        let stripped = scan::without_cfg_test_items(sample);
+        assert!(stripped.contains("production literal"));
+        assert!(!stripped.contains("\\x7f"));
     }
 
     #[test]
