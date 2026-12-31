@@ -223,6 +223,36 @@ fn depth_limit_rejects_over_deep_file_before_parse_when_overflow_observed() -> R
 }
 
 #[test]
+fn depth_limit_is_not_bypassed_by_a_quote_inside_a_processing_instruction() -> Result<(), Boxed> {
+    let nested = format!(
+        "{}{}{}",
+        "<w>".repeat(10_000),
+        MINIMAL_BODY,
+        "</w>".repeat(10_000)
+    );
+    let xml = format!("<?a '?><PartModel>{nested}</PartModel>");
+    match read_part_model(&xml) {
+        Err(Error::Limit("element nesting depth")) => Ok(()),
+        other => Err(format!("expected element depth limit, got {other:?}").into()),
+    }
+}
+
+#[test]
+fn depth_limit_is_not_bypassed_by_greater_than_inside_a_processing_instruction() -> Result<(), Boxed> {
+    let mut xml = String::from("<PartModel>");
+    for _ in 0..PART_MODEL_MAX_ELEMENT_DEPTH + 1 {
+        xml.push_str("<w><?b > </w> ?>");
+    }
+    xml.push_str(MINIMAL_BODY);
+    xml.push_str(&"</w>".repeat(PART_MODEL_MAX_ELEMENT_DEPTH + 1));
+    xml.push_str("</PartModel>");
+    match read_part_model(&xml) {
+        Err(Error::Limit("element nesting depth")) => Ok(()),
+        other => Err(format!("expected element depth limit, got {other:?}").into()),
+    }
+}
+
+#[test]
 fn damaged_and_foreign_files_are_refused() {
     assert!(read_part_model("<PartModel>").is_err());
     assert!(read_part_model("<Other/>").is_err());

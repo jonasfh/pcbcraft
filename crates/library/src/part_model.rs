@@ -67,6 +67,18 @@ fn tag_is_self_closing(bytes: &[u8], gt: usize) -> bool {
     i > 0 && bytes[i - 1] == b'/'
 }
 
+/// Byte index past the `?>` that ends the processing instruction that starts at `<?`.
+fn pi_end(bytes: &[u8], start: usize) -> usize {
+    let mut i = start + 2;
+    while i + 1 < bytes.len() {
+        if bytes[i..].starts_with(b"?>") {
+            return i + 2;
+        }
+        i += 1;
+    }
+    bytes.len()
+}
+
 /// Byte index of the `>` that ends the tag that starts at `<`.
 fn tag_end_gt(bytes: &[u8], start: usize) -> usize {
     let mut quote = None;
@@ -138,7 +150,11 @@ fn refuse_excessive_element_depth(xml: &str) -> Result<(), Error> {
             i = tag_end_gt(bytes, i) + 1;
             continue;
         }
-        if bytes[i..].starts_with(b"<?") || bytes[i..].starts_with(b"<!") {
+        if bytes[i..].starts_with(b"<?") {
+            i = pi_end(bytes, i);
+            continue;
+        }
+        if bytes[i..].starts_with(b"<!") {
             i = tag_end_gt(bytes, i) + 1;
             continue;
         }
