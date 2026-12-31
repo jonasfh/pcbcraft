@@ -1,12 +1,15 @@
 //! ESP32-S3-MINI-1 body offset, exposed pad and antenna keep-out vs Figure 11-1 page 45.
 mod esp32_pin_consts;
 
-use esp32_pin_consts::mini::{
+#[path = "esp32_pin_consts/mini.rs"]
+mod mini;
+
+use esp32_pin_consts::wroom::{WROOM_EXPOSED_LENGTH_MM, WROOM_EXPOSED_WIDTH_MM};
+use mini::{
     MINI_ANTENNA_ZONE_MM, MINI_BODY_BOTTOM_Y_MM, MINI_BODY_LENGTH_MM, MINI_BODY_OFFSET_Y_MM,
     MINI_BODY_TOP_Y_MM, MINI_BODY_WIDTH_MM, MINI_KEEPOUT_X_MAX_MM, MINI_KEEPOUT_X_MIN_MM,
     MINI_KEEPOUT_Y_MAX_MM, MINI_KEEPOUT_Y_MIN_MM, MINI_LAND_DRAWING,
 };
-use esp32_pin_consts::wroom::{WROOM_EXPOSED_LENGTH_MM, WROOM_EXPOSED_WIDTH_MM};
 use pcbcraft_geom::Point;
 use pcbcraft_library::{Graphic, generate_builtin_part, parse_part_file};
 
