@@ -797,6 +797,48 @@ fn pad_marked_absent(status: Node<'_, '_>) -> Result<bool, String> {
     Ok(absent.unwrap_or(false))
 }
 
+/// Give each pad the number of the terminal that stands on it.
+fn number_pads(package: Node<'_, '_>, pads: &mut [FootprintPad], mm: f64) -> Result<(), String> {
+    for t in all(package, "TerminalDetail") {
+        if child(t, "TerminalStatus").is_some() || child(t, "IgnoreForLandPattern").is_some() {
+            continue;
+        }
+        let name = text(t, "TerminalNumber");
+        let Some(center) = child(t, "TerminalCenter").and_then(point) else {
+            return Err("its pad numbers are given by index, which is not read yet.".into());
+        };
+        let at = Point::new(center.x * mm, -center.y * mm);
+        let mut on = pads.iter_mut().filter(|p| {
+            let turn = p.rotation.to_radians();
+            let (dx, dy) = (at.x - p.position.x, at.y - p.position.y);
+            let along = dx * turn.cos() - dy * turn.sin();
+            let across = dx * turn.sin() + dy * turn.cos();
+            along.abs() <= p.size.x / 2.0 && across.abs() <= p.size.y / 2.0
+        });
+        let (Some(pad), None) = (on.next(), on.next()) else {
+            return Err(format!(
+                "terminal {name} does not stand on one recommended pad."
+            ));
+        };
+        if name.is_empty() || !pad.number.is_empty() {
+            return Err(format!("terminal {name} has no pad of its own."));
+        }
+        pad.number = name.to_owned();
+    }
+    if pads.iter().any(|p| p.number.is_empty()) {
+        return Err(
+            if child(package, "TerminalGroups")
+                .is_some_and(|g| all(g, "TerminalNumberPattern").next().is_some())
+            {
+                "its pad numbers are given as a numbering rule, which is not read yet.".into()
+            } else {
+                "not every recommended pad has a number.".into()
+            },
+        );
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod pad_places_tests {
     use super::*;
@@ -845,46 +887,4 @@ mod pad_places_tests {
         assert_eq!(places.len(), 3);
         Ok(())
     }
-}
-
-/// Give each pad the number of the terminal that stands on it.
-fn number_pads(package: Node<'_, '_>, pads: &mut [FootprintPad], mm: f64) -> Result<(), String> {
-    for t in all(package, "TerminalDetail") {
-        if child(t, "TerminalStatus").is_some() || child(t, "IgnoreForLandPattern").is_some() {
-            continue;
-        }
-        let name = text(t, "TerminalNumber");
-        let Some(center) = child(t, "TerminalCenter").and_then(point) else {
-            return Err("its pad numbers are given by index, which is not read yet.".into());
-        };
-        let at = Point::new(center.x * mm, -center.y * mm);
-        let mut on = pads.iter_mut().filter(|p| {
-            let turn = p.rotation.to_radians();
-            let (dx, dy) = (at.x - p.position.x, at.y - p.position.y);
-            let along = dx * turn.cos() - dy * turn.sin();
-            let across = dx * turn.sin() + dy * turn.cos();
-            along.abs() <= p.size.x / 2.0 && across.abs() <= p.size.y / 2.0
-        });
-        let (Some(pad), None) = (on.next(), on.next()) else {
-            return Err(format!(
-                "terminal {name} does not stand on one recommended pad."
-            ));
-        };
-        if name.is_empty() || !pad.number.is_empty() {
-            return Err(format!("terminal {name} has no pad of its own."));
-        }
-        pad.number = name.to_owned();
-    }
-    if pads.iter().any(|p| p.number.is_empty()) {
-        return Err(
-            if child(package, "TerminalGroups")
-                .is_some_and(|g| all(g, "TerminalNumberPattern").next().is_some())
-            {
-                "its pad numbers are given as a numbering rule, which is not read yet.".into()
-            } else {
-                "not every recommended pad has a number.".into()
-            },
-        );
-    }
-    Ok(())
 }
