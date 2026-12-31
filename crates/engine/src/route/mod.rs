@@ -401,5 +401,10 @@ fn mode_name(mode: Mode) -> &'static str {
     }
 }
 
+/// Snake-case mode name for command schemas and results.
+pub(crate) fn command_mode_name(mode: Mode) -> &'static str {
+    mode_name(mode)
+}
+
 #[cfg(test)]
 mod tests;
