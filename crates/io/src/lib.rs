@@ -11737,6 +11737,7 @@ mod tests {
             pads: vec![smd_pad],
             preserved: Default::default(),
         });
+        crate::test_support::embed_pad_geometry(&mut project);
         project.validate()?;
         let package = odb_package(&project)?;
         validate_odb_package(&package)?;

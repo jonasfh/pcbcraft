@@ -4,5 +4,5 @@ area: io
 issues: [2137]
 user_visible: false
 docs: n/a: adds an automated test only, export behaviour unchanged
-summary: ODB package export tests now cover a back-mounted surface part.
+summary: ODB package export tests now cover a back-mounted surface part with a valid embedded footprint fixture.
 ---
