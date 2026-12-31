@@ -368,8 +368,8 @@ pub use spice_netlist::{TranCard, spice_number, write_spice_netlist};
 /// # Dependencies
 /// - crates/io/src/spice_raw.rs
 pub use spice_raw::{
-    MAX_HEADER_LINES, MAX_POINTS, MAX_RAW_BYTES, MAX_VARIABLES, SpiceRawPlot, SpiceRawSample,
-    SpiceRawVariable, read_spice_raw,
+    MAX_HEADER_LINES, MAX_POINTS, MAX_QUOTED_ERROR_LINE_BYTES, MAX_RAW_BYTES, MAX_VARIABLES,
+    SpiceRawPlot, SpiceRawSample, SpiceRawVariable, read_spice_raw,
 };
 pub use starter_models::{cache_subdir, materialize, resolve_path};
 pub use stencil::{
