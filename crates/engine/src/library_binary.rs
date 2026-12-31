@@ -219,8 +219,61 @@ mod tests {
             .map_err(|e| e.to_string())?;
         assert_eq!(out["result"]["names"], json!(["TEST100", "DR5"]));
         assert!(out["result"]["notes"].to_string().contains("power pins"));
+        let dr5 = s
+            .project
+            .library
+            .footprints
+            .iter()
+            .find(|f| f.name == "DR5")
+            .ok_or("no DR5 footprint")?;
+        assert!(dr5.box_body.is_some(), "{:?}", dr5.unsupported);
+        let no_height = FULL.replacen("<PartHeight><Maximum>1450</Maximum></PartHeight>", "", 1);
         s.undo().map_err(|e| e.to_string())?;
+        let out = s
+            .execute(
+                "library.import_part_model",
+                json!({"text": no_height}),
+                None,
+            )
+            .map_err(|e| e.to_string())?;
+        let notes = out["result"]["notes"].to_string();
+        assert!(notes.contains("3D body was left out"), "{notes}");
+        assert!(notes.contains("DR5"), "{notes}");
+        let dr5 = s
+            .project
+            .library
+            .footprints
+            .iter()
+            .find(|f| f.name == "DR5")
+            .ok_or("no DR5 footprint")?;
+        assert!(dr5.box_body.is_none());
+        assert!(
+            dr5.unsupported
+                .iter()
+                .all(|n| !n.contains("3D body was left out")),
+            "{:?}",
+            dr5.unsupported
+        );
+        s.execute(
+            "component.place_custom",
+            json!({"name":"TEST100","position":{"x":10,"y":10},"reference":"U1"}),
+            None,
+        )
+        .map_err(|e| e.to_string())?;
+        let id = s.project.components[0].id;
+        s.execute("board.sync", json!({}), None)
+            .map_err(|e| e.to_string())?;
+        s.execute(
+            "footprint.assign_custom",
+            json!({"id": id, "name": "DR5"}),
+            None,
+        )
+        .map_err(|e| e.to_string())?;
+        for _ in 0..4 {
+            s.undo().map_err(|e| e.to_string())?;
+        }
         assert!(s.project.library.symbols.is_empty());
+        assert!(s.project.library.footprints.is_empty());
         let out = s
             .execute("library.import_part_model", json!({"text": OLD}), None)
             .map_err(|e| e.to_string())?;
