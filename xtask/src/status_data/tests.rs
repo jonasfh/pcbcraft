@@ -206,6 +206,23 @@ fn blocked_by_follows_the_depends_lines() {
 }
 
 #[test]
+fn named_platforms_override_defaults_only() -> Result<(), String> {
+    let snap = snapshot();
+    let tests = scan_tests(&dir().join("repo"));
+    let yaml = "- area: layout\n  name: Partial platforms\n  status: desktop\n  maturity: alpha\n  issues: []\n  evidence: []\n  platforms: [desktop:tier-2]\n";
+    let doc = generate(&snap, yaml, "", &tests, false)?;
+    let platforms = &feature(&doc, "Partial platforms")["platforms"];
+    assert_eq!(platforms["desktop"], "tier-2");
+    assert_eq!(platforms["browser"], "tier-3");
+    let yaml_browser = "- area: layout\n  name: Browser partial\n  status: browser\n  maturity: alpha\n  issues: []\n  evidence: []\n  platforms: [browser:tier-3]\n";
+    let doc2 = generate(&snap, yaml_browser, "", &tests, false)?;
+    let platforms2 = &feature(&doc2, "Browser partial")["platforms"];
+    assert_eq!(platforms2["desktop"], "tier-1");
+    assert_eq!(platforms2["browser"], "tier-3");
+    Ok(())
+}
+
+#[test]
 fn golden_for_the_recorded_snapshot() {
     let got = render(&make(&snapshot())).unwrap_or_default();
     let path = dir().join("golden.json");

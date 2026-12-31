@@ -641,6 +641,17 @@ fn default_platforms(status: &str) -> Value {
     json!({ "desktop": desktop, "browser": browser })
 }
 
+/// Default tiers with named platforms from the entry replacing only their keys.
+fn merge_platforms(status: &str, overrides: &BTreeMap<String, String>) -> Value {
+    let mut platforms = default_platforms(status);
+    if let Some(obj) = platforms.as_object_mut() {
+        for (platform, tier) in overrides {
+            obj.insert(platform.clone(), json!(tier));
+        }
+    }
+    platforms
+}
+
 /// True when an issue row carries `kind:epic`.
 fn is_epic_issue(issue: &Value) -> bool {
     issue
@@ -1088,11 +1099,7 @@ pub fn generate(
         } else {
             entry.maturity.clone()
         };
-        let platforms = if entry.platforms.is_empty() {
-            default_platforms(&entry.status)
-        } else {
-            json!(entry.platforms)
-        };
+        let platforms = merge_platforms(&entry.status, &entry.platforms);
         features_out.push(json!({
             "id": id, "area": entry.area, "title": entry.name, "listed_status": entry.status,
             "maturity": maturity,
