@@ -11,6 +11,7 @@
 //! # Dependencies
 //! - docs/doc-standard.md
 //! - xtask/doc-ratchet.toml
+//! - xtask/src/doc_cosim_interface.rs
 //! - xtask/src/doc_cosim_protocol.rs
 //! - xtask/src/doc_hitl_serial_usb.rs
 //! - xtask/src/doc_simulation_decision.rs
@@ -1024,6 +1025,9 @@ pub fn run(args: &[String]) -> Result<(), String> {
         errors.push(message);
     }
     if let Err(message) = crate::wcag_doc::check(&root) {
+        errors.push(message);
+    }
+    if let Err(message) = crate::doc_cosim_interface::check(&root) {
         errors.push(message);
     }
     if let Err(message) = crate::doc_cosim_protocol::check(&root) {
