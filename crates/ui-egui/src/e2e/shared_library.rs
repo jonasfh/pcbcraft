@@ -232,7 +232,8 @@ fn library_without_part_offers_same_package_footprint_from_another_part() -> Res
         );
     }
     let draft = app.distributor_place.draft.as_ref().ok_or("no dialog")?;
-    assert!(draft.shared_footprint().is_some());
+    let answer = draft.shared.answer.as_ref().ok_or("no answer")?;
+    assert!(answer.same_package.is_some());
     Ok(())
 }
 
