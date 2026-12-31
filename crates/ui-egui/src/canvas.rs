@@ -1105,23 +1105,7 @@ impl App {
         let size = (rect.width().round() as i32, rect.height().round() as i32);
         let fitted_at: Option<(i32, i32)> = ui.ctx().data(|d| d.get_temp(fit_key));
         let resized = fitted_at.is_some_and(|last| last != size);
-        let inspector_w = crate::aside::loaded_panel_width(ui.ctx(), crate::aside::INSPECTOR_ID)
-            .map(|w| w.round() as i32)
-            .unwrap_or(0);
-        let dock_key = egui::Id::new(("last-dock", self.tab == Tab::Pcb));
-        let last_dock: Option<(i32, i32, i32)> = ui.ctx().data(|d| d.get_temp(dock_key));
-        let dock_layout_only = resized
-            && last_dock.is_some_and(|(win, prev_canvas, prev_insp)| {
-                win == window_w
-                    && prev_insp != inspector_w
-                    && size.0 == prev_canvas - (inspector_w - prev_insp)
-            });
-        ui.ctx()
-            .data_mut(|d| d.insert_temp(dock_key, (window_w, size.0, inspector_w)));
-        if (self.needs_fit || (resized && !dock_layout_only))
-            && rect.width() > 40.0
-            && rect.height() > 40.0
-        {
+        if (self.needs_fit || resized) && rect.width() > 40.0 && rect.height() > 40.0 {
             let sheet = self.sheet_view();
             let (lo, hi) = view_bounds(&sheet, self.tab == Tab::Pcb, self.schematic_page());
             drop(sheet);
@@ -1136,8 +1120,6 @@ impl App {
             camera.turns = keep_turns;
             camera.up = keep_up;
             self.needs_fit = false;
-            ui.ctx().data_mut(|d| d.insert_temp(fit_key, size));
-        } else if dock_layout_only {
             ui.ctx().data_mut(|d| d.insert_temp(fit_key, size));
         }
         if self.needs_zoom_selection

@@ -64,7 +64,6 @@ mod help_reference_calc;
 mod hover_affordance;
 mod icons;
 mod impedance_panel;
-mod inspector_layout;
 mod keyboard_cursor;
 mod keymap;
 mod label_edit;
@@ -7342,14 +7341,15 @@ impl App {
     }
     /// Default width and allowed range of the right aside. The left aside is already
     /// laid out, so what is left of the window tells how much of it the drawing keeps.
-    fn right_aside_sizes(ui: &egui::Ui, library: bool) -> (f32, std::ops::RangeInclusive<f32>) {
+    fn right_aside_sizes(ui: &egui::Ui) -> (f32, std::ops::RangeInclusive<f32>) {
         let window = ui.ctx().content_rect().width();
-        let widths = aside::aside_widths(window, library);
+        let widths = aside::aside_widths(window, false);
         let left = window - ui.available_width();
         let most = widths.right_max_beside(left);
-        let default =
-            aside::inspector_width(ui.ctx(), window, library).clamp(widths.right_min, most);
-        (default, widths.right_min..=most)
+        (
+            widths.right_default.clamp(widths.right_min, most),
+            widths.right_min..=most,
+        )
     }
     /// The right aside, or a bottom strip when the window is narrow: properties and assistant.
     ///
@@ -7372,8 +7372,7 @@ impl App {
             return;
         }
         let tokens = theme::tokens(ui.ctx());
-        let library = self.tab == Tab::Library;
-        let (default, range) = Self::right_aside_sizes(ui, library);
+        let (default, range) = Self::right_aside_sizes(ui);
         let panel =
             shell_layout::side_panel(self.shell_rtl, "inspector", shell_layout::AsideSide::End)
                 .default_size(default)
@@ -7474,7 +7473,6 @@ impl App {
                     .begin(ui);
                 {
                     let ui = &mut padded.content_ui;
-                    inspector_layout::constrain_aside_scroll_width(ui);
                     ui.spacing_mut().item_spacing.y = theme::ASIDE_ROW_GAP;
                     if manufacture_tab {
                         self.manufacture_probe_coverage_section(ui);

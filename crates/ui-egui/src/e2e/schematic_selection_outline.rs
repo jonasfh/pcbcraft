@@ -25,6 +25,22 @@ fn showcase() -> Result<(egui::Context, App), String> {
     Ok((ctx, app))
 }
 
+/// Showcase schematic with auto-fit still active (no pinned camera).
+fn showcase_unpinned() -> Result<(egui::Context, App), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    app.home_open = true;
+    let ctx = egui::Context::default();
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    authoring::tests::tap(&ctx, &mut app, "Showcase board")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    authoring::tests::tap(&ctx, &mut app, "Schematic")?;
+    app.main_open.all = true;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    Ok((ctx, app))
+}
+
 /// One part per showcase kind: the one standing farthest from every other part,
 /// so a click on it cannot land on a neighbour. Connectors come first.
 fn one_of_each_kind(app: &App) -> Vec<(String, Id, Point)> {
@@ -330,10 +346,12 @@ fn a_newcomer_drags_a_corner_to_resize_a_part() -> Result<(), String> {
 #[test]
 fn selecting_several_schematic_parts_does_not_change_right_panel_width_or_zoom()
 -> Result<(), String> {
-    let (ctx, mut app) = showcase()?;
-    for _ in 0..5 {
+    let (ctx, mut app) = showcase_unpinned()?;
+    for _ in 0..8 {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
+    app.select(None);
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     let width0 = crate::aside::loaded_panel_width(&ctx, crate::aside::INSPECTOR_ID)
         .ok_or("the Properties dock should have a width after the window settles")?;
     let zoom0 = app.schematic.zoom;

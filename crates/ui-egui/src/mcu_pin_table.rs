@@ -87,76 +87,82 @@ pub(crate) fn mcu_pin_functions_section(app: &mut App, ui: &mut egui::Ui, c: &Co
                 );
                 chip::badge(ui, &text, kind, &t!("props.mcu_pins.conflicts.tip"));
             }
-            egui::Grid::new("mcu-pin-function-table")
-                .num_columns(5)
-                .spacing([12.0, 8.0])
+            egui::ScrollArea::horizontal()
+                .id_salt("mcu-pin-function-table-scroll")
                 .show(ui, |ui| {
-                    for head in [
-                        t!("props.mcu_pins.col_pin"),
-                        t!("props.mcu_pins.col_function"),
-                        t!("props.mcu_pins.col_net"),
-                        t!("props.mcu_pins.col_status"),
-                        t!("props.mcu_pins.col_fix"),
-                    ] {
-                        ui.label(fonts::section_caption(head).color(t.muted));
-                    }
-                    ui.end_row();
-                    for row in &rows {
-                        ui.label(fonts::mono(&row.pin).color(t.text));
-                        ui.label(fonts::text(Role::Body, &row.function).color(t.text));
-                        let net = if row.net.is_empty() {
-                            t!("props.pin_unassigned")
-                        } else {
-                            row.net.clone()
-                        };
-                        ui.label(fonts::text(Role::Body, &net).color(t.text));
-                        let (kind, status, tip) = match row.state {
-                            PinRowState::Ok => (
-                                BadgeKind::Success,
-                                t!("props.mcu_pins.status_ok"),
-                                t!("props.mcu_pins.status_ok.tip"),
-                            ),
-                            PinRowState::UnknownPin => (
-                                BadgeKind::Warning,
-                                t!("props.mcu_pins.status_unknown_pin"),
-                                t!("props.mcu_pins.status_unknown_pin.tip"),
-                            ),
-                            PinRowState::Invalid => (
-                                BadgeKind::Warning,
-                                t!("props.mcu_pins.status_invalid"),
-                                t!("props.mcu_pins.status_invalid.tip"),
-                            ),
-                            PinRowState::Conflict => (
-                                BadgeKind::Warning,
-                                t!("props.mcu_pins.status_conflict"),
-                                t!("props.mcu_pins.status_conflict.tip"),
-                            ),
-                            PinRowState::ConflictKeep => (
-                                BadgeKind::Warning,
-                                t!("props.mcu_pins.status_conflict"),
-                                t!("props.mcu_pins.status_keep.tip"),
-                            ),
-                        };
-                        chip::badge(ui, &status, kind, &tip);
-                        let needs_fix =
-                            !matches!(row.state, PinRowState::Ok | PinRowState::ConflictKeep);
-                        if secondary_button(
-                            ui,
-                            None,
-                            &t!("props.mcu_pins.fix"),
-                            &t!("props.mcu_pins.fix.tip"),
-                            Size::Small,
-                            needs_fix,
-                        )
-                        .clicked()
-                        {
-                            app.run(
-                                "pinmap.assignment.relocate",
-                                json!({"pin": row.pin, "function": row.function}),
-                            );
-                        }
-                        ui.end_row();
-                    }
+                    egui::Grid::new("mcu-pin-function-table")
+                        .num_columns(5)
+                        .spacing([12.0, 8.0])
+                        .show(ui, |ui| {
+                            for head in [
+                                t!("props.mcu_pins.col_pin"),
+                                t!("props.mcu_pins.col_function"),
+                                t!("props.mcu_pins.col_net"),
+                                t!("props.mcu_pins.col_status"),
+                                t!("props.mcu_pins.col_fix"),
+                            ] {
+                                ui.label(fonts::section_caption(head).color(t.muted));
+                            }
+                            ui.end_row();
+                            for row in &rows {
+                                ui.label(fonts::mono(&row.pin).color(t.text));
+                                ui.label(fonts::text(Role::Body, &row.function).color(t.text));
+                                let net = if row.net.is_empty() {
+                                    t!("props.pin_unassigned")
+                                } else {
+                                    row.net.clone()
+                                };
+                                ui.label(fonts::text(Role::Body, &net).color(t.text));
+                                let (kind, status, tip) = match row.state {
+                                    PinRowState::Ok => (
+                                        BadgeKind::Success,
+                                        t!("props.mcu_pins.status_ok"),
+                                        t!("props.mcu_pins.status_ok.tip"),
+                                    ),
+                                    PinRowState::UnknownPin => (
+                                        BadgeKind::Warning,
+                                        t!("props.mcu_pins.status_unknown_pin"),
+                                        t!("props.mcu_pins.status_unknown_pin.tip"),
+                                    ),
+                                    PinRowState::Invalid => (
+                                        BadgeKind::Warning,
+                                        t!("props.mcu_pins.status_invalid"),
+                                        t!("props.mcu_pins.status_invalid.tip"),
+                                    ),
+                                    PinRowState::Conflict => (
+                                        BadgeKind::Warning,
+                                        t!("props.mcu_pins.status_conflict"),
+                                        t!("props.mcu_pins.status_conflict.tip"),
+                                    ),
+                                    PinRowState::ConflictKeep => (
+                                        BadgeKind::Warning,
+                                        t!("props.mcu_pins.status_conflict"),
+                                        t!("props.mcu_pins.status_keep.tip"),
+                                    ),
+                                };
+                                chip::badge(ui, &status, kind, &tip);
+                                let needs_fix = !matches!(
+                                    row.state,
+                                    PinRowState::Ok | PinRowState::ConflictKeep
+                                );
+                                if secondary_button(
+                                    ui,
+                                    None,
+                                    &t!("props.mcu_pins.fix"),
+                                    &t!("props.mcu_pins.fix.tip"),
+                                    Size::Small,
+                                    needs_fix,
+                                )
+                                .clicked()
+                                {
+                                    app.run(
+                                        "pinmap.assignment.relocate",
+                                        json!({"pin": row.pin, "function": row.function}),
+                                    );
+                                }
+                                ui.end_row();
+                            }
+                        });
                 });
         },
     );
