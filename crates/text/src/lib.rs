@@ -2661,14 +2661,31 @@ fn inspector(ui: &mut egui::Ui) {
         ])
     }
 
+    fn contributing_build_report_template<'a>(text: &'a str) -> Result<&'a str, String> {
+        const OPEN: &str = "Do not repeat it in an issue comment. Format:\n\n```markdown\n";
+        let start = text
+            .find(OPEN)
+            .ok_or_else(|| "CONTRIBUTING.md missing build report template opener".to_string())?
+            + OPEN.len();
+        let rest = &text[start..];
+        let end = rest
+            .find("\n```\n")
+            .ok_or_else(|| "CONTRIBUTING.md missing build report template closer".to_string())?;
+        Ok(&rest[..end])
+    }
+
     #[test]
     fn build_report_docs_name_en_json_not_en_txt() -> Result<(), String> {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../CONTRIBUTING.md");
         let text =
             std::fs::read_to_string(&path).map_err(|e| format!("read CONTRIBUTING.md: {e}"))?;
         if !text.contains("crates/text/strings/en.json") || !text.contains("not `en.txt`") {
+            return Err("CONTRIBUTING should name en.json and warn against en.txt".to_string());
+        }
+        let template = contributing_build_report_template(&text)?;
+        if template.contains("crates/text/strings/en.json") || template.contains("not `en.txt`") {
             return Err(
-                "CONTRIBUTING build report should name en.json and warn against en.txt".to_string(),
+                "en.json guidance must sit outside the build report template fence".to_string(),
             );
         }
         Ok(())
