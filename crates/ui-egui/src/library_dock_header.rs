@@ -16,6 +16,7 @@
 //! # Do not
 //! - Offer a row count or pitch the generator does not know.
 
+use crate::a11y::Named;
 use crate::ui_kit::button::{self, Size};
 use crate::{App, Tab, fonts, t};
 use pcbcraft_library::pin_pad_map::PinPadMap;
@@ -249,6 +250,7 @@ impl App {
                         .desired_width(80.0)
                         .hint_text(t!("library.dock.header.optional")),
                 )
+                .named(&t!("library.dock.header.voltage"))
                 .on_hover_text(tip);
                 ui.add_space(8.0);
                 ui.label(fonts::caption(t!("library.dock.header.current")).color(muted));
@@ -258,6 +260,7 @@ impl App {
                         .desired_width(80.0)
                         .hint_text(t!("library.dock.header.optional")),
                 )
+                .named(&t!("library.dock.header.current"))
                 .on_hover_text(tip);
             });
         });
@@ -337,6 +340,7 @@ impl App {
                                     }
                                 })
                                 .response
+                                .named(&t!("libws.padmap.pad_for", pin = pin))
                                 .on_hover_text(t!("library.dock.header.mapping.tip"));
                         }
                     });
