@@ -793,7 +793,7 @@ mod tests {
         Some(&rest[..end])
     }
 
-    fn svg_line_attr(line: &str, name: &str) -> Option<&str> {
+    fn svg_line_attr<'a>(line: &'a str, name: &'a str) -> Option<&'a str> {
         let needle = format!("{name}=\"");
         let start = line.find(&needle)? + needle.len();
         let rest = &line[start..];
