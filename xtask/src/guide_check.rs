@@ -280,10 +280,15 @@ fn sentence_length_errors(body: &str, rel: &str) -> Vec<String> {
         if t.is_empty() || t.starts_with('#') || t.starts_with('!') || t.starts_with('|') {
             continue;
         }
-        for sentence in split_sentences(t) {
-            let words = strip_list_marker(sentence.trim())
-                .split_whitespace()
-                .count();
+        let sentences = split_sentences(t);
+        for (idx, sentence) in sentences.iter().enumerate() {
+            let trimmed = sentence.trim();
+            let prose = if idx == 0 && line_opens_with_list_marker(t) {
+                strip_list_marker(trimmed)
+            } else {
+                trimmed
+            };
+            let words = prose.split_whitespace().count();
             if words > MAX_WORDS {
                 errors.push(format!(
                     "{rel}: sentence has {words} words (limit {MAX_WORDS}): {sentence}"
@@ -292,6 +297,29 @@ fn sentence_length_errors(body: &str, rel: &str) -> Vec<String> {
         }
     }
     errors
+}
+
+/// True when trimmed `line` starts a markdown bullet or ordered list item.
+fn line_opens_with_list_marker(line: &str) -> bool {
+    let t = line.trim_start();
+    for prefix in ["- ", "* ", "+ "] {
+        if t.starts_with(prefix) {
+            return true;
+        }
+    }
+    let digit_end = t
+        .char_indices()
+        .find(|(_, c)| !c.is_ascii_digit())
+        .map(|(i, _)| i)
+        .unwrap_or(t.len());
+    if digit_end == 0 || digit_end >= 4 {
+        return false;
+    }
+    let rest = &t[digit_end..];
+    if let Some(after_dot) = rest.strip_prefix('.') {
+        return after_dot.chars().next().is_some_and(|c| c.is_whitespace());
+    }
+    false
 }
 
 /// Drops a leading markdown list marker so word counts cover prose only.
@@ -944,6 +972,39 @@ mod tests {
         let over = format!("- {long}.");
         let errors = sentence_length_errors(&format!("{over}\n"), "x.md");
         assert!(errors.iter().any(|m| m.contains("sentence has")));
+    }
+
+    #[test]
+    fn wrapped_line_starting_with_year_counts_the_number_as_a_word() {
+        let tail: String = (0..18)
+            .map(|n| format!("w{n}"))
+            .collect::<Vec<_>>()
+            .join(" ");
+        let line = format!("2024. {tail}.");
+        let errors = sentence_length_errors(&format!("{line}\n"), "x.md");
+        assert!(errors.is_empty(), "{errors:?}");
+    }
+
+    #[test]
+    fn later_sentence_on_number_period_line_keeps_the_number_in_the_count() {
+        let tail: String = (0..18)
+            .map(|n| format!("w{n}"))
+            .collect::<Vec<_>>()
+            .join(" ");
+        let line = format!("Done. 2024. {tail}.");
+        let errors = sentence_length_errors(&format!("{line}\n"), "x.md");
+        assert!(errors.is_empty(), "{errors:?}");
+    }
+
+    #[test]
+    fn real_numbered_list_item_still_strips_its_marker_from_the_count() {
+        let words: String = (0..20)
+            .map(|n| format!("w{n}"))
+            .collect::<Vec<_>>()
+            .join(" ");
+        let line = format!("2. {words}.");
+        let errors = sentence_length_errors(&format!("{line}\n"), "x.md");
+        assert!(errors.is_empty(), "{errors:?}");
     }
 
     #[test]
