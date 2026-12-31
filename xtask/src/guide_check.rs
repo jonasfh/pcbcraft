@@ -303,11 +303,9 @@ fn strip_list_marker(text: &str) -> &str {
             t = rest.trim_start();
             stripped = true;
         }
-        if !stripped {
-            if let Some(rest) = strip_ordered_list_marker(t) {
-                t = rest;
-                stripped = true;
-            }
+        if !stripped && let Some(rest) = strip_ordered_list_marker(t) {
+            t = rest;
+            stripped = true;
         }
         if !stripped {
             for prefix in ["- ", "* ", "+ ", "[ ] ", "[x] ", "[X] "] {
