@@ -65,10 +65,11 @@ impl RouteEnd {
     /// A pad reference for `track.route_pair`, with `near` when this end named it.
     fn pad_ref(footprint: Id, pad: &str, pick: &RouteEnd) -> Value {
         let mut value = json!({"footprint": footprint, "pad": pad});
-        if let RouteEnd::Pad(id, number, near) = pick {
-            if id == &footprint && number == pad {
-                value["near"] = json!({"x": near.x, "y": near.y});
-            }
+        if let RouteEnd::Pad(id, number, near) = pick
+            && id == &footprint
+            && number == pad
+        {
+            value["near"] = json!({"x": near.x, "y": near.y});
         }
         value
     }
