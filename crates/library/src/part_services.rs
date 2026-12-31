@@ -10,6 +10,7 @@
 //!   themselves are `sources.rs` `PartSource` plugins, not rows here.
 //!
 //! # Dependencies
+//! - crates/library/src/part_archive.rs
 //! - crates/library/src/sources.rs
 //! - crates/library/src/snapmagic.rs
 //!

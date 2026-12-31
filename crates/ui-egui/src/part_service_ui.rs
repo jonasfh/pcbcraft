@@ -7,9 +7,11 @@
 //! - After an import the open "Place a distributor part" dialog picks what arrived.
 //!
 //! # Dependencies
-//! - crates/library/src/part_services.rs
-//! - crates/library/src/part_archive.rs
 //! - crates/engine/src/part_archive.rs
+//! - crates/library/src/part_archive.rs
+//! - crates/library/src/part_services.rs
+//! - crates/ui-egui/src/distributor_place.rs
+//! - crates/ui-egui/src/library_dock.rs
 use super::*;
 use crate::distributor_place::{FootPick, SymbolPick};
 use base64::Engine as _;

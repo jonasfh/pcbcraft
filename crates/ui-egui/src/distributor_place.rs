@@ -150,7 +150,7 @@ pub(crate) struct Draft {
 pub(crate) struct State {
     pub(crate) draft: Option<Box<Draft>>,
     /// Part service link clicked in the placing dialog; used for the next archive import.
-    part_service_pick: Option<String>,
+    pub(crate) part_service_pick: Option<String>,
 }
 
 fn shape_text(shape: PartShape) -> String {

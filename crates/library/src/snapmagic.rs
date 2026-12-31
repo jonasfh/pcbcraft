@@ -7,7 +7,6 @@
 //!   `part_archive.rs`.
 //!
 //! # Dependencies
-//! - crates/library/src/part_services.rs
 //! - crates/library/src/part_archive.rs
 //!
 //! # Do not
