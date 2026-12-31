@@ -1,8 +1,8 @@
 ---
-type: fix
+type: test
 area: docs
 issues: [1980]
 user_visible: false
-docs: [xtask/src/doc_hitl_serial_usb.rs]
-summary: The hardware in the loop ADR check now requires epic and dependency pins on the Status line only.
+docs: n/a: adds one unit test for an internal documentation check, no behaviour change
+summary: A test now proves the serial and USB decision record check rejects status pins found only below the Status line.
 ---

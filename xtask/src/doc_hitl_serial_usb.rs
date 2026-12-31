@@ -33,14 +33,6 @@ fn status_line(text: &str) -> Option<&str> {
         .find(|line| line.trim_start().starts_with("Status:"))
 }
 
-fn status_line_pins_sim_7_01(text: &str) -> bool {
-    status_line(text).is_some_and(|line| {
-        line.contains("Part of #469")
-            && line.contains("SIM-7-01")
-            && line.contains("Depends on: #562")
-    })
-}
-
 /// Lowercases and collapses whitespace so retired phrase guards ignore case and line breaks.
 fn fold_for_retired_phrase(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
@@ -67,9 +59,14 @@ fn check_text(text: &str) -> Vec<String> {
             errors.push(format!("{ADR}: {msg}"));
         }
     };
+    let status_pins = status_line(text).is_some_and(|line| {
+        line.contains("Part of #469")
+            && line.contains("SIM-7-01")
+            && line.contains("Depends on: #562")
+    });
     need(
         &mut errors,
-        status_line_pins_sim_7_01(text),
+        status_pins,
         "expected status line to tie SIM-7-01 to epic #469 and dependency #562",
     );
     need(
@@ -160,12 +157,12 @@ fn check_text(text: &str) -> Vec<String> {
     );
     need(
         &mut errors,
-        !text.contains("USB syscalls"),
+        !folded.contains("usb syscalls"),
         "must not claim native USB syscalls in version one",
     );
     need(
         &mut errors,
-        !text.contains("Chrome 63"),
+        !folded.contains("chrome 63"),
         "must not repeat the wrong Chrome 63 WebSerial version",
     );
     errors
@@ -176,7 +173,7 @@ mod tests {
     use super::*;
 
     fn sample_adr_pins() -> &'static str {
-        "Status: Proposed. Part of #469 (roadmap id SIM-7-01). Depends on: #562.\n\
+        "Status: Proposed. Part of #469 SIM-7-01 Depends on: #562\n\
          Version one adds one native dependency\n\
          SerialPort UsbDevice WebSerial WebUSB\n\
          | WebSerial | 89 |\n| WebUSB | 61 |\nFirefox 151\n\
@@ -211,13 +208,57 @@ mod tests {
     }
 
     #[test]
-    fn usb_syscalls_fail() -> Result<(), String> {
-        let sample = format!("{} USB syscalls", sample_adr_pins());
+    fn usb_syscalls_reports_phrase_in_any_letter_case() -> Result<(), String> {
+        let sample = format!("{} usb SYSCALLS", sample_adr_pins());
         let errs = check_text(&sample);
         if errs.iter().any(|e| e.contains("USB syscalls")) {
             Ok(())
         } else {
             Err(format!("expected USB syscalls error, got {errs:?}"))
+        }
+    }
+
+    #[test]
+    fn usb_syscalls_reports_phrase_wrapped_across_line_break() -> Result<(), String> {
+        let sample = format!("{} USB\nsyscalls", sample_adr_pins());
+        let errs = check_text(&sample);
+        if errs.iter().any(|e| e.contains("USB syscalls")) {
+            Ok(())
+        } else {
+            Err(format!("expected USB syscalls error, got {errs:?}"))
+        }
+    }
+
+    #[test]
+    fn chrome_63_reports_phrase_in_any_letter_case() -> Result<(), String> {
+        let sample = format!("{} chrome 63", sample_adr_pins());
+        let errs = check_text(&sample);
+        if errs.iter().any(|e| e.contains("Chrome 63")) {
+            Ok(())
+        } else {
+            Err(format!("expected Chrome 63 error, got {errs:?}"))
+        }
+    }
+
+    #[test]
+    fn chrome_63_reports_phrase_wrapped_across_line_break() -> Result<(), String> {
+        let sample = format!("{} Chrome\n63", sample_adr_pins());
+        let errs = check_text(&sample);
+        if errs.iter().any(|e| e.contains("Chrome 63")) {
+            Ok(())
+        } else {
+            Err(format!("expected Chrome 63 error, got {errs:?}"))
+        }
+    }
+
+    #[test]
+    fn current_decision_record_still_passes_check() -> Result<(), String> {
+        let text = read(&crate::root()?, ADR)?;
+        let errs = check_text(&text);
+        if errs.is_empty() {
+            Ok(())
+        } else {
+            Err(errs.join("\n"))
         }
     }
 
@@ -240,7 +281,7 @@ mod tests {
     #[test]
     fn status_pins_only_in_body_fails() -> Result<(), String> {
         let sample = sample_adr_pins().replacen(
-            "Status: Proposed. Part of #469 (roadmap id SIM-7-01). Depends on: #562.\n",
+            "Status: Proposed. Part of #469 SIM-7-01 Depends on: #562\n",
             "Status: Proposed.\nPart of #469 SIM-7-01 Depends on: #562\n",
             1,
         );
@@ -276,6 +317,57 @@ mod tests {
         } else {
             Err(format!(
                 "expected retired browser-when-APIs error, got {errs:?}"
+            ))
+        }
+    }
+
+    #[test]
+    fn missing_sim_id_on_the_status_line_fails() -> Result<(), String> {
+        let sample = sample_adr_pins().replace("SIM-7-01", "");
+        let errs = check_text(&sample);
+        if errs.iter().any(|e| e.contains("epic #469")) {
+            Ok(())
+        } else {
+            Err(format!("expected status pin error, got {errs:?}"))
+        }
+    }
+
+    #[test]
+    fn missing_dependency_on_the_status_line_fails() -> Result<(), String> {
+        let sample = sample_adr_pins().replace("Depends on: #562", "");
+        let errs = check_text(&sample);
+        if errs.iter().any(|e| e.contains("dependency #562")) {
+            Ok(())
+        } else {
+            Err(format!("expected dependency status error, got {errs:?}"))
+        }
+    }
+
+    #[test]
+    fn missing_native_dependency_sentence_fails() -> Result<(), String> {
+        let sample = sample_adr_pins().replace("Version one adds one native dependency", "");
+        let errs = check_text(&sample);
+        if errs
+            .iter()
+            .any(|e| e.contains("version one native dependency"))
+        {
+            Ok(())
+        } else {
+            Err(format!(
+                "expected version one native dependency error, got {errs:?}"
+            ))
+        }
+    }
+
+    #[test]
+    fn recapitalised_retired_wording_fails() -> Result<(), String> {
+        let sample = format!("{} FIRST RELEASE SHIPS NATIVE ONLY", sample_adr_pins());
+        let errs = check_text(&sample);
+        if errs.iter().any(|e| e.contains("first-release-native-only")) {
+            Ok(())
+        } else {
+            Err(format!(
+                "expected retired first-release wording error, got {errs:?}"
             ))
         }
     }
@@ -328,6 +420,23 @@ mod tests {
         } else {
             Err(format!(
                 "expected retired browser-when-APIs error, got {errs:?}"
+            ))
+        }
+    }
+
+    #[test]
+    fn status_pins_only_off_status_line_fails() -> Result<(), String> {
+        let without_pins = sample_adr_pins().replace(
+            "Status: Proposed. Part of #469 SIM-7-01 Depends on: #562",
+            "Status: Proposed.",
+        );
+        let sample = format!("Part of #469 SIM-7-01 Depends on: #562\n{without_pins}");
+        let errs = check_text(&sample);
+        if errs.iter().any(|e| e.contains("epic #469")) {
+            Ok(())
+        } else {
+            Err(format!(
+                "expected status line pin error when pins are elsewhere, got {errs:?}"
             ))
         }
     }
