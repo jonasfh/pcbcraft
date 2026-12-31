@@ -177,8 +177,10 @@ struct PlacePartParams {
 ///
 /// # Rules
 /// - Refuses duplicate keys inside `parameters` while the text is still parsed.
-pub(super) fn place_part_params_from_json(text: &str) -> Result<PlacePartParams, Error> {
-    serde_json::from_str(text).map_err(|e| Error::Invalid(e.to_string()))
+pub(super) fn place_part_params_from_json(text: &str) -> Result<Value, Error> {
+    let params: PlacePartParams =
+        serde_json::from_str(text).map_err(|e| Error::Invalid(e.to_string()))?;
+    serde_json::to_value(params).map_err(|e| Error::Invalid(e.to_string()))
 }
 
 /// Parameters of `library.symbol.upsert`: create or replace one project-library symbol.

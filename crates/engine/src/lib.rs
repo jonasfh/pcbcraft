@@ -3964,8 +3964,7 @@ fn parse<T: serde::de::DeserializeOwned>(v: &Value) -> Result<T, Error> {
 /// - Call this on raw parameter text, then pass the returned [`Value`] to [`Session::execute`].
 pub fn command_params_from_json(command: &str, text: &str) -> Result<Value, Error> {
     if command == "part.place" {
-        let params = authoring::place_part_params_from_json(text)?;
-        return serde_json::to_value(params).map_err(|e| Error::Invalid(e.to_string()));
+        return authoring::place_part_params_from_json(text);
     }
     serde_json::from_str(text).map_err(|e| Error::Invalid(e.to_string()))
 }
