@@ -5,10 +5,9 @@
 //!
 //! - `PCBCRAFT_E2E_TOUCH_LOG`: every `a_newcomer_*` story appends the id of
 //!   each control it presses or types into (see [`record_touches`]).
-//! - `PCBCRAFT_E2E_WALK_LOG`: [`e2e_audit_walk`] paints every page of the
-//!   app, lists each control it sees (`P` lines) and each enabled control that
-//!   shows no tooltip when hovered (`T` lines), and each control without a
-//!   usable name (`N` lines).
+//! - `PCBCRAFT_E2E_WALK_LOG`: the [`e2e_audit_walk_*`] tests paint each shard of
+//!   pages, list controls (`P` lines), missing tooltips (`T` lines) and unnamed
+//!   widgets (`N` lines). Each shard appends to the same log.
 //!
 //! `cargo xtask e2e` compares the two logs. A control id is the widget kind
 //! plus its label with digits folded to `#`, or `icon:<id>` for tool-strip
@@ -312,35 +311,65 @@ pub(crate) fn analyze_entry(name: &str) -> Option<analyze::Entry> {
     })
 }
 
-fn walk_page_specs() -> Vec<(&'static str, Option<&'static str>, Option<Tab>)> {
-    vec![
-        ("files", None, Some(Tab::Files)),
-        ("schematic", None, Some(Tab::Schematic)),
-        ("pcb", None, Some(Tab::Pcb)),
-        ("3d", None, Some(Tab::Board3d)),
-        ("checks", None, Some(Tab::Pcb)),
-        ("settings", None, Some(Tab::Settings)),
-        ("analyze-scope", None, Some(Tab::Analyze)),
-        ("analyze-checks", None, Some(Tab::Analyze)),
-        ("analyze-net-classes", None, Some(Tab::Analyze)),
-        ("analyze-pdn", None, Some(Tab::Analyze)),
-        ("analyze-reflections", None, Some(Tab::Analyze)),
-        ("analyze-rf", None, Some(Tab::Analyze)),
-        ("analyze-antenna", None, Some(Tab::Analyze)),
-        ("analyze-firmware", None, Some(Tab::Analyze)),
-        ("analyze-hitl", None, Some(Tab::Analyze)),
-        ("analyze-ide-link", None, Some(Tab::Analyze)),
-        ("analyze-pending", None, Some(Tab::Analyze)),
-        ("analyze-rules", None, Some(Tab::Analyze)),
-        ("library-sources", Some("libraries"), None),
-        ("library-collections", Some("project-library"), None),
-        ("library-editor", Some("symbol-editor"), None),
-        ("preferences-appearance", None, Some(Tab::Pcb)),
-        ("preferences-language", None, Some(Tab::Pcb)),
-        ("preferences-libraries", None, Some(Tab::Pcb)),
-        ("preferences-keys", None, Some(Tab::Pcb)),
-        ("preferences-assistant", None, Some(Tab::Pcb)),
-    ]
+/// Which pages each walk shard paints on hosted runners (about half the old single test).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum WalkShard {
+    Tabs,
+    Analyze,
+    Library,
+}
+
+impl WalkShard {
+    pub(crate) const ALL: [Self; 3] = [Self::Tabs, Self::Analyze, Self::Library];
+
+    /// Pages in this shard; the budget test uses the counts.
+    pub(crate) fn page_count(self) -> usize {
+        self.pages().len()
+    }
+
+    fn pages(self) -> &'static [(&'static str, Option<&'static str>, Option<Tab>)] {
+        match self {
+            Self::Tabs => &[
+                ("files", None, Some(Tab::Files)),
+                ("schematic", None, Some(Tab::Schematic)),
+                ("pcb", None, Some(Tab::Pcb)),
+                ("3d", None, Some(Tab::Board3d)),
+                ("checks", None, Some(Tab::Pcb)),
+                ("settings", None, Some(Tab::Settings)),
+            ],
+            Self::Analyze => &[
+                ("analyze-scope", None, Some(Tab::Analyze)),
+                ("analyze-checks", None, Some(Tab::Analyze)),
+                ("analyze-net-classes", None, Some(Tab::Analyze)),
+                ("analyze-pdn", None, Some(Tab::Analyze)),
+                ("analyze-reflections", None, Some(Tab::Analyze)),
+                ("analyze-rf", None, Some(Tab::Analyze)),
+                ("analyze-antenna", None, Some(Tab::Analyze)),
+                ("analyze-firmware", None, Some(Tab::Analyze)),
+                ("analyze-hitl", None, Some(Tab::Analyze)),
+                ("analyze-ide-link", None, Some(Tab::Analyze)),
+                ("analyze-pending", None, Some(Tab::Analyze)),
+                ("analyze-rules", None, Some(Tab::Analyze)),
+            ],
+            Self::Library => &[
+                ("library-sources", Some("libraries"), None),
+                ("library-collections", Some("project-library"), None),
+                ("library-editor", Some("symbol-editor"), None),
+                ("preferences-appearance", None, Some(Tab::Pcb)),
+                ("preferences-language", None, Some(Tab::Pcb)),
+                ("preferences-libraries", None, Some(Tab::Pcb)),
+                ("preferences-keys", None, Some(Tab::Pcb)),
+                ("preferences-assistant", None, Some(Tab::Pcb)),
+            ],
+        }
+    }
+}
+
+pub(crate) fn walk_page_specs() -> Vec<(&'static str, Option<&'static str>, Option<Tab>)> {
+    WalkShard::ALL
+        .iter()
+        .flat_map(|shard| shard.pages().iter().copied())
+        .collect()
 }
 
 pub(crate) fn walk_ctx() -> egui::Context {
@@ -408,10 +437,10 @@ pub(crate) fn listed_walk_controls(ctx: &egui::Context, app: &mut App, name: &st
     listed
 }
 
-/// Paint each page, record its controls and check each for a tooltip.
-fn walk(path: &Path) {
+/// Paint each page of `shard`, record its controls and check each for a tooltip.
+fn walk_shard(path: &Path, shard: WalkShard) {
     let ctx = walk_ctx();
-    let pages = walk_page_specs();
+    let pages = shard.pages();
     let mut painted: BTreeMap<String, &str> = BTreeMap::new();
     let mut no_tip: BTreeMap<String, String> = BTreeMap::new();
     let mut unnamed: BTreeMap<String, usize> = BTreeMap::new();
@@ -584,13 +613,29 @@ fn no_button_label_is_longer_than_three_words() -> Result<(), String> {
     }
 }
 
-/// Part of `cargo xtask e2e`: does nothing unless the walk log is requested.
-#[test]
-fn e2e_audit_walk() -> Result<(), String> {
+fn e2e_audit_walk_shard(shard: WalkShard) -> Result<(), String> {
     if let Some(path) = std::env::var_os("PCBCRAFT_E2E_WALK_LOG") {
-        walk(Path::new(&path));
+        walk_shard(Path::new(&path), shard);
     }
     Ok(())
+}
+
+/// Part of `cargo xtask e2e`: main tabs and settings. Target under 150 s on hosted runners.
+#[test]
+fn e2e_audit_walk_tabs() -> Result<(), String> {
+    e2e_audit_walk_shard(WalkShard::Tabs)
+}
+
+/// Part of `cargo xtask e2e`: Analyze entry pages. Target under 150 s on hosted runners.
+#[test]
+fn e2e_audit_walk_analyze() -> Result<(), String> {
+    e2e_audit_walk_shard(WalkShard::Analyze)
+}
+
+/// Part of `cargo xtask e2e`: Library and Preferences. Target under 150 s on hosted runners.
+#[test]
+fn e2e_audit_walk_library() -> Result<(), String> {
+    e2e_audit_walk_shard(WalkShard::Library)
 }
 
 #[test]
