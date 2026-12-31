@@ -72,9 +72,7 @@ fn path_field_desired_width(available: f32) -> f32 {
 
 /// Canvas height in the stacked layout from space left after the layer list.
 fn stacked_canvas_height(available: f32) -> f32 {
-    available
-        .min(CANVAS_STACK_MAX_HEIGHT)
-        .max(CANVAS_MIN_HEIGHT)
+    available.clamp(CANVAS_MIN_HEIGHT, CANVAS_STACK_MAX_HEIGHT)
 }
 
 /// Camera for the plot canvas: a world centre in millimetres and a zoom.
