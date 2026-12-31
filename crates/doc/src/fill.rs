@@ -92,7 +92,12 @@ impl Item {
             return None;
         }
         let via = project.board.vias.iter().find(|via| via.id == self.id)?;
-        project.via_backdrill_hole_radius_on_layer(via, layer)?;
+        if project
+            .via_backdrill_hole_radius_on_layer(via, layer)
+            .is_none()
+        {
+            return None;
+        }
         Some(project.backdrill_hole_pour_clearance(zone_net, via, self.at, layer))
     }
 }
@@ -178,7 +183,7 @@ fn pour(
     // by the clearance the rules demand of it.
     let mut knockout: Vec<Piece> = Vec::new();
     for item in &items {
-        if item.net == zone.net && item.net != 0 {
+        if item.net == zone.net && item.net != 0 && item.kind != Kind::Hole {
             continue;
         }
         let clearance = item
@@ -448,6 +453,7 @@ mod memo {
     ) -> Key {
         let mut print = Fingerprint::new();
         print.text(&serde_json::to_string(zone).unwrap_or_default());
+        print.text(&serde_json::to_string(&project.net_classes).unwrap_or_default());
         print.text(&serde_json::to_string(&project.board.rule_areas).unwrap_or_default());
         print.text(&serde_json::to_string(&keepout_shapes(project)).unwrap_or_default());
         print.text(&serde_json::to_string(&project.board.cutouts).unwrap_or_default());

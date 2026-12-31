@@ -2123,6 +2123,16 @@ fn panel_findings(project: &Project) -> Vec<Finding> {
     result
 }
 
+/// The via whose back-drill hole is `copper`, if that item is the hole on `layer`.
+fn backdrill_hole_via<'a>(project: &'a Project, copper: &Copper) -> Option<&'a Via> {
+    if copper.start.distance(copper.end) > 1e-6 {
+        return None;
+    }
+    let via = project.board.vias.iter().find(|v| v.id == copper.id)?;
+    project.via_backdrill_hole_radius_on_layer(via, copper.layer)?;
+    Some(via)
+}
+
 /// Required clearance between two copper items, including back-drill holes.
 fn copper_pair_clearance(project: &Project, a: &Copper, b: &Copper) -> f64 {
     let mid = |c: &Copper| Point::new((c.start.x + c.end.x) / 2.0, (c.start.y + c.end.y) / 2.0);
@@ -2132,23 +2142,11 @@ fn copper_pair_clearance(project: &Project, a: &Copper, b: &Copper) -> f64 {
             .required_clearance_at(a.net, b.net, mid(a), mid(b), a.layer, b.layer)
             .max(footprint_clearance)
     };
-    let via_id = if a.net == 0 && a.hole.is_some() {
-        a.id
-    } else if b.net == 0 && b.hole.is_some() {
-        b.id
-    } else {
+    let via = backdrill_hole_via(project, a).or_else(|| backdrill_hole_via(project, b));
+    let Some(via) = via else {
         return default();
     };
-    let other = if a.id == via_id { b } else { a };
-    let Some(via) = project.board.vias.iter().find(|v| v.id == via_id) else {
-        return default();
-    };
-    if project
-        .via_backdrill_hole_radius_on_layer(via, a.layer)
-        .is_none()
-    {
-        return default();
-    }
+    let other = if a.id == via.id { b } else { a };
     project
         .backdrill_hole_rule_clearance(other.net, via, mid(other), a.layer)
         .max(footprint_clearance)

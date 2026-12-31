@@ -164,11 +164,13 @@ impl Project {
             return foreign;
         }
         let class = self
-            .net_class(via.net)
+            .net_class(zone_net)
             .map(|c| c.clearance)
             .unwrap_or(board)
             .max(board);
-        class.max(foreign)
+        class
+            .max(foreign)
+            .max(self.required_clearance(zone_net, via.net))
     }
 
     /// Clearance copper rules require from an item to a via's back-drill hole.
