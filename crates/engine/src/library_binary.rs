@@ -75,7 +75,8 @@ pub(super) fn add_part_model(p: &mut Project, xml: &str) -> Result<Added, Error>
             found.missing.join(" ")
         )));
     }
-    let mut names = Vec::new();
+    let mut written_symbol_names = Vec::new();
+    let mut written_footprint_names = Vec::new();
     let mut notes = found.missing;
     let mut footprint_alias: BTreeMap<String, String> = BTreeMap::new();
     for mut footprint in found.footprints {
@@ -87,7 +88,7 @@ pub(super) fn add_part_model(p: &mut Project, xml: &str) -> Result<Added, Error>
             notes.push(note);
         }
         if plan.write {
-            names.push(footprint.name.clone());
+            written_footprint_names.push(footprint.name.clone());
             import_footprint(p, footprint);
         }
     }
@@ -102,10 +103,12 @@ pub(super) fn add_part_model(p: &mut Project, xml: &str) -> Result<Added, Error>
         if plan.write {
             symbol.name = plan.stored_name.clone();
             symbol.value = plan.stored_name.clone();
-            names.push(symbol.name.clone());
+            written_symbol_names.push(symbol.name.clone());
             import_symbol(p, symbol);
         }
     }
+    let mut names = written_symbol_names;
+    names.extend(written_footprint_names);
     notes.truncate(MAX_NOTES);
     Ok(Added { names, notes })
 }
@@ -405,7 +408,9 @@ mod tests {
             .iter()
             .find(|f| f.name == symbol.footprint)
             .ok_or("linked footprint is missing")?;
-        assert_eq!(linked, &incoming);
+        let mut expected = incoming;
+        expected.name.clone_from(&symbol.footprint);
+        assert_eq!(linked, &expected);
         Ok(())
     }
 
