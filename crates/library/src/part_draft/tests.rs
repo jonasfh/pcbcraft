@@ -397,6 +397,28 @@ fn valid_json_form_surrounded_by_prose_with_braces_still_reads() -> Outcome {
     Ok(())
 }
 
+#[test]
+fn prose_with_inch_mark_before_valid_object_is_read() -> Outcome {
+    let wanted = read(INA180)?;
+    let mut draft = blank(&wanted);
+    let reply = format!(r#"The body is 0.15" wide. {MIN_PINS_FORM}"#);
+    take_reply(Topic::Pins, &reply, &[4], &mut draft).map_err(|e| e.to_string())?;
+    assert_eq!(draft.pins.len(), 1);
+    assert_eq!(draft.pins[0].name, "OUT");
+    Ok(())
+}
+
+#[test]
+fn prose_with_stray_brace_and_inch_mark_before_valid_object_is_read() -> Outcome {
+    let wanted = read(INA180)?;
+    let mut draft = blank(&wanted);
+    let reply = format!(r#"{ 5" wide {MIN_PINS_FORM}"#);
+    take_reply(Topic::Pins, &reply, &[4], &mut draft).map_err(|e| e.to_string())?;
+    assert_eq!(draft.pins.len(), 1);
+    assert_eq!(draft.pins[0].name, "OUT");
+    Ok(())
+}
+
 fn unmatched_braces_near_limit_parse_time() -> Result<std::time::Duration, String> {
     let wanted = read(INA180)?;
     let mut draft = wanted.clone();
