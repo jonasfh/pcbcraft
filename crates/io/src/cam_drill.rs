@@ -462,6 +462,24 @@ fn transform_hit(p: &Project, hit: &DrillHit) -> (f64, f64) {
     )
 }
 
+fn drill_hit_machine_points(p: &Project, hit: &DrillHit) -> Vec<Point> {
+    let (x, y) = transform_hit(p, hit);
+    if hit.slot_mm < 1e-9 {
+        return vec![Point::new(x, y)];
+    }
+    let half = hit.slot_mm / 2.0;
+    let len = hit.slot_ux.hypot(hit.slot_uy);
+    let (ux, uy) = if len < 1e-9 {
+        (1.0, 0.0)
+    } else {
+        (hit.slot_ux / len, hit.slot_uy / len)
+    };
+    vec![
+        Point::new(x - ux * half, y - uy * half),
+        Point::new(x + ux * half, y + uy * half),
+    ]
+}
+
 #[derive(Clone, Copy)]
 struct DrillCut {
     depth: f64,
@@ -574,6 +592,13 @@ pub fn drill_gcode(
     let depth = p.board.thickness;
     if !depth.is_finite() || depth <= 0.0 {
         return Err("board thickness must be positive".into());
+    }
+    for group in &groups {
+        for hit in &group.hits {
+            if !within_work_area(&drill_hit_machine_points(p, hit), profile) {
+                return Err("drill hole exceeds the machine work area".into());
+            }
+        }
     }
     let mut jobs: Vec<ToolJob> = Vec::new();
     for group in groups {

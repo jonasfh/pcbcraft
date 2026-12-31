@@ -3,6 +3,6 @@ type: chore
 area: io
 issues: [1831]
 user_visible: false
-docs: n/a: tests only, no behaviour or user-facing text change
-summary: Artifact export now has refusal tests for drill, isolation and outline work area, feed and tool names.
+docs: n/a: refusal messages match existing outline wording
+summary: Drill G-code export refuses holes outside the machine work area before bit assignment; artifact tests cover drill, isolation and outline refusals.
 ---
