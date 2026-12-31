@@ -1343,7 +1343,7 @@ mod selection_move_tests {
             json!({"id": stuck, "position": {"x": 99_999.0, "y": stuck_y}}),
         );
         app.set_selection(vec![free, stuck]);
-        let dx = 1.0;
+        let dx = 10.0;
         let session = app
             .session
             .lock()
