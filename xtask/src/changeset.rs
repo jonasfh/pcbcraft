@@ -921,6 +921,35 @@ mod tests {
     const MAIN_GUIDE_REFRESH_SUMMARY: &str = "Command and checks references cover interface rule profiles, assumptions, mounting hardware, layer connections, and fabrication limit parameters.";
 
     const PLUGIN_EXPORT_SLUG: &str = "cur-issue-1181";
+    const REDUCED_MOTION_TEST_SLUG: &str = "cur-issue-1295";
+
+    #[test]
+    fn cur_issue_1295_reduced_motion_changeset_is_test_only() -> Result<(), String> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let path = find_changeset_file(&root, REDUCED_MOTION_TEST_SLUG)?;
+        let text =
+            std::fs::read_to_string(&path).map_err(|e| format!("read {}: {e}", path.display()))?;
+        let c = parse(REDUCED_MOTION_TEST_SLUG, &text)
+            .map_err(|e| format!("parse reduced motion test changeset: {e}"))?;
+        if c.kind != "test" {
+            return Err(format!(
+                "reduced motion tour changeset must be type test, not {:?} (issue #1973)",
+                c.kind
+            ));
+        }
+        if c.user_visible {
+            return Err(
+                "reduced motion tour changeset must keep user_visible false (issue #1973)".into(),
+            );
+        }
+        if c.issues != [1295] {
+            return Err(format!(
+                "reduced motion changeset must stay on issue 1295, not {:?}",
+                c.issues
+            ));
+        }
+        Ok(())
+    }
 
     #[test]
     fn cur_issue_1181_plugin_export_changeset_is_feature() -> Result<(), String> {
