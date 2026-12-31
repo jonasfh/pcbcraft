@@ -445,8 +445,8 @@ fn walk_shard(path: &Path, shard: WalkShard) {
     let mut no_tip: BTreeMap<String, String> = BTreeMap::new();
     let mut unnamed: BTreeMap<String, usize> = BTreeMap::new();
     for (name, arg, tab) in pages {
-        let mut app = sample_app(arg);
-        if let Some(tab) = tab {
+        let mut app = sample_app(*arg);
+        if let Some(tab) = *tab {
             app.tab = tab;
         }
         if let Some(entry) = analyze_entry(name) {
@@ -474,12 +474,12 @@ fn walk_shard(path: &Path, shard: WalkShard) {
                 *unnamed.entry(key).or_default() += 1;
                 continue;
             };
-            painted.entry(id.clone()).or_insert(name);
+            painted.entry(id.clone()).or_insert(*name);
             if !checked.insert(id.clone()) || no_tip.contains_key(&id) {
                 continue;
             }
             if !shows_tooltip(&ctx, &mut app, &control) {
-                no_tip.insert(id, name.to_owned());
+                no_tip.insert(id, (*name).to_owned());
             }
         }
     }
