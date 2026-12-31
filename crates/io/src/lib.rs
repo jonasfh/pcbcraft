@@ -1903,6 +1903,7 @@ pub fn hpgl_plot(p: &Project, view: &str) -> Result<String, String> {
 /// dependency.
 pub fn odb_package(p: &Project) -> Result<Vec<u8>, String> {
     p.validate()?;
+    fab_layers::ensure_odb_features_stems_distinct(p)?;
     const MAX_FEATURES: usize = 100_000;
     const MAX_SYMBOLS: usize = 256;
     const MAX_COMPONENTS: usize = 5_000;

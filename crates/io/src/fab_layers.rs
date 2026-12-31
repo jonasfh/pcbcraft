@@ -172,6 +172,37 @@ pub fn odb_features_key(p: &Project, layer: Layer) -> String {
     odb_features_key_stem(p, layer)
 }
 
+/// Refuses ODB export when two copper names rewrite to one features stem.
+///
+/// Case-only duplicates are left to [`odb_features_key`], which adds a `_lN` suffix.
+pub fn ensure_odb_features_stems_distinct(p: &Project) -> Result<(), String> {
+    let mut stem_to_names: std::collections::BTreeMap<String, Vec<String>> =
+        std::collections::BTreeMap::new();
+    for layer in p.copper_layers() {
+        let name = p.layer_name(layer).to_string();
+        let stem = odb_features_key_stem(p, layer);
+        stem_to_names.entry(stem).or_default().push(name);
+    }
+    for (stem, names) in stem_to_names {
+        if names.len() < 2 {
+            continue;
+        }
+        let canonical = names[0].to_ascii_lowercase();
+        if names
+            .iter()
+            .all(|name| name.to_ascii_lowercase() == canonical)
+        {
+            continue;
+        }
+        let quoted: Vec<String> = names.iter().map(|name| format!("{name:?}")).collect();
+        return Err(format!(
+            "ODB export refuses copper layers {} that share features key {stem} after rewrite",
+            quoted.join(" and ")
+        ));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -499,6 +530,54 @@ mod tests {
                 ..Default::default()
             },
         ]
+    }
+
+    #[test]
+    fn ensure_odb_features_stems_distinct_refuses_rewrite_collisions() -> Result<(), String> {
+        let mut project = Project::default();
+        project.board.layer_records = vec![
+            pcbcraft_doc::LayerRecord {
+                name: "F.Cu".into(),
+                kind: "copper".into(),
+                ..Default::default()
+            },
+            pcbcraft_doc::LayerRecord {
+                name: "a/b".into(),
+                kind: "copper".into(),
+                ..Default::default()
+            },
+            pcbcraft_doc::LayerRecord {
+                name: "a b".into(),
+                kind: "copper".into(),
+                ..Default::default()
+            },
+            pcbcraft_doc::LayerRecord {
+                name: "B.Cu".into(),
+                kind: "copper".into(),
+                ..Default::default()
+            },
+        ];
+        project.validate()?;
+        let err = ensure_odb_features_stems_distinct(&project)
+            .err()
+            .ok_or("rewrite collision must be refused")?;
+        assert!(
+            err.contains("a b") || err.contains("a/b"),
+            "refusal must name the layer: {err}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn ensure_odb_features_stems_distinct_allows_case_only_collisions() -> Result<(), String> {
+        let mut project = Project::default();
+        let mut stack = four_layer_test_stack();
+        stack[1].name = "in1.cu".into();
+        stack[2].name = "In1.Cu".into();
+        project.board.layer_records = stack;
+        project.validate()?;
+        ensure_odb_features_stems_distinct(&project)?;
+        Ok(())
     }
 
     #[test]
