@@ -13,7 +13,7 @@
 //! Contract: `crates/io/src/generate.rs` (`migrate_loaded_project`) and
 //! `crates/engine/src/part.rs` (`part.set`) call `Project` below.
 
-use crate::{Component, ComponentField, Id, Project};
+use crate::{Id, Project};
 use pcbcraft_library::part_draft::reconcile_part_record_height;
 
 impl Project {
