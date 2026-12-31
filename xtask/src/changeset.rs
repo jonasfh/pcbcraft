@@ -862,7 +862,7 @@ mod tests {
     const PLUGIN_EXPORT_SLUG: &str = "cur-issue-1181";
 
     const PACKAGE_GERBER_DATE_SLUG: &str = "cur-issue-1968";
-    const PACKAGE_GERBER_DATE_SUMMARY: &str = "Export package Gerber files use a fixed creation date so repeat exports stay byte identical.";
+    const PACKAGE_GERBER_DATE_SUMMARY: &str = "Fabrication package Gerber files use a fixed creation date; stencil paste Gerbers still carry the export time.";
 
     #[test]
     fn cur_issue_1968_changeset_states_package_gerbers_carry_a_fixed_date() -> Result<(), String> {
