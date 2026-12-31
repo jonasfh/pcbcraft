@@ -742,6 +742,10 @@ fn reach_toolbar_button(
     press_narrow(ctx, app, "More")?;
     settled_narrow(ctx, app);
     if let Ok(control) = control_named(ctx, app, label) {
+        if !control.enabled {
+            dismiss_narrow_more(ctx, app)?;
+            return Ok(ToolbarTool::InMoreDisabled);
+        }
         return Ok(ToolbarTool::InMore(control));
     }
     if paints_text_narrow(ctx, app, label)? {
@@ -787,6 +791,12 @@ fn a_newcomer_reaches_the_last_analyze_toolbar_button_at_three_twenty_points() -
         );
         let last = last_analyze_tool(entry);
         let reach = reach_toolbar_button(&ctx, &mut app, last)?;
+        if entry == analyze::Entry::Scope {
+            assert!(
+                matches!(reach, ToolbarTool::InMoreDisabled),
+                "Export image on Scope at 320 points is disabled and listed under More"
+            );
+        }
         match reach {
             ToolbarTool::OnRow(control) | ToolbarTool::InMore(control) => {
                 tap_at_narrow(&ctx, &mut app, control.rect.center())?;
