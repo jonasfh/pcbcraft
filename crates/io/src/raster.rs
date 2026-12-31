@@ -636,6 +636,7 @@ fn raster_grey8(r: &Raster) -> Result<GrayImage, String> {
 ///
 /// # Rules
 /// - `opts.validate()` runs first, mirroring `layer_raster`.
+/// - Track-like stroke paths use round caps and joins so zoomed SVG matches PNG copper.
 ///
 /// # Dependencies
 /// - crates/io/src/layers.rs
@@ -740,7 +741,7 @@ pub fn raster_svg(p: &Project, opts: &RasterOptions) -> Result<String, String> {
                         .join(" ");
                     let z = if *closed { " Z" } else { "" };
                     out.push_str(&format!(
-                        "<path d=\"{d}{z}\" fill=\"none\" stroke=\"black\" stroke-width=\"{width}\"/>\n"
+                        "<path d=\"{d}{z}\" fill=\"none\" stroke=\"black\" stroke-width=\"{width}\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\n"
                     ));
                 }
             }
@@ -1284,6 +1285,58 @@ mod tests {
             !profile.contains("<circle"),
             "profile layer omits pad disks"
         );
+        Ok(())
+    }
+
+    fn is_layer_svg_stroke_path(line: &str) -> bool {
+        line.contains("<path")
+            && line.contains("fill=\"none\"")
+            && line.contains("stroke=\"black\"")
+    }
+
+    fn assert_layer_svg_stroke_paths_use_round_caps_and_joins(svg: &str) -> Result<(), String> {
+        let mut strokes = 0u32;
+        for line in svg.lines() {
+            if !is_layer_svg_stroke_path(line) {
+                continue;
+            }
+            strokes += 1;
+            if !line.contains("stroke-linecap=\"round\"") {
+                return Err(format!("stroke path missing round linecap: {line}"));
+            }
+            if !line.contains("stroke-linejoin=\"round\"") {
+                return Err(format!("stroke path missing round linejoin: {line}"));
+            }
+        }
+        if strokes == 0 {
+            return Err("expected at least one stroke path in layer SVG".into());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn stroke_paths_in_layer_svg_use_round_caps_and_joins() -> Result<(), String> {
+        let p = pour_with_foreign_track()?;
+        let svg = raster_svg(&p, &base_opts(FabLayer::CopperTop))?;
+        assert_layer_svg_stroke_paths_use_round_caps_and_joins(&svg)
+    }
+
+    #[test]
+    fn filled_pads_pours_and_circles_in_layer_svg_are_unchanged() -> Result<(), String> {
+        let p = pad_project(8.0)?;
+        let svg = raster_svg(&p, &base_opts(FabLayer::CopperTop))?;
+        assert!(
+            svg.contains("<circle"),
+            "pad disks still export as filled circles"
+        );
+        for line in svg.lines() {
+            if line.contains("stroke=\"none\"") && line.contains("stroke-linecap") {
+                return Err(format!("fill-only path must not set stroke caps: {line}"));
+            }
+            if line.starts_with("<circle") && line.contains("stroke-linecap") {
+                return Err(format!("filled circle must not set stroke caps: {line}"));
+            }
+        }
         Ok(())
     }
 
