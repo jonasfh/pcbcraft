@@ -655,23 +655,33 @@ mod tests {
         let parent = Id::new("decoupling-commit-test");
         let class_id = 7_u64;
         let salt = (class_id, "decoupling_limit");
-        let temp_key = parent.with(salt);
+        let mut draft_key = None;
+        let mut paint = |ui: &mut egui::Ui| {
+            if draft_key.is_none() {
+                draft_key = Some(ui.id().with(salt));
+            }
+            commit_decoupling_limit(ui, salt, "Decoupling distance limit", "tip", 5.0, Some(5.0))
+        };
         for _ in 0..2 {
             frame(&ctx, vec![], |ui| {
                 ui.push_id(parent, |ui| {
-                    let _ = commit_decoupling_limit(
-                        ui,
-                        salt,
-                        "Decoupling distance limit",
-                        "tip",
-                        5.0,
-                        Some(5.0),
-                    );
+                    let _ = paint(ui);
                 });
             });
         }
-        let field_id = temp_key;
-        ctx.memory_mut(|m| m.request_focus(field_id));
+        frame(&ctx, key(Key::Tab), |ui| {
+            ui.push_id(parent, |ui| {
+                let _ = paint(ui);
+            });
+        });
+        for _ in 0..2 {
+            frame(&ctx, vec![], |ui| {
+                ui.push_id(parent, |ui| {
+                    let _ = paint(ui);
+                });
+            });
+        }
+        let temp_key = draft_key.ok_or("the decoupling field draft key was not captured")?;
         let select_all = |pressed: bool| Event::Key {
             key: Key::A,
             physical_key: Some(Key::A),
@@ -681,26 +691,12 @@ mod tests {
         };
         frame(&ctx, vec![select_all(true), select_all(false)], |ui| {
             ui.push_id(parent, |ui| {
-                let _ = commit_decoupling_limit(
-                    ui,
-                    salt,
-                    "Decoupling distance limit",
-                    "tip",
-                    5.0,
-                    Some(5.0),
-                );
+                let _ = paint(ui);
             });
         });
         frame(&ctx, vec![Event::Text("60".into())], |ui| {
             ui.push_id(parent, |ui| {
-                let _ = commit_decoupling_limit(
-                    ui,
-                    salt,
-                    "Decoupling distance limit",
-                    "tip",
-                    5.0,
-                    Some(5.0),
-                );
+                let _ = paint(ui);
             });
         });
         let drafted = ctx.data(|d| d.get_temp::<f64>(temp_key));
@@ -712,26 +708,12 @@ mod tests {
         let mut outcome = None;
         frame(&ctx, key(Key::Enter), |ui| {
             ui.push_id(parent, |ui| {
-                outcome = commit_decoupling_limit(
-                    ui,
-                    salt,
-                    "Decoupling distance limit",
-                    "tip",
-                    5.0,
-                    Some(5.0),
-                );
+                outcome = paint(ui);
             });
         });
         frame(&ctx, vec![], |ui| {
             ui.push_id(parent, |ui| {
-                outcome = commit_decoupling_limit(
-                    ui,
-                    salt,
-                    "Decoupling distance limit",
-                    "tip",
-                    5.0,
-                    Some(5.0),
-                );
+                outcome = paint(ui);
             });
         });
         let why = outcome
