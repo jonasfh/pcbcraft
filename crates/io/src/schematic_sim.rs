@@ -361,20 +361,7 @@ fn node_index(
 }
 
 fn spice_value(v: f64) -> String {
-    let plain = format!("{v:.6e}");
-    match plain.split_once('e') {
-        Some((mantissa, exponent)) => {
-            let (sign, digits) = match exponent.strip_prefix('-') {
-                Some(digits) => ('-', digits),
-                None => {
-                    let digits = exponent.strip_prefix('+').unwrap_or(exponent);
-                    ('+', digits)
-                }
-            };
-            format!("{mantissa}e{sign}{digits:0>2}")
-        }
-        None => plain,
-    }
+    format!("{v:.6e}")
 }
 
 /// Writes a SPICE netlist for hand-off to an outside solver.
@@ -1373,7 +1360,7 @@ mod tests {
         if !text.contains("R1 ") || !text.contains("R2 ") || text.contains("_u") {
             return Err(text);
         }
-        if !text.contains("R1 2 1 1.000000e+03\n") || !text.contains("R2 1 0 1.000000e+03\n") {
+        if !text.contains("R1 2 1 1.000000e3\n") || !text.contains("R2 1 0 1.000000e3\n") {
             return Err(text);
         }
         Ok(())
