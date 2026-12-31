@@ -8,6 +8,9 @@ use std::path::{Path, PathBuf};
 
 const COMMON_ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../library/common");
 
+type PinOracle<'a> = &'a [(&'a str, &'a str)];
+type SymbolPinCase<'a> = (&'a str, &'a str, PinOracle<'a>);
+
 fn common_root() -> PathBuf {
     PathBuf::from(COMMON_ROOT)
 }
@@ -132,7 +135,7 @@ fn walk_files(
 #[test]
 fn transistor_opamp_and_timer_pins_match_the_source() -> Result<(), String> {
     let source = common_symbols_source();
-    let cases: &[(&str, &str, &[(&str, &str)])] = &[
+    let cases: &[SymbolPinCase<'_>] = &[
         (
             "Transistor_BJT",
             "MMBT3904",
