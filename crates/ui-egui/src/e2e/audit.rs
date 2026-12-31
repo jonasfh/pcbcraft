@@ -15,7 +15,7 @@
 //! icons published through `App::record_icon`.
 
 use super::super::*;
-use super::support::{TALL_SCREEN, frame};
+use super::support::{TALL_SCREEN, frame, with_worker_answer_limit};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::path::Path;
@@ -629,37 +629,55 @@ fn e2e_audit_walk() -> Result<(), String> {
     Ok(())
 }
 
-#[test]
-fn audit_fails_when_waits_until_times_out_on_library_page() -> Result<(), String> {
-    match audit_fail_if_library_sources_not_ready("library-sources", false) {
-        Err(_) => Ok(()),
-        Ok(()) => Err("walk should stop when sources wait times out".into()),
+fn expect_audit_library_page_load_failure(
+    page: &str,
+    result: Result<Vec<Control>, String>,
+) -> Result<(), String> {
+    match result {
+        Err(msg) => {
+            if !msg.contains(page) {
+                return Err(format!("failure should name the page `{page}`: {msg}"));
+            }
+            if !msg.contains("library read did not finish") {
+                return Err(format!(
+                    "failure should say the library read did not finish: {msg}"
+                ));
+            }
+            Ok(())
+        }
+        Ok(_) => Err(format!(
+            "listed_walk_controls should fail when library waits time out on {page}"
+        )),
     }
 }
 
 #[test]
-fn audit_fails_when_waits_for_library_read_times_out() -> Result<(), String> {
-    match audit_fail_if_library_read_not_ready(
-        "library-collections",
-        Err("the collection browser never finished reading".into()),
-    ) {
-        Err(_) => Ok(()),
-        Ok(()) => Err("walk should stop when library read times out".into()),
-    }
+fn audit_walk_stops_when_library_sources_wait_times_out_on_library_sources() -> Result<(), String> {
+    let ctx = walk_ctx();
+    let mut app = sample_app(Some("libraries"));
+    with_worker_answer_limit(std::time::Duration::ZERO, || {
+        expect_audit_library_page_load_failure(
+            "library-sources",
+            listed_walk_controls(&ctx, &mut app, "library-sources"),
+        )
+    })
 }
 
 #[test]
-fn audit_failure_message_names_page_and_library_read() -> Result<(), String> {
-    let err = audit_library_page_load_error("library-collections");
-    assert!(
-        err.contains("library-collections"),
-        "failure should name the page: {err}"
-    );
-    assert!(
-        err.contains("library read did not finish"),
-        "failure should say the read did not finish: {err}"
-    );
-    Ok(())
+fn audit_walk_stops_when_library_read_wait_times_out_on_library_collections() -> Result<(), String> {
+    let ctx = walk_ctx();
+    let mut app = sample_app(Some("project-library"));
+    app.library.sources = Some(json!({"sources": []}));
+    app.library.catalog = Some(json!({
+        "symbol_libraries": [],
+        "footprint_libraries": []
+    }));
+    with_worker_answer_limit(std::time::Duration::ZERO, || {
+        expect_audit_library_page_load_failure(
+            "library-collections",
+            listed_walk_controls(&ctx, &mut app, "library-collections"),
+        )
+    })
 }
 
 #[test]
