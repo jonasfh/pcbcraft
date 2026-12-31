@@ -4095,6 +4095,7 @@ dependencies = [
  "pcbcraft-clock",
  "pcbcraft-datasheet",
  "pcbcraft-geom",
+ "pcbcraft-io",
  "pcbcraft-platform",
  "serde",
  "serde_json",
