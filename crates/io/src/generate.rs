@@ -1802,15 +1802,15 @@ mod generate_tests {
         }
     }
 
-    fn legacy_tab_depth_hits_in_first_pass(gcode: &str, thickness: f64) -> Result<usize, String> {
+    fn legacy_tab_depth_hits_in_final_pass(gcode: &str, thickness: f64) -> Result<usize, String> {
         let tab_depth_mm = thickness - 0.4;
         let needle = format!("Z-{tab_depth_mm:.3}");
-        let pass1 = gcode
-            .split("(pass 1 of")
-            .nth(1)
-            .and_then(|s| s.split("(pass 2 of").next())
-            .ok_or("missing pass 1")?;
-        Ok(pass1.matches(&needle).count())
+        let final_pass = gcode
+            .match_indices("(pass ")
+            .last()
+            .map(|(i, _)| &gcode[i..])
+            .ok_or("missing pass")?;
+        Ok(final_pass.matches(&needle).count())
     }
 
     fn assert_snapmaker_body(text: &str) -> Result<(), String> {
@@ -1992,9 +1992,12 @@ mod generate_tests {
         let GeneratedOutput::Text(eight_body) = eight else {
             return Err("expected text".into());
         };
-        let two_hits = legacy_tab_depth_hits_in_first_pass(&two_body, project.board.thickness)?;
-        let eight_hits = legacy_tab_depth_hits_in_first_pass(&eight_body, project.board.thickness)?;
-        assert!(two_hits > 0, "two tabs should leave tab depth on pass 1");
+        let two_hits = legacy_tab_depth_hits_in_final_pass(&two_body, project.board.thickness)?;
+        let eight_hits = legacy_tab_depth_hits_in_final_pass(&eight_body, project.board.thickness)?;
+        assert!(
+            two_hits > 0,
+            "two tabs should lift to tab depth on the final pass"
+        );
         assert!(
             eight_hits > two_hits,
             "eight tabs should cut more tab depth than two"
@@ -2047,10 +2050,10 @@ mod generate_tests {
         };
         assert_eq!(default_body, explicit_body);
         assert_eq!(default_body, null_body);
-        let hits = legacy_tab_depth_hits_in_first_pass(&default_body, project.board.thickness)?;
+        let hits = legacy_tab_depth_hits_in_final_pass(&default_body, project.board.thickness)?;
         assert!(
             hits > 0,
-            "four default tabs should leave tab depth on pass 1"
+            "four default tabs should lift to tab depth on the final pass"
         );
         Ok(())
     }

@@ -891,7 +891,7 @@ pub fn outline_gcode(
             let start = traverse[0];
             w.rapid_z(profile.safe_z_mm);
             w.rapid_xy(start.x, start.y);
-            let first_z = if pass_z > tab_z + 1e-9 {
+            let first_z = if pass_z < tab_z - 1e-9 {
                 cut_z_at(0.0, pass_z, tab_z, &tab_spans)
             } else {
                 pass_z
@@ -902,7 +902,7 @@ pub fn outline_gcode(
                 let a = window[0];
                 let b = window[1];
                 let seg = a.distance(b);
-                if pass_z > tab_z + 1e-9 && !tab_spans.is_empty() {
+                if pass_z < tab_z - 1e-9 && !tab_spans.is_empty() {
                     let steps = ((seg / LINEARIZE_STEP_MM).ceil() as usize).max(1);
                     for s in 1..=steps {
                         let t = s as f64 / steps as f64;
