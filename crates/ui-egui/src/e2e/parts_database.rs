@@ -4,6 +4,8 @@
 use super::super::*;
 use super::support::*;
 use crate::distributor_place::{FootPick, SymbolPick};
+use crate::library_dock::Card;
+use crate::library_workspace::{Active, Page};
 use pcbcraft_library::credentials::{KeyStore, MemoryKeyStore};
 use pcbcraft_library::http_client::{HttpClient, HttpError, HttpRequest, HttpResponse};
 use pcbcraft_library::server_sources::ServerKind;
@@ -77,6 +79,34 @@ fn wait_for_database_row(ctx: &egui::Context, app: &mut App) -> Result<(), Strin
 fn a_newcomer_picks_a_parts_database_part_in_the_library_tab() -> Result<(), String> {
     let (ctx, mut app) = stocked_app()?;
     wait_for_database_row(&ctx, &mut app)?;
+    app.change_tab(Tab::Library);
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let card = painted_text_at(&ctx, &mut app, "ESP32-C3-MINI-1")?
+        .ok_or("the part row is not on screen")?;
+    tap_at(&ctx, &mut app, card)?;
+    assert_eq!(
+        app.libws.page,
+        Page::Overview,
+        "clicking the row opens the part overview in the Library tab"
+    );
+    assert!(
+        matches!(app.libws.active, Active::Part(0)),
+        "the Library tab shows one open part page"
+    );
+    let showing = app.library_showing().ok_or("no part page")?;
+    match showing {
+        Card::Online(p, _) => {
+            assert_eq!(
+                p.source, "Parts database",
+                "the open page is for the parts database source"
+            );
+        }
+        _ => return Err("the parts database part opens as an online card".into()),
+    }
+    assert!(
+        waits_for_text(&ctx, &mut app, "Overview")?,
+        "the overview page tab is showing"
+    );
     Ok(())
 }
 
@@ -96,7 +126,7 @@ fn a_newcomer_picks_a_parts_database_part_in_the_distributor_placing_dialog() ->
         waits_for_text(
             &ctx,
             &mut app,
-            "Your server names symbol RF:ESP32_C3 and footprint RF:ESP32_C3_MINI"
+            "Your server names symbol ESP32_C3 and footprint ESP32_C3_MINI"
         )?,
         "the dialog shows the symbol and footprint the server holds"
     );
