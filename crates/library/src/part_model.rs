@@ -334,8 +334,8 @@ fn pin_kind(stated: &[Node<'_, '_>]) -> Option<&'static str> {
 /// The pin tables, each with the id of its package (empty when the file has one for all).
 ///
 /// # Rules
-/// - A pin number that already appeared in the same table is dropped; the number is named in
-///   `missing` so the import is not silent.
+/// - A pin number that already appeared in the same table is not used again; the number is named
+///   in `missing` so the import is not silent.
 fn pin_tables<'a, 'i>(
     root: Node<'a, 'i>,
     kinds: &PinKinds<'a, 'i>,
@@ -380,12 +380,12 @@ fn pin_tables<'a, 'i>(
             let list: Vec<String> = repeated.into_iter().collect();
             let note = if list.len() == 1 {
                 format!(
-                    "The pin table repeats pin number {}; a later row is dropped.",
+                    "The pin table repeats pin number {}; later uses of that number are ignored.",
                     list[0]
                 )
             } else {
                 format!(
-                    "The pin table repeats pin numbers {}; a later row is dropped for each.",
+                    "The pin table repeats pin numbers {}; later uses of those numbers are ignored.",
                     list.join(", ")
                 )
             };
