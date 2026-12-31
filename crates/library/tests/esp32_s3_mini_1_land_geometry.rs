@@ -47,12 +47,15 @@ fn pad_center_matches(
 fn antenna_keepout(
     footprint: &pcbcraft_library::FootprintDefinition,
 ) -> Result<(Point, Point), String> {
+    let want_start = Point::new(MINI_KEEPOUT_X_MIN_MM, MINI_KEEPOUT_Y_MIN_MM);
+    let want_end = Point::new(MINI_KEEPOUT_X_MAX_MM, MINI_KEEPOUT_Y_MAX_MM);
     for graphic in &footprint.graphics {
         if let Graphic::Rectangle {
             start, end, layer, ..
         } = graphic
             && layer == "pcbcraft.courtyard"
-            && start.y < 0.0
+            && *start == want_start
+            && *end == want_end
         {
             return Ok((*start, *end));
         }
