@@ -8123,8 +8123,10 @@ impl App {
                         .max_height(tallest)
                         .show(ui, |ui| {
                             ui.set_width(width);
-                            for (keys, action, context) in
-                                self.preferences.active_keymap().rows_for_help()
+                            for (keys, action, context) in self
+                                .preferences
+                                .active_keymap()
+                                .rows_for_help(self.single_key_shortcuts_enabled())
                             {
                                 ui.horizontal_top(|ui| {
                                     ui.label(crate::fonts::mono(keys).strong());
