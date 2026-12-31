@@ -157,7 +157,18 @@ fn item_path(item: &str) -> String {
 pub(crate) fn repo_file_extension(ext: &str) -> bool {
     matches!(
         ext,
-        "rs" | "md" | "toml" | "json" | "yaml" | "yml" | "lock" | "svg" | "html" | "txt"
+        "rs" | "md"
+            | "toml"
+            | "json"
+            | "yaml"
+            | "yml"
+            | "lock"
+            | "svg"
+            | "html"
+            | "sh"
+            | "py"
+            | "txt"
+            | "png"
     )
 }
 
@@ -1236,6 +1247,68 @@ mod tests {
         assert!(
             bad.is_empty(),
             "command names must not be treated as file paths: {bad:?}"
+        );
+    }
+
+    #[test]
+    fn missing_build_sh_on_dependency_line_is_reported() {
+        let text = fx("|//! # Dependencies\n|//! - build.sh\n");
+        let bad = check_paths("f.rs", &parse_blocks(&text), &exists_in(&[]));
+        assert_eq!(bad.len(), 1);
+        assert!(
+            bad.iter()
+                .all(|m| m.contains("build.sh") && m.contains("does not exist"))
+        );
+    }
+
+    #[test]
+    fn missing_gen_py_notes_txt_and_logo_png_on_dependency_lines_are_reported() {
+        for name in ["gen.py", "notes.txt", "logo.png"] {
+            let text = fx(&format!("|//! # Dependencies\n|//! - {name}\n"));
+            let bad = check_paths("f.rs", &parse_blocks(&text), &exists_in(&[]));
+            assert_eq!(bad.len(), 1, "{name}: {bad:?}");
+            assert!(
+                bad[0].contains(name) && bad[0].contains("does not exist"),
+                "{name}: {:?}",
+                bad[0]
+            );
+        }
+    }
+
+    #[test]
+    fn existing_build_sh_gen_py_notes_txt_logo_png_on_dependency_lines_pass() {
+        const CASES: &[(&str, &[&str])] = &[
+            ("build.sh", &["build.sh"]),
+            ("gen.py", &["gen.py"]),
+            ("notes.txt", &["notes.txt"]),
+            ("logo.png", &["logo.png"]),
+        ];
+        for (name, known) in CASES {
+            let text = fx(&format!("|//! # Dependencies\n|//! - {name}\n"));
+            let ok = check_paths("f.rs", &parse_blocks(&text), &exists_in(known));
+            assert!(ok.is_empty(), "{name}: {ok:?}");
+        }
+    }
+
+    #[test]
+    fn track_add_and_zone_place_are_not_reported_as_missing_paths() {
+        for name in ["track.add", "zone.place"] {
+            assert!(
+                command_name_token(name),
+                "{name} should stay classified as a command id"
+            );
+        }
+        let text = fx("|//! # Dependencies\n|//! - track.add\n");
+        let bad = check_paths("f.rs", &parse_blocks(&text), &exists_in(&[]));
+        assert!(
+            bad.is_empty(),
+            "bare command id on a dependency line must not be a missing path: {bad:?}"
+        );
+        let text = fx("|//! # Dependencies\n|//! - zone.place\n");
+        let bad = check_paths("f.rs", &parse_blocks(&text), &exists_in(&[]));
+        assert!(
+            bad.is_empty(),
+            "bare command id on a dependency line must not be a missing path: {bad:?}"
         );
     }
 
