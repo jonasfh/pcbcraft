@@ -1195,10 +1195,10 @@ mod tests {
                 let Some(fill) = svg_line_fill(line) else {
                     continue;
                 };
-                if let Some(ring) = svg_simple_path_ring(d) {
-                    if point_in_polygon_ring(&ring, at) {
-                        hit = Some(fill);
-                    }
+                if let Some(ring) = svg_simple_path_ring(d)
+                    && point_in_polygon_ring(&ring, at)
+                {
+                    hit = Some(fill);
                 }
             } else if line.starts_with("<rect width=") {
                 hit = svg_line_fill(line);
