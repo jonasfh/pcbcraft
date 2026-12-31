@@ -660,16 +660,48 @@ fn check_agents(text: &str) -> Vec<String> {
     errors
 }
 
+/// Lines in a block that count toward the soft length limit.
+/// List items under `# Implementations` are omitted; a command registry may list many files.
+fn block_lines_for_length_warning(block: &Block) -> usize {
+    let mut in_implementations = false;
+    let mut skipping_impl_item = false;
+    let mut count = 0usize;
+    for line in &block.lines {
+        let t = line.trim();
+        if t.is_empty() {
+            skipping_impl_item = false;
+            count += 1;
+            continue;
+        }
+        if let Some(name) = t.strip_prefix("# ") {
+            in_implementations = name.trim().eq_ignore_ascii_case("Implementations");
+            skipping_impl_item = false;
+            count += 1;
+            continue;
+        }
+        if in_implementations && t.starts_with("- ") {
+            skipping_impl_item = true;
+            continue;
+        }
+        if in_implementations && skipping_impl_item && list_item_continuation(line) {
+            continue;
+        }
+        skipping_impl_item = false;
+        count += 1;
+    }
+    count
+}
+
 /// Warnings for doc blocks longer than the soft limit; these never fail the check.
 fn long_block_warnings(file: &str, blocks: &[Block]) -> Vec<String> {
     blocks
         .iter()
-        .filter(|b| b.lines.len() > LONG_BLOCK_LINES)
+        .filter(|b| block_lines_for_length_warning(b) > LONG_BLOCK_LINES)
         .map(|b| {
+            let n = block_lines_for_length_warning(b);
             format!(
                 "docs-check: warning: {file}:{} block has {} lines",
-                b.start,
-                b.lines.len()
+                b.start, n
             )
         })
         .collect()
@@ -1585,6 +1617,46 @@ mod tests {
         let short = fx("|/// line\n|pub fn f() {}");
         assert!(long_block_warnings("f.rs", &parse_blocks(&short)).is_empty());
         assert!(check_paths("f.rs", &parse_blocks(&text), &exists_in(&[])).is_empty());
+    }
+
+    #[test]
+    fn a_newcomer_with_a_long_implementations_list_gets_no_length_warning() {
+        let mut body = String::from("|/// Registry.\n|///\n|/// # Implementations\n");
+        for i in 0..30 {
+            body.push_str(&format!("|/// - crates/a/src/f{i}.rs\n"));
+        }
+        body.push_str("|pub fn commands() {}");
+        let text = fx(&body);
+        assert!(long_block_warnings("f.rs", &parse_blocks(&text)).is_empty());
+    }
+
+    #[test]
+    fn a_newcomer_with_long_prose_still_gets_the_warning() {
+        let long = format!(
+            "|/// Summary.\n{}\n|pub fn f() {{}}",
+            (0..16)
+                .map(|n| format!("|/// prose line {n}"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        );
+        let warnings = long_block_warnings("f.rs", &parse_blocks(&fx(&long)));
+        assert_eq!(warnings.len(), 1);
+        assert!(warnings[0].contains("block has 17 lines"));
+    }
+
+    #[test]
+    fn a_newcomer_with_a_missing_path_in_that_list_still_fails_the_check() {
+        let body = "|/// Registry.\n|///\n|/// # Implementations\n\
+            |/// - crates/a/src/good.rs\n|/// - crates/a/src/missing.rs\n|pub fn commands() {}";
+        let text = fx(body);
+        assert!(long_block_warnings("f.rs", &parse_blocks(&text)).is_empty());
+        let bad = check_paths(
+            "f.rs",
+            &parse_blocks(&text),
+            &exists_in(&["crates/a/src/good.rs"]),
+        );
+        assert_eq!(bad.len(), 1);
+        assert!(bad[0].contains("crates/a/src/missing.rs"));
     }
 
     #[test]
