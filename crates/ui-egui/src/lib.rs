@@ -10130,7 +10130,7 @@ mod tests {
             lifecycle: String::new(),
             datasheet_url: String::new(),
             product_url: String::new(),
-            retrieved_at: 0,
+            retrieved_at: 1_790_000_000,
             package: String::new(),
         }
     }
