@@ -192,7 +192,7 @@ impl<'a> CsvRecordReader<'a> {
         }
     }
 
-    fn has_more_records(&self) -> bool {
+    fn has_more_records(&mut self) -> bool {
         if self.ended {
             return false;
         }
