@@ -82,7 +82,7 @@ export function distRelExists(distDir, rel) {
 
 const LINK_ATTR_RE = /\s(?:href|src)="([^"#?]*)(?:[#?][^"]*)?"/g;
 
-/** HTML with script bodies and inline code text removed so literal href/src examples are skipped. */
+/** HTML with script bodies removed and inline code text stripped so literal href/src examples are skipped. */
 export function htmlForLinkScan(html) {
   let scan = html;
   scan = scan.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, (block) => {
@@ -90,11 +90,7 @@ export function htmlForLinkScan(html) {
     if (openEnd < 0) return block;
     return `${block.slice(0, openEnd + 1)}</script>`;
   });
-  scan = scan.replace(/<code\b[^>]*>[\s\S]*?<\/code>/gi, (block) => {
-    const openEnd = block.indexOf('>');
-    if (openEnd < 0) return block;
-    return `${block.slice(0, openEnd + 1)}</code>`;
-  });
+  scan = scan.replace(/<code\b[^>]*>[\s\S]*?<\/code>/gi, (block) => (block.match(/<[^>]*>/g) ?? []).join(''));
   return scan;
 }
 
@@ -230,6 +226,23 @@ test('script_body_literal_href_and_src_are_ignored', () => {
     (distDir) => {
       const { problems } = collectLinkProblems(distDir, '/');
       assert.deepEqual(problems, []);
+    },
+  );
+});
+
+test('broken_href_inside_code_element_is_still_reported', () => {
+  withLinkFixture(
+    (distDir) => {
+      mkdirSync(distDir, { recursive: true });
+      writeFileSync(
+        join(distDir, 'index.html'),
+        readFileSync(join(linkFixtures, 'code-real-anchor.html'), 'utf8'),
+      );
+    },
+    (distDir) => {
+      const { problems } = collectLinkProblems(distDir, '/');
+      assert.equal(problems.length, 1);
+      assert.match(problems[0], /missing-inside-code\//);
     },
   );
 });
