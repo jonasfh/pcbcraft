@@ -1455,7 +1455,7 @@ impl Camera {
     /// - With `up` set, no mirror and no quarter turn, calls
     ///   `pcbcraft_geom::view::board_view_screen`.
     fn screen(self, p: Point, rect: Rect) -> egui::Pos2 {
-        if self.up && !self.mirror && self.turns % 4 == 0 {
+        if self.up && !self.mirror && self.turns.is_multiple_of(4) {
             let center = rect.center();
             let s = pcbcraft_geom::view::board_view_screen(
                 p,
