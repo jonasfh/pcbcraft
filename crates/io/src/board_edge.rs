@@ -237,28 +237,24 @@ fn chain_raw_segments(raw: &[DxfRawSeg]) -> Result<Vec<DxfRawSeg>, String> {
     Err("edge segments do not form one closed loop".into())
 }
 
+/// Counter-clockwise sweep in degrees from `start_deg` to `end_deg`; equal angles count as one full turn.
+fn dxf_arc_ccw_sweep_deg(start_deg: f64, end_deg: f64) -> f64 {
+    let mut sweep_deg = (end_deg - start_deg).rem_euclid(360.0);
+    if sweep_deg == 0.0 {
+        sweep_deg = 360.0;
+    }
+    sweep_deg
+}
+
 /// Midpoint on a DXF arc along the counter-clockwise sweep from start to end.
 fn dxf_arc_mid(center: Point, radius: f64, start_deg: f64, end_deg: f64) -> Option<Point> {
     let (start, end) = dxf_arc_endpoints(center, radius, start_deg, end_deg);
-    let mut sweep_deg = (end_deg - start_deg).rem_euclid(360.0);
-    let full_turn = sweep_deg == 0.0;
-    if full_turn {
-        sweep_deg = 360.0;
-    }
-    let sweep = sweep_deg.to_radians();
-    let mid_angle = if full_turn {
-        // Endpoints coincide; the half-angle point is antipodal and collinear.
-        start_deg.to_radians()
-    } else {
-        start_deg.to_radians() + sweep / 2.0
-    };
+    let sweep = dxf_arc_ccw_sweep_deg(start_deg, end_deg).to_radians();
+    let mid_angle = start_deg.to_radians() + sweep / 2.0;
     let mid = Point::new(
         center.x + radius * mid_angle.cos(),
         center.y + radius * mid_angle.sin(),
     );
-    if full_turn {
-        return Some(mid);
-    }
     pcbcraft_geom::arc_through(start, mid, end).map(|_| mid)
 }
 
@@ -568,14 +564,20 @@ mod tests {
     }
 
     #[test]
-    fn equal_start_and_end_still_full_turn() -> Result<(), String> {
-        let center = Point::new(0.0, 0.0);
-        let mid =
-            dxf_arc_mid(center, 10.0, 90.0, 90.0).ok_or("full turn should have a midpoint")?;
-        let expect = Point::new(0.0, 10.0);
+    fn equal_start_and_end_use_a_full_turn_sweep() -> Result<(), String> {
         assert!(
-            points_close(mid, expect),
-            "equal start and end angles should still use a full counter-clockwise turn"
+            (dxf_arc_ccw_sweep_deg(90.0, 90.0) - 360.0).abs() < 1e-9,
+            "equal start and end angles should sweep a full turn counter-clockwise"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn equal_start_and_end_midpoint_is_none() -> Result<(), String> {
+        let center = Point::new(0.0, 0.0);
+        assert!(
+            dxf_arc_mid(center, 10.0, 90.0, 90.0).is_none(),
+            "coincident arc endpoints with an antipodal midpoint are not a real arc"
         );
         Ok(())
     }
