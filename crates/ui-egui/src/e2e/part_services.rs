@@ -1,8 +1,9 @@
-//! Stories for part services that publish drawings only as a hand download.
+//! Stories for part services: drop a downloaded archive, open search links, and list services.
 use super::super::*;
 use super::part_draft::{found, pick};
 use super::support::*;
 use super::workbench::fresh;
+use pcbcraft_library::sources::PartResult;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -207,6 +208,61 @@ fn imported_definition_is_shown_before_use_with_source_and_licence() -> Result<(
         app.project.library.notices.iter().any(|n| n == notice),
         "the typed licence notice should stay with the library: {:?}",
         app.project.library.notices
+    );
+    Ok(())
+}
+
+#[test]
+fn ultra_librarian_part_selectable_in_library_tab() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    app.region().left_tab = "library".to_owned();
+    app.part_search = "LM358".into();
+    let ctx = egui::Context::default();
+    assert!(
+        paints_text(&ctx, &mut app, "Ultra Librarian")?,
+        "the Library tab should list Ultra Librarian beside other part services"
+    );
+    Ok(())
+}
+
+fn sample_part(mpn: &str) -> PartResult {
+    PartResult {
+        source: "Mouser".into(),
+        mpn: mpn.into(),
+        manufacturer: "Sample Maker".into(),
+        description: "sample".into(),
+        kind: String::new(),
+        distributor: "Mouser".into(),
+        sku: "1-X".into(),
+        stock: 1,
+        price_breaks: vec![],
+        lifecycle: String::new(),
+        datasheet_url: String::new(),
+        product_url: String::new(),
+        retrieved_at: 0,
+        package: String::new(),
+    }
+}
+
+#[test]
+fn ultra_librarian_part_selectable_in_distributor_placing_dialog() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    app.tool_call("sample_design", json!({}));
+    let ctx = egui::Context::default();
+    app.distributor_place_open(
+        &ctx,
+        sample_part("LM358"),
+        "board",
+        pcbcraft_geom::Point::new(20.0, 20.0),
+        None,
+    );
+    assert!(
+        paints_text(&ctx, &mut app, "Ultra Librarian")?,
+        "Place a distributor part should list Ultra Librarian for the MPN"
     );
     Ok(())
 }
