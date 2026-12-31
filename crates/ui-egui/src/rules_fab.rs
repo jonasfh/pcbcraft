@@ -356,6 +356,9 @@ fn commit_decoupling_limit(
                 d.remove_temp::<f64>(key);
                 d.remove_temp::<bool>(editing_key);
             });
+            if !had_draft {
+                return Some(DecouplingLimitCommit::Unchanged);
+            }
             return match decoupling_limit_after_commit(v, stored_mm) {
                 Ok(Some(committed)) => Some(DecouplingLimitCommit::Written(committed)),
                 Ok(None) => Some(DecouplingLimitCommit::Unchanged),

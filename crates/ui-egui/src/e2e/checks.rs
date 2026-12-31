@@ -661,6 +661,55 @@ fn a_newcomer_clears_a_decoupling_limit_refusal_by_retyping_the_stored_limit() -
     Ok(())
 }
 
+/// A newcomer focuses the project-default decoupling limit and leaves without typing.
+#[test]
+fn a_newcomer_leaving_the_project_default_decoupling_field_does_not_set_a_class_limit()
+-> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    {
+        let mut s = shared.lock().map_err(|e| e.to_string())?;
+        s.execute(
+            "netclass.add",
+            json!({"name":"Supply","clearance":0.2,"width":0.3}),
+            None,
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    let ctx = egui::Context::default();
+    authoring::tests::open_page(&ctx, &mut app, "Rules")?;
+    authoring::tests::tap(&ctx, &mut app, "Net classes")?;
+    authoring::tests::tap(&ctx, &mut app, "Supply")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let class = app
+        .project
+        .net_classes
+        .iter()
+        .find(|c| c.name == "Supply")
+        .ok_or("the Supply class is open")?;
+    assert!(
+        app.project.decoupling.class_max_mm.get(&class.id).is_none(),
+        "the class starts without its own decoupling limit"
+    );
+    let before = app.revision;
+    tap_id(&ctx, &mut app, "spinbutton:Decoupling distance limit")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    tap_id(&ctx, &mut app, "spinbutton:Clearance")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert_eq!(
+        before, app.revision,
+        "focus and leave must not run rules.decoupling_set: {}",
+        app.message
+    );
+    assert!(
+        app.project.decoupling.class_max_mm.get(&class.id).is_none(),
+        "the class still follows the project default: {}",
+        app.message
+    );
+    Ok(())
+}
+
 /// A newcomer clicks Use default after a refused decoupling limit and the range sentence goes away.
 #[test]
 fn a_newcomer_clears_a_decoupling_limit_refusal_with_use_default() -> Result<(), String> {
