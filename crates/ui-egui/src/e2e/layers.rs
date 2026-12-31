@@ -1858,7 +1858,9 @@ fn layers_tree_accesskit(
     let target = egui::Id::new(("layers-tree-row", tree_row_key)).accesskit_id();
     let node = update
         .nodes
-        .get(&target)
+        .iter()
+        .find(|(id, _)| id == &target)
+        .map(|(_, node)| node)
         .ok_or_else(|| format!("no Layers tree row {tree_row_key:?} in the accessibility tree"))?;
     Ok(LayersTreeAccessKit {
         role: node.role(),
