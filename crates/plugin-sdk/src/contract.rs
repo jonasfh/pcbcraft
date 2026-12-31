@@ -138,7 +138,9 @@ pub fn import_same_input_same_output(
     bytes: &[u8],
 ) -> Result<(), String> {
     let left = plugin.import(kind.id, bytes, project)?;
+    left.check()?;
     let right = plugin.import(kind.id, bytes, project)?;
+    right.check()?;
     if left != right {
         return Err(format!(
             "import outcome changed for kind {} between two calls",
