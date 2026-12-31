@@ -30,6 +30,18 @@ const ZOOM_CHANGE_TOL: f32 = 0.01;
 const GUESS_HINT_GERBER: &str =
     "%FSLAX24Y24*%\n%MOMM*%\n%ADD10C,0.2*%\nG01*\nD10*\nX100000Y100000D03*\nM02*\n";
 
+/// Two flashes far apart so fit zoom stays inside the wheel clamp (0.5-120).
+const WHEEL_SCROLL_GERBER: &str = concat!(
+    "%FSLAX24Y24*%\n",
+    "%MOMM*%\n",
+    "%ADD10C,0.2*%\n",
+    "G01*\n",
+    "D10*\n",
+    "X000000Y000000D03*\n",
+    "X100000Y100000D03*\n",
+    "M02*\n",
+);
+
 fn fresh_plot_tab() -> (egui::Context, App) {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
     let mut app = App::create(shared, Preferences::default(), None, None);
@@ -112,6 +124,11 @@ fn write_hint_plot(dir: &std::path::Path) -> Result<(), String> {
     std::fs::write(dir.join("layer.gbr"), GUESS_HINT_GERBER).map_err(|e| e.to_string())
 }
 
+fn write_wheel_scroll_plot(dir: &std::path::Path) -> Result<(), String> {
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    std::fs::write(dir.join("layer.gbr"), WHEEL_SCROLL_GERBER).map_err(|e| e.to_string())
+}
+
 fn plot_scroll_marker(output: &egui::FullOutput) -> Result<f32, String> {
     text_top(output, "Layers")
         .or_else(|| text_top(output, "Plot folder or zip"))
@@ -142,9 +159,9 @@ fn wheel_at(
     )
 }
 
-fn settled_plot_scroll_test(ctx: &egui::Context, app: &mut App) -> Result<(), String> {
+fn settled_wheel_plot_scroll_test(ctx: &egui::Context, app: &mut App) -> Result<(), String> {
     let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
-    write_hint_plot(dir.path())?;
+    write_wheel_scroll_plot(dir.path())?;
     load_plot_folder(ctx, app, dir.path())?;
     for _ in 0..2 {
         settled_at(ctx, app, SCROLL_TEST);
@@ -398,7 +415,7 @@ fn a_newcomer_sees_the_plot_load_hint_wrap_at_three_hundred_twenty_points() -> R
 #[test]
 fn wheel_over_plot_canvas_zooms_without_scrolling_page() -> Result<(), String> {
     let (ctx, mut app) = fresh_plot_tab();
-    settled_plot_scroll_test(&ctx, &mut app)?;
+    settled_wheel_plot_scroll_test(&ctx, &mut app)?;
     let canvas = app
         .plot_viewer
         .test_canvas_rect()
@@ -429,7 +446,7 @@ fn wheel_over_plot_canvas_zooms_without_scrolling_page() -> Result<(), String> {
 #[test]
 fn wheel_outside_plot_canvas_scrolls_page() -> Result<(), String> {
     let (ctx, mut app) = fresh_plot_tab();
-    settled_plot_scroll_test(&ctx, &mut app)?;
+    settled_wheel_plot_scroll_test(&ctx, &mut app)?;
     let canvas = app
         .plot_viewer
         .test_canvas_rect()
