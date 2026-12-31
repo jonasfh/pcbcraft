@@ -25,6 +25,9 @@ use pcbcraft_text::t;
 const OPENS: [&str; 2] = ["pcbcraft", "json"];
 const MIMES: [&str; 2] = ["application/x-pcbcraft", "application/json"];
 
+/// Stable substring of [`craft_ui::cloud::save`] when the open entry is not writable.
+pub(crate) const READ_ONLY_SAVE_REFUSAL_MARK: &str = "reading only";
+
 /// Opens a URL in the user browser for cloud sign-in and provider linking.
 pub(crate) type CloudOpenUrl = Box<dyn Fn(&str)>;
 
@@ -480,6 +483,37 @@ mod tests {
             "each cloud open should drop the previous origin, still have {}",
             app.cloud.origins.len()
         ))
+    }
+
+    #[test]
+    fn read_only_cloud_save_refusal_stays_recognizable() -> Result<(), String> {
+        use craft_cloud::{Entry, EntryKind};
+
+        let (mut app, _) = wired();
+        start(&mut app);
+        let theirs = Entry {
+            id: "shared/team.pcbcraft".into(),
+            room: "room:shared/team.pcbcraft".into(),
+            name: "team.pcbcraft".into(),
+            path: "/shared/team.pcbcraft".into(),
+            kind: EntryKind::File,
+            size: None,
+            modified: None,
+            mime: None,
+            etag: None,
+            writable: false,
+            shared_by: Some("Owner".into()),
+        };
+        open_entry(&mut app, theirs, None);
+        let why = match save(&mut app) {
+            Err(why) => why,
+            Ok(_) => return Err("read-only cloud save should refuse".into()),
+        };
+        if why.contains(READ_ONLY_SAVE_REFUSAL_MARK) {
+            Ok(())
+        } else {
+            Err(format!("read-only save should name reading only: {why}"))
+        }
     }
 
     #[test]
