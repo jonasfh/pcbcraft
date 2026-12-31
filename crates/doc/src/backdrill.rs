@@ -16,6 +16,7 @@
 //! # Do not
 //! - Store the stub or drilled layers.
 //! - Treat back-drilled layers as conducting; connectivity reads `Project::via_conducting_layers`.
+//! - Use `via_fab_land_layers` for connectivity; fabrication export reads it.
 
 use crate::{Layer, Project, Via};
 use serde::{Deserialize, Serialize};
@@ -144,6 +145,26 @@ impl Project {
             return all;
         };
         let gone = self.backdrilled_layers(via, &spec);
+        all.into_iter().filter(|l| !gone.contains(l)).collect()
+    }
+
+    /// Span layers that still get a via land in fabrication copper. The drill
+    /// entry face keeps its land; only barrel copper removed on inner layers
+    /// omits the pad.
+    pub fn via_fab_land_layers(&self, via: &Via) -> Vec<Layer> {
+        let all = self.via_span_layers(via);
+        let Some(spec) = self.effective_backdrill(via) else {
+            return all;
+        };
+        let entry = match spec.from {
+            BackDrillFrom::Top => Layer::Front,
+            BackDrillFrom::Bottom => self.bottom_layer(),
+        };
+        let gone: Vec<Layer> = self
+            .backdrilled_layers(via, &spec)
+            .into_iter()
+            .filter(|l| *l != entry)
+            .collect();
         all.into_iter().filter(|l| !gone.contains(l)).collect()
     }
 

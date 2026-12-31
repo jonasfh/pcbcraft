@@ -144,14 +144,15 @@ fn rules_pour_and_export_agree_on_via_land_layers() -> T {
         let y = coord_mm(via.position.y);
         let flashes = flashes_at(&export, x, y);
         let pour_sees = layer_obstacles(&p, layer)?.contains(&via.id);
-        let should = p.via_conducting_layers(via).contains(&layer);
+        let conducts = p.via_conducting_layers(via).contains(&layer);
         assert_eq!(
             pour_sees,
-            should,
+            conducts,
             "pour obstacle list disagrees with conducting layers on layer {}",
             layer.index()
         );
-        if should
+        let fab_land = p.via_fab_land_layers(via).contains(&layer);
+        if fab_land
             && p.remove_unused_inner_pads_enabled()
             && !p.copper_layer_is_end(layer)
             && !pcbcraft_doc::fill::plated_item_connected_on_layer(
@@ -171,8 +172,8 @@ fn rules_pour_and_export_agree_on_via_land_layers() -> T {
         } else {
             assert_eq!(
                 flashes,
-                should,
-                "Gerber export disagrees with conducting layers on layer {}",
+                fab_land,
+                "Gerber export disagrees with fabrication land layers on layer {}",
                 layer.index()
             );
         }

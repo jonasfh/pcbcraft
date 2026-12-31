@@ -493,32 +493,6 @@ pub(crate) fn copper(project: &Project) -> Vec<Copper> {
         // no land, matching pour and Gerber export.
         for layer in project.via_span_layers(v) {
             let conducts = project.via_conducting_layers(v).contains(&layer);
-            if !conducts {
-                if let Some(spec) = project.effective_backdrill(v) {
-                    let radius = spec.diameter / 2.0;
-                    if radius > 0.0 {
-                        let keepout = Copper {
-                            id: v.id,
-                            net: v.net,
-                            start: v.position,
-                            end: v.position,
-                            radius,
-                            contact_radius: radius,
-                            conservative: false,
-                            outline: None,
-                            outline_error: 0.0,
-                            layer,
-                            pad: false,
-                            clearance: None,
-                            bridge: None,
-                            hole: None,
-                            cutouts: vec![],
-                        };
-                        result.push(keepout);
-                    }
-                }
-                continue;
-            }
             if project.remove_unused_inner_pads_enabled()
                 && !project.copper_layer_is_end(layer)
                 && !pcbcraft_doc::fill::plated_item_connected_on_layer(
@@ -532,6 +506,7 @@ pub(crate) fn copper(project: &Project) -> Vec<Copper> {
             {
                 if let Some(h) = item.hole.as_ref()
                     && h.radius > 0.0
+                    && conducts
                 {
                     let mut barrel = item.clone();
                     barrel.layer = layer;
@@ -544,6 +519,9 @@ pub(crate) fn copper(project: &Project) -> Vec<Copper> {
                     barrel.outline_error = 0.0;
                     result.push(barrel);
                 }
+                continue;
+            }
+            if !conducts {
                 continue;
             }
             let mut pad = item.clone();
