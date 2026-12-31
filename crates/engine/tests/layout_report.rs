@@ -1014,6 +1014,50 @@ fn place_refuses_when_no_candidate_clears_other_parts() -> Result<(), Error> {
 }
 
 #[test]
+fn place_refuses_when_no_candidate_stays_on_the_board() -> Result<(), Error> {
+    let (mut s, u1, c1, _) = board()?;
+    s.project.board.width = 3.0;
+    s.project.board.height = 3.0;
+    let j1 = s
+        .project
+        .components
+        .iter()
+        .find(|c| c.reference == "J1")
+        .map(|c| c.id)
+        .ok_or(Error::Invalid("no connector".into()))?;
+    place(&mut s, u1, 1.5, 1.5)?;
+    place(&mut s, c1, 1.5, 1.5)?;
+    // Corner opposite the off-board candidate ring east and north of this tiny board.
+    place(&mut s, j1, 2.9, 2.9)?;
+    s.execute(
+        "rules.severity",
+        json!({"code":"board_edge","severity":"off"}),
+        None,
+    )?;
+    s.execute(
+        "rules.decoupling_set",
+        json!({"max_distance_mm": 5.0}),
+        None,
+    )?;
+    let result = s.execute(
+        "layout.place_suggest",
+        json!({"satellite": c1, "anchor": u1, "rule": "decoupling"}),
+        None,
+    );
+    let Err(err) = result else {
+        return Err(Error::Invalid(
+            "decoupling placement must refuse when every candidate is off the board".into(),
+        ));
+    };
+    let msg = err.to_string();
+    assert!(
+        msg.contains("stays on the board"),
+        "expected a board refusal, got: {msg}"
+    );
+    Ok(())
+}
+
+#[test]
 fn place_refuses_when_rule_cannot_be_met() -> Result<(), Error> {
     let (mut s, u1, c1, _) = board()?;
     place(&mut s, u1, 10.0, 10.0)?;
@@ -1143,6 +1187,40 @@ fn decoupling_auto_anchor_uses_an_oscillator_when_it_is_the_only_powered_part() 
         json!(y1),
         "decoupling must anchor to a powered oscillator on its supply net"
     );
+    Ok(())
+}
+
+#[test]
+fn decoupling_auto_anchor_skips_a_power_connector_kind() -> Result<(), Error> {
+    let (mut s, u1, c1, _) = board()?;
+    place(&mut s, u1, 10.0, 10.0)?;
+    place(&mut s, c1, 20.0, 10.0)?;
+    let j1 = s
+        .project
+        .components
+        .iter()
+        .find(|c| c.reference == "J1")
+        .map(|c| c.id)
+        .ok_or(Error::Invalid("no connector".into()))?;
+    for c in &mut s.project.components {
+        if c.id == j1 {
+            c.kind = "connector_power".into();
+            for p in &mut c.pins {
+                if p.number == "1" {
+                    p.electrical_type = "power_in".into();
+                }
+            }
+        }
+    }
+    s.project
+        .components
+        .sort_by_key(|c| match c.reference.as_str() {
+            "J1" => 0,
+            "U1" => 1,
+            _ => 2,
+        });
+    let r = s.execute("layout.rules_for", json!({"component": c1}), None)?["result"].clone();
+    assert_eq!(r["anchor"], json!(u1));
     Ok(())
 }
 
