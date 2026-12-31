@@ -793,18 +793,54 @@ mod tests {
         ))
     }
 
+    /// Fails when `bytes` does not end with exactly one `\n` byte.
+    fn assert_changeset_ends_with_exactly_one_newline(
+        bytes: &[u8],
+        label: &str,
+        issue_note: &str,
+    ) -> Result<(), String> {
+        let trailing = bytes.iter().rev().take_while(|b| **b == b'\n').count();
+        if trailing != 1 {
+            return Err(format!("{label} must end with one newline ({issue_note})"));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn changeset_file_with_two_trailing_newlines_fails() -> Result<(), String> {
+        let err = assert_changeset_ends_with_exactly_one_newline(b"x\n\n", "sample", "check")
+            .err()
+            .ok_or("expected failure")?;
+        if !err.contains("must end with one newline") {
+            return Err(format!("unexpected error: {err}"));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn changeset_file_with_no_trailing_newline_fails() -> Result<(), String> {
+        assert_changeset_ends_with_exactly_one_newline(b"x", "sample", "check")
+            .err()
+            .ok_or("expected failure")?;
+        Ok(())
+    }
+
+    #[test]
+    fn changeset_file_with_exactly_one_trailing_newline_passes() -> Result<(), String> {
+        assert_changeset_ends_with_exactly_one_newline(b"x\n", "sample", "check")?;
+        Ok(())
+    }
+
     #[test]
     fn cur_issue_1287_changeset_ends_with_one_newline() -> Result<(), String> {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
         let path = find_changeset_file(&root, "cur-issue-1287")?;
         let bytes = std::fs::read(&path).map_err(|e| format!("read {}: {e}", path.display()))?;
-        if !bytes.ends_with(b"\n") {
-            return Err(format!(
-                "{} must end with one newline (issue #1417)",
-                path.display()
-            ));
-        }
-        Ok(())
+        assert_changeset_ends_with_exactly_one_newline(
+            &bytes,
+            &path.display().to_string(),
+            "issue #1417",
+        )
     }
 
     #[test]
@@ -812,13 +848,11 @@ mod tests {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
         let path = find_changeset_file(&root, "cur-fix-main-52500571349")?;
         let bytes = std::fs::read(&path).map_err(|e| format!("read {}: {e}", path.display()))?;
-        if !bytes.ends_with(b"\n") {
-            return Err(format!(
-                "{} must end with one newline (issue #1603)",
-                path.display()
-            ));
-        }
-        Ok(())
+        assert_changeset_ends_with_exactly_one_newline(
+            &bytes,
+            &path.display().to_string(),
+            "issue #1603",
+        )
     }
 
     #[test]
