@@ -1279,7 +1279,14 @@ mod tests {
     fn existing_build_sh_gen_py_notes_txt_logo_png_on_dependency_lines_pass() {
         for name in ["build.sh", "gen.py", "notes.txt", "logo.png"] {
             let text = fx(&format!("|//! # Dependencies\n|//! - {name}\n"));
-            let ok = check_paths("f.rs", &parse_blocks(&text), &exists_in(&[name]));
+            let known: &'static [&'static str] = match name {
+                "build.sh" => &["build.sh"],
+                "gen.py" => &["gen.py"],
+                "notes.txt" => &["notes.txt"],
+                "logo.png" => &["logo.png"],
+                _ => unreachable!(),
+            };
+            let ok = check_paths("f.rs", &parse_blocks(&text), &exists_in(known));
             assert!(ok.is_empty(), "{name}: {ok:?}");
         }
     }
