@@ -911,6 +911,75 @@ mod tests {
         Ok(())
     }
 
+    const PIC_R2_SLUG: &str = "cur-issue-992-r2";
+    const PIC_FEATURE_SLUG: &str = "cur-issue-992";
+    const PIC_R2_CHANGESET: &str = ".changes/cur-issue-992-r2.md";
+    const PIC_R2_NA_DOCS: &str =
+        "docs: n/a: tests only, the PIC parts and their documentation are already in the app";
+    const PIC_R2_SUMMARY: &str =
+        "Tests now check built-in PIC pinouts, pad layout, fabrication outline, and MCU category.";
+
+    #[test]
+    fn cur_issue_992_r2_changeset_is_a_test_note_not_a_second_pic_feature() -> Result<(), String> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let r2_path = find_changeset_file(&root, PIC_R2_SLUG)?;
+        let feature_path = find_changeset_file(&root, PIC_FEATURE_SLUG)?;
+        let r2_text = std::fs::read_to_string(&r2_path)
+            .map_err(|e| format!("read {}: {e}", r2_path.display()))?;
+        let feature_text = std::fs::read_to_string(&feature_path)
+            .map_err(|e| format!("read {}: {e}", feature_path.display()))?;
+        let r2 = parse(PIC_R2_SLUG, &r2_text)
+            .map_err(|e| format!("parse {PIC_R2_SLUG} changeset: {e}"))?;
+        let feature = parse(PIC_FEATURE_SLUG, &feature_text)
+            .map_err(|e| format!("parse {PIC_FEATURE_SLUG} changeset: {e}"))?;
+        if r2.summary == feature.summary {
+            return Err(
+                "cur-issue-992-r2 must not repeat cur-issue-992 summary (issue #2105)".into(),
+            );
+        }
+        if r2.kind != "test" {
+            return Err(format!(
+                "cur-issue-992-r2 must be type test, not {:?} (issue #2105)",
+                r2.kind
+            ));
+        }
+        if r2.user_visible {
+            return Err("cur-issue-992-r2 must keep user_visible false (issue #2105)".into());
+        }
+        if !r2_text.contains(PIC_R2_NA_DOCS) {
+            return Err(format!(
+                "changeset at {} must keep {PIC_R2_NA_DOCS:?} (issue #2105)",
+                r2_path.display()
+            ));
+        }
+        if r2.summary != PIC_R2_SUMMARY {
+            return Err(format!(
+                "expected summary {PIC_R2_SUMMARY:?}, got {:?} (issue #2105)",
+                r2.summary
+            ));
+        }
+        let pr = files(&[
+            PIC_R2_CHANGESET,
+            "crates/library/tests/builtin_part_pic.rs",
+            "crates/ui-egui/src/library_dock_part.rs",
+        ]);
+        let good = r2_text.clone();
+        let read_good = move |p: &str| (p == PIC_R2_CHANGESET).then(|| good.clone());
+        check(&pr, &[], &read_good)
+            .map_err(|e| format!("on-disk {PIC_R2_CHANGESET} should pass check: {e}"))?;
+        let stale_docs = r2_text.replace(
+            PIC_R2_NA_DOCS,
+            "docs: [crates/library/data/parts/SCHEMA.md, crates/library/src/builtin_part/mod.rs, crates/ui-egui/src/library_dock_part.rs]",
+        );
+        let read_stale = move |p: &str| (p == PIC_R2_CHANGESET).then(|| stale_docs.clone());
+        if check(&pr, &[], &read_stale).is_ok() {
+            return Err(format!(
+                "restored feature docs list on {PIC_R2_CHANGESET} should fail check (issue #2105)"
+            ));
+        }
+        Ok(())
+    }
+
     #[test]
     fn cur_issue_1781_main_guide_refresh_changeset_lists_both_reference_docs() -> Result<(), String>
     {

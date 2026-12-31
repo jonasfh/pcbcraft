@@ -485,9 +485,9 @@ pub fn atomic_write(_path: &Path, _bytes: &[u8]) -> Result<(), String> {
 }
 /// Save a project to a JSON file at the given path.
 ///
-/// When `previous_path` names another file and the new path sits in a different folder, the
-/// `companion-cad` tree beside the old design is copied beside the new one so folder-relative
-/// companion model paths keep working.
+/// When `previous_path` names another file and the new path sits in a different folder, each
+/// referenced companion model file and its STEP sidecars are copied beside the new design so
+/// folder-relative companion model paths keep working.
 /// # Rules
 /// - Validates the project before saving
 /// - Uses atomic write to prevent corruption
