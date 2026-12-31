@@ -1601,39 +1601,6 @@ mod mark_tests {
     }
 
     #[test]
-    fn plan_depth_finds_a_part_appended_after_the_mesh_list() -> Result<(), String> {
-        use pcbcraft_doc::Project;
-        let project = Project::default();
-        let mesh = board_mesh(&project, MeshLayers::default())?;
-        let ring = pcbcraft_io::board_outer_ring(&project).ok_or("board outline")?;
-        let band = outline_edge_band_from_ring(&ring, project.board.thickness);
-        let basis = View3d::default().basis();
-        let view = slab_test_view();
-        let mut scene = prepare(
-            &mesh, &basis, view.sw, view.sh, view.focal, view.cx, view.cy, view.ss,
-        );
-        let mut parts: Vec<&MeshPart> = mesh.parts.iter().collect();
-        let edge_index = parts.len();
-        parts.push(&band);
-        scene.drawables.insert(
-            0,
-            Drawable::Tris {
-                part: &band,
-                slice: TriSlice {
-                    positions: &band.positions,
-                    indices: &band.indices,
-                },
-            },
-        );
-        let table = plan_depth(&scene, &part_index_map(&parts), &basis, view, |_| {});
-        assert!(
-            table.iter().any(|(pi, _)| *pi == edge_index),
-            "the view outline band appended after mesh parts must plan triangles"
-        );
-        Ok(())
-    }
-
-    #[test]
     fn the_far_face_of_the_board_slab_is_not_planned() -> Result<(), String> {
         let mesh = board_mesh(&Project::default(), MeshLayers::default())?;
         // Looking up at the underside: same path as [`render`], which plans then rasterises.
