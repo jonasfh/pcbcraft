@@ -1,7 +1,7 @@
 //! Oracle tests for the embedded common symbol pack under `library/common/`.
 use pcbcraft_library::common::{
     COMMON_SYMBOL_SET, COMMON_SYMBOLS_COMMIT, COMMON_SYMBOLS_TAG, MAX_COMMON_DIRECTORY_BYTES,
-    common_symbols_source, parse_manifest,
+    common_symbols_source, embedded_symbol_manifest_rows, parse_manifest,
 };
 use pcbcraft_library::static_registry::sha256_hex;
 use std::path::{Path, PathBuf};
@@ -36,6 +36,43 @@ fn every_common_symbol_loads() -> Result<(), String> {
             "these symbols report unsupported features: {}",
             unsupported.join("; ")
         ));
+    }
+    Ok(())
+}
+
+#[test]
+fn embedded_symbol_paths_and_hashes_match_the_manifest() -> Result<(), String> {
+    let manifest = parse_manifest().map_err(|e| e.to_string())?;
+    let from_manifest: std::collections::BTreeMap<String, String> = manifest
+        .files
+        .iter()
+        .filter(|row| row.path.starts_with("symbols/"))
+        .map(|row| (row.path.clone(), row.sha256.clone()))
+        .collect();
+    let from_embed: std::collections::BTreeMap<String, String> = embedded_symbol_manifest_rows()
+        .into_iter()
+        .map(|(path, sha)| (path.to_string(), sha.to_string()))
+        .collect();
+    if from_manifest == from_embed {
+        return Ok(());
+    }
+    for (path, sha) in &from_embed {
+        match from_manifest.get(path) {
+            None => return Err(format!("manifest.toml has no symbol row for {path}")),
+            Some(want) if want != sha => {
+                return Err(format!(
+                    "hash mismatch for {path}: embed table has {sha}, manifest has {want}"
+                ));
+            }
+            _ => {}
+        }
+    }
+    for path in from_manifest.keys() {
+        if !from_embed.contains_key(path) {
+            return Err(format!(
+                "common.rs embed table has no row for manifest path {path}"
+            ));
+        }
     }
     Ok(())
 }
