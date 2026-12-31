@@ -193,6 +193,14 @@ fn item_path(item: &str) -> String {
     token.split('#').next().unwrap_or("").to_string()
 }
 
+/// Every engine command id from `crates/engine/src/lib.rs` (`commands()`).
+fn engine_command_ids() -> BTreeSet<String> {
+    pcbcraft_engine::commands()
+        .into_iter()
+        .map(|spec| spec.id.to_string())
+        .collect()
+}
+
 /// Top-level folders that mark a word without a file extension as a directory path, not prose like `I/O`.
 const REPO_PATH_PREFIXES: &[&str] = &[
     ".cargo/",
@@ -241,39 +249,40 @@ pub(crate) fn repo_file_extension(ext: &str) -> bool {
     )
 }
 
-/// True when `token` is an engine command id (`track.add`), not a repo path.
-fn command_name_token(token: &str) -> bool {
+/// True when `token` is a listed engine command id (`track.add`), not a repo path.
+fn command_name_token(token: &str, command_ids: &BTreeSet<String>) -> bool {
     let t = token.trim().trim_matches('`');
     if !t.contains('.') || t.contains('/') {
         return false;
     }
-    if let Some(ext) = Path::new(t).extension().and_then(|e| e.to_str())
-        && repo_file_extension(ext)
+    if !t
+        .chars()
+        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '.')
     {
         return false;
     }
-    t.chars()
-        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '.')
+    command_ids.contains(t)
 }
 
 /// True when `token` has a file extension, with or without a directory in front, and is not a command id.
-fn file_path_token(token: &str) -> bool {
+fn file_path_token(token: &str, command_ids: &BTreeSet<String>) -> bool {
     let t = normalized_path_token(token);
-    !command_name_token(&t) && Path::new(&t).extension().is_some_and(|ext| !ext.is_empty())
+    !command_name_token(&t, command_ids)
+        && Path::new(&t).extension().is_some_and(|ext| !ext.is_empty())
 }
 
 /// True when a word in prose or parentheses is a file, or a path under a known top-level folder.
-fn prose_path_token(token: &str) -> bool {
+fn prose_path_token(token: &str, command_ids: &BTreeSet<String>) -> bool {
     let t = normalized_path_token(token);
-    file_path_token(&t)
+    file_path_token(&t, command_ids)
         || REPO_PATH_PREFIXES
             .iter()
             .any(|prefix| t.starts_with(prefix))
 }
 
 /// True when the first token of a clause is a path: any file, or anything with a `/`.
-fn dependency_path_token(token: &str) -> bool {
-    file_path_token(token) || token.contains('/')
+fn dependency_path_token(token: &str, command_ids: &BTreeSet<String>) -> bool {
+    file_path_token(token, command_ids) || token.contains('/')
 }
 
 /// Splits a list item on commas and ` and ` not inside parentheses.
@@ -319,7 +328,7 @@ fn depth_zero_clauses(item: &str) -> Vec<String> {
 }
 
 /// Paths named inside `(...)` on a dependency list item, for example `also a.rs, crates/b`.
-fn parenthetical_path_tokens(item: &str) -> Vec<String> {
+fn parenthetical_path_tokens(item: &str, command_ids: &BTreeSet<String>) -> Vec<String> {
     let mut out = Vec::new();
     let mut depth = 0i32;
     let mut inner = String::new();
@@ -340,7 +349,7 @@ fn parenthetical_path_tokens(item: &str) -> Vec<String> {
                         for word in fragment.split_whitespace() {
                             let word = word.trim_end_matches(',');
                             let token = list_item_word_token(word);
-                            if prose_path_token(&token) {
+                            if prose_path_token(&token, command_ids) {
                                 out.push(token);
                                 break;
                             }
@@ -369,11 +378,11 @@ fn list_item_word_token(word: &str) -> String {
 }
 
 /// Files with a `/` and known repo directories, anywhere in the item text.
-fn slash_path_tokens(item: &str) -> Vec<String> {
+fn slash_path_tokens(item: &str, command_ids: &BTreeSet<String>) -> Vec<String> {
     let mut out = Vec::new();
     for word in item.split_whitespace() {
         let token = list_item_word_token(word);
-        if token.contains('/') && prose_path_token(&token) {
+        if token.contains('/') && prose_path_token(&token, command_ids) {
             out.push(token);
         }
     }
@@ -381,16 +390,16 @@ fn slash_path_tokens(item: &str) -> Vec<String> {
 }
 
 /// True when the item names more than one path on one line.
-fn item_lists_multiple_paths(item: &str) -> bool {
+fn item_lists_multiple_paths(item: &str, command_ids: &BTreeSet<String>) -> bool {
     let mut path_count = 0usize;
     for clause in depth_zero_clauses(item) {
         let p = item_path(&clause);
-        if dependency_path_token(&p) {
+        if dependency_path_token(&p, command_ids) {
             path_count += 1;
         }
     }
-    path_count += parenthetical_path_tokens(item).len();
-    path_count = path_count.max(slash_path_tokens(item).len());
+    path_count += parenthetical_path_tokens(item, command_ids).len();
+    path_count = path_count.max(slash_path_tokens(item, command_ids).len());
     path_count > 1
 }
 
@@ -400,8 +409,9 @@ fn push_path_existence_error(
     line: usize,
     path: &str,
     exists: &dyn Fn(&str) -> bool,
+    command_ids: &BTreeSet<String>,
 ) {
-    if command_name_token(path) {
+    if command_name_token(path, command_ids) {
         return;
     }
     if !path.contains('/') && Path::new(path).extension().is_none() {
@@ -414,7 +424,12 @@ fn push_path_existence_error(
 }
 
 /// Check (a): `Contract:` paths and `# Dependencies` and `# Implementations` items exist.
-fn check_paths(file: &str, blocks: &[Block], exists: &dyn Fn(&str) -> bool) -> Vec<String> {
+fn check_paths(
+    file: &str,
+    blocks: &[Block],
+    exists: &dyn Fn(&str) -> bool,
+    command_ids: &BTreeSet<String>,
+) -> Vec<String> {
     let mut errors = Vec::new();
     for block in blocks {
         for (offset, text) in block.lines.iter().enumerate() {
@@ -426,6 +441,7 @@ fn check_paths(file: &str, blocks: &[Block], exists: &dyn Fn(&str) -> bool) -> V
                     block.start + offset,
                     token.trim_matches('`').trim_end_matches(','),
                     exists,
+                    command_ids,
                 );
             }
         }
@@ -433,7 +449,7 @@ fn check_paths(file: &str, blocks: &[Block], exists: &dyn Fn(&str) -> bool) -> V
             if section.name == "Dependencies" || section.name == "Implementations" {
                 for (line, item) in section.items {
                     if item != "none yet" {
-                        if item_lists_multiple_paths(&item) {
+                        if item_lists_multiple_paths(&item, command_ids) {
                             errors.push(format!(
                                 "{file}:{line}: use one path per line; split the list item"
                             ));
@@ -444,6 +460,7 @@ fn check_paths(file: &str, blocks: &[Block], exists: &dyn Fn(&str) -> bool) -> V
                                 line,
                                 &item_path(&item),
                                 exists,
+                                command_ids,
                             );
                         }
                     }
@@ -1170,11 +1187,12 @@ pub fn run(args: &[String]) -> Result<(), String> {
             .map_err(|e| format!("{}: {e}", ratchet_path.display()))?,
     )?;
     let exists = |p: &str| root.join(p).exists();
+    let command_ids = engine_command_ids();
     let mut errors = Vec::new();
     let (mut defs, mut impls) = (Vec::new(), Vec::new());
     for (rel, text) in &files {
         let blocks = parse_blocks(text);
-        errors.extend(check_paths(rel, &blocks, &exists));
+        errors.extend(check_paths(rel, &blocks, &exists, &command_ids));
         errors.extend(check_shot_catalog_e2e_session_dependency(rel, text));
         errors.extend(check_sheet_text_tool_submit_note(rel, text));
         for warning in long_block_warnings(rel, &blocks) {
@@ -1270,6 +1288,10 @@ mod tests {
         move |p| known.contains(&p)
     }
 
+    fn ids() -> BTreeSet<String> {
+        engine_command_ids()
+    }
+
     #[test]
     fn adjacent_inner_and_outer_doc_lines_are_two_blocks() {
         let text = fx("|//! Module header.\n\
@@ -1354,7 +1376,7 @@ mod tests {
     #[test]
     fn path_check_flags_missing_contract_path() {
         let text = fx("|/// Contract: crates/a/src/gone.rs\n|impl X for Y {}");
-        let bad = check_paths("f.rs", &parse_blocks(&text), &exists_in(&[]));
+        let bad = check_paths("f.rs", &parse_blocks(&text), &exists_in(&[]), &ids());
         assert_eq!(bad.len(), 1);
         assert!(
             bad.iter()
@@ -1364,6 +1386,7 @@ mod tests {
             "f.rs",
             &parse_blocks(&text),
             &exists_in(&["crates/a/src/gone.rs"]),
+            &ids(),
         );
         assert!(ok.is_empty());
     }
@@ -1376,23 +1399,32 @@ mod tests {
             "f.rs",
             &parse_blocks(&text),
             &exists_in(&["crates/a/src/lib.rs"]),
+            &ids(),
         );
         assert!(ok.is_empty());
-        let bad = check_paths("f.rs", &parse_blocks(&text), &exists_in(&[]));
+        let bad = check_paths("f.rs", &parse_blocks(&text), &exists_in(&[]), &ids());
         assert_eq!(bad.len(), 1);
     }
 
     #[test]
     fn path_check_flags_dependency_without_slash() {
         let text = fx("|//! # Dependencies\n|//! - lib\n");
-        let bad = check_paths("f.rs", &parse_blocks(&text), &exists_in(&["lib"]));
+        let bad = check_paths("f.rs", &parse_blocks(&text), &exists_in(&["lib"]), &ids());
         assert_eq!(bad.len(), 1);
         assert!(
             bad.iter()
                 .all(|m| m.contains("not a repo-root relative path"))
         );
         let text = fx("|//! # Dependencies\n|//! - Cargo.toml\n");
-        assert!(check_paths("f.rs", &parse_blocks(&text), &exists_in(&["Cargo.toml"])).is_empty());
+        assert!(
+            check_paths(
+                "f.rs",
+                &parse_blocks(&text),
+                &exists_in(&["Cargo.toml"]),
+                &ids()
+            )
+            .is_empty()
+        );
     }
 
     #[test]
@@ -1442,7 +1474,12 @@ mod tests {
             .unwrap_or_default();
         assert_eq!(deps_items.len(), 1);
         assert!(deps_items[0].1.contains("crates/a/src/gone.rs"));
-        let bad = check_paths("f.rs", &blocks, &exists_in(&["crates/a/src/one.rs"]));
+        let bad = check_paths(
+            "f.rs",
+            &blocks,
+            &exists_in(&["crates/a/src/one.rs"]),
+            &ids(),
+        );
         assert_eq!(bad.len(), 1);
         assert!(bad[0].contains("one path per line") || bad[0].contains("does not exist"));
     }
@@ -1456,6 +1493,7 @@ mod tests {
             "f.rs",
             &parse_blocks(&text),
             &exists_in(&["crates/a/src/one.rs", "crates/a/src/two.rs"]),
+            &ids(),
         );
         assert!(
             bad.is_empty(),
@@ -1476,7 +1514,12 @@ mod tests {
             .unwrap_or_default();
         assert_eq!(deps_items.len(), 1);
         assert!(deps_items[0].1.contains("crates/a/src/two.rs"));
-        let bad = check_paths("f.rs", &blocks, &exists_in(&["crates/a/src/one.rs"]));
+        let bad = check_paths(
+            "f.rs",
+            &blocks,
+            &exists_in(&["crates/a/src/one.rs"]),
+            &ids(),
+        );
         assert_eq!(bad.len(), 1);
         assert!(bad[0].contains("one path per line"));
     }
@@ -1490,6 +1533,7 @@ mod tests {
             "f.rs",
             &parse_blocks(&text),
             &exists_in(&["crates/a/src/one.rs"]),
+            &ids(),
         );
         assert_eq!(bad.len(), 1);
         assert!(bad[0].contains("one path per line") || bad[0].contains("does not exist"));
@@ -1497,6 +1541,7 @@ mod tests {
             "f.rs",
             &parse_blocks(&text),
             &exists_in(&["crates/a/src/one.rs", "crates/a/src/gone.rs"]),
+            &ids(),
         );
         assert_eq!(bad.len(), 1);
         assert!(bad[0].contains("one path per line"));
@@ -1510,6 +1555,7 @@ mod tests {
             "f.rs",
             &parse_blocks(&text),
             &exists_in(&["crates/a/src/one.rs", "crates/a/src/two.rs"]),
+            &ids(),
         );
         assert_eq!(bad.len(), 1);
         assert!(
@@ -1525,6 +1571,7 @@ mod tests {
             "f.rs",
             &parse_blocks(&text),
             &exists_in(&["crates/a/src/lib.rs"]),
+            &ids(),
         );
         assert!(bad.is_empty());
     }
@@ -1536,6 +1583,7 @@ mod tests {
             "f.rs",
             &parse_blocks(&text),
             &exists_in(&["crates/a/src/one.rs"]),
+            &ids(),
         );
         assert_eq!(bad.len(), 1);
         assert!(bad[0].contains("one path per line"));
@@ -1553,6 +1601,7 @@ mod tests {
                 "crates/ui-egui/src/library.rs",
                 "crates/ui-egui/src/authoring.rs",
             ]),
+            &ids(),
         );
         assert_eq!(bad.len(), 1);
         assert!(
@@ -1570,6 +1619,7 @@ mod tests {
             "f.rs",
             &parse_blocks(&text),
             &exists_in(&["crates/engine/src/lib.rs"]),
+            &ids(),
         );
         assert!(
             bad.is_empty(),
@@ -1580,7 +1630,7 @@ mod tests {
     #[test]
     fn comma_separated_command_names_on_a_dependency_line_are_not_paths() {
         let text = fx("|//!\n|//! # Dependencies\n|//! - `track.add`, `zone.place`\n");
-        let bad = check_paths("f.rs", &parse_blocks(&text), &exists_in(&[]));
+        let bad = check_paths("f.rs", &parse_blocks(&text), &exists_in(&[]), &ids());
         assert!(
             bad.is_empty(),
             "command names must not be treated as file paths: {bad:?}"
@@ -1590,7 +1640,7 @@ mod tests {
     #[test]
     fn missing_build_sh_on_dependency_line_is_reported() {
         let text = fx("|//! # Dependencies\n|//! - build.sh\n");
-        let bad = check_paths("f.rs", &parse_blocks(&text), &exists_in(&[]));
+        let bad = check_paths("f.rs", &parse_blocks(&text), &exists_in(&[]), &ids());
         assert_eq!(bad.len(), 1);
         assert!(
             bad.iter()
@@ -1602,7 +1652,7 @@ mod tests {
     fn missing_gen_py_notes_txt_and_logo_png_on_dependency_lines_are_reported() {
         for name in ["gen.py", "notes.txt", "logo.png"] {
             let text = fx(&format!("|//! # Dependencies\n|//! - {name}\n"));
-            let bad = check_paths("f.rs", &parse_blocks(&text), &exists_in(&[]));
+            let bad = check_paths("f.rs", &parse_blocks(&text), &exists_in(&[]), &ids());
             assert_eq!(bad.len(), 1, "{name}: {bad:?}");
             assert!(
                 bad[0].contains(name) && bad[0].contains("does not exist"),
@@ -1622,27 +1672,69 @@ mod tests {
         ];
         for (name, known) in CASES {
             let text = fx(&format!("|//! # Dependencies\n|//! - {name}\n"));
-            let ok = check_paths("f.rs", &parse_blocks(&text), &exists_in(known));
+            let ok = check_paths("f.rs", &parse_blocks(&text), &exists_in(known), &ids());
             assert!(ok.is_empty(), "{name}: {ok:?}");
         }
     }
 
     #[test]
-    fn track_add_and_zone_place_are_not_reported_as_missing_paths() {
-        for name in ["track.add", "zone.place"] {
+    fn missing_bare_js_on_dependencies_is_reported() {
+        let text = fx("|//! # Dependencies\n|//! - gen.js\n");
+        let bad = check_paths("f.rs", &parse_blocks(&text), &exists_in(&[]), &ids());
+        assert_eq!(bad.len(), 1);
+        assert!(
+            bad[0].contains("gen.js") && bad[0].contains("does not exist"),
+            "{:?}",
+            bad[0]
+        );
+    }
+
+    #[test]
+    fn missing_bare_ts_jpg_csv_and_c_on_dependencies_are_reported() {
+        for name in ["app.ts", "photo.jpg", "data.csv", "glue.c"] {
+            let text = fx(&format!("|//! # Dependencies\n|//! - {name}\n"));
+            let bad = check_paths("f.rs", &parse_blocks(&text), &exists_in(&[]), &ids());
+            assert_eq!(bad.len(), 1, "{name}: {bad:?}");
             assert!(
-                command_name_token(name),
-                "{name} should stay classified as a command id"
+                bad[0].contains(name) && bad[0].contains("does not exist"),
+                "{name}: {:?}",
+                bad[0]
             );
         }
+    }
+
+    #[test]
+    fn existing_bare_js_ts_jpg_csv_and_c_on_dependencies_pass() {
+        const CASES: &[(&str, &[&str])] = &[
+            ("gen.js", &["gen.js"]),
+            ("app.ts", &["app.ts"]),
+            ("photo.jpg", &["photo.jpg"]),
+            ("data.csv", &["data.csv"]),
+            ("glue.c", &["glue.c"]),
+        ];
+        for (name, known) in CASES {
+            let text = fx(&format!("|//! # Dependencies\n|//! - {name}\n"));
+            let ok = check_paths("f.rs", &parse_blocks(&text), &exists_in(known), &ids());
+            assert!(ok.is_empty(), "{name}: {ok:?}");
+        }
+    }
+
+    #[test]
+    fn track_add_is_not_reported_as_missing_path() {
+        assert!(command_name_token("track.add", &ids()));
         let text = fx("|//! # Dependencies\n|//! - track.add\n");
-        let bad = check_paths("f.rs", &parse_blocks(&text), &exists_in(&[]));
+        let bad = check_paths("f.rs", &parse_blocks(&text), &exists_in(&[]), &ids());
         assert!(
             bad.is_empty(),
             "bare command id on a dependency line must not be a missing path: {bad:?}"
         );
+    }
+
+    #[test]
+    fn zone_place_is_not_reported_as_missing_path() {
+        assert!(command_name_token("zone.place", &ids()));
         let text = fx("|//! # Dependencies\n|//! - zone.place\n");
-        let bad = check_paths("f.rs", &parse_blocks(&text), &exists_in(&[]));
+        let bad = check_paths("f.rs", &parse_blocks(&text), &exists_in(&[]), &ids());
         assert!(
             bad.is_empty(),
             "bare command id on a dependency line must not be a missing path: {bad:?}"
@@ -1662,6 +1754,7 @@ mod tests {
                 "crates/ui-egui/src/ui_kit/form_row.rs",
                 "crates/ui-egui/src/ui_kit/button.rs",
             ]),
+            &ids(),
         );
         assert_eq!(bad.len(), 1);
         assert!(
@@ -1678,6 +1771,7 @@ mod tests {
             "f.rs",
             &parse_blocks(&text),
             &exists_in(&["crates/doc", "crates/library"]),
+            &ids(),
         );
         assert_eq!(bad.len(), 1);
         assert!(
@@ -1694,6 +1788,7 @@ mod tests {
             "f.rs",
             &parse_blocks(&text),
             &exists_in(&["crates/a/src/one.rs"]),
+            &ids(),
         );
         assert_eq!(bad.len(), 1);
         assert!(bad[0].contains("one path per line"));
@@ -1706,6 +1801,7 @@ mod tests {
             "f.rs",
             &parse_blocks(&text),
             &exists_in(&["crates/doc", "crates/doc/model.rs"]),
+            &ids(),
         );
         assert_eq!(bad.len(), 1);
         assert!(
@@ -1721,6 +1817,7 @@ mod tests {
             "f.rs",
             &parse_blocks(&text),
             &exists_in(&["crates/foo/src/main.rs", "crates/bar"]),
+            &ids(),
         );
         assert_eq!(bad.len(), 1);
         assert!(
@@ -1738,6 +1835,7 @@ mod tests {
             "f.rs",
             &parse_blocks(&text),
             &exists_in(&["crates/geom/src/lib.rs"]),
+            &ids(),
         );
         assert!(bad.is_empty());
     }
@@ -1751,6 +1849,7 @@ mod tests {
             "f.rs",
             &parse_blocks(&text),
             &exists_in(&["crates/ui-egui/src/layers_tree.rs"]),
+            &ids(),
         );
         assert!(bad.is_empty());
     }
@@ -1763,6 +1862,7 @@ mod tests {
             "f.rs",
             &parse_blocks(&text),
             &exists_in(&["crates/io/src/lib.rs"]),
+            &ids(),
         );
         assert!(bad.is_empty());
     }
@@ -1776,6 +1876,7 @@ mod tests {
             "f.rs",
             &parse_blocks(&text),
             &exists_in(&[".github/workflows/ci.yml", ".github/workflows/nightly.yml"]),
+            &ids(),
         );
         assert_eq!(bad.len(), 1);
         assert!(
@@ -1792,6 +1893,7 @@ mod tests {
             "f.rs",
             &parse_blocks(&text),
             &exists_in(&[".changes/README.md", ".changes/TEMPLATE.md"]),
+            &ids(),
         );
         assert_eq!(bad.len(), 1);
         assert!(
@@ -1813,6 +1915,7 @@ mod tests {
                 "f.rs",
                 &parse_blocks(&text),
                 &exists_in(&["ci/coverage.json"]),
+                &ids(),
             );
             assert_eq!(bad.len(), 1, "{item}");
             assert!(bad[0].contains("one path per line"), "{item}");
@@ -1828,6 +1931,7 @@ mod tests {
             "f.rs",
             &parse_blocks(&text),
             &exists_in(&["crates/ui-egui/src/library.rs"]),
+            &ids(),
         );
         assert_eq!(bad.len(), 1);
         assert!(bad[0].contains("one path per line"));
@@ -1840,6 +1944,7 @@ mod tests {
             "f.rs",
             &parse_blocks(&text),
             &exists_in(&["research/sources"]),
+            &ids(),
         );
         assert_eq!(bad.len(), 1);
         assert!(bad[0].contains("one path per line"));
@@ -1853,6 +1958,7 @@ mod tests {
             "f.rs",
             &parse_blocks(&text),
             &exists_in(&["crates/a/src/one.rs", "site/src/data/features.yaml"]),
+            &ids(),
         );
         assert_eq!(bad.len(), 1);
         assert!(bad[0].contains("one path per line"));
@@ -1865,6 +1971,7 @@ mod tests {
             "f.rs",
             &parse_blocks(&text),
             &exists_in(&["crates/foo/src/main.rs", "site/src/data"]),
+            &ids(),
         );
         assert_eq!(bad.len(), 1);
         assert!(
@@ -2040,7 +2147,7 @@ mod tests {
         assert!(warnings.iter().all(|w| w.contains("block has 16 lines")));
         let short = fx("|/// line\n|pub fn f() {}");
         assert!(long_block_warnings("f.rs", &parse_blocks(&short)).is_empty());
-        assert!(check_paths("f.rs", &parse_blocks(&text), &exists_in(&[])).is_empty());
+        assert!(check_paths("f.rs", &parse_blocks(&text), &exists_in(&[]), &ids()).is_empty());
     }
 
     #[test]
@@ -2078,6 +2185,7 @@ mod tests {
             "f.rs",
             &parse_blocks(&text),
             &exists_in(&["crates/a/src/good.rs"]),
+            &ids(),
         );
         assert_eq!(bad.len(), 1);
         assert!(bad[0].contains("crates/a/src/missing.rs"));
