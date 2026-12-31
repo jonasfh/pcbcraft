@@ -119,7 +119,40 @@ fn check_text(text: &str) -> Vec<String> {
         text.contains("no longer holds"),
         "expected section 8 update that a dependency option exists",
     );
+    need(
+        &mut errors,
+        section_one_scope(text),
+        "section 1 must point transient and AC scope to section 10, not an external engine only",
+    );
+    need(
+        &mut errors,
+        section_seven_superseded(text),
+        "section 7 must mark transient and AC as superseded by section 10",
+    );
     errors
+}
+
+fn section_one_scope(text: &str) -> bool {
+    let Some(end) = text.find("## 2.") else {
+        return false;
+    };
+    let head = &text[..end];
+    head.contains("section 10")
+        && head.contains("#1121")
+        && !head.contains("leaves transient work to whichever engine the user already trusts")
+}
+
+fn section_seven_superseded(text: &str) -> bool {
+    let Some(start) = text.find("## 7. Out of version one") else {
+        return false;
+    };
+    let rest = &text[start..];
+    let end = rest.find("## 8.").unwrap_or(rest.len());
+    let body = &rest[..end];
+    body.contains("Superseded")
+        && body.contains("section 10")
+        && body.contains("#1121")
+        && body.contains("Level 2")
 }
 
 #[cfg(test)]
@@ -280,6 +313,45 @@ mod tests {
             Ok(())
         } else {
             Err(format!("expected choice 6 error, got {errs:?}"))
+        }
+    }
+
+    fn adr_with_scope_sections(section_one: &str, section_seven_body: &str) -> String {
+        format!(
+            "## 1. Decision\n\n{section_one}\n\n\
+             ## 2. Method\n\n\
+             ## 7. Out of version one\n\n{section_seven_body}\n\n\
+             ## 8. Licence notes\n\nno longer holds\n\n\
+             ## 10. The engine\n\n{}",
+            sample_section_ten_pins()
+        )
+    }
+
+    #[test]
+    fn external_engine_transient_wording_in_section_one_fails() -> Result<(), String> {
+        let sample = adr_with_scope_sections(
+            "Superseded by section 10 (#1121). This leaves transient work to whichever engine the user already trusts.",
+            "Superseded by section 10. Level 2 covers transient and AC after #1121.",
+        );
+        let errs = check_text(&sample);
+        if errs.len() == 1 && errs.iter().all(|e| e.contains("section 1 must point")) {
+            Ok(())
+        } else {
+            Err(format!("expected section 1 error, got {errs:?}"))
+        }
+    }
+
+    #[test]
+    fn section_seven_without_superseded_fails() -> Result<(), String> {
+        let sample = adr_with_scope_sections(
+            "Superseded by section 10 (#1121) for transient and AC.",
+            "- Transient only SPICE hand-off",
+        );
+        let errs = check_text(&sample);
+        if errs.iter().any(|e| e.contains("section 7 must mark")) {
+            Ok(())
+        } else {
+            Err(format!("expected section 7 error, got {errs:?}"))
         }
     }
 }
