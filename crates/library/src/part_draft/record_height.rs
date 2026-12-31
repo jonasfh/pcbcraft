@@ -96,9 +96,27 @@ mod tests {
         }
     }
 
+    fn minimal_symbol() -> SymbolDefinition {
+        SymbolDefinition {
+            name: String::new(),
+            reference: String::new(),
+            value: String::new(),
+            description: String::new(),
+            keywords: String::new(),
+            footprint: String::new(),
+            set: String::new(),
+            pins: vec![],
+            graphics: vec![],
+            extends: None,
+            raw_source: String::new(),
+            unsupported: vec![],
+            retained: vec![],
+        }
+    }
+
     fn drafted(record_h: f64, body_h: f64) -> DraftedPart {
         DraftedPart {
-            symbol: SymbolDefinition::default(),
+            symbol: minimal_symbol(),
             footprint: FootprintDefinition::default(),
             part: sample_part(record_h),
             body: serde_json::json!({
