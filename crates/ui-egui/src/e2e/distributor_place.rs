@@ -219,6 +219,27 @@ fn a_newcomer_places_a_distributor_part_from_its_menu_at_the_view_center() -> Re
 }
 
 #[test]
+fn a_newcomer_double_clicks_a_row_to_place_it() -> Result<(), String> {
+    let (ctx, mut app) = parts_list()?;
+    let before = app.project.components.len();
+    let card = row(&ctx, &mut app, "Resistor")?;
+    let none = egui::Modifiers::NONE;
+    frame(&ctx, &mut app, vec![egui::Event::PointerMoved(card)], none);
+    for _ in 0..2 {
+        frame(&ctx, &mut app, vec![button(card, true)], none);
+        frame(&ctx, &mut app, vec![button(card, false)], none);
+    }
+    frame(&ctx, &mut app, vec![], none);
+    assert_eq!(
+        app.project.components.len(),
+        before + 1,
+        "a double click places one part: {}",
+        app.message
+    );
+    Ok(())
+}
+
+#[test]
 fn a_newcomer_double_clicks_a_distributor_row_to_place_it() -> Result<(), String> {
     let (ctx, mut app) = parts_list()?;
     search(&ctx, &mut app, "sample", "SAMPLE-R10K")?;
