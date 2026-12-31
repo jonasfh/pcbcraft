@@ -400,10 +400,10 @@ fn json_object_matching_topic(text: &str, topic: Topic) -> Option<Value> {
     let mut from = 0;
     while let Some(rel) = text[from..].find('{') {
         let start = from + rel;
-        if let Some(value) = parse_object_at(text, start) {
-            if object_matches_topic(&value, topic) {
-                return Some(value);
-            }
+        if let Some(value) = parse_object_at(text, start)
+            && object_matches_topic(&value, topic)
+        {
+            return Some(value);
         }
         from = start + 1;
     }
