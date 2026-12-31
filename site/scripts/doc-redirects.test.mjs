@@ -54,3 +54,12 @@ test('each_old_address_under_base_redirects_with_base_once_in_source_and_destina
     assert.ok(dest.startsWith(segment), `destination must start with base: ${dest}`);
   }
 });
+
+test('passive_series_old_url_redirects_to_library_or_passive_topic', () => {
+  assert.equal(allDocRedirects['reference/passive-series/'], 'howto/library/');
+  const root = astroDocRedirects('/');
+  assert.equal(
+    root['/docs/reference/passive-series/'],
+    '/docs/howto/library/',
+  );
+});
