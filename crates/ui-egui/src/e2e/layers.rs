@@ -1899,13 +1899,13 @@ fn a_newcomer_hears_layer_group_and_row_in_the_accessibility_tree() -> Result<()
         "a sublayer row should read as a tree item with no expansion state: {}",
         app.message
     );
-    focus_tree_row(&ctx, &mut app, "side:top/mask");
+    press_on(&ctx, &mut app, "side:top/mask", egui::Key::Enter);
     let out = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     let row = layers_tree_accesskit(&out, "side:top/mask")?;
     assert_eq!(
         row.selected,
         Some(true),
-        "the focused sublayer row should read as selected: {}",
+        "the activated sublayer row should read as selected: {}",
         app.message
     );
     Ok(())
