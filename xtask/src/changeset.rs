@@ -951,6 +951,38 @@ mod tests {
         Ok(())
     }
 
+    const PACKAGE_GERBER_DATE_SLUG: &str = "cur-issue-1968";
+    const PACKAGE_GERBER_DATE_SUMMARY: &str = "Fabrication package Gerber files use a fixed creation date; stencil paste Gerbers still carry the export time.";
+
+    #[test]
+    fn cur_issue_1968_changeset_states_package_gerbers_carry_a_fixed_date() -> Result<(), String> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let path = find_changeset_file(&root, PACKAGE_GERBER_DATE_SLUG)?;
+        let text =
+            std::fs::read_to_string(&path).map_err(|e| format!("read {}: {e}", path.display()))?;
+        let c = parse(PACKAGE_GERBER_DATE_SLUG, &text)
+            .map_err(|e| format!("parse package Gerber date changeset: {e}"))?;
+        if c.summary != PACKAGE_GERBER_DATE_SUMMARY {
+            return Err(format!(
+                "expected summary {PACKAGE_GERBER_DATE_SUMMARY:?}, got {:?}",
+                c.summary
+            ));
+        }
+        let lower = c.summary.to_ascii_lowercase();
+        if !lower.contains("fixed") || !lower.contains("gerber") {
+            return Err(
+                "package Gerber date changeset summary must mention fixed Gerber date (issue #1968)".into(),
+            );
+        }
+        if c.issues != [1968] {
+            return Err(format!(
+                "package Gerber date changeset must list issue 1968, not {:?}",
+                c.issues
+            ));
+        }
+        Ok(())
+    }
+
     #[test]
     fn cur_issue_1181_plugin_export_changeset_is_feature() -> Result<(), String> {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
