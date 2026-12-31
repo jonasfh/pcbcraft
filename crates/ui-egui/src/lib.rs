@@ -3187,7 +3187,12 @@ impl App {
                     self.attach_pending_source(id);
                 }
                 self.refresh();
-                self.adopt_active_layer(&known);
+                let flip_steps = self.adopt_active_layer(&known);
+                if flip_steps > 0
+                    && let Ok(mut session) = self.session.lock()
+                {
+                    session.squash_last_undo(1 + flip_steps);
+                }
                 true
             }
             Err(e) => {

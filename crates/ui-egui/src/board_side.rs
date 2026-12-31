@@ -355,9 +355,12 @@ impl App {
     /// # Rules
     /// - `known` is the footprint list before the command; only newer ids flip.
     /// - Does nothing unless the active routing layer is the bottom.
-    pub(crate) fn adopt_active_layer(&mut self, known: &std::collections::BTreeSet<Id>) {
+    /// - Every flip goes through one engine batch, which is one undo step.
+    ///
+    /// Returns how many undo steps the flips used (0 or 1).
+    pub(crate) fn adopt_active_layer(&mut self, known: &std::collections::BTreeSet<Id>) -> usize {
         if !self.route_on_bottom() {
-            return;
+            return 0;
         }
         let fresh: Vec<Id> = self
             .project
@@ -367,8 +370,36 @@ impl App {
             .filter(|f| !known.contains(&f.id) && f.board_side() == Layer::Front)
             .map(|f| f.id)
             .collect();
-        for id in fresh {
-            self.run("footprint.flip", json!({"id": id}));
+        if fresh.is_empty() {
+            return 0;
+        }
+        let commands: Vec<pcbcraft_engine::Command> = fresh
+            .into_iter()
+            .map(|id| pcbcraft_engine::Command {
+                command: "footprint.flip".into(),
+                params: json!({"id": id}),
+            })
+            .collect();
+        let outcome = self
+            .session
+            .lock()
+            .map_err(|_| t!("dialogs.run.session_unavailable"))
+            .and_then(|mut s| {
+                s.batch(&commands, Some(self.revision))
+                    .map_err(|e| e.to_string())
+            });
+        match outcome {
+            Ok(_) => {
+                self.canvas_refusal = None;
+                self.refresh();
+                1
+            }
+            Err(e) => {
+                self.canvas_refusal = Some(e.clone());
+                self.message = e;
+                self.refresh();
+                0
+            }
         }
     }
 }
