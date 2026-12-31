@@ -2229,6 +2229,8 @@
   "library.dock.polar_cap.pinout.positive_pad_2": "Positive on pad 2",
   "library.dock.polar_cap.pin_map": "Pin {pin1} on pad {pad1}, pin {pin2} on pad {pad2}.",
   "library.dock.polar_cap.makes": "Makes {name}, {value}, {voltage}",
+  "library.dock.polar_cap.body_size": "Body {length} x {width} mm",
+  "library.dock.polar_cap.body_size.tip": "Footprint body length and width from value, voltage and pitch.",
   "library.dock.polar_cap.notice": "Generic generated part {name}; no manufacturer part number.",
   "library.dock.passive.series": "Series",
   "library.dock.passive.series.tip": "Series {series}: {count} values in each decade, tolerance {tol} percent.",
