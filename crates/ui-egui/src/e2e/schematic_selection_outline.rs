@@ -326,3 +326,42 @@ fn a_newcomer_drags_a_corner_to_resize_a_part() -> Result<(), String> {
     );
     Ok(())
 }
+
+#[test]
+fn selecting_several_schematic_parts_does_not_change_right_panel_width_or_zoom()
+-> Result<(), String> {
+    let (ctx, mut app) = showcase()?;
+    for _ in 0..5 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    let width0 = crate::aside::loaded_panel_width(&ctx, crate::aside::INSPECTOR_ID)
+        .ok_or("the Properties dock should have a width after the window settles")?;
+    let zoom0 = app.schematic.zoom;
+    let parts = one_of_each_kind(&app);
+    assert!(
+        parts.len() >= 3,
+        "the showcase should offer several kinds to select, got {}",
+        parts.len()
+    );
+    for (kind, id, at) in parts.iter().take(10) {
+        let screen = app.schematic.screen(*at, app.canvas_rect);
+        tap_at(&ctx, &mut app, screen)?;
+        assert_eq!(
+            app.selected,
+            Some(*id),
+            "a click on the {kind} should select it"
+        );
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+        let width = crate::aside::loaded_panel_width(&ctx, crate::aside::INSPECTOR_ID)
+            .ok_or("the Properties dock should still have a width")?;
+        assert!(
+            (width - width0).abs() < 0.5,
+            "the Properties dock should stay {width0} wide after selecting the {kind}, got {width}"
+        );
+        assert_eq!(
+            app.schematic.zoom, zoom0,
+            "the schematic zoom should stay at {zoom0} after selecting the {kind}"
+        );
+    }
+    Ok(())
+}
