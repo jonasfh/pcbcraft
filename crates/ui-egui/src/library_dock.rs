@@ -445,8 +445,10 @@ impl Entry {
 
 /// The cards in the order the library crate ranks one search for `query`
 /// (exact part number, package, name), a part held by two sources once.
-/// An empty query leaves the list as it is. A part record of the project never
-/// hides another source's card for the same part.
+/// An empty query leaves the list as it is.
+///
+/// # Rules
+/// - A part record of the project never hides the card of a shop or library with the same number.
 ///
 /// # Dependencies
 /// - crates/ui-egui/src/library_rank.rs
@@ -644,20 +646,18 @@ fn ranked(query: &str, cards: Vec<Entry>, parts: &[pcbcraft_library::Part]) -> V
                 let part = parts.iter().find(|p| p.id == *id);
                 let source_ref = id.to_string();
                 let mpn = part.map(|p| p.mpn.as_str()).unwrap_or("");
-                let manufacturer = part.map(|p| p.manufacturer.as_str()).unwrap_or("");
-                let category = part.map(|p| p.category.as_str()).unwrap_or("");
+                let description = part.map(|p| p.category.as_str()).unwrap_or("");
                 let package = part.map(|p| p.footprint.as_str()).unwrap_or("");
-                // A listing that names its maker absorbs the shop's row for the same part, and
-                // only that row places the part again. So the maker is searched as plain words.
-                let description = format!("{manufacturer} {category}");
                 found_for(
                     &CardFacts {
                         source: ListingSource::Project,
                         source_id: "part-record",
                         source_ref: &source_ref,
                         mpn,
+                        // A named maker would merge the shop's card into this one, and a
+                        // record's card cannot place the part. The rank never reads the maker.
                         manufacturer: "",
-                        description: description.trim(),
+                        description,
                         package,
                     },
                     None,
@@ -4201,7 +4201,7 @@ pub(crate) fn footprint_image(
 
 #[cfg(test)]
 mod ranked_record_tests {
-    use super::{Card, Entry, ranked};
+    use super::{Card, Entry, PartResult, ranked};
     use pcbcraft_library::{
         FootprintSource, MpnSource, PackageFamily, PackageKey, Part, Verification,
     };
@@ -4276,18 +4276,18 @@ mod ranked_record_tests {
     }
 
     #[test]
-    fn a_part_record_leaves_the_shop_card_of_the_same_part_in_the_list() {
-        let parts = vec![stub_part(1, "INA180A1IDBVR", "Texas Instruments", "")];
-        let shop = pcbcraft_library::sources::PartResult {
-            source: "Mouser".to_owned(),
-            mpn: "INA180A1IDBVR".to_owned(),
+    fn a_part_record_does_not_hide_the_distributor_card_of_the_same_part() {
+        let parts = vec![stub_part(1, "NE555", "Texas Instruments", "timer")];
+        let offer = PartResult {
+            source: "Shop".to_owned(),
+            mpn: "NE555".to_owned(),
             manufacturer: "Texas Instruments".to_owned(),
             description: String::new(),
             kind: String::new(),
-            distributor: "Mouser".to_owned(),
-            sku: "595-INA180A1IDBVR".to_owned(),
-            stock: 1200,
-            price_breaks: Vec::new(),
+            distributor: "Shop".to_owned(),
+            sku: "1-NE555".to_owned(),
+            stock: 10,
+            price_breaks: vec![],
             lifecycle: String::new(),
             datasheet_url: String::new(),
             product_url: String::new(),
@@ -4295,15 +4295,17 @@ mod ranked_record_tests {
             package: String::new(),
         };
         let cards = vec![
-            Entry::Part(Card::Online(Box::new(shop), String::new())),
+            Entry::Part(Card::Online(Box::new(offer), String::new())),
             Entry::Part(Card::Record(1)),
         ];
-        let ordered = ranked("ina180", cards, &parts);
+        let ordered = ranked("ne555", cards, &parts);
         assert_eq!(ordered.len(), 2, "both cards stay in the list");
         assert_eq!(record_id(&ordered[0]), Some(1), "the record comes first");
         assert!(
-            matches!(&ordered[1], Entry::Part(Card::Online(..))),
-            "the shop's card follows it"
+            ordered
+                .iter()
+                .any(|e| matches!(e, Entry::Part(Card::Online(..)))),
+            "the distributor's card can still be picked to place the part again"
         );
     }
 }
