@@ -154,7 +154,7 @@ fn dc_fixtures_pass_through_the_adapter() -> Result<(), String> {
         "divider node 2",
         Dune.operating_point(&divider).map_err(text)?.node_volts[2],
         5.0,
-        1e-6,
+        1e-9,
     )?;
     match Dune.operating_point(&dc_cap_alone()?) {
         Err(SimError::Circuit(message)) if message.contains("C2") && message.contains("node 2") => {
@@ -166,7 +166,7 @@ fn dc_fixtures_pass_through_the_adapter() -> Result<(), String> {
         vec![v("V1", 1, 10.0), l("L1", 1, 2, 1e-3), r("R1", 2, 0, 1000.0)],
     )?;
     let solution = Dune.operating_point(&short).map_err(text)?;
-    near("inductor node 2", solution.node_volts[2], 10.0, 1e-6)?;
+    near("inductor node 2", solution.node_volts[2], 10.0, 1e-9)?;
     let through = solution
         .source_currents
         .iter()
