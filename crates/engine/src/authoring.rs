@@ -5155,11 +5155,12 @@ mod part_place_parameter_limits {
 
     #[test]
     fn repeated_parameter_keys_are_refused() -> Result<(), String> {
-        let err = serde_json::from_str::<PlacePartParams>(
+        let err = match serde_json::from_str::<PlacePartParams>(
             r#"{"target":"schematic","position":{"x":10,"y":10},"kind":"resistor","parameters":{"dup":"1","dup":"2"}}"#,
-        )
-        .map_err(|e| e.to_string())
-        .unwrap_err();
+        ) {
+            Ok(_) => return Err("expected duplicate parameter keys to be refused".into()),
+            Err(e) => e.to_string(),
+        };
         assert!(
             err.contains("part parameter keys must be unique"),
             "unexpected error: {err}"

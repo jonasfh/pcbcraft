@@ -3,21 +3,24 @@
 use pcbcraft_engine::Session;
 use serde_json::{Value, json};
 
-fn place_with_parameters(parameters: Value) -> serde_json::Value {
+fn place_with_parameters(parameters: Value) -> Result<Value, String> {
     let mut params = json!({
         "target": "schematic",
         "position": {"x": 10.0, "y": 10.0},
         "kind": "resistor",
     });
-    params
-        .as_object_mut()
-        .expect("place params")
-        .insert("parameters".into(), parameters);
-    params
+    let Some(obj) = params.as_object_mut() else {
+        return Err("place params must be a JSON object".into());
+    };
+    obj.insert("parameters".into(), parameters);
+    Ok(params)
 }
 
-fn error_text(result: Result<Value, pcbcraft_engine::Error>) -> String {
-    result.map_err(|e| e.to_string()).unwrap_err()
+fn error_text(result: Result<Value, pcbcraft_engine::Error>) -> Result<String, String> {
+    match result {
+        Ok(_) => Err("expected part.place to fail".into()),
+        Err(e) => Ok(e.to_string()),
+    }
 }
 
 #[test]
@@ -28,9 +31,9 @@ fn more_than_32_parameters_are_refused() -> Result<(), String> {
     }
     let err = error_text(Session::default().execute(
         "part.place",
-        place_with_parameters(parameters.into()),
+        place_with_parameters(parameters.into())?,
         None,
-    ));
+    ))?;
     assert!(
         err.contains("at most 32 parameters can come with a placed part"),
         "unexpected error: {err}"
@@ -42,9 +45,9 @@ fn more_than_32_parameters_are_refused() -> Result<(), String> {
 fn an_empty_parameter_key_is_refused() -> Result<(), String> {
     let err = error_text(Session::default().execute(
         "part.place",
-        place_with_parameters(json!({"": "value"})),
+        place_with_parameters(json!({"": "value"}))?,
         None,
-    ));
+    ))?;
     assert!(
         err.contains("each part parameter key must be 1 to 64 bytes"),
         "unexpected error: {err}"
@@ -57,9 +60,9 @@ fn a_parameter_key_longer_than_64_bytes_is_refused() -> Result<(), String> {
     let key = "k".repeat(65);
     let err = error_text(Session::default().execute(
         "part.place",
-        place_with_parameters(json!({key: "value"})),
+        place_with_parameters(json!({key: "value"}))?,
         None,
-    ));
+    ))?;
     assert!(
         err.contains("each part parameter key must be 1 to 64 bytes"),
         "unexpected error: {err}"
@@ -72,9 +75,9 @@ fn a_parameter_value_longer_than_256_bytes_is_refused() -> Result<(), String> {
     let value = "v".repeat(257);
     let err = error_text(Session::default().execute(
         "part.place",
-        place_with_parameters(json!({"Rating": value})),
+        place_with_parameters(json!({"Rating": value}))?,
         None,
-    ));
+    ))?;
     assert!(
         err.contains("each part parameter value must be at most 256 bytes"),
         "unexpected error: {err}"
