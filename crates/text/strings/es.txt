@@ -3241,7 +3241,6 @@ props.side_top.tip = Coloca la pieza en el lado superior de la placa.
 props.side_bottom.tip = Coloca la pieza en el lado inferior de la placa.
 props.pins = Pines
 props.pins.tip = Cada pin y la red a la que se une.
-props.pin_net.tip = Red a la que se une este pin.
 props.pin_unassigned = sin asignar
 props.mcu_pins = Funciones de pin
 props.mcu_pins.tip = Cada pin, la función elegida en el diseño de firmware, la red en el esquemático y si la asignación es válida.
