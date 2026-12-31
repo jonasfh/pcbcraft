@@ -15262,9 +15262,7 @@ fn run_command_part_4(
             } else {
                 None
             };
-            if a.max_length.is_some() {
-                net.max_length = a.max_length;
-            }
+            net.max_length = a.max_length;
             Ok(json!({
                 "id":a.id,
                 "target":net.target_length,
@@ -36027,6 +36025,63 @@ mod tests {
             "refusals leave the stored maximum alone"
         );
         assert!(s.project.validate().is_ok());
+        Ok(())
+    }
+    #[test]
+    fn net_max_length_ceiling_can_be_cleared() -> Result<(), Error> {
+        let mut s = Session::default();
+        let sig = s.execute("net.create", json!({"name":"SIG"}), None)?["result"]["id"]
+            .as_u64()
+            .ok_or_else(missing)?;
+        s.execute(
+            "track.add",
+            json!({"net":sig,"start":{"x":10.0,"y":10.0},"end":{"x":25.0,"y":10.0},"width":0.3}),
+            None,
+        )?;
+        fn over_net_ceiling(s: &Session, net: u64) -> usize {
+            s.checks()["drc"].as_array().map_or(0, |a| {
+                a.iter()
+                    .filter(|f| f["code"] == "track_length" && f["objects"][0] == net)
+                    .count()
+            })
+        }
+        s.execute("net.set_length", json!({"id":sig,"max_length":12.0}), None)?;
+        assert!(
+            s.project
+                .nets
+                .iter()
+                .any(|n| n.id == sig && n.max_length == Some(12.0)),
+            "the ceiling is stored on the net"
+        );
+        assert_eq!(
+            over_net_ceiling(&s, sig),
+            1,
+            "15 mm routed length exceeds a 12 mm ceiling"
+        );
+        s.execute("net.set_length", json!({"id":sig}), None)?;
+        assert!(
+            s.project
+                .nets
+                .iter()
+                .any(|n| n.id == sig && n.max_length.is_none()),
+            "omitting max_length clears the ceiling"
+        );
+        assert_eq!(
+            over_net_ceiling(&s, sig),
+            0,
+            "no ceiling means no per-net length finding"
+        );
+        s.execute("net.set_length", json!({"id":sig,"max_length":10.0}), None)?;
+        assert_eq!(over_net_ceiling(&s, sig), 1);
+        s.execute("net.set_length", json!({"id":sig,"max_length":null}), None)?;
+        assert!(
+            s.project
+                .nets
+                .iter()
+                .any(|n| n.id == sig && n.max_length.is_none()),
+            "null max_length clears the ceiling"
+        );
+        assert_eq!(over_net_ceiling(&s, sig), 0);
         Ok(())
     }
     #[test]
