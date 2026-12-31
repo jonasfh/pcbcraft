@@ -2243,6 +2243,7 @@ rules.fab.decoupling_limit.tip = Chemin cuivre le plus long d'une broche d'alime
 rules.fab.decoupling_limit.clear = Valeur par défaut
 rules.fab.decoupling_limit.clear.tip = Retirer la limite de classe et suivre la distance de découplage du projet.
 rules.fab.decoupling_limit.origin_project = projet {mm} mm
+rules.fab.decoupling_limit.range = Entrez une valeur de {low} à {high} mm.
 library.dock.built_in = Intégré
 library.dock.built_in.tip = Afficher ou masquer les composants courants fournis avec l'application.
 library.dock.project = Ce projet
