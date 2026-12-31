@@ -434,18 +434,23 @@ pub fn load_text_for_open(text: &str) -> Result<Project, String> {
     Ok(project)
 }
 /// Read a text file at the given path, enforcing the 8 MiB size limit.
+/// # Rules
+/// - Reads raw bytes up to the limit plus one, rejects by byte length, then checks UTF-8.
+///
 /// # Do not
 /// - Call with paths to binary files
 pub fn read_text(path: &Path) -> Result<String, String> {
     let file = std::fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let mut text = String::new();
+    let mut bytes = Vec::new();
     file.take(MAX_FILE_BYTES + 1)
-        .read_to_string(&mut text)
+        .read_to_end(&mut bytes)
         .map_err(|e| e.to_string())?;
-    if text.len() as u64 > MAX_FILE_BYTES {
+    if bytes.len() as u64 > MAX_FILE_BYTES {
         return Err("project exceeds 8 MiB".into());
     }
-    Ok(text)
+    std::str::from_utf8(&bytes)
+        .map(|text| text.to_owned())
+        .map_err(|e| e.to_string())
 }
 /// Read a binary file at the given path, enforcing the 8 MiB size limit.
 pub fn read_bytes(path: &Path) -> Result<Vec<u8>, String> {
@@ -10636,6 +10641,85 @@ mod tests {
         std::fs::write(&bad, [0xff, 0xfe]).map_err(|e| e.to_string())?;
         assert!(read_text(&bad).is_err(), "invalid UTF-8 is rejected");
         let _ = std::fs::remove_dir_all(&dir);
+        Ok(())
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn oversized_non_ascii_temp_path(suffix: &str) -> Result<std::path::PathBuf, String> {
+        let dir = std::env::temp_dir().join(format!(
+            "pcbcraft-io-oversized-{suffix}-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        Ok(dir.join("payload.txt"))
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn write_oversized_file_with_split_multibyte(path: &Path) -> Result<(), String> {
+        let mut bytes = vec![b'a'; MAX_FILE_BYTES as usize - 1];
+        bytes.extend_from_slice(&[0xe2, 0x82, 0xac]);
+        bytes.push(b'z');
+        std::fs::write(path, &bytes).map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn oversized_non_ascii_cut_returns_size_limit_not_utf8() -> Result<(), String> {
+        let path = oversized_non_ascii_temp_path("limit")?;
+        write_oversized_file_with_split_multibyte(&path)?;
+        let err = read_text(&path).err().ok_or("oversized file should fail")?;
+        assert_eq!(
+            err, "project exceeds 8 MiB",
+            "size limit must win over UTF-8 decode: {err}"
+        );
+        let parent = path
+            .parent()
+            .ok_or("temp path should have a parent directory")?;
+        let _ = std::fs::remove_dir_all(parent);
+        Ok(())
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn within_limit_invalid_utf8_still_returns_utf8_error() -> Result<(), String> {
+        let path = oversized_non_ascii_temp_path("utf8")?;
+        std::fs::write(&path, [0xff, 0xfe]).map_err(|e| e.to_string())?;
+        let err = read_text(&path).err().ok_or("invalid UTF-8 should fail")?;
+        assert_ne!(
+            err, "project exceeds 8 MiB",
+            "small invalid UTF-8 is not a size error: {err}"
+        );
+        let parent = path
+            .parent()
+            .ok_or("temp path should have a parent directory")?;
+        let _ = std::fs::remove_dir_all(parent);
+        Ok(())
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn oversized_multi_byte_across_cut_is_regression_covered() -> Result<(), String> {
+        use std::io::Read;
+        let path = oversized_non_ascii_temp_path("split")?;
+        write_oversized_file_with_split_multibyte(&path)?;
+        let file = std::fs::File::open(&path).map_err(|e| e.to_string())?;
+        let mut probe = Vec::new();
+        file.take(MAX_FILE_BYTES + 1)
+            .read_to_end(&mut probe)
+            .map_err(|e| e.to_string())?;
+        assert!(
+            std::str::from_utf8(&probe).is_err(),
+            "the limit-plus-one cut should split a multibyte character"
+        );
+        let err = read_text(&path)
+            .err()
+            .ok_or("oversized split multibyte file should fail")?;
+        assert_eq!(err, "project exceeds 8 MiB", "got: {err}");
+        let parent = path
+            .parent()
+            .ok_or("temp path should have a parent directory")?;
+        let _ = std::fs::remove_dir_all(parent);
         Ok(())
     }
 
