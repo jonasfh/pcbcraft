@@ -27,9 +27,9 @@ use crate::ui_kit::{
     select::select,
 };
 use pcbcraft_rules::{
-    EyeEstimateOutput, EYE_PANEL_DEFAULT_BIT_RATE_HZ, EYE_PANEL_DEFAULT_CHANNEL_LENGTH_MM,
+    EYE_PANEL_DEFAULT_BIT_RATE_HZ, EYE_PANEL_DEFAULT_CHANNEL_LENGTH_MM,
     EYE_PANEL_DEFAULT_DIELECTRIC_MM, EYE_PANEL_DEFAULT_PRBS_ORDER,
-    EYE_PANEL_DEFAULT_TRACE_WIDTH_MM, eye_estimate, eye_input_from_controls,
+    EYE_PANEL_DEFAULT_TRACE_WIDTH_MM, EyeEstimateOutput, eye_estimate, eye_input_from_controls,
 };
 
 /// PRBS orders offered in the pattern list.
@@ -390,18 +390,15 @@ mod tests {
             "bit rate default"
         );
         assert_eq!(
-            state.channel_length_mm,
-            EYE_PANEL_DEFAULT_CHANNEL_LENGTH_MM,
+            state.channel_length_mm, EYE_PANEL_DEFAULT_CHANNEL_LENGTH_MM,
             "channel length default"
         );
         assert_eq!(
-            state.trace_width_mm,
-            EYE_PANEL_DEFAULT_TRACE_WIDTH_MM,
+            state.trace_width_mm, EYE_PANEL_DEFAULT_TRACE_WIDTH_MM,
             "trace width default"
         );
         assert_eq!(
-            state.dielectric_mm,
-            EYE_PANEL_DEFAULT_DIELECTRIC_MM,
+            state.dielectric_mm, EYE_PANEL_DEFAULT_DIELECTRIC_MM,
             "dielectric default"
         );
         Ok(())
