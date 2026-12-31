@@ -1235,9 +1235,15 @@ mod tests {
             CrystalPinout::CaseOn24,
             OscillatorPinout::VddOnPin4,
         )?;
+        const PLATE_X_MM: f64 = 2.54;
         for pin in &part.symbol.pins {
+            let plate_x = match pin.name.as_str() {
+                "X1" => -PLATE_X_MM,
+                "X2" => PLATE_X_MM,
+                other => return Err(format!("unexpected HC-49 symbol pin {other}")),
+            };
             assert!(
-                pin.stem_end().x.abs() - 2.54 < 1e-6,
+                (pin.stem_end().x - plate_x).abs() < 1e-6,
                 "pin {} stem must end at the plate",
                 pin.name
             );
