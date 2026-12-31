@@ -145,12 +145,15 @@ pub fn read_part_model(xml: &str) -> Result<PartModel, Error> {
             code => code,
         };
         match land_pattern(*package, code) {
-            Ok(mut footprint) => {
+            Ok((mut footprint, body_note)) => {
                 footprint.name = unused_name(&footprint.name, &mut footprint_names);
                 // A package without an id cannot be told apart by a pin table.
                 let id = text(*package, "ID");
                 if !id.is_empty() || packages.len() == 1 {
                     footprint_of.insert(id, footprint.name.clone());
+                }
+                if let Some(note) = body_note {
+                    missing.insert(note);
                 }
                 out.footprints.push(footprint);
             }
@@ -552,7 +555,11 @@ fn unit_scale(package: Node<'_, '_>) -> Result<f64, String> {
 }
 
 /// The footprint of a package from its recommended pads. An error says what is missing.
-fn land_pattern(package: Node<'_, '_>, code: &str) -> Result<FootprintDefinition, String> {
+/// When pads are complete but no box body is taken, the second value is a note for [`PartModel::missing`].
+fn land_pattern(
+    package: Node<'_, '_>,
+    code: &str,
+) -> Result<(FootprintDefinition, Option<String>), String> {
     let groups: Vec<Node> = child(package, "TerminalGroups")
         .into_iter()
         .flat_map(|g| all(g, "TerminalGroup"))
@@ -597,7 +604,7 @@ fn land_pattern(package: Node<'_, '_>, code: &str) -> Result<FootprintDefinition
         unsupported: Vec::new(),
         retained: Vec::new(),
     };
-    if let Some(body) = box_body(package, mm) {
+    let body_note = if let Some(body) = box_body(package, mm) {
         let corner = Point::new(body.width / 2.0, body.depth / 2.0);
         footprint.graphics.push(Graphic::Rectangle {
             start: Point::new(-corner.x, -corner.y),
@@ -607,13 +614,12 @@ fn land_pattern(package: Node<'_, '_>, code: &str) -> Result<FootprintDefinition
             layer: "F.Fab".into(),
         });
         footprint.box_body = Some(body);
-    } else if let Some(reason) = box_body_omission(package, mm) {
-        footprint
-            .unsupported
-            .push(box_body_left_out_note(code, reason));
-    }
+        None
+    } else {
+        box_body_omission(package, mm).map(|reason| box_body_left_out_note(code, reason))
+    };
     footprint.validate().map_err(|e| format!("{e}."))?;
-    Ok(footprint)
+    Ok((footprint, body_note))
 }
 
 /// Largest usable size from a package dimension child.
