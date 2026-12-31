@@ -359,10 +359,10 @@ fn json_object_in(text: &str) -> Option<Value> {
         let start = from + rel;
         let end = balanced_object_end(text, start)?;
         let body = text.get(start..=end)?;
-        if let Ok(value) = serde_json::from_str::<Value>(body) {
-            if value.is_object() {
-                return Some(value);
-            }
+        if let Ok(value) = serde_json::from_str::<Value>(body)
+            && value.is_object()
+        {
+            return Some(value);
         }
         from = start + 1;
     }
