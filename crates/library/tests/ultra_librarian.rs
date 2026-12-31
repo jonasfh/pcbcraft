@@ -22,19 +22,25 @@ fn ultra_librarian_row(text: &str) -> Result<&str, String> {
 }
 
 fn assert_ultra_librarian_terms_link_and_interface(row: &str) -> Result<(), String> {
-    assert!(
-        row.contains("app.ultralibrarian.com"),
-        "library-tab.md should link to the Ultra Librarian site in the Ultra Librarian row"
-    );
+    if !row.contains("app.ultralibrarian.com") {
+        return Err(
+            "library-tab.md should link to the Ultra Librarian site in the Ultra Librarian row"
+                .to_string(),
+        );
+    }
     let lower = row.to_lowercase();
-    assert!(
-        lower.contains("end user") || lower.contains("agreement") || row.contains("Register"),
-        "library-tab.md should mention Ultra Librarian account or terms in the Ultra Librarian row"
-    );
-    assert!(
-        row.contains("No public interface"),
-        "library-tab.md should say Ultra Librarian has no public interface in the Ultra Librarian row"
-    );
+    if !(lower.contains("end user") || lower.contains("agreement") || row.contains("Register")) {
+        return Err(
+            "library-tab.md should mention Ultra Librarian account or terms in the Ultra Librarian row"
+                .to_string(),
+        );
+    }
+    if !row.contains("No public interface") {
+        return Err(
+            "library-tab.md should say Ultra Librarian has no public interface in the Ultra Librarian row"
+                .to_string(),
+        );
+    }
     Ok(())
 }
 
