@@ -6,8 +6,11 @@
 //! - Numbers have 10 significant digits in exponent form (`1.000000000e-3`) with a dot.
 //!   A write then read round trip keeps each sample within 1e-9 relative of the original.
 //! - A header cell with a comma, quote or line break is quoted as RFC 4180 states.
-//! - Lines end with LF. A reader makes listed waveforms and names a bad row by its
-//!   number, counting the header as row 1.
+//! - The writer ends each line with LF.
+//! - Outside quoted fields, the reader treats LF, CRLF and lone CR as a record end.
+//!   Line breaks inside a quoted cell stay part of that cell.
+//! - A reader makes listed waveforms and names a bad row by its number, counting
+//!   the header as row 1.
 //! - The golden file is crates/io/tests/fixtures/sim/two_waves.csv.
 //!
 //! # Dependencies
