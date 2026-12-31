@@ -129,7 +129,8 @@ fn a_newcomer_opens_the_distributor_dialog_for_an_lcsc_part() -> Result<(), Stri
 }
 
 #[test]
-fn a_newcomer_importing_while_placing_an_lcsc_part_records_the_lcsc_notice() -> Result<(), String> {
+fn a_newcomer_importing_while_placing_an_lcsc_part_does_not_name_lcsc_in_the_notice()
+-> Result<(), String> {
     let (ctx, mut app) = app_with_lcsc()?;
     open_lcsc_placing_dialog(&ctx, &mut app)?;
     assert!(
@@ -155,8 +156,12 @@ fn a_newcomer_importing_while_placing_an_lcsc_part_records_the_lcsc_notice() -> 
         )
     })?;
     assert!(
-        notice.contains("downloaded by hand from LCSC"),
-        "the open LCSC dialog tags import_part_archive: {notice}"
+        notice.contains("downloaded by hand from a part service"),
+        "import without a stated service keeps the neutral notice: {notice}"
+    );
+    assert!(
+        !notice.contains("downloaded by hand from LCSC"),
+        "the catalogue row must not tag where the zip came from: {notice}"
     );
     Ok(())
 }

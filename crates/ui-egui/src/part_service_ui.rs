@@ -8,13 +8,11 @@
 //!
 //! # Dependencies
 //! - crates/library/src/part_services.rs
-//! - crates/library/src/lcsc_drawings.rs
 //! - crates/library/src/part_archive.rs
 //! - crates/engine/src/part_archive.rs
 use super::*;
 use crate::distributor_place::{FootPick, SymbolPick};
 use base64::Engine as _;
-use pcbcraft_library::lcsc_drawings;
 use pcbcraft_library::part_archive::read_part_archive;
 use pcbcraft_library::part_services::PART_SERVICES;
 use pcbcraft_library::zip_read::MAX_ARCHIVE_BYTES;
@@ -123,9 +121,6 @@ impl App {
         }
         if let Some(draft) = &self.distributor_place.draft {
             params["part_number"] = json!(draft.part.mpn);
-            if lcsc_drawings::service().is_some_and(|s| draft.part.source == s.name) {
-                params["service"] = json!(lcsc_drawings::SERVICE_ID);
-            }
         }
         let before = self.revision;
         self.run("library.import_part_archive", params);
