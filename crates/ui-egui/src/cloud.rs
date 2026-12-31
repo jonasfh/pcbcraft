@@ -341,24 +341,41 @@ impl CloudApp for App {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use craft_ui::cloud::{CloudBackend, Event, Job, Post};
+    use craft_ui::cloud::{CloudBackend, Event, Fault, Job, Post, origin};
+    use pcbcraft_io::save_bytes;
     use serde_json::json;
+
+    fn sample_bytes() -> Result<Vec<u8>, String> {
+        save_bytes(
+            &pcbcraft_engine::Session::sample()
+                .map_err(|e| e.to_string())?
+                .project,
+        )
+    }
 
     struct Recorder(std::sync::Arc<std::sync::Mutex<Vec<Job>>>);
 
     impl CloudBackend for Recorder {
         fn submit(&self, job: Job, post: Post) {
-            let account = matches!(&job, Job::Account);
-            if let Ok(mut jobs) = self.0.lock() {
-                jobs.push(job);
-            }
-            if account {
-                post.send(Event::Account(Ok(Account {
+            let answer = match &job {
+                Job::Account => Some(Event::Account(Ok(Account {
                     display: "Test".into(),
                     capabilities: vec![Capability::Files, Capability::Etags],
                     provider_linked: true,
                     git: None,
-                })));
+                }))),
+                Job::Read { entry, into } => Some(Event::Read {
+                    entry: entry.clone(),
+                    into: *into,
+                    bytes: sample_bytes().map_err(Fault::Refused),
+                }),
+                _ => None,
+            };
+            if let Ok(mut jobs) = self.0.lock() {
+                jobs.push(job);
+            }
+            if let Some(event) = answer {
+                post.send(event);
             }
         }
     }
@@ -506,6 +523,12 @@ mod tests {
             shared_by: Some("Owner".into()),
         };
         open_entry(&mut app, theirs, None);
+        let ctx = egui::Context::default();
+        pump(&mut app, &ctx);
+        let cloud_origin = origin(&app).ok_or("read-only cloud open should record an origin")?;
+        if cloud_origin.entry.writable {
+            return Err("origin should be the read-only shared entry".into());
+        }
         let why = match save(&mut app) {
             Err(why) => why,
             Ok(_) => return Err("read-only cloud save should refuse".into()),
