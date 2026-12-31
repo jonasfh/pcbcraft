@@ -3043,7 +3043,7 @@ impl App {
     }
     /// Parses the command palette JSON draft and sends it through `run`.
     fn execute_palette_params(&mut self) {
-        match serde_json::from_str(&self.params.clone()) {
+        match pcbcraft_engine::command_params_from_json(&self.command, &self.params) {
             Ok(v) => {
                 let command = self.command.clone();
                 self.run(&command, v);

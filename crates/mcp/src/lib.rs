@@ -1084,6 +1084,26 @@ fn validate_schema(value: &Value, schema: &Value, path: &str) -> Result<(), Stri
 fn rpc_error(id: Value, code: i64, message: &str) -> Value {
     json!({"jsonrpc":"2.0","id":id,"error":{"code":code,"message":message}})
 }
+/// The refusal of a `tools/call` whose text repeats a `part.place` parameter key, if it does.
+///
+/// # Rules
+/// - `message` is the text `request` was parsed from; the parsed value no longer shows a repeat.
+/// - The refusal is a tool failure under the request's own id, like every other bad argument.
+/// - A notification gets none. It runs nothing, so there is nothing to refuse.
+///
+/// # Dependencies
+/// - crates/engine/src/repeated_keys.rs (`check_call_keys`)
+///
+/// # Do not
+/// - Call it before the token and session checks of a transport.
+pub(crate) fn repeated_key_reply(message: &str, request: &Value) -> Option<Value> {
+    if request.get("method").and_then(Value::as_str) != Some("tools/call") {
+        return None;
+    }
+    let id = request.get("id")?;
+    let error = pcbcraft_engine::check_call_keys(message).err()?;
+    Some(json!({"jsonrpc":"2.0","id":id,"result":error_result(error.to_string())}))
+}
 /// Answers one JSON-RPC request. Returns `None` for a notification.
 ///
 /// # Rules
@@ -1285,6 +1305,8 @@ pub(crate) fn serve_with(
                     request
                         .get("id")
                         .map(|id| rpc_error(id.clone(), -32002, "initialize the MCP session first"))
+                } else if let Some(refused) = repeated_key_reply(&line, &request) {
+                    Some(refused)
                 } else {
                     let initialize = method == Some("initialize");
                     let response = answer(request);
@@ -1392,8 +1414,9 @@ pub fn start_bridge(hub: DocumentHub, address: &str) -> Result<(), String> {
                 if let Ok(reader) = stream.try_clone() {
                     let mut reader = BufReader::new(reader);
                     if let Ok(Some(line)) = read_message(&mut reader) {
-                        let response = match serde_json::from_str(&line) {
-                            Ok(request) => handle_rpc(&hub, request, None, None),
+                        let response = match serde_json::from_str::<Value>(&line) {
+                            Ok(request) => repeated_key_reply(&line, &request)
+                                .or_else(|| handle_rpc(&hub, request, None, None)),
                             Err(_) => Some(rpc_error(Value::Null, -32700, "parse error")),
                         };
                         if let Some(response) = response {

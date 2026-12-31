@@ -4577,7 +4577,6 @@ fn validate_placed_part_parameters(
             "at most 32 parameters can come with a placed part".into(),
         ));
     }
-    let mut keys = std::collections::BTreeSet::new();
     for (key, value) in parameters {
         if key.is_empty() || key.len() > 64 {
             return Err(Error::Invalid(
@@ -4588,9 +4587,6 @@ fn validate_placed_part_parameters(
             return Err(Error::Invalid(
                 "each part parameter value must be at most 256 bytes".into(),
             ));
-        }
-        if !keys.insert(key.as_str()) {
-            return Err(Error::Invalid("part parameter keys must be unique".into()));
         }
     }
     Ok(())
