@@ -44311,6 +44311,7 @@ mod tests {
         }];
         let tmp = output_job_temp("legacy-pdf-fab")?;
         let path = tmp.path().join("project.json");
+        project.version = 3;
         pcbcraft_io::save(&project, &path).map_err(Error::Invalid)?;
         let loaded = pcbcraft_io::load(&path).map_err(Error::Invalid)?;
         assert_eq!(
