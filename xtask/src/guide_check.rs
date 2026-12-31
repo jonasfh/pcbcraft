@@ -280,10 +280,9 @@ fn sentence_length_errors(body: &str, rel: &str) -> Vec<String> {
         if t.is_empty() || t.starts_with('#') || t.starts_with('!') || t.starts_with('|') {
             continue;
         }
-        for sentence in split_sentences(t) {
-            let words = strip_list_marker(sentence.trim())
-                .split_whitespace()
-                .count();
+        let content = strip_line_prefix(t);
+        for sentence in split_sentences(content) {
+            let words = sentence.trim().split_whitespace().count();
             if words > MAX_WORDS {
                 errors.push(format!(
                     "{rel}: sentence has {words} words (limit {MAX_WORDS}): {sentence}"
@@ -294,8 +293,8 @@ fn sentence_length_errors(body: &str, rel: &str) -> Vec<String> {
     errors
 }
 
-/// Drops leading markdown list, blockquote, and task-box markers so word counts cover prose only.
-fn strip_list_marker(text: &str) -> &str {
+/// Drops line-start markdown list, blockquote, and task-box markers before sentence splitting.
+fn strip_line_prefix(text: &str) -> &str {
     let mut t = text.trim_start();
     loop {
         let mut stripped = false;
@@ -303,21 +302,32 @@ fn strip_list_marker(text: &str) -> &str {
             t = rest.trim_start();
             stripped = true;
         }
+        let mut list_marker = false;
         if !stripped && let Some(rest) = strip_ordered_list_marker(t) {
             t = rest;
             stripped = true;
+            list_marker = true;
         }
         if !stripped {
-            for prefix in ["- ", "* ", "+ ", "[ ] ", "[x] ", "[X] "] {
+            for prefix in ["- ", "* ", "+ "] {
                 if let Some(rest) = t.strip_prefix(prefix) {
                     t = rest;
                     stripped = true;
+                    list_marker = true;
                     break;
                 }
             }
         }
         if !stripped {
             break;
+        }
+        if list_marker {
+            for prefix in ["[ ] ", "[x] ", "[X] "] {
+                if let Some(rest) = t.strip_prefix(prefix) {
+                    t = rest;
+                    break;
+                }
+            }
         }
     }
     t
@@ -977,6 +987,29 @@ mod tests {
         let words = sample_words(20);
         let line = format!("> - {words}.");
         assert!(sentence_length_errors(&format!("{line}\n"), "x.md").is_empty());
+    }
+
+    #[test]
+    fn a_twenty_word_quoted_line_passes() {
+        let words = sample_words(20);
+        let line = format!("> {words}.");
+        assert!(sentence_length_errors(&format!("{line}\n"), "x.md").is_empty());
+    }
+
+    #[test]
+    fn second_sentence_on_quoted_line_counts_gt() {
+        let words = sample_words(20);
+        let line = format!("> Ok. > {words}.");
+        let errors = sentence_length_errors(&format!("{line}\n"), "x.md");
+        assert!(errors.iter().any(|m| m.contains("sentence has")));
+    }
+
+    #[test]
+    fn task_box_without_list_marker_is_counted() {
+        let words = sample_words(20);
+        let line = format!("[ ] {words}.");
+        let errors = sentence_length_errors(&format!("{line}\n"), "x.md");
+        assert!(errors.iter().any(|m| m.contains("sentence has")));
     }
 
     #[test]
