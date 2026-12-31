@@ -315,12 +315,18 @@ pub(crate) fn analyze_entry(name: &str) -> Option<analyze::Entry> {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum WalkShard {
     Tabs,
-    Analyze,
+    AnalyzeScope,
+    AnalyzeRest,
     Library,
 }
 
 impl WalkShard {
-    pub(crate) const ALL: [Self; 3] = [Self::Tabs, Self::Analyze, Self::Library];
+    pub(crate) const ALL: [Self; 4] = [
+        Self::Tabs,
+        Self::AnalyzeScope,
+        Self::AnalyzeRest,
+        Self::Library,
+    ];
 
     /// Pages in this shard; the budget test uses the counts.
     pub(crate) fn page_count(self) -> usize {
@@ -337,13 +343,15 @@ impl WalkShard {
                 ("checks", None, Some(Tab::Pcb)),
                 ("settings", None, Some(Tab::Settings)),
             ],
-            Self::Analyze => &[
+            Self::AnalyzeScope => &[
                 ("analyze-scope", None, Some(Tab::Analyze)),
                 ("analyze-checks", None, Some(Tab::Analyze)),
                 ("analyze-net-classes", None, Some(Tab::Analyze)),
                 ("analyze-pdn", None, Some(Tab::Analyze)),
                 ("analyze-reflections", None, Some(Tab::Analyze)),
                 ("analyze-rf", None, Some(Tab::Analyze)),
+            ],
+            Self::AnalyzeRest => &[
                 ("analyze-antenna", None, Some(Tab::Analyze)),
                 ("analyze-firmware", None, Some(Tab::Analyze)),
                 ("analyze-hitl", None, Some(Tab::Analyze)),
@@ -626,10 +634,16 @@ fn e2e_audit_walk_tabs() -> Result<(), String> {
     e2e_audit_walk_shard(WalkShard::Tabs)
 }
 
-/// Part of `cargo xtask e2e`: Analyze entry pages. Target under 90 s on hosted runners.
+/// Part of `cargo xtask e2e`: first Analyze entry pages. Target under 90 s on hosted runners.
 #[test]
-fn e2e_audit_walk_analyze() -> Result<(), String> {
-    e2e_audit_walk_shard(WalkShard::Analyze)
+fn e2e_audit_walk_analyze_scope() -> Result<(), String> {
+    e2e_audit_walk_shard(WalkShard::AnalyzeScope)
+}
+
+/// Part of `cargo xtask e2e`: remaining Analyze entry pages. Target under 90 s on hosted runners.
+#[test]
+fn e2e_audit_walk_analyze_rest() -> Result<(), String> {
+    e2e_audit_walk_shard(WalkShard::AnalyzeRest)
 }
 
 /// Part of `cargo xtask e2e`: Library and Preferences. Target under 90 s on hosted runners.

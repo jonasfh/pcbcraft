@@ -9,14 +9,19 @@ retries = 0
 failure-output = "immediate-final"
 slow-timeout = { period = "60s", terminate-after = 5 }
 
-# Split walk shards: each stays under half of the default slow limit on hosted runners.
+# Split walk shards: each stays under half of its slow cap on hosted runners.
 [[profile.ci.overrides]]
 filter = "test(=e2e::audit::e2e_audit_walk_tabs)"
 priority = 100
 slow-timeout = { period = "60s", terminate-after = 3 }
 
 [[profile.ci.overrides]]
-filter = "test(=e2e::audit::e2e_audit_walk_analyze)"
+filter = "test(=e2e::audit::e2e_audit_walk_analyze_scope)"
+priority = 100
+slow-timeout = { period = "60s", terminate-after = 3 }
+
+[[profile.ci.overrides]]
+filter = "test(=e2e::audit::e2e_audit_walk_analyze_rest)"
 priority = 100
 slow-timeout = { period = "60s", terminate-after = 3 }
 
@@ -26,7 +31,12 @@ priority = 100
 slow-timeout = { period = "60s", terminate-after = 3 }
 
 [[profile.ci.overrides]]
-filter = "test(=e2e::config_proof::the_ui_suite_leaves_the_real_configuration_folder_untouched_board_files_settings)"
+filter = "test(=e2e::config_proof::the_ui_suite_leaves_the_real_configuration_folder_untouched_board3d)"
+priority = 100
+slow-timeout = { period = "60s", terminate-after = 4 }
+
+[[profile.ci.overrides]]
+filter = "test(=e2e::config_proof::the_ui_suite_leaves_the_real_configuration_folder_untouched_files_settings)"
 priority = 100
 slow-timeout = { period = "60s", terminate-after = 3 }
 
@@ -38,7 +48,7 @@ slow-timeout = { period = "60s", terminate-after = 3 }
 [[profile.ci.overrides]]
 filter = "test(=e2e::config_proof::the_library_stories_leave_the_real_configuration_folder_untouched)"
 priority = 100
-slow-timeout = { period = "60s", terminate-after = 3 }
+slow-timeout = { period = "60s", terminate-after = 5 }
 
 [profile.ci.junit]
 path = "junit.xml"

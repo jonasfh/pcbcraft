@@ -95,13 +95,19 @@ fn stories_leave_the_real_folders_untouched(
     Ok(())
 }
 
-/// Board, start screen and settings stories. Target under 90 s on hosted runners.
+/// Board 3D stories alone. Target under 120 s on hosted runners.
 #[test]
-fn the_ui_suite_leaves_the_real_configuration_folder_untouched_board_files_settings()
--> Result<(), String> {
+fn the_ui_suite_leaves_the_real_configuration_folder_untouched_board3d() -> Result<(), String> {
+    stories_leave_the_real_folders_untouched("board3d", &["e2e::board3d"], 20)
+}
+
+/// Files and settings stories. Target under 90 s on hosted runners.
+#[test]
+fn the_ui_suite_leaves_the_real_configuration_folder_untouched_files_settings() -> Result<(), String>
+{
     stories_leave_the_real_folders_untouched(
-        "suite-a",
-        &["e2e::board3d", "e2e::files_home", "e2e::settings"],
+        "files-settings",
+        &["e2e::files_home", "e2e::settings"],
         12,
     )
 }
