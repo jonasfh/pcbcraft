@@ -4280,7 +4280,15 @@ fn linked_record_blocks_direct_render_file(
     job_name: &str,
     file_name: &str,
 ) -> bool {
-    art.job.as_deref() == Some(job_name) && art.path == file_name
+    if art.job.as_deref() != Some(job_name) {
+        return false;
+    }
+    if linked_record_shares_gerber_folder_without_covering_gerbers(art, job_name)
+        && file_name.starts_with("gerber/")
+    {
+        return false;
+    }
+    art.path == file_name
 }
 
 /// True when a linked record owns the default gerber folder path but not the
@@ -4289,19 +4297,25 @@ fn linked_record_shares_gerber_folder_without_covering_gerbers(
     art: &pcbcraft_doc::Artifact,
     job_name: &str,
 ) -> bool {
+    let Some((_, default_path)) = pcbcraft_doc::legacy_output_kind_to_artifact("gerbers") else {
+        return false;
+    };
     art.job.as_deref() == Some(job_name)
-        && art.path == "gerber/"
+        && art.path == default_path
         && !artifact_covers_job_kind(art, "gerbers")
 }
 
 /// Disk-relative path for one direct-rendered file from an output job.
 fn direct_render_relative_name(p: &Project, job_name: &str, kind: &str, base_name: &str) -> String {
+    let Some((_, folder)) = pcbcraft_doc::legacy_output_kind_to_artifact("gerbers") else {
+        return base_name.to_string();
+    };
     if kind == "gerbers"
         && p.artifacts
             .iter()
             .any(|art| linked_record_shares_gerber_folder_without_covering_gerbers(art, job_name))
     {
-        format!("gerber/{base_name}")
+        format!("{folder}{base_name}")
     } else {
         base_name.to_string()
     }
