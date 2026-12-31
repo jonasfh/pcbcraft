@@ -3975,9 +3975,7 @@ pub fn command_params_from_json(command: &str, text: &str) -> Result<Value, Erro
 /// # Rules
 /// - Scans raw JSON text before a [`Value`] is built, so repeated keys inside `parameters` are visible.
 /// - Ignores text that does not mention `part.place`.
-pub fn refuse_duplicate_part_place_parameters_in_tools_call_line(
-    line: &str,
-) -> Result<(), Error> {
+pub fn refuse_duplicate_part_place_parameters_in_tools_call_line(line: &str) -> Result<(), Error> {
     if !line.contains("part.place") {
         return Ok(());
     }
@@ -3991,7 +3989,7 @@ pub fn refuse_duplicate_part_place_parameters_in_tools_call_line(
 
 /// Indexes of `"command":"part.place"` (spacing variants) in JSON text.
 fn part_place_command_markers(line: &str) -> Vec<usize> {
-    const PATTERNS: &[&str] = [r#""command":"part.place""#, r#""command": "part.place""#];
+    const PATTERNS: &[&str] = &[r#""command":"part.place""#, r#""command": "part.place""#];
     let mut at = 0usize;
     let mut out = Vec::new();
     while at < line.len() {
