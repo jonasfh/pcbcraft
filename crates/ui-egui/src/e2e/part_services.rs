@@ -72,3 +72,35 @@ fn a_newcomer_drops_a_part_download_and_gets_symbol_and_footprint() -> Result<()
     assert!(app.message.contains("no 3D model"), "{}", app.message);
     Ok(())
 }
+
+#[test]
+fn a_newcomer_chooses_snapmagic_part_in_library_tab() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    app.region().left_tab = "library".to_owned();
+    app.part_search = "TPS7A3301".into();
+    let ctx = egui::Context::default();
+    assert!(
+        waits_for_text(&ctx, &mut app, "SnapMagic")?,
+        "the Library tab links to SnapMagic search"
+    );
+    let zip = pcbcraft_io::zip_entries(&[
+        ("ZIP_U.kicad_sym".into(), SYMBOL.as_bytes().to_vec()),
+        ("ZIP_FP.kicad_mod".into(), FOOTPRINT.as_bytes().to_vec()),
+    ])?;
+    assert!(
+        app.import_part_archive("snapmagic.zip", &zip, None),
+        "{}",
+        app.message
+    );
+    assert!(
+        app.project
+            .library
+            .symbols
+            .iter()
+            .any(|s| s.name == "ZIP_U"),
+        "the imported symbol is in the project library"
+    );
+    Ok(())
+}

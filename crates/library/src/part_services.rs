@@ -11,9 +11,12 @@
 //!
 //! # Dependencies
 //! - crates/library/src/sources.rs
+//! - crates/library/src/snapmagic.rs
 //!
 //! # Do not
 //! - Add a fetch of any address in this table.
+
+use crate::snapmagic;
 
 /// Longest part number put into a search address.
 const MAX_PART_NUMBER_BYTES: usize = 128;
@@ -40,10 +43,10 @@ pub const PART_SERVICES: [PartService; 4] = [
         search_prefix: "https://componentsearchengine.com/search?term=",
     },
     PartService {
-        id: "snapmagic",
-        name: "SnapMagic",
+        id: snapmagic::ID,
+        name: snapmagic::NAME,
         archive: true,
-        search_prefix: "https://www.snapeda.com/search/?q=",
+        search_prefix: snapmagic::SEARCH_PREFIX,
     },
     PartService {
         id: "ultra-librarian",

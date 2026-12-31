@@ -392,3 +392,44 @@ fn a_newcomer_places_an_installed_part_with_the_mouse() -> Result<(), String> {
     assert!(dropped, "dragging the row places it: {}", app.message);
     Ok(())
 }
+
+#[test]
+fn a_newcomer_chooses_snapmagic_part_in_distributor_placing_dialog() -> Result<(), String> {
+    let (ctx, mut app) = parts_list()?;
+    search(&ctx, &mut app, "sample", "SAMPLE-LDO-33")?;
+    let card = row(&ctx, &mut app, "SAMPLE-LDO-33")?;
+    tap_at(&ctx, &mut app, card)?;
+    assert!(
+        waits_for_text(&ctx, &mut app, "SnapMagic")?,
+        "the placing dialog links to SnapMagic search"
+    );
+    let zip = pcbcraft_io::zip_entries(&[
+        (
+            "ZIP_U.kicad_sym".into(),
+            b"(kicad_symbol_lib (version 20211014) (generator test)
+  (symbol \"ZIP_U\"
+    (symbol \"ZIP_U_1_1\"
+      (pin passive line (at 0 0 0) (length 2.54) (name \"A\") (number \"1\")))))"
+                .to_vec(),
+        ),
+        (
+            "ZIP_FP.kicad_mod".into(),
+            b"(footprint \"ZIP_FP\" (layer \"F.Cu\")
+  (pad \"1\" smd rect (at 0 0) (size 1 1) (layers \"F.Cu\" \"F.Mask\" \"F.Paste\")))"
+                .to_vec(),
+        ),
+    ])?;
+    assert!(
+        app.import_part_archive("snapmagic.zip", &zip, None),
+        "{}",
+        app.message
+    );
+    let draft = app
+        .distributor_place
+        .draft
+        .as_ref()
+        .ok_or("placing dialog")?;
+    assert_eq!(draft.symbol, SymbolPick::Project("ZIP_U".into()));
+    assert_eq!(draft.footprint, FootPick::Project("ZIP_FP".into()));
+    Ok(())
+}
