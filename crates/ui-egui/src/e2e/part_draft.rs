@@ -132,22 +132,44 @@ pub(crate) fn found() -> Result<(egui::Context, App), String> {
     Ok((ctx, app))
 }
 
-/// Click the row, which opens the place dialog.
+/// Click the distributor's row, which opens the place dialog.
+///
+/// Once placed, the project's own symbol and part record have rows with the same name, so the
+/// row is told apart by the shop it names. A card clips its words to its row, so two texts with
+/// the same clip are on the same card.
 pub(crate) fn pick(ctx: &egui::Context, app: &mut App) -> Result<(), String> {
-    // Once placed, the project's own symbol has the same name in a row above this one.
-    let mut below = 0.0;
-    for _ in 0..3 {
-        let at =
-            leftmost_painted_text_center_filtered(ctx, app, MPN, |c| c.y > below && c.x < 400.0)?
-                .ok_or("the row is not painted")?;
-        tap_at(ctx, app, at)?;
-        if app.distributor_place.draft.is_some() {
-            return Ok(());
-        }
-        key(ctx, app, egui::Key::Escape);
-        below = at.y + 1.0;
+    for _ in 0..2 {
+        frame(ctx, app, vec![], egui::Modifiers::NONE);
     }
-    Err(format!("no row opens the dialog: {}", app.message))
+    let output = frame(ctx, app, vec![], egui::Modifiers::NONE);
+    let painted = |words: &str| -> Vec<(egui::Pos2, egui::Rect)> {
+        output
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) if text.galley.text() == words => {
+                    let center = text.pos + text.galley.size() / 2.0;
+                    shape
+                        .clip_rect
+                        .contains(center)
+                        .then_some((center, shape.clip_rect))
+                }
+                _ => None,
+            })
+            .collect()
+    };
+    let shops = painted("Mouser");
+    let at = painted(MPN)
+        .into_iter()
+        .find(|(_, row)| shops.iter().any(|(_, shop)| shop == row))
+        .map(|(center, _)| center)
+        .ok_or("the distributor's row is not painted")?;
+    tap_at(ctx, app, at)?;
+    if app.distributor_place.draft.is_some() {
+        Ok(())
+    } else {
+        Err(format!("the row opens no dialog: {}", app.message))
+    }
 }
 
 /// Click the row and open the datasheet window, with the page text read.
