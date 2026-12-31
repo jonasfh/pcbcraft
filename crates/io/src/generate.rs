@@ -1901,6 +1901,57 @@ mod generate_tests {
     }
 
     #[test]
+    fn snapmaker_drill_artifact_without_tool_ids_uses_drill_bits_only() -> Result<(), String> {
+        let mut project = Project::default();
+        project.board.width = 40.0;
+        project.board.height = 30.0;
+        project.board.thickness = 1.6;
+        project.board.holes.push(pcbcraft_doc::Hole {
+            id: 1,
+            position: pcbcraft_geom::Point::new(10.0, 10.0),
+            diameter: 0.8,
+            end: None,
+            screw_head_diameter: None,
+            washer_diameter: None,
+            standoff_diameter: None,
+        });
+        project.board.holes.push(pcbcraft_doc::Hole {
+            id: 2,
+            position: pcbcraft_geom::Point::new(20.0, 15.0),
+            diameter: 0.2,
+            end: None,
+            screw_head_diameter: None,
+            washer_diameter: None,
+            standoff_diameter: None,
+        });
+        project
+            .machine_profiles
+            .push(crate::machine_profile::builtin_machine_profile(
+                SNAPMAKER_A350T,
+            )?);
+        let artifact = Artifact {
+            id: 1,
+            name: "drill".into(),
+            kind: "drill_gcode".into(),
+            layers: vec![],
+            settings: serde_json::json!({}),
+            machine: Some(SNAPMAKER_A350T.into()),
+            path: "cam/".into(),
+            generated_at_revision: None,
+            generated_hash: None,
+            job: None,
+        };
+        let out = generate(&project, &artifact)?;
+        let GeneratedOutput::Files(map) = out else {
+            return Err("expected files".into());
+        };
+        assert_eq!(map.len(), 1);
+        let body = map.values().next().ok_or("missing drill file")?;
+        assert_snapmaker_body(body)?;
+        Ok(())
+    }
+
+    #[test]
     fn snapmaker_drill_artifact_yields_one_file_per_profile_tool_with_header() -> Result<(), String>
     {
         let project = snapmaker_drill_project()?;
