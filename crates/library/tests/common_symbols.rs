@@ -8,12 +8,38 @@ use std::path::{Path, PathBuf};
 
 const COMMON_ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../library/common");
 
+type PinOracle<'a> = &'a [(&'a str, &'a str)];
+type SymbolPinCase<'a> = (&'a str, &'a str, PinOracle<'a>);
+
 fn common_root() -> PathBuf {
     PathBuf::from(COMMON_ROOT)
 }
 
-fn pin_numbers(def: &pcbcraft_library::SymbolDefinition) -> Vec<String> {
-    def.pins.iter().map(|p| p.number.clone()).collect()
+fn pin_number_and_names(def: &pcbcraft_library::SymbolDefinition) -> Vec<(String, String)> {
+    def.pins
+        .iter()
+        .map(|p| (p.number.clone(), p.name.clone()))
+        .collect()
+}
+
+fn assert_pin_oracle(
+    library: &str,
+    name: &str,
+    def: &pcbcraft_library::SymbolDefinition,
+    oracle: &[(&str, &str)],
+) -> Result<(), String> {
+    let got = pin_number_and_names(def);
+    let want: Vec<(String, String)> = oracle
+        .iter()
+        .map(|(number, pin_name)| ((*number).to_string(), (*pin_name).to_string()))
+        .collect();
+    if got != want {
+        return Err(format!(
+            "{library} {name} pin number and name pairs {:?}, expected {:?}",
+            got, want
+        ));
+    }
+    Ok(())
 }
 
 #[test]
@@ -109,28 +135,70 @@ fn walk_files(
 #[test]
 fn transistor_opamp_and_timer_pins_match_the_source() -> Result<(), String> {
     let source = common_symbols_source();
-    let cases: &[(&str, &str, &[&str])] = &[
-        ("Transistor_BJT", "MMBT3904", &["1", "2", "3"]),
-        ("Transistor_FET", "2N7002", &["1", "2", "3"]),
+    let cases: &[SymbolPinCase<'_>] = &[
+        (
+            "Transistor_BJT",
+            "MMBT3904",
+            &[("1", "B"), ("2", "E"), ("3", "C")],
+        ),
+        (
+            "Transistor_FET",
+            "2N7002",
+            &[("1", "G"), ("2", "S"), ("3", "D")],
+        ),
         (
             "Amplifier_Operational",
             "LM358",
-            &["1", "2", "3", "5", "6", "7", "4", "8"],
+            &[
+                ("1", ""),
+                ("2", "-"),
+                ("3", "+"),
+                ("5", "+"),
+                ("6", "-"),
+                ("7", ""),
+                ("4", "V-"),
+                ("8", "V+"),
+            ],
         ),
-        ("Timer", "NE555D", &["1", "8", "2", "3", "4", "5", "6", "7"]),
+        (
+            "Timer",
+            "NE555D",
+            &[
+                ("1", "GND"),
+                ("8", "VCC"),
+                ("2", "TRIG"),
+                ("3", "OUT"),
+                ("4", "~{RST}"),
+                ("5", "CONT"),
+                ("6", "THRES"),
+                ("7", "DISCH"),
+            ],
+        ),
     ];
     for (library, name, oracle) in cases {
         let (def, _) = source
             .load_symbol(library, name)
             .map_err(|e| format!("{library} {name}: {e}"))?;
-        let got = pin_numbers(&def);
-        let want: Vec<String> = oracle.iter().map(|s| (*s).to_string()).collect();
-        if got != want {
-            return Err(format!(
-                "{library} {name} pin numbers {:?}, expected {:?}",
-                got, want
-            ));
-        }
+        assert_pin_oracle(library, name, &def, oracle)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn swapping_two_pin_names_on_a_listed_symbol_fails_the_oracle() -> Result<(), String> {
+    let source = common_symbols_source();
+    let (mut def, _) = source
+        .load_symbol("Transistor_BJT", "MMBT3904")
+        .map_err(|e| e.to_string())?;
+    if def.pins.len() < 2 {
+        return Err("MMBT3904 needs at least two pins for this check".into());
+    }
+    let first = def.pins[0].name.clone();
+    def.pins[0].name = def.pins[1].name.clone();
+    def.pins[1].name = first;
+    let oracle = [("1", "B"), ("2", "E"), ("3", "C")];
+    if assert_pin_oracle("Transistor_BJT", "MMBT3904", &def, &oracle).is_ok() {
+        return Err("swapped pin names should not match the oracle".into());
     }
     Ok(())
 }
