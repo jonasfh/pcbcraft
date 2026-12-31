@@ -124,12 +124,52 @@ pub(crate) fn found() -> Result<(egui::Context, App), String> {
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     app.part_search = "ina180".into();
     waits_until(&ctx, &mut app, |app| app.distributors_settled());
-    assert!(
-        waits_for_text(&ctx, &mut app, MPN)?,
-        "{}",
-        app.distributors_state()
-    );
+    distributor_row_center(&ctx, &mut app, 0.0)
+        .map_err(|why| format!("{why}: {}", app.distributors_state()))?;
     Ok((ctx, app))
+}
+
+/// Centre of the clipped distributor row for `MPN`, when one is on screen.
+fn distributor_row_center(
+    ctx: &egui::Context,
+    app: &mut App,
+    below: f32,
+) -> Result<egui::Pos2, String> {
+    let max_x = left_aside();
+    let scroll_x = max_x / 2.0;
+    let started = pcbcraft_clock::instant_now();
+    loop {
+        if let Some(at) =
+            leftmost_painted_text_center_filtered(ctx, app, MPN, |c| c.y > below && c.x < max_x)?
+        {
+            return Ok(at);
+        }
+        if below > 0.0 {
+            nudge_library_dock_scroll(ctx, app);
+        } else if !scrolled_to_exact_at(ctx, app, MPN, scroll_x)? {
+            frame(ctx, app, vec![], egui::Modifiers::NONE);
+        }
+        if started.elapsed() > WORKER_ANSWER_LIMIT {
+            return Err("the row is not painted".into());
+        }
+    }
+}
+
+/// Scroll the library dock down so the next card can paint.
+fn nudge_library_dock_scroll(ctx: &egui::Context, app: &mut App) {
+    let x = left_aside() / 2.0;
+    let wheel = egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, -60.0),
+        phase: egui::TouchPhase::Move,
+        modifiers: egui::Modifiers::NONE,
+    };
+    frame(
+        ctx,
+        app,
+        vec![egui::Event::PointerMoved(egui::pos2(x, 500.0)), wheel],
+        egui::Modifiers::NONE,
+    );
 }
 
 /// Click the row, which opens the place dialog.
@@ -137,18 +177,7 @@ pub(crate) fn pick(ctx: &egui::Context, app: &mut App) -> Result<(), String> {
     // Once placed, the project's own symbol has the same name in a row above this one.
     let mut below = 0.0;
     for _ in 0..3 {
-        let started = pcbcraft_clock::instant_now();
-        let at = loop {
-            if let Some(at) = leftmost_painted_text_center_filtered(ctx, app, MPN, |c| {
-                c.y > below && c.x < 400.0
-            })? {
-                break at;
-            }
-            frame(ctx, app, vec![], egui::Modifiers::NONE);
-            if started.elapsed() > WORKER_ANSWER_LIMIT {
-                return Err("the row is not painted".into());
-            }
-        };
+        let at = distributor_row_center(ctx, app, below)?;
         tap_at(ctx, app, at)?;
         if app.distributor_place.draft.is_some() {
             return Ok(());
