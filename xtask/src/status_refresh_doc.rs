@@ -3,6 +3,7 @@
 //! # Rules
 //! - Every GitHub list path on a cold refresh must be named in `docs/ci.md`.
 //! - The doc must say issues and pulls are paged separately.
+//! - Every `repos/{repo}/` path template in `fetch_snapshot` must match a `REFRESH_PATH_NEEDLES` entry.
 //!
 //! # Dependencies
 //! - docs/ci.md
@@ -10,6 +11,7 @@
 //!
 //! # Do not
 //! - Count warm-cache `since=` requests as separate kinds; the doc covers them as issue pages.
+use std::collections::BTreeSet;
 use std::path::Path;
 
 const CI_DOC: &str = "docs/ci.md";
@@ -31,6 +33,7 @@ pub fn run(root: &Path) -> Result<(), String> {
     let status_data = read(root, STATUS_DATA_RS)?;
     let mut problems = check_all(&docs);
     problems.extend(fetch_snapshot_covers_documented_paths(&status_data));
+    problems.extend(fetch_snapshot_requests_are_documented(&status_data));
     if problems.is_empty() {
         println!("status refresh docs check passed");
         Ok(())
@@ -96,6 +99,90 @@ pub fn fetch_snapshot_covers_documented_paths(status_data_rs: &str) -> Vec<Strin
     out
 }
 
+/// Fails when `fetch_snapshot` introduces a GitHub path with no `REFRESH_PATH_NEEDLES` entry.
+pub fn fetch_snapshot_requests_are_documented(status_data_rs: &str) -> Vec<String> {
+    let body = match fetch_snapshot_body(status_data_rs) {
+        Some(b) => b,
+        None => {
+            return vec![format!("{STATUS_DATA_RS} missing `fn fetch_snapshot`")];
+        }
+    };
+    let kinds = request_kinds_in_fetch_snapshot(body);
+    let mut out = Vec::new();
+    for kind in kinds {
+        if !REFRESH_PATH_NEEDLES
+            .iter()
+            .any(|needle| kind.contains(*needle))
+        {
+            out.push(format!(
+                "{STATUS_DATA_RS} `fetch_snapshot` uses `{kind}` with no entry in REFRESH_PATH_NEEDLES; update {CI_DOC} and this module"
+            ));
+        }
+    }
+    out
+}
+
+/// The `fetch_snapshot` function body, including its outer braces.
+fn fetch_snapshot_body(src: &str) -> Option<&str> {
+    let start = src.find("fn fetch_snapshot")?;
+    let open = src[start..].find('{')? + start;
+    let mut i = open;
+    let mut depth = 0;
+    while i < src.len() {
+        let b = src.as_bytes()[i];
+        if b == b'"' {
+            i += 1;
+            while i < src.len() {
+                let c = src.as_bytes()[i];
+                if c == b'\\' {
+                    i = i.saturating_add(2);
+                    continue;
+                }
+                if c == b'"' {
+                    i += 1;
+                    break;
+                }
+                i += 1;
+            }
+            continue;
+        }
+        if b == b'{' {
+            depth += 1;
+        } else if b == b'}' {
+            depth -= 1;
+            if depth == 0 {
+                return Some(&src[open..=i]);
+            }
+        }
+        i += 1;
+    }
+    None
+}
+
+/// Distinct normalized path kinds after `repos/{repo}/` inside `fetch_snapshot`.
+fn request_kinds_in_fetch_snapshot(body: &str) -> Vec<String> {
+    const PREFIX: &str = "repos/{repo}/";
+    let mut kinds = BTreeSet::new();
+    let mut search = body;
+    while let Some(idx) = search.find(PREFIX) {
+        let tail = &search[idx + PREFIX.len()..];
+        let end = tail.find('"').unwrap_or(tail.len());
+        let raw = &tail[..end];
+        kinds.insert(normalize_request_kind(raw));
+        search = &tail[end..];
+    }
+    kinds.into_iter().collect()
+}
+
+/// Collapses incremental issue polls into the same kind as the full issues list.
+fn normalize_request_kind(raw: &str) -> String {
+    let before_brace = raw.split('{').next().unwrap_or(raw);
+    if let Some(idx) = before_brace.find("&since=") {
+        return before_brace[..idx].to_string();
+    }
+    before_brace.to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -126,7 +213,7 @@ mod tests {
     }
 
     #[test]
-    fn fetch_snapshot_still_uses_every_documented_path() -> Result<(), String> {
+    fn each_documented_fragment_still_matches_fetch_snapshot() -> Result<(), String> {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
         let src = std::fs::read_to_string(root.join("src/status_data.rs"))
             .map_err(|e| format!("status_data.rs: {e}"))?;
@@ -136,5 +223,38 @@ mod tests {
         } else {
             Err(problems.join("\n"))
         }
+    }
+
+    #[test]
+    fn adding_a_fetch_snapshot_request_without_updating_the_check_fails() {
+        let snippet = r#"
+fn fetch_snapshot(
+    client: &mut dyn ApiClient,
+    repo: &str,
+    fetched_at: &str,
+    root: &Path,
+) -> Result<(Value, RequestStats), String> {
+    let _ = format!("repos/{repo}/issues?state=all");
+    let _ = format!("repos/{repo}/pulls?state=closed");
+    let _ = format!("repos/{repo}/milestones?per_page=30");
+    Ok((json!({}), RequestStats::default()))
+}
+"#;
+        let problems = fetch_snapshot_requests_are_documented(snippet);
+        assert!(
+            problems
+                .iter()
+                .any(|p| p.contains("milestones") && p.contains(CI_DOC)),
+            "{problems:?}"
+        );
+    }
+
+    #[test]
+    fn current_status_data_and_ci_md_pass_the_refresh_doc_check() -> Result<(), String> {
+        let xtask = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let repo = xtask
+            .parent()
+            .ok_or_else(|| "xtask manifest has no parent".to_string())?;
+        run(repo)
     }
 }
