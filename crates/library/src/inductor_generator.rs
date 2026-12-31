@@ -170,7 +170,6 @@ fn current_slug(text: &str) -> Result<String, String> {
             chars.next();
         } else if (c == '.' || c == ',') && !saw_decimal {
             if !saw_digit {
-                saw_digit = true;
                 slug.push('0');
             }
             saw_decimal = true;
@@ -357,6 +356,21 @@ mod tests {
             InductorPinout::Pin1AtPad1,
         );
         assert!(err.is_err());
+    }
+
+    #[test]
+    fn a_current_rating_with_only_a_decimal_separator_is_refused() {
+        for rating in [".", ",", ". A", ".A"] {
+            let err = generate_inductor(
+                ESeries::E12,
+                10e-6,
+                "0603",
+                10,
+                rating,
+                InductorPinout::Pin1AtPad1,
+            );
+            assert!(err.is_err(), "expected refusal for {rating:?}");
+        }
     }
 
     #[test]
