@@ -976,24 +976,30 @@ mod tests {
 
     #[test]
     fn wrapped_line_starting_with_year_counts_the_number_as_a_word() {
-        let tail: String = (0..18)
+        let tail: String = (0..20)
             .map(|n| format!("w{n}"))
             .collect::<Vec<_>>()
             .join(" ");
         let line = format!("2024. {tail}.");
         let errors = sentence_length_errors(&format!("{line}\n"), "x.md");
-        assert!(errors.is_empty(), "{errors:?}");
+        assert!(
+            errors.iter().any(|m| m.contains("sentence has 21 words")),
+            "{errors:?}"
+        );
     }
 
     #[test]
-    fn later_sentence_on_number_period_line_keeps_the_number_in_the_count() {
-        let tail: String = (0..18)
+    fn later_sentence_starting_with_a_bullet_keeps_the_marker_in_the_count() {
+        let tail: String = (0..20)
             .map(|n| format!("w{n}"))
             .collect::<Vec<_>>()
             .join(" ");
-        let line = format!("Done. 2024. {tail}.");
+        let line = format!("Done. - {tail}.");
         let errors = sentence_length_errors(&format!("{line}\n"), "x.md");
-        assert!(errors.is_empty(), "{errors:?}");
+        assert!(
+            errors.iter().any(|m| m.contains("sentence has 21 words")),
+            "{errors:?}"
+        );
     }
 
     #[test]
