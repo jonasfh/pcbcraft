@@ -166,7 +166,7 @@ fn required_slow_tests(plan: &Plan) -> Vec<&'static str> {
     // Stories::Some: configuration proofs run when a touched module is in CONFIG_PROOF_COVERS.
     if crate::ci_select::CONFIG_PROOF_COVERS
         .iter()
-        .any(|module| plan_story_modules(plan).contains(*module))
+        .any(|module| plan_story_modules(plan).contains(module))
     {
         names.extend(SLOW_CONFIG_PROOF);
     }
