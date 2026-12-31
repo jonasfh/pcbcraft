@@ -190,6 +190,49 @@ fn a_newcomer_undoes_a_shared_library_place_after_a_long_edit_history() -> Resul
 }
 
 #[test]
+fn a_newcomer_undoes_a_shared_library_place_on_the_bottom_copper_layer() -> Result<(), String> {
+    let (ctx, mut app) = asked("INA180A1IDBVR")?;
+    app.route_layer = pcbcraft_doc::Layer::Back;
+    tap_id(
+        &ctx,
+        &mut app,
+        "checkbox:I compared the pins with the datasheet",
+    )?;
+    let parts = app.project.components.len();
+    let feet = app.project.board.footprints.len();
+    let wires = app.project.drawn_wires.len();
+    let nets = app.project.nets.len();
+    tap_id(&ctx, &mut app, "button:Place")?;
+    assert_eq!(app.project.components.len(), parts + 2, "{}", app.message);
+    assert!(
+        app.project.board.footprints.len() > feet,
+        "place adds footprints on the bottom layer too"
+    );
+    app.tool_call("undo", json!({}));
+    assert_eq!(
+        app.project.components.len(),
+        parts,
+        "one undo removes the part and its support parts on the bottom layer"
+    );
+    assert_eq!(
+        app.project.board.footprints.len(),
+        feet,
+        "one undo removes the footprints too on the bottom layer"
+    );
+    assert_eq!(
+        app.project.drawn_wires.len(),
+        wires,
+        "one undo removes the wires too on the bottom layer"
+    );
+    assert_eq!(
+        app.project.nets.len(),
+        nets,
+        "one undo removes the nets too on the bottom layer"
+    );
+    Ok(())
+}
+
+#[test]
 fn a_newcomer_places_an_amplifier_with_a_shunt_sized_for_their_current() -> Result<(), String> {
     let (ctx, mut app) = asked_with("INA180A1IDBVR", |record| {
         record["structure"]["positions"] = json!([

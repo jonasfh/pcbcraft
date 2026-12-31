@@ -942,6 +942,7 @@ impl App {
         if !fields.is_empty() {
             params["fields"] = json!(fields);
         }
+        let revision_before = self.revision;
         let before = self.project.components.len();
         self.run("library.place_online", params);
         if self.project.components.len() == before {
@@ -965,7 +966,8 @@ impl App {
                 if around > 0
                     && let Ok(mut session) = self.session.lock()
                 {
-                    session.squash_last_undo(2);
+                    let count = session.revision.saturating_sub(revision_before) as usize;
+                    session.squash_last_undo(count);
                 }
             }
             self.selected = Some(id);
