@@ -656,32 +656,44 @@ mod tests {
         let class_id = 7_u64;
         let salt = (class_id, "decoupling_limit");
         let mut draft_key = None;
-        let mut paint = |ui: &mut egui::Ui| {
-            if draft_key.is_none() {
-                draft_key = Some(ui.id().with(salt));
+        {
+            let mut paint_capture = |ui: &mut egui::Ui| {
+                if draft_key.is_none() {
+                    draft_key = Some(ui.id().with(salt));
+                }
+                commit_decoupling_limit(
+                    ui,
+                    salt,
+                    "Decoupling distance limit",
+                    "tip",
+                    5.0,
+                    Some(5.0),
+                )
+            };
+            for _ in 0..2 {
+                frame(&ctx, vec![], |ui| {
+                    ui.push_id(parent, |ui| {
+                        let _ = paint_capture(ui);
+                    });
+                });
             }
-            commit_decoupling_limit(ui, salt, "Decoupling distance limit", "tip", 5.0, Some(5.0))
-        };
-        for _ in 0..2 {
-            frame(&ctx, vec![], |ui| {
+            frame(&ctx, key(Key::Tab), |ui| {
                 ui.push_id(parent, |ui| {
-                    let _ = paint(ui);
+                    let _ = paint_capture(ui);
                 });
             });
-        }
-        frame(&ctx, key(Key::Tab), |ui| {
-            ui.push_id(parent, |ui| {
-                let _ = paint(ui);
-            });
-        });
-        for _ in 0..2 {
-            frame(&ctx, vec![], |ui| {
-                ui.push_id(parent, |ui| {
-                    let _ = paint(ui);
+            for _ in 0..2 {
+                frame(&ctx, vec![], |ui| {
+                    ui.push_id(parent, |ui| {
+                        let _ = paint_capture(ui);
+                    });
                 });
-            });
+            }
         }
         let temp_key = draft_key.ok_or("the decoupling field draft key was not captured")?;
+        let mut paint = |ui: &mut egui::Ui| {
+            commit_decoupling_limit(ui, salt, "Decoupling distance limit", "tip", 5.0, Some(5.0))
+        };
         let select_all = |pressed: bool| Event::Key {
             key: Key::A,
             physical_key: Some(Key::A),
