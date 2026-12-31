@@ -66,6 +66,21 @@ export function resolveInternalPath(pagePath, link) {
   return resolved.pathname;
 }
 
+/** Decodes percent-encoding in each pathname segment for filesystem lookup. */
+export function decodePathnameSegments(pathname) {
+  const parts = pathname.split('/');
+  return parts.map((seg) => (seg === '' ? seg : decodeURIComponent(seg))).join('/');
+}
+
+/** Returns a decoded pathname, or null when percent-encoding is invalid. */
+export function tryDecodePathname(pathname) {
+  try {
+    return decodePathnameSegments(pathname);
+  } catch {
+    return null;
+  }
+}
+
 /** True when a dist-relative path points at a file or a directory index in dist/. */
 export function distRelExists(distDir, rel) {
   if (separate.some((p) => rel === p || rel.startsWith(p))) return true;
@@ -105,6 +120,12 @@ export function collectLinkProblems(distDir, basePath) {
         }
         rel = sitePath.slice(basePath.length);
       }
+      const decodedPath = tryDecodePathname(sitePath);
+      if (decodedPath === null) {
+        problems.push(`${file}: ${link} has invalid percent-encoding`);
+        continue;
+      }
+      rel = decodedPath.slice(basePath.length);
       checked++;
       if (!distRelExists(distDir, rel)) problems.push(`${file}: ${link} not found in dist`);
     }
@@ -185,6 +206,65 @@ test('external_mailto_and_fragment_links_still_skip_file_existence_check', () =>
     (distDir) => {
       const { problems } = collectLinkProblems(distDir, '/');
       assert.deepEqual(problems, []);
+    },
+  );
+});
+
+test('relative_link_with_space_in_filename_passes', () => {
+  withLinkFixture(
+    (distDir) => {
+      mkdirSync(join(distDir, 'docs'), { recursive: true });
+      writeFileSync(join(distDir, 'docs', 'index.html'), '<a href="has space.html">x</a>');
+      writeFileSync(join(distDir, 'docs', 'has space.html'), '<p>ok</p>');
+    },
+    (distDir) => {
+      const { problems } = collectLinkProblems(distDir, '/');
+      assert.deepEqual(problems, []);
+    },
+  );
+});
+
+test('relative_link_with_non_ascii_filename_passes', () => {
+  withLinkFixture(
+    (distDir) => {
+      mkdirSync(join(distDir, 'docs'), { recursive: true });
+      writeFileSync(join(distDir, 'docs', 'index.html'), '<a href="caf\u00e9.html">x</a>');
+      writeFileSync(join(distDir, 'docs', 'caf\u00e9.html'), '<p>ok</p>');
+    },
+    (distDir) => {
+      const { problems } = collectLinkProblems(distDir, '/');
+      assert.deepEqual(problems, []);
+    },
+  );
+});
+
+test('encoded_root_absolute_link_to_existing_file_passes', () => {
+  withLinkFixture(
+    (distDir) => {
+      mkdirSync(join(distDir, 'assets'), { recursive: true });
+      writeFileSync(join(distDir, 'assets', 'index.html'), '<a href="/assets/has%20space.html">x</a>');
+      writeFileSync(join(distDir, 'assets', 'has space.html'), '<p>ok</p>');
+    },
+    (distDir) => {
+      const { problems } = collectLinkProblems(distDir, '/');
+      assert.deepEqual(problems, []);
+    },
+  );
+});
+
+test('malformed_percent_sequence_reports_problem_without_crashing', () => {
+  withLinkFixture(
+    (distDir) => {
+      mkdirSync(join(distDir, 'docs'), { recursive: true });
+      writeFileSync(join(distDir, 'docs', 'index.html'), '<a href="/docs/bad%ZZ.html">x</a>');
+    },
+    (distDir) => {
+      const indexHtml = join(distDir, 'docs', 'index.html');
+      const { problems } = collectLinkProblems(distDir, '/');
+      assert.equal(problems.length, 1);
+      assert.match(problems[0], new RegExp(indexHtml.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+      assert.match(problems[0], /invalid percent-encoding/);
+      assert.match(problems[0], /bad%ZZ\.html/);
     },
   );
 });
