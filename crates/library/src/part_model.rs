@@ -860,12 +860,49 @@ fn pad_places(land: Node<'_, '_>) -> Result<Vec<Point>, String> {
         })
         .collect();
     for status in children(place, "Pad-or-HoleStatus") {
+        if !pad_marked_absent(status)? {
+            continue;
+        }
         let gone = child(status, "Center")
             .and_then(point)
             .ok_or("left out pads are named by index, which is not read yet.")?;
         out.retain(|p| p.distance(gone) > 1e-6);
     }
     Ok(out)
+}
+
+/// Whether a `Pad-or-HoleStatus` row marks its pad as left out of the land pattern.
+fn pad_marked_absent(status: Node<'_, '_>) -> Result<bool, String> {
+    const ABSENT: &[&str] = &["Missing", "Deleted"];
+    const PRESENT: &[&str] = &["Excluded", "Associated"];
+    const LOCATION: &[&str] = &[
+        "Center",
+        "Index",
+        "RowTerminalIndex",
+        "ColumnTerminalIndex",
+        "PolarTerminalIndex",
+    ];
+    let mut absent = None;
+    for row in status.children().filter(Node::is_element) {
+        let name = row.tag_name().name();
+        if LOCATION.contains(&name) {
+            continue;
+        }
+        if ABSENT.contains(&name) {
+            if absent == Some(false) {
+                return Err("a pad has conflicting status.".into());
+            }
+            absent = Some(true);
+        } else if PRESENT.contains(&name) {
+            if absent == Some(true) {
+                return Err("a pad has conflicting status.".into());
+            }
+            absent = Some(false);
+        } else {
+            return Err(format!("the pad status {name} is not read yet."));
+        }
+    }
+    Ok(absent.unwrap_or(false))
 }
 
 /// Give each pad the number of the terminal that stands on it.
@@ -908,4 +945,54 @@ fn number_pads(package: Node<'_, '_>, pads: &mut [FootprintPad], mm: f64) -> Res
         );
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod pad_places_tests {
+    use super::*;
+    use roxmltree::Document;
+
+    fn pad_places_from_land(xml: &str) -> Result<Vec<Point>, String> {
+        let doc = Document::parse(xml).map_err(|e| e.to_string())?;
+        pad_places(doc.root_element())
+    }
+
+    fn standard_land(status: &str) -> String {
+        format!(
+            "<RecommendedPadOrHoleShape><Location><StandardArray>\
+             <nx>3</nx><ny>1</ny><dx>950</dx><dy></dy><Angle>0</Angle>\
+             <LandGroupLowerLeftPad-or-HoleCenter><x>-950</x><y>-1300</y></LandGroupLowerLeftPad-or-HoleCenter>\
+             </StandardArray>{status}</Location></RecommendedPadOrHoleShape>"
+        )
+    }
+
+    #[test]
+    fn absent_pad_status_omits_centre_pad_from_pad_places() -> Result<(), String> {
+        let status = "<Pad-or-HoleStatus><Center><x>0</x><y>-1300</y></Center><Deleted/></Pad-or-HoleStatus>";
+        let places = pad_places_from_land(&standard_land(status))?;
+        assert_eq!(places.len(), 2);
+        assert!(places.iter().all(|p| p.x.abs() > 1e-6));
+        Ok(())
+    }
+
+    #[test]
+    fn non_absent_pad_status_keeps_centre_pad_in_pad_places() -> Result<(), String> {
+        let status = "<Pad-or-HoleStatus><Center><x>0</x><y>-1300</y></Center><Excluded/></Pad-or-HoleStatus>";
+        let places = pad_places_from_land(&standard_land(status))?;
+        assert_eq!(places.len(), 3);
+        assert!(
+            places
+                .iter()
+                .any(|p| p.x.abs() < 1e-6 && (p.y + 1300.0).abs() < 1e-6)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn pad_or_hole_status_with_only_a_center_keeps_that_pad() -> Result<(), String> {
+        let status = "<Pad-or-HoleStatus><Center><x>0</x><y>-1300</y></Center></Pad-or-HoleStatus>";
+        let places = pad_places_from_land(&standard_land(status))?;
+        assert_eq!(places.len(), 3);
+        Ok(())
+    }
 }
