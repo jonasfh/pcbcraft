@@ -121,6 +121,7 @@ fn repeated_pad_pair_conn(pitch: f64) -> pcbcraft_library::FootprintDefinition {
         source: None,
         raw_source: String::new(),
         unsupported: vec![],
+        retained: vec![],
     }
 }
 
