@@ -595,7 +595,8 @@ impl Keepout {
 ///
 /// # Dependencies
 /// - `crates/doc/src/fill.rs` (`items`) builds the list.
-/// - `crates/doc/src/lib.rs` (`Project::via_span_layers`) decides which vias reach the layer.
+/// - `crates/doc/src/backdrill.rs` (`Project::via_backdrill_hole_radius_on_layer`) sizes back-drill knock-outs.
+/// - `crates/doc/src/lib.rs` (`Project::via_conducting_layers`) decides which vias still conduct on the layer.
 ///
 /// # Do not
 /// - Use this to edit the board; it reports, it never changes the document.
@@ -622,6 +623,19 @@ fn items(project: &Project, layer: Layer) -> Result<Vec<Item>, String> {
         }
     }
     for via in &project.board.vias {
+        if let Some(radius) = project.via_backdrill_hole_radius_on_layer(via, layer) {
+            // The back-drill hole is a keep-out on this layer even when the
+            // via no longer conducts there.
+            items.push(Item {
+                id: via.id,
+                net: 0,
+                kind: Kind::Hole,
+                piece: poly::circle(via.position, radius),
+                at: via.position,
+                rotation: 0.0,
+            });
+            continue;
+        }
         // A via is copper only on the layers of its span: outside it, the
         // layer neither clears an antipad nor joins the via.
         if !project.via_conducting_layers(via).contains(&layer) {

@@ -467,6 +467,32 @@ pub(crate) fn copper(project: &Project) -> Vec<Copper> {
         }
     }
     for v in &project.board.vias {
+        if let Some(spec) = project.effective_backdrill(v) {
+            let back_drill_radius = spec.diameter / 2.0;
+            for layer in project.backdrilled_layers(v, &spec) {
+                result.push(Copper {
+                    id: v.id,
+                    net: v.net,
+                    start: v.position,
+                    end: v.position,
+                    radius: back_drill_radius,
+                    contact_radius: back_drill_radius,
+                    conservative: false,
+                    outline: None,
+                    outline_error: 0.0,
+                    layer,
+                    pad: false,
+                    clearance: None,
+                    bridge: None,
+                    hole: Some(Hole {
+                        start: v.position,
+                        end: v.position,
+                        radius: back_drill_radius,
+                    }),
+                    cutouts: vec![],
+                });
+            }
+        }
         let hole = (v.drill > 0.0).then(|| Hole {
             start: v.position,
             end: v.position,
@@ -491,6 +517,12 @@ pub(crate) fn copper(project: &Project) -> Vec<Copper> {
         };
         // One pad per copper layer in the via's span; it conducts nowhere else.
         for layer in project.via_span_layers(v) {
+            if project
+                .via_backdrill_hole_radius_on_layer(v, layer)
+                .is_some()
+            {
+                continue;
+            }
             if project.remove_unused_inner_pads_enabled()
                 && !project.copper_layer_is_end(layer)
                 && !pcbcraft_doc::fill::plated_item_connected_on_layer(
@@ -7042,9 +7074,13 @@ mod tests {
         });
         p.validate()?;
         let items = copper(&p);
+        let back_drill = items
+            .iter()
+            .find(|c| c.id == via_id && c.layer == plane)
+            .ok_or("back-drill rule copper missing on the drilled layer")?;
         assert!(
-            !items.iter().any(|c| c.id == via_id && c.layer == plane),
-            "a back-drilled layer should not get via rule copper"
+            (back_drill.radius - 0.25).abs() < 1e-6,
+            "back-drill obstacle uses the back-drill diameter"
         );
         let findings = drc(&p);
         assert!(

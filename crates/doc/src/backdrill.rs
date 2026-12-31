@@ -137,6 +137,15 @@ impl Project {
             .collect()
     }
 
+    /// Radius of the back-drill hole on `layer` when that layer is drilled out.
+    pub fn via_backdrill_hole_radius_on_layer(&self, via: &Via, layer: Layer) -> Option<f64> {
+        let spec = self.effective_backdrill(via)?;
+        if !self.backdrilled_layers(via, &spec).contains(&layer) {
+            return None;
+        }
+        Some(spec.diameter / 2.0)
+    }
+
     /// Span layers a via conducts on once its back-drill is taken out.
     pub fn via_conducting_layers(&self, via: &Via) -> Vec<Layer> {
         let all = self.via_span_layers(via);
