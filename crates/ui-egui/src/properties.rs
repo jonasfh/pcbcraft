@@ -585,7 +585,6 @@ impl App {
         egui::Frame::NONE
             .inner_margin(egui::Margin::ZERO)
             .show(ui, |ui| {
-                ui.set_max_width(ui.available_width());
                 ui.horizontal_wrapped(|ui| {
                     if secondary_button(
                         ui,

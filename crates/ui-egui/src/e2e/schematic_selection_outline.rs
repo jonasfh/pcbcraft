@@ -25,20 +25,30 @@ fn showcase() -> Result<(egui::Context, App), String> {
     Ok((ctx, app))
 }
 
-/// Showcase schematic with auto-fit still active (no pinned camera).
-fn showcase_unpinned() -> Result<(egui::Context, App), String> {
+/// Firmware fixture on the schematic tab with auto-fit still active.
+fn firmware_schematic_unpinned() -> Result<(egui::Context, App), String> {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
-    let mut app = App::create(shared, Preferences::default(), None, None);
+    let mut app = App::create(shared.clone(), Preferences::default(), None, None);
+    shared
+        .lock()
+        .map_err(|_| "the session is busy".to_string())?
+        .project = super::pin_map::firmware_project();
     app.refresh();
-    app.home_open = true;
+    app.change_tab(Tab::Schematic);
     let ctx = egui::Context::default();
-    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    authoring::tests::tap(&ctx, &mut app, "Showcase board")?;
-    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    authoring::tests::tap(&ctx, &mut app, "Schematic")?;
-    app.main_open.all = true;
-    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    for _ in 0..8 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
     Ok((ctx, app))
+}
+
+fn schematic_click_at(app: &App, id: Id) -> Result<egui::Pos2, String> {
+    let at = app
+        .sheet_view()
+        .component(id)
+        .map(|c| c.position)
+        .ok_or("the part should sit on the schematic sheet")?;
+    Ok(app.schematic.screen(at, app.canvas_rect))
 }
 
 /// One part per showcase kind: the one standing farthest from every other part,
@@ -346,39 +356,54 @@ fn a_newcomer_drags_a_corner_to_resize_a_part() -> Result<(), String> {
 #[test]
 fn selecting_several_schematic_parts_does_not_change_right_panel_width_or_zoom()
 -> Result<(), String> {
-    let (ctx, mut app) = showcase_unpinned()?;
-    for _ in 0..8 {
-        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    }
+    let (ctx, mut app) = firmware_schematic_unpinned()?;
     app.select(None);
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     let width0 = crate::aside::loaded_panel_width(&ctx, crate::aside::INSPECTOR_ID)
         .ok_or("the Properties dock should have a width after the window settles")?;
     let zoom0 = app.schematic.zoom;
-    let parts = one_of_each_kind(&app);
-    assert!(
-        parts.len() >= 3,
-        "the showcase should offer several kinds to select, got {}",
-        parts.len()
-    );
-    for (kind, id, at) in parts.iter().take(10) {
-        let screen = app.schematic.screen(*at, app.canvas_rect);
-        tap_at(&ctx, &mut app, screen)?;
+    let mcu_id = app
+        .project
+        .components
+        .iter()
+        .find(|c| c.reference == "U1")
+        .map(|c| c.id)
+        .ok_or("the firmware fixture should include the MCU")?;
+    let resistor_id = app
+        .project
+        .components
+        .iter()
+        .find(|c| c.reference == "R1")
+        .map(|c| c.id)
+        .ok_or("the firmware fixture should include a second part")?;
+    let selections = [
+        ("resistor", resistor_id),
+        ("firmware MCU", mcu_id),
+        ("resistor again", resistor_id),
+    ];
+    for (label, id) in selections {
+        tap_at(&ctx, &mut app, schematic_click_at(&app, id)?)?;
         assert_eq!(
             app.selected,
-            Some(*id),
-            "a click on the {kind} should select it"
+            Some(id),
+            "a click on the {label} should select it"
         );
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+        if id == mcu_id {
+            assert!(
+                paints_text(&ctx, &mut app, &t!("props.mcu_pins.col_function"))?,
+                "selecting the MCU should show the pin function table that widened the dock"
+            );
+        }
         let width = crate::aside::loaded_panel_width(&ctx, crate::aside::INSPECTOR_ID)
             .ok_or("the Properties dock should still have a width")?;
         assert!(
             (width - width0).abs() < 0.5,
-            "the Properties dock should stay {width0} wide after selecting the {kind}, got {width}"
+            "the Properties dock should stay {width0} wide after selecting the {label}, got {width}"
         );
         assert_eq!(
             app.schematic.zoom, zoom0,
-            "the schematic zoom should stay at {zoom0} after selecting the {kind}"
+            "the schematic zoom should stay at {zoom0} after selecting the {label}"
         );
     }
     Ok(())
