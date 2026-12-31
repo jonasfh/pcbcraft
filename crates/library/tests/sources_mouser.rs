@@ -174,6 +174,33 @@ fn a_kept_mouser_part_with_null_description_lists_with_an_empty_description()
 }
 
 #[test]
+fn a_kept_mouser_part_with_null_mouser_part_number_and_category_lists_with_empty_sku_and_kind(
+) -> Result<(), pcbcraft_library::sources::SourceError> {
+    let body = r#"{
+        "SearchResults": {
+            "Parts": [{
+                "ManufacturerPartNumber": "KEPT-MPN",
+                "MouserPartNumber": null,
+                "Manufacturer": "Acme",
+                "Description": "still listed",
+                "Category": null,
+                "Availability": "5 In Stock",
+                "DataSheetUrl": "https://example.invalid/d.pdf",
+                "ProductDetailUrl": "https://example.invalid/p",
+                "PriceBreaks": [{"Quantity": 1, "Price": "$1.00", "Currency": "USD"}]
+            }]
+        },
+        "Errors": []
+    }"#;
+    let found = search_recorded(body, "KEPT-MPN")?;
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].mpn, "KEPT-MPN");
+    assert!(found[0].sku.is_empty());
+    assert!(found[0].kind.is_empty());
+    Ok(())
+}
+
+#[test]
 fn a_kept_mouser_part_with_null_datasheet_url_lists_with_an_empty_datasheet_url()
 -> Result<(), pcbcraft_library::sources::SourceError> {
     let body = r#"{
