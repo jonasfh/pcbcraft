@@ -19,7 +19,7 @@ The commands the engine accepts. The command line and the assistant server use t
 | `assumption.add` | Record an assumed value or choice on a component field or project-library part with source text and optional document page; replaces any record for the same object and field | `field`, `object`, `page` (optional), `source`, `value` |
 | `assumption.list` | List assumption records with computed verified or unverified state from the live field values |  |
 | `assumption.remove` | Remove one assumption record; refused for the agent actor | `field`, `object` |
-| `assumption.verify` | Mark the current field value as verified by the app person with an optional note; refused for the agent actor | `field`, `note` (optional), `object` |
+| `assumption.verify` | Mark the current field value as verified with an optional note; refused for the agent actor, other callers accepted | `field`, `note` (optional), `object` |
 | `barcode.place` | Draw a Code 39 barcode of up to 48 characters as bar graphics at a position, with optional height in millimetres, module width in millimetres and layer | `height` (optional), `layer` (optional), `module` (optional), `position`, `text` |
 | `board.bounds` | Report the bounding box in millimetres of the board outline and of placed objects, overall and per copper side, from object anchors, pad and via extents and zone outlines |  |
 | `board.clear_conformal_coat_keepout` | Stop exporting a conformal coating keep-out plot from the board |  |
@@ -550,7 +550,7 @@ The commands the engine accepts. The command line and the assistant server use t
 | `variant.set_dnp` | Set which components an assembly variant leaves unpopulated: with dnp true (default) the listed component ids join the set, with dnp false they leave it; an empty list with dnp true clears the set | `dnp` (optional), `ids`, `name` |
 | `variant.set_footprint` | Record that an assembly variant populates one component with a different footprint, replacing any earlier swap for that component; a variant bill of materials prints these swaps | `component`, `footprint`, `name` |
 | `variant.set_note` | Replace the note describing what an assembly variant changes, or clear it when the note is null or omitted | `name`, `note` (optional) |
-| `variant.set_omitted_part` | Record why a build leaves one unpopulated part off, the first value to try and any risk; clears the record when every field is blank | `component`, `first_value` (optional), `name`, `reason` (optional), `risk` (optional) |
+| `variant.set_omitted_part` | Record why a build leaves one unpopulated part off, the first value to try and any risk; omitted fields stay as they are; clears the record when every field is blank | `component`, `first_value` (optional), `name`, `reason` (optional), `risk` (optional) |
 | `via.allow_span` | Allow or forbid one extra via span on this board, such as a buried span the fabricator offers; forbidding is refused while a via uses the span | `allow`, `from_layer`, `to_layer` |
 | `via.move` | Move a placed via to a new position; geometry and net are kept | `id`, `position` |
 | `via.place` | Place a plated via on an existing net, or on no net when net is left out or 0 (the checks report it until it is assigned). It joins front and back copper unless from_layer and to_layer limit it to a blind or buried span the board allows; size defaults from the net class when omitted | `diameter` (optional), `drill` (optional), `from_layer` (optional), `net` (optional), `position`, `to_layer` (optional) |

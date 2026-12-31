@@ -70,8 +70,8 @@ pub enum GeneratedOutput {
 /// - Ids start above the highest id in use.
 ///
 /// # Dependencies
-/// - `crates/doc/src/lib.rs` `Project::migrate_output_jobs_to_artifacts`,
-///   `Project::migrate_legacy_pdf_fab_drawing_artifacts`.
+/// - `crates/doc/src/lib.rs` for `Project::migrate_output_jobs_to_artifacts`
+/// - `crates/doc/src/lib.rs` for `Project::migrate_legacy_pdf_fab_drawing_artifacts`
 ///
 /// # Do not
 /// - Call it after validation; `load` runs it before `validate`.
@@ -2050,7 +2050,7 @@ mod generate_tests {
     }
 
     #[test]
-    fn snapmaker_drill_artifact_refuses_board_with_no_holes() -> Result<(), String> {
+    fn snapmaker_drill_artifact_on_board_with_no_holes_says_no_holes() -> Result<(), String> {
         let mut project = Project::default();
         project.board.width = 40.0;
         project.board.height = 30.0;
@@ -2081,7 +2081,8 @@ mod generate_tests {
         let err = generate(&project, &artifact)
             .err()
             .ok_or("expected refusal")?;
-        assert!(err.contains("spindle"), "{err}");
+        assert!(err.contains("no holes to drill"), "{err}");
+        assert!(!err.contains("never starts the spindle"), "{err}");
         Ok(())
     }
 
