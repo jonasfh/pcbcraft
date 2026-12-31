@@ -612,7 +612,7 @@ mod tests {
         let part = generate_electrolytic(2.2e-3, "16 V", "P5.0", POLAR_CAP_PINOUTS[0].id)?;
         let (_, body_l, _) = electrolytic_land_dims(2.2e-3, "16 V", "P5.0")?;
         assert!(body_l > 10.0, "body length was {body_l}");
-        assert!(part.parameters.get("body_length_mm").is_some());
+        assert!(part.parameters.contains_key("body_length_mm"));
         Ok(())
     }
 
