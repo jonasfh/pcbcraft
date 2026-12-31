@@ -1533,8 +1533,10 @@ mod tests {
             (393..=395).contains(&width),
             "pad width in pixels was {width}"
         );
+        let fp = &p.board.footprints[0];
+        let pad = &fp.pads[0];
         assert!(
-            pixel_at_board(&img, &p, &opts, Point::new(15.0, -15.0)) < 128,
+            pixel_at_board(&img, &p, &opts, fp.pad_world_position(pad)) < 128,
             "the pad centre renders as copper"
         );
         assert!(
