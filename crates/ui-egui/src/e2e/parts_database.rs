@@ -131,8 +131,16 @@ fn a_newcomer_picks_a_parts_database_part_in_the_distributor_placing_dialog() ->
         "the dialog shows the symbol and footprint the server holds"
     );
     let draft = app.distributor_place.draft.as_ref().ok_or("no dialog")?;
-    assert_eq!(draft.symbol, SymbolPick::Choose);
-    assert_eq!(draft.footprint, FootPick::Choose);
+    assert_eq!(
+        draft.symbol,
+        SymbolPick::Choose,
+        "the server's symbol name is shown, not picked for the person"
+    );
+    assert_eq!(
+        draft.footprint,
+        FootPick::Without,
+        "a schematic part with no matching footprint starts with No footprint yet"
+    );
     assert_eq!(draft.part.source, "Parts database");
     Ok(())
 }
