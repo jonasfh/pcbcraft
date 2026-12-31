@@ -241,15 +241,24 @@ fn chain_raw_segments(raw: &[DxfRawSeg]) -> Result<Vec<DxfRawSeg>, String> {
 fn dxf_arc_mid(center: Point, radius: f64, start_deg: f64, end_deg: f64) -> Option<Point> {
     let (start, end) = dxf_arc_endpoints(center, radius, start_deg, end_deg);
     let mut sweep_deg = (end_deg - start_deg).rem_euclid(360.0);
-    if sweep_deg == 0.0 {
+    let full_turn = sweep_deg == 0.0;
+    if full_turn {
         sweep_deg = 360.0;
     }
     let sweep = sweep_deg.to_radians();
-    let mid_angle = start_deg.to_radians() + sweep / 2.0;
+    let mid_angle = if full_turn {
+        // Endpoints coincide; the half-angle point is antipodal and collinear.
+        start_deg.to_radians()
+    } else {
+        start_deg.to_radians() + sweep / 2.0
+    };
     let mid = Point::new(
         center.x + radius * mid_angle.cos(),
         center.y + radius * mid_angle.sin(),
     );
+    if full_turn {
+        return Some(mid);
+    }
     pcbcraft_geom::arc_through(start, mid, end).map(|_| mid)
 }
 
