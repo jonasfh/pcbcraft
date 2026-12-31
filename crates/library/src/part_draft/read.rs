@@ -353,24 +353,23 @@ fn balanced_object_end(reply: &str, start: usize) -> Option<usize> {
 }
 
 /// Parse the first JSON object in `text`, trying each `{` that starts a balanced span.
+///
+/// A balanced span that does not parse is one broken form; nested objects inside it are skipped.
+/// An unclosed `{` means the answer was cut off, so nothing after it is used.
 fn json_object_in(text: &str) -> Option<Value> {
     let mut from = 0;
     while let Some(rel) = text[from..].find('{') {
         let start = from + rel;
         let Some(end) = balanced_object_end(text, start) else {
-            from = start + 1;
-            continue;
+            return None;
         };
-        let Some(body) = text.get(start..=end) else {
-            from = start + 1;
-            continue;
-        };
+        let body = text.get(start..=end)?;
         if let Ok(value) = serde_json::from_str::<Value>(body)
             && value.is_object()
         {
             return Some(value);
         }
-        from = start + 1;
+        from = end + 1;
     }
     None
 }
