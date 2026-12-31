@@ -418,7 +418,14 @@ fn a_newcomer_leaves_the_circuit_out() -> Result<(), String> {
 fn scripted_assistant_drafts_part_review_blocks_place_then_places_after_accept()
 -> Result<(), String> {
     let (ctx, mut app) = opened()?;
-    let asked = model(&[PINS_REPLY, PACKAGE_REPLY, CIRCUIT_REPLY]);
+    let asked = model(&[
+        PINS_REPLY,
+        PACKAGE_REPLY,
+        CIRCUIT_REPLY,
+        PINS_REPLY,
+        PACKAGE_REPLY,
+        CIRCUIT_REPLY,
+    ]);
     app.part_draft.test_model = Some(asked.clone());
     tap_id(
         &ctx,
