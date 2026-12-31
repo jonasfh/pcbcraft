@@ -36,6 +36,16 @@ test('guided_tours_summary_matches_spotlight_story_scope', () => {
     eachControlInTurn,
     'one spotlight story does not prove every step highlights a control',
   );
+  assert.doesNotMatch(
+    entry.summary,
+    /step target/i,
+    'public copy should not use tour step internals',
+  );
+  assert.match(
+    entry.summary,
+    /highlight the control it describes/i,
+    'the card should be described in user-facing terms',
+  );
 });
 
 test('guided_tours_summary_rejects_every_control_in_turn', () => {
