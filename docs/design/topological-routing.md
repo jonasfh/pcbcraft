@@ -31,10 +31,10 @@ pub(crate) trait RouteMethod {
 
 | Type | Holds |
 | --- | --- |
-| `RouteJob` | Read only project, connections in the fixed order, allowed layers, protected track and via ids, seed, iteration limits |
-| `RoutePlan` | Tracks and vias to add, ids to remove, failed connections with a plain reason, counters |
+| `RouteJob` | Read only project, next free id, the errors the board already had, connections in the fixed order, layer, parameters (seed, iteration limits, whether existing copper is kept) |
+| `RoutePlan` | The whole track and via lists after routing, the next free id, failed connections with a plain reason, counters |
 
-A shared driver does everything a method must not get wrong: scope and connection order, ripping only unprotected copper, applying the plan to a candidate project, refusing a result that adds a design rule error, the report, and the single undo step. A method cannot skip these.
+The command does scope, connection order and the report. A shared driver takes only tracks and vias from the plan, so a method cannot change anything else, and refuses a plan that adds a design rule error. The session gives the single undo step. Keeping protected copper is part of each method's contract and is tested per method.
 
 ### Layering
 
@@ -115,7 +115,7 @@ Fixed benchmark boards are generated in code with fixed seeds, so no third party
 | `fan` | 32 connections from a dense row to a wide arc of pads, one layer |
 | `area-array` | 8 by 8 pad array escaping to the board edge, two layers |
 | `random` | 60 two pad nets with fixed seed, two layers |
-| `obstacles` | 20 connections around cutouts and keepouts, one layer |
+| `obstacles` | 20 connections around round cutouts, one layer |
 | `showcase` | `examples/showcase.pcbcraft` with its tracks removed |
 
 Metrics per board and method: completed connections out of total, via count, total track length, new design rule errors, search iterations. CI prints the table and fails when a committed bound is broken. Wall clock time is reported and never gated.
