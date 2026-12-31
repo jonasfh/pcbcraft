@@ -884,13 +884,24 @@ pub fn profile_apply(
     if a.dry_run {
         return Ok(json!({"dry_run": true, "plan": plan}));
     }
-    if override_slice.is_some() {
-        let matched: usize = doc
+    if let Some(names) = override_slice {
+        let class_matched = doc
             .net_class
             .iter()
-            .map(|class| resolve_nets_for_class(p, class, override_slice).0.len())
-            .sum();
-        if matched == 0 {
+            .any(|class| !resolve_nets_for_class(p, class, Some(names)).0.is_empty());
+        let pair_matched = doc.pair.iter().any(|pair| {
+            matches!(
+                pair_override_apply(&pair.net_p, &pair.net_n, names),
+                PairOverrideApply::Run
+            )
+        });
+        let pair_rule_matched = doc.pair_rule.iter().any(|rule| {
+            matches!(
+                pair_override_apply(&rule.net_a, &rule.net_b, names),
+                PairOverrideApply::Run
+            )
+        });
+        if !class_matched && !pair_matched && !pair_rule_matched {
             return Err("no selected nets match this profile".into());
         }
     }
