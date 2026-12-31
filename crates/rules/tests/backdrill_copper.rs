@@ -194,7 +194,7 @@ fn same_net_track_honours_class_clearance_to_back_drill_hole() -> T {
     let mut p = stack(6)?;
     p.board.clearance = 0.2;
     p.net_classes.push(NetClass {
-        id: 1,
+        id: 10,
         name: "wide".into(),
         clearance: 0.5,
         width: 0.25,
@@ -273,7 +273,7 @@ fn same_net_filled_pour_with_class_clearance_passes_drc_at_back_drill_hole() -> 
     let mut p = stack(6)?;
     p.board.clearance = 0.2;
     p.net_classes.push(NetClass {
-        id: 1,
+        id: 10,
         name: "wide".into(),
         clearance: 0.5,
         width: 0.25,

@@ -125,7 +125,7 @@ fn pour_uses_net_class_clearance_around_back_drill_hole() -> T {
     let mut p = stack(6)?;
     p.board.clearance = 0.2;
     p.net_classes.push(NetClass {
-        id: 1,
+        id: 10,
         name: "wide".into(),
         clearance: 0.5,
         width: 0.25,
@@ -163,13 +163,15 @@ fn pour_uses_net_class_clearance_around_back_drill_hole() -> T {
     let zone = zone_on(4, 1)?;
     let fill = zone_fill(&p, &zone)?;
     let radius = 0.25;
-    let class_band = radius + 0.5 + 0.02;
+    let class_clearance = 0.5;
+    let inside_band = radius + class_clearance - 0.02;
+    let outside_band = radius + class_clearance + 0.05;
     assert!(
-        !fill.contains(Point::new(20.0 + class_band, 10.0)),
+        !fill.contains(Point::new(20.0 + inside_band, 10.0)),
         "same-net pour must honour the via net class clearance around the hole"
     );
     assert!(
-        fill.contains(Point::new(20.0 + class_band + 0.05, 10.0)),
+        fill.contains(Point::new(20.0 + outside_band, 10.0)),
         "pour may fill just outside the class clearance band"
     );
     assert!(
