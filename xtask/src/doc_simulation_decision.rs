@@ -126,6 +126,41 @@ fn check_text(text: &str) -> Vec<String> {
 mod tests {
     use super::*;
 
+    fn header_dependency_paths() -> Vec<String> {
+        let src = include_str!("doc_simulation_decision.rs");
+        let mut in_deps = false;
+        let mut listed = Vec::new();
+        for line in src.lines() {
+            let t = line.trim();
+            if t == "//! # Dependencies" {
+                in_deps = true;
+                continue;
+            }
+            if in_deps {
+                if t.starts_with("//! # ") {
+                    break;
+                }
+                if let Some(rest) = t.strip_prefix("//! - ") {
+                    listed.push(rest.trim().to_string());
+                }
+            }
+        }
+        listed
+    }
+
+    #[test]
+    fn file_header_lists_only_paths_the_check_reads() -> Result<(), String> {
+        let listed = header_dependency_paths();
+        let expected = [ADR.to_string()];
+        if listed == expected {
+            Ok(())
+        } else {
+            Err(format!(
+                "header dependencies {listed:?} must match disk reads {expected:?}"
+            ))
+        }
+    }
+
     fn sample_section_ten_pins() -> &'static str {
         "Decided in #1121: the app takes the `dune-core` engine, with pause and resume added\n\
          accepts ECL-2.0 for its BSIM4 files as a licence exception\n\
