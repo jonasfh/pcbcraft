@@ -6332,6 +6332,8 @@
   "library.services.how": "For a drawing from a part service, download it there, then import the file here. These sites do not let apps fetch files.",
   "library.services.tip": "Open {service} and search for {part}. Import the archive you download.",
   "library.services.tip_page": "Open {service} and search for {part}. It offers no archive this app reads.",
+  "library.services.lcsc_page": "LCSC product page",
+  "library.services.lcsc_page.tip": "Open the catalogue page for {part} and download symbol or footprint files with your account.",
   "library.services.done": "{name} imported with its 3D model.",
   "library.services.done_no_model": "{name} imported. It holds no 3D model.",
   "library.services.done_model_failed": "{name} imported. Its 3D model could not be read.",
