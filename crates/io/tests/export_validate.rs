@@ -73,27 +73,170 @@ fn sample_board_odb_package_passes_layout_validation() -> Result<(), String> {
     Ok(())
 }
 
+fn odb_zip_without_entries(bytes: &[u8], drop: &[&str]) -> Result<Vec<u8>, String> {
+    let names = stored_zip_entry_names(bytes)?;
+    let entries: Vec<(String, Vec<u8>)> = names
+        .iter()
+        .filter(|name| !drop.contains(&name.as_str()))
+        .map(|name| stored_zip_entry(bytes, name).map(|body| (name.clone(), body)))
+        .collect::<Result<_, _>>()?;
+    zip_entries(&entries)
+}
+
+fn odb_zip_with_renamed_feature(bytes: &[u8], from: &str, to: &str) -> Result<Vec<u8>, String> {
+    let names = stored_zip_entry_names(bytes)?;
+    let body = stored_zip_entry(bytes, from)?;
+    let entries: Vec<(String, Vec<u8>)> = names
+        .iter()
+        .filter(|name| name.as_str() != from)
+        .map(|name| stored_zip_entry(bytes, name).map(|body| (name.clone(), body)))
+        .chain(std::iter::once((to.to_string(), body)))
+        .collect::<Result<_, _>>()?;
+    zip_entries(&entries)
+}
+
+fn job_prefix(bytes: &[u8]) -> Result<String, String> {
+    let names = stored_zip_entry_names(bytes)?;
+    let job = names[0]
+        .split('/')
+        .next()
+        .filter(|s| !s.is_empty())
+        .ok_or("ODB package has no job folder")?;
+    Ok(format!("{job}/"))
+}
+
+fn four_layer_odb_project() -> Result<Project, String> {
+    let mut project = Project::default();
+    project.board.layer_records = vec![
+        pcbcraft_doc::LayerRecord {
+            name: "F.Cu".into(),
+            kind: "copper".into(),
+            thickness: 0.035,
+            copper_role: Some("signal".into()),
+            ..Default::default()
+        },
+        pcbcraft_doc::LayerRecord {
+            name: "In1.Cu".into(),
+            kind: "copper".into(),
+            thickness: 0.0175,
+            copper_role: Some("plane".into()),
+            ..Default::default()
+        },
+        pcbcraft_doc::LayerRecord {
+            name: "In2.Cu".into(),
+            kind: "copper".into(),
+            thickness: 0.0175,
+            copper_role: None,
+            ..Default::default()
+        },
+        pcbcraft_doc::LayerRecord {
+            name: "B.Cu".into(),
+            kind: "copper".into(),
+            thickness: 0.035,
+            copper_role: Some("signal".into()),
+            ..Default::default()
+        },
+    ];
+    project.validate()?;
+    Ok(project)
+}
+
 #[test]
 fn odb_validation_rejects_a_package_when_a_copper_feature_file_is_missing() -> Result<(), String> {
     let bytes = odb_package(&sample_odb_project()?)?;
-    let names = stored_zip_entry_names(&bytes)?;
-    let missing = names
-        .iter()
-        .find(|name| name.contains("/features/") && !name.ends_with("/misc"))
-        .ok_or("sample package should list a copper feature file")?;
-    let entries: Vec<(String, Vec<u8>)> = names
-        .iter()
-        .filter(|name| *name != missing)
-        .map(|name| stored_zip_entry(&bytes, name).map(|body| (name.clone(), body)))
-        .collect::<Result<_, _>>()?;
-    let trimmed = zip_entries(&entries)?;
+    let prefix = job_prefix(&bytes)?;
+    let missing = format!("{prefix}features/top");
+    let trimmed = odb_zip_without_entries(&bytes, &[missing.as_str()])?;
     let err = validate_odb_package(&trimmed)
         .err()
         .ok_or("a copper layer file is required for every matrix row")?;
     assert!(
-        err.contains("copper layers in the matrix") && err.contains("copper feature files"),
-        "missing layer files are reported: {err}"
+        err.contains(&missing),
+        "missing layer files are named in the error: {err}"
     );
+    Ok(())
+}
+
+#[test]
+fn rejects_copper_layer_replaced_by_unrelated_features_entry() -> Result<(), String> {
+    let bytes = odb_package(&sample_odb_project()?)?;
+    let prefix = job_prefix(&bytes)?;
+    let top = format!("{prefix}features/top");
+    let bottom = format!("{prefix}features/bottom");
+    let bottom_body = stored_zip_entry(&bytes, &bottom)?;
+    let unrelated = format!("{prefix}features/unrelated_layer");
+    let entries: Vec<(String, Vec<u8>)> = stored_zip_entry_names(&bytes)?
+        .into_iter()
+        .filter(|name| name != &top)
+        .map(|name| stored_zip_entry(&bytes, &name).map(|body| (name, body)))
+        .collect::<Result<_, _>>()?;
+    let mut entries = entries;
+    entries.push((unrelated.clone(), bottom_body));
+    let bad = zip_entries(&entries)?;
+    let err = validate_odb_package(&bad)
+        .err()
+        .ok_or("an unrelated features entry must be rejected")?;
+    assert!(
+        err.contains(&top) || err.contains(&unrelated),
+        "the error names the missing or unexpected file: {err}"
+    );
+    Ok(())
+}
+
+#[test]
+fn rejects_copper_layer_replaced_by_duplicate_other_layer_features_entry() -> Result<(), String> {
+    let bytes = odb_package(&four_layer_odb_project()?)?;
+    let prefix = job_prefix(&bytes)?;
+    let in1 = format!("{prefix}features/in1_cu");
+    let in2 = format!("{prefix}features/in2_cu");
+    let in2_body = stored_zip_entry(&bytes, &in2)?;
+    let duplicate = format!("{prefix}features/in2_cu_extra");
+    let entries: Vec<(String, Vec<u8>)> = stored_zip_entry_names(&bytes)?
+        .into_iter()
+        .filter(|name| name != &in1)
+        .map(|name| stored_zip_entry(&bytes, &name).map(|body| (name, body)))
+        .collect::<Result<_, _>>()?;
+    let mut entries = entries;
+    entries.push((duplicate.clone(), in2_body));
+    let bad = zip_entries(&entries)?;
+    let err = validate_odb_package(&bad)
+        .err()
+        .ok_or("a duplicate of another layer features tree must be rejected")?;
+    assert!(
+        err.contains(&in1) || err.contains(&duplicate),
+        "the error names the missing or unexpected file: {err}"
+    );
+    Ok(())
+}
+
+#[test]
+fn error_message_names_missing_or_unexpected_feature_file() -> Result<(), String> {
+    let bytes = odb_package(&sample_odb_project()?)?;
+    let prefix = job_prefix(&bytes)?;
+    let top = format!("{prefix}features/top");
+    let bad =
+        odb_zip_with_renamed_feature(&bytes, &top, &format!("{prefix}features/not_in_matrix"))?;
+    let err = validate_odb_package(&bad)
+        .err()
+        .ok_or("renamed feature files must fail validation")?;
+    assert!(
+        err.contains(&top) || err.contains("not_in_matrix"),
+        "the error names the missing or unexpected file: {err}"
+    );
+    Ok(())
+}
+
+#[test]
+fn two_layer_package_from_odb_package_passes_validate_odb_package() -> Result<(), String> {
+    let bytes = odb_package(&sample_odb_project()?)?;
+    validate_odb_package(&bytes)?;
+    Ok(())
+}
+
+#[test]
+fn four_layer_package_from_odb_package_passes_validate_odb_package() -> Result<(), String> {
+    let bytes = odb_package(&four_layer_odb_project()?)?;
+    validate_odb_package(&bytes)?;
     Ok(())
 }
 
