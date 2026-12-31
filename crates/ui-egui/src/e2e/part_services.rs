@@ -42,13 +42,28 @@ fn centre_of_ink(output: &egui::FullOutput, label: &str) -> Option<egui::Pos2> {
 }
 
 /// Scroll until `label` shows, click it, and return the URL the shell would open.
-fn open_service_link(ctx: &egui::Context, app: &mut App, label: &str) -> Result<String, String> {
-    assert!(
-        scrolled_to(ctx, app, label)?,
-        "{label} should be visible under the part list"
-    );
-    let out = frame(ctx, app, vec![], egui::Modifiers::NONE);
-    let at = centre_of_ink(&out, label).ok_or_else(|| format!("{label} should paint"))?;
+///
+/// With `dialog_id`, scroll and click stay inside that modal so a matching label in
+/// the library dock is not mistaken for the dialog link.
+fn open_service_link(
+    ctx: &egui::Context,
+    app: &mut App,
+    label: &str,
+    dialog_id: Option<&str>,
+) -> Result<String, String> {
+    let visible = match dialog_id {
+        Some(_) => scrolled_to_at(ctx, app, label, 720.0)?,
+        None => scrolled_to(ctx, app, label)?,
+    };
+    assert!(visible, "{label} should be visible under the part list");
+    let at = match dialog_id {
+        Some(id) => leftmost_painted_text_center_in_dialog(ctx, app, label, id)?
+            .ok_or_else(|| format!("{label} should paint in the dialog"))?,
+        None => {
+            let out = frame(ctx, app, vec![], egui::Modifiers::NONE);
+            centre_of_ink(&out, label).ok_or_else(|| format!("{label} should paint"))?
+        }
+    };
     let mut opened = None;
     for pressed in [true, false] {
         let out = frame(
@@ -148,7 +163,7 @@ fn a_newcomer_opens_component_search_engine_from_the_library_tab() -> Result<(),
             .any(|c| matches!(c, egui::OutputCommand::OpenUrl(_))),
         "links should not open until the person clicks one"
     );
-    let url = open_service_link(&ctx, &mut app, SERVICE)?;
+    let url = open_service_link(&ctx, &mut app, SERVICE, None)?;
     assert_eq!(url, SERVICE_URL);
     Ok(())
 }
@@ -159,11 +174,11 @@ fn a_newcomer_opens_component_search_engine_from_the_distributor_placing_dialog(
     let (ctx, mut app) = found()?;
     pick(&ctx, &mut app)?;
     assert!(
-        scrolled_to(&ctx, &mut app, SERVICE)?,
+        scrolled_to_at(&ctx, &mut app, SERVICE, 720.0)?,
         "the place dialog should list part services"
     );
     let want = "https://componentsearchengine.com/search?term=INA180A1IDBVR";
-    let url = open_service_link(&ctx, &mut app, SERVICE)?;
+    let url = open_service_link(&ctx, &mut app, SERVICE, Some("distributor-place"))?;
     assert_eq!(url, want);
     Ok(())
 }
