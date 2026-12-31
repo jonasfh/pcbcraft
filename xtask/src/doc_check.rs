@@ -209,7 +209,7 @@ fn normalized_path_token(token: &str) -> String {
 }
 
 /// True when `ext` is a normal repo file suffix, not an engine command segment like `add`.
-fn repo_file_extension(ext: &str) -> bool {
+pub(crate) fn repo_file_extension(ext: &str) -> bool {
     matches!(
         ext,
         "rs" | "md"
