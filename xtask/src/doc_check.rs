@@ -1775,6 +1775,7 @@ mod tests {
             "f.rs",
             &parse_blocks(&text),
             &exists_in(&["crates/a/src/good.rs"]),
+            &ids(),
         );
         assert_eq!(bad.len(), 1);
         assert!(bad[0].contains("crates/a/src/missing.rs"));
