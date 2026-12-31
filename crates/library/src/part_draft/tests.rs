@@ -412,7 +412,7 @@ fn prose_with_inch_mark_before_valid_object_is_read() -> Outcome {
 fn prose_with_stray_brace_and_inch_mark_before_valid_object_is_read() -> Outcome {
     let wanted = read(INA180)?;
     let mut draft = blank(&wanted);
-    let reply = format!(r#"{ 5" wide {MIN_PINS_FORM}"#);
+    let reply = format!(r#"{{ 5" wide {MIN_PINS_FORM}"#);
     take_reply(Topic::Pins, &reply, &[4], &mut draft).map_err(|e| e.to_string())?;
     assert_eq!(draft.pins.len(), 1);
     assert_eq!(draft.pins[0].name, "OUT");
