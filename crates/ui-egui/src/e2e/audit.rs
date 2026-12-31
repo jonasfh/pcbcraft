@@ -655,12 +655,16 @@ fn expect_audit_library_page_load_failure(
 fn audit_walk_stops_when_library_sources_wait_times_out_on_library_sources() -> Result<(), String> {
     let ctx = walk_ctx();
     let mut app = sample_app(Some("libraries"));
-    with_worker_answer_limit(std::time::Duration::ZERO, || {
+    let (release_send, release_wait) = std::sync::mpsc::channel();
+    app.library.worker_send_hold = Some(release_wait);
+    let result = with_worker_answer_limit(std::time::Duration::ZERO, || {
         expect_audit_library_page_load_failure(
             "library-sources",
             listed_walk_controls(&ctx, &mut app, "library-sources"),
         )
-    })
+    });
+    drop(release_send);
+    result
 }
 
 #[test]
