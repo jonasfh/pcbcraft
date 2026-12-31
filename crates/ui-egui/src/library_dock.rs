@@ -643,7 +643,6 @@ fn ranked(query: &str, cards: Vec<Entry>, parts: &[pcbcraft_library::Part]) -> V
                 let part = parts.iter().find(|p| p.id == *id);
                 let source_ref = id.to_string();
                 let mpn = part.map(|p| p.mpn.as_str()).unwrap_or("");
-                let manufacturer = part.map(|p| p.manufacturer.as_str()).unwrap_or("");
                 let description = part.map(|p| p.category.as_str()).unwrap_or("");
                 let package = part.map(|p| p.footprint.as_str()).unwrap_or("");
                 found_for(
@@ -652,7 +651,9 @@ fn ranked(query: &str, cards: Vec<Entry>, parts: &[pcbcraft_library::Part]) -> V
                         source_id: "part-record",
                         source_ref: &source_ref,
                         mpn,
-                        manufacturer,
+                        // A maker here would merge the shop's row for this part into the
+                        // record, and only the shop's row opens the place dialog.
+                        manufacturer: "",
                         description,
                         package,
                     },
@@ -4198,6 +4199,7 @@ pub(crate) fn footprint_image(
 #[cfg(test)]
 mod ranked_record_tests {
     use super::{Card, Entry, ranked};
+    use pcbcraft_library::sources::PartResult;
     use pcbcraft_library::{
         FootprintSource, MpnSource, PackageFamily, PackageKey, Part, Verification,
     };
@@ -4269,5 +4271,37 @@ mod ranked_record_tests {
         let cards = vec![Entry::Part(Card::Record(1)), Entry::Part(Card::Record(2))];
         let ordered = ranked("microcontroller", cards, &parts);
         assert_eq!(record_id(&ordered[0]), Some(2));
+    }
+
+    #[test]
+    fn a_part_record_does_not_hide_the_shop_row_of_the_same_part() {
+        let parts = vec![stub_part(1, "NE555", "Texas Instruments", "timer")];
+        let offer = PartResult {
+            source: "Shop".to_owned(),
+            mpn: "NE555".to_owned(),
+            manufacturer: "Texas Instruments".to_owned(),
+            description: String::new(),
+            kind: String::new(),
+            distributor: "Shop".to_owned(),
+            sku: "1".to_owned(),
+            stock: 10,
+            price_breaks: vec![],
+            lifecycle: String::new(),
+            datasheet_url: String::new(),
+            product_url: String::new(),
+            retrieved_at: 0,
+            package: String::new(),
+        };
+        let cards = vec![
+            Entry::Part(Card::Record(1)),
+            Entry::Part(Card::Online(Box::new(offer), String::new())),
+        ];
+        let ordered = ranked("ne555", cards, &parts);
+        assert_eq!(ordered.len(), 2, "the record and the shop's row both show");
+        assert_eq!(record_id(&ordered[0]), Some(1), "the record comes first");
+        assert!(
+            matches!(&ordered[1], Entry::Part(Card::Online(..))),
+            "the shop's row can still be picked"
+        );
     }
 }
