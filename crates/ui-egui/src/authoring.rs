@@ -361,9 +361,12 @@ fn pad_shape_label(shape: &str) -> String {
 /// - Words come from the text catalog; unknown types show as stored.
 ///
 /// # Dependencies
-/// - `crates/text/strings/en.json` for `library.library_editor.front_smd`
-/// - `crates/text/strings/en.json` for `library.library_editor.plated_through_hole`
-/// - `crates/text/strings/en.json` for `library.library_editor.unplated_hole`
+/// - crates/text/strings/en.json
+/// - `library.library_editor.front_smd`
+/// - crates/text/strings/en.json
+/// - `library.library_editor.plated_through_hole`
+/// - crates/text/strings/en.json
+/// - `library.library_editor.unplated_hole`
 ///
 /// # Do not
 /// - Change the stored type names; the library and the writers match them.
@@ -2181,7 +2184,7 @@ impl App {
     ///
     /// # Dependencies
     /// - crates/ui-egui/src/authoring.rs (library_editor_canvas, footprint_wizard)
-    /// - crates/text/strings/en.json for library.editor string keys
+    /// - crates/text/strings/en.json (library editor string keys)
     ///
     /// # Do not
     /// - Change the save flow without updating the tool call names.

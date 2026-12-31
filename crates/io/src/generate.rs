@@ -43,7 +43,8 @@ use crate::{
 /// - `Files` keys are relative names; the map order is the hash order.
 ///
 /// # Dependencies
-/// - `crates/engine/src/artifacts.rs` encodes it for `artifact.generate`.
+/// - crates/engine/src/artifacts.rs
+/// - `artifact.generate`
 ///
 /// # Do not
 /// - Put absolute paths or `..` segments in `Files` keys.

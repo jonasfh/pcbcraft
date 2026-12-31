@@ -92,8 +92,10 @@ pub fn window_icon() -> Option<egui::IconData> {
 /// - The alt text is the catalog name `brand.mark`.
 ///
 /// # Dependencies
-/// - crates/text/strings/en.json for `brand.mark`
-/// - crates/text/strings/en.json for `brand.mark.tip`
+/// - crates/text/strings/en.json
+/// - `brand.mark`
+/// - crates/text/strings/en.json
+/// - `brand.mark.tip`
 ///
 /// # Do not
 /// - Make the image clickable here; the app bar wraps it in its own button.

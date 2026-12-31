@@ -37,7 +37,8 @@ fn rename_key() -> egui::Id {
 ///
 /// # Dependencies
 /// - crates/doc/src/lib.rs (`Project::root_sheet_name`, `Project::sheets`)
-/// - crates/text/strings/en.json for `schematic.pages.root`
+/// - crates/text/strings/en.json
+/// - `schematic.pages.root`
 ///
 /// # Do not
 /// - Build a page name anywhere else.
@@ -395,9 +396,12 @@ impl App {
     /// - Page changes go through `add_page`, `rename_page` and `remove_page`.
     ///
     /// # Dependencies
-    /// - crates/engine/src/lib.rs for `schematic.new_sheet`
-    /// - crates/engine/src/lib.rs for `schematic.rename_sheet`
-    /// - crates/engine/src/lib.rs for `schematic.remove_sheet`
+    /// - crates/engine/src/lib.rs
+    /// - `schematic.new_sheet`
+    /// - crates/engine/src/lib.rs
+    /// - `schematic.rename_sheet`
+    /// - crates/engine/src/lib.rs
+    /// - `schematic.remove_sheet`
     ///
     /// # Do not
     /// - Call it for the board tab. Do not edit sheets directly. Do not add Add, Rename or Remove buttons back to the strip.

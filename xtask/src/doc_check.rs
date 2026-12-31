@@ -164,7 +164,7 @@ fn repo_file_extension(ext: &str) -> bool {
 /// True when `token` is an engine command id (`track.add`), not a repo path.
 fn command_name_token(token: &str) -> bool {
     let t = token.trim().trim_matches('`');
-    let t = t.trim_end_matches(|c: char| matches!(c, '.' | '!' | '?' | ':' | ';' | ','));
+    let t = t.trim_end_matches(['.', '!', '?', ':', ';', ',']);
     if !t.contains('.') || t.contains('/') || t.starts_with('.') {
         return false;
     }
@@ -286,7 +286,7 @@ fn parenthetical_path_tokens(item: &str) -> Vec<String> {
 fn list_item_word_token(word: &str) -> String {
     word.trim_matches('`')
         .trim_matches(|c: char| c == '(' || c == ')' || c == ',')
-        .trim_end_matches(|c: char| matches!(c, '.' | '!' | '?' | ':' | ';'))
+        .trim_end_matches(['.', '!', '?', ':', ';'])
         .split('#')
         .next()
         .unwrap_or("")
