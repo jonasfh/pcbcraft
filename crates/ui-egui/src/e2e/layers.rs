@@ -1848,26 +1848,18 @@ struct LayersTreeAccessKit {
 
 fn layers_tree_accesskit(
     output: &egui::FullOutput,
-    label_needle: &str,
+    tree_row_key: &str,
 ) -> Result<LayersTreeAccessKit, String> {
-    use egui::accesskit::Role;
     let update = output
         .platform_output
         .accesskit_update
         .as_ref()
         .ok_or("the Layers tree should publish an accessibility tree")?;
-    let (_, node) = update
+    let target = egui::Id::new(("layers-tree-row", tree_row_key)).accesskit_id();
+    let node = update
         .nodes
-        .iter()
-        .find(|(_, node)| {
-            node.role() == Role::TreeItem
-                && node
-                    .label()
-                    .is_some_and(|label| label.contains(label_needle))
-        })
-        .ok_or_else(|| {
-            format!("no Layers tree row whose accessibility name contains {label_needle:?}")
-        })?;
+        .get(&target)
+        .ok_or_else(|| format!("no Layers tree row {tree_row_key:?} in the accessibility tree"))?;
     Ok(LayersTreeAccessKit {
         role: node.role(),
         level: node.level(),
@@ -1881,7 +1873,7 @@ fn a_newcomer_hears_layer_group_and_row_in_the_accessibility_tree() -> Result<()
     use egui::accesskit::Role;
     let (ctx, mut app) = pcb_app();
     let out = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    let group = layers_tree_accesskit(&out, "Layer 1 · Top")?;
+    let group = layers_tree_accesskit(&out, "side:top")?;
     assert_eq!(
         group,
         LayersTreeAccessKit {
@@ -1893,7 +1885,7 @@ fn a_newcomer_hears_layer_group_and_row_in_the_accessibility_tree() -> Result<()
         "the top layer group should read as an expanded tree item at level 1: {}",
         app.message
     );
-    let row = layers_tree_accesskit(&out, "Solder mask")?;
+    let row = layers_tree_accesskit(&out, "side:top/mask")?;
     assert_eq!(
         row,
         LayersTreeAccessKit {
@@ -1907,7 +1899,7 @@ fn a_newcomer_hears_layer_group_and_row_in_the_accessibility_tree() -> Result<()
     );
     focus_tree_row(&ctx, &mut app, "side:top/mask");
     let out = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    let row = layers_tree_accesskit(&out, "Solder mask")?;
+    let row = layers_tree_accesskit(&out, "side:top/mask")?;
     assert_eq!(
         row.selected,
         Some(true),
