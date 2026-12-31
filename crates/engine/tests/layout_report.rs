@@ -1014,6 +1014,44 @@ fn place_refuses_when_no_candidate_clears_other_parts() -> Result<(), Error> {
 }
 
 #[test]
+fn place_refuses_when_no_candidate_stays_on_the_board() -> Result<(), Error> {
+    let (mut s, u1, c1, _) = board()?;
+    s.project.board.width = 3.0;
+    s.project.board.height = 3.0;
+    let j1 = s
+        .project
+        .components
+        .iter()
+        .find(|c| c.reference == "J1")
+        .map(|c| c.id)
+        .ok_or(Error::Invalid("no connector".into()))?;
+    place(&mut s, u1, 1.5, 1.5)?;
+    place(&mut s, c1, 1.5, 1.5)?;
+    place(&mut s, j1, 0.4, 0.4)?;
+    s.execute(
+        "rules.decoupling_set",
+        json!({"max_distance_mm": 5.0}),
+        None,
+    )?;
+    let result = s.execute(
+        "layout.place_suggest",
+        json!({"satellite": c1, "anchor": u1, "rule": "decoupling"}),
+        None,
+    );
+    let Err(err) = result else {
+        return Err(Error::Invalid(
+            "decoupling placement must refuse when every candidate is off the board".into(),
+        ));
+    };
+    let msg = err.to_string();
+    assert!(
+        msg.contains("stays on the board"),
+        "expected a board refusal, got: {msg}"
+    );
+    Ok(())
+}
+
+#[test]
 fn place_refuses_when_rule_cannot_be_met() -> Result<(), Error> {
     let (mut s, u1, c1, _) = board()?;
     place(&mut s, u1, 10.0, 10.0)?;
