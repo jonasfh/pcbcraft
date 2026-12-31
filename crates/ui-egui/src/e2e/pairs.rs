@@ -162,8 +162,18 @@ fn repeated_pad_pair_board() -> Result<(App, Id, Id, Id, Id), String> {
         .iter()
         .find(|c| c.id == j1)
         .ok_or("J1 exists")?;
-    let net_p = j1_pins.pins.first().ok_or("J1 pin 1")?.net.ok_or("pin 1 is netted")?;
-    let net_n = j1_pins.pins.get(1).ok_or("J1 pin 2")?.net.ok_or("pin 2 is netted")?;
+    let net_p = j1_pins
+        .pins
+        .first()
+        .ok_or("J1 pin 1")?
+        .net
+        .ok_or("pin 1 is netted")?;
+    let net_n = j1_pins
+        .pins
+        .get(1)
+        .ok_or("J1 pin 2")?
+        .net
+        .ok_or("pin 2 is netted")?;
     app.run(
         "board.set_diffpair",
         json!({"name":"USB","net_p":net_p,"net_n":net_n,"gap":gap}),
