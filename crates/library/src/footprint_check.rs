@@ -1274,7 +1274,7 @@ mod tests {
 
     #[test]
     fn pin_order_full_turn_epsilon_is_float_slack_not_partial_turns() {
-        assert!(
+        const _: () = assert!(
             PIN_ORDER_FULL_TURN_EPS < 1e-3,
             "slack must not admit partial turns; only atan2 rounding"
         );
