@@ -280,20 +280,29 @@ fn tantalum_key(case: &str) -> Result<PackageKey, String> {
     })
 }
 
+/// Formats a capacitance in farads for symbol and name labels.
+/// After rounding in nanofarads, values at or above 1000 nF roll up to microfarads.
 fn value_label_farads(value: f64) -> String {
     if value >= 1e-6 {
-        let uf = value / 1e-6;
-        if (uf.fract()).abs() < 1e-6 {
-            format!("{uf:.0} uF")
-        } else {
-            format!("{uf:.2} uF")
-        }
+        format_microfarads_label(value / 1e-6)
     } else if value >= 1e-9 {
         let nf = value / 1e-9;
         let number = (nf * 100.0).round() / 100.0;
-        format!("{number} nF")
+        if number >= 1000.0 {
+            format_microfarads_label(number / 1000.0)
+        } else {
+            format!("{number} nF")
+        }
     } else {
         format!("{:.0} pF", value / 1e-12)
+    }
+}
+
+fn format_microfarads_label(uf: f64) -> String {
+    if (uf.fract()).abs() < 1e-6 {
+        format!("{uf:.0} uF")
+    } else {
+        format!("{uf:.2} uF")
     }
 }
 
@@ -526,6 +535,22 @@ mod tests {
         let part = generate_tantalum(4.7e-9, "10 V", "A", POLAR_CAP_PINOUTS[0].id)?;
         assert_eq!(part.symbol.value, "4.7 nF");
         Ok(())
+    }
+
+    #[test]
+    fn a_value_just_under_one_microfarad_reads_one_microfarad_not_one_thousand_nanofarads() {
+        assert_eq!(value_label_farads(999.999e-9), "1 uF");
+    }
+
+    #[test]
+    fn nine_hundred_ninety_nine_nanofarads_stay_in_nanofarads() {
+        assert_eq!(value_label_farads(999e-9), "999 nF");
+    }
+
+    #[test]
+    fn rounded_nanofarads_on_each_side_of_the_microfarad_threshold_use_the_expected_unit() {
+        assert_eq!(value_label_farads(999.99e-9), "999.99 nF");
+        assert_eq!(value_label_farads(999.995e-9), "1 uF");
     }
 
     #[test]
