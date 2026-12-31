@@ -395,52 +395,6 @@ fn other_nets_have_routed_copper(p: &Project, nets: &BTreeSet<Id>) -> bool {
     p.board.tracks.iter().any(|t| !nets.contains(&t.net))
 }
 
-fn vias_on_run_tracks(p: &Project, net: Id, tracks: &BTreeSet<Id>) -> BTreeSet<Id> {
-    let joined = joined_copper(p, tracks);
-    p.board
-        .vias
-        .iter()
-        .filter(|v| v.net == net && joined.contains(&v.id))
-        .map(|v| v.id)
-        .collect()
-}
-
-fn routed_connections_from_runs(p: &Project, runs: &[SelectedRun]) -> Vec<RoutedConnection> {
-    runs.iter()
-        .map(|run| {
-            let tracks: BTreeSet<Id> = run.ids.iter().copied().collect();
-            let vias = vias_on_run_tracks(p, run.conn.net, &tracks);
-            RoutedConnection {
-                conn: run.conn.clone(),
-                tracks,
-                vias,
-            }
-        })
-        .collect()
-}
-
-/// True when every selected run already connects its ends with copper.
-fn runs_fully_routed(p: &Project, runs: &[SelectedRun]) -> bool {
-    runs.iter().all(|run| !connection_still_open(p, &run.conn))
-}
-
-fn protected_copper_other_than(
-    p: &Project,
-    rip_tracks: &BTreeSet<Id>,
-    rip_vias: &BTreeSet<Id>,
-) -> (BTreeSet<Id>, BTreeSet<Id>) {
-    let (all_tracks, all_vias) = copper_id_set(p);
-    let protected_tracks: BTreeSet<Id> = all_tracks.difference(rip_tracks).copied().collect();
-    let protected_vias: BTreeSet<Id> = all_vias.difference(rip_vias).copied().collect();
-    (protected_tracks, protected_vias)
-}
-
-fn routing_layer_for_runs(p: &Project, runs: &[SelectedRun]) -> Layer {
-    runs.iter()
-        .find_map(|run| run.conn.lay.map(|l| l.layer))
-        .unwrap_or_else(|| p.copper_layers().into_iter().next().unwrap_or(Layer::Front))
-}
-
 /// Track count per foreign net from existing copper at the start of routing.
 fn foreign_net_track_floor_protected(
     p: &Project,
@@ -1163,9 +1117,6 @@ fn run_auto(p: &mut Project, next: &mut Id, params: &Value) -> Result<Value, Err
 /// Replace the runs the listed tracks belong to with shorter ones.
 ///
 /// # Rules
-/// - When the selection already routes every owned track on the affected net end to
-///   end, only the improvement pass runs on that copper; otherwise the runs are ripped
-///   and laid again, then improved.
 /// - Only the tracks of those runs are removed; every via and every other track stays.
 /// - Each run is laid again between its own ends, on its own layer, at its own width.
 /// - Any refusal restores the board as it was.
@@ -1220,7 +1171,6 @@ fn run_improve(p: &mut Project, next: &mut Id, params: &Value) -> Result<Value, 
 
     let runs = selected_runs(p, &selected);
     let mut rip_tracks = BTreeSet::new();
-    let mut rip_vias = BTreeSet::new();
     let mut connections = Vec::new();
     for run in &runs {
         if run.conn.from.distance(run.conn.to) < IMPROVE_TRACK_JOIN_MM {
@@ -1230,84 +1180,42 @@ fn run_improve(p: &mut Project, next: &mut Id, params: &Value) -> Result<Value, 
         }
         rip_tracks.extend(&run.ids);
         connections.push(run.conn.clone());
-        let on_run: BTreeSet<Id> = run.ids.iter().copied().collect();
-        rip_vias.extend(vias_on_run_tracks(p, run.conn.net, &on_run));
     }
     let joined_before = joined_copper(p, &rip_tracks);
 
-    let improve_cap = a.max_improvement_attempts.min(MAX_IMPROVEMENT_ATTEMPTS);
-    let in_place = runs_fully_routed(p, &runs)
-        && !selection_misses_owned_tracks_on_affected_net(p, &selected, &nets);
-    let (out, kept_tracks) = if in_place {
-        let (kept_tracks, _) = copper_id_set(p);
-        let mut routed = routed_connections_from_runs(p, &runs);
-        let (protected_tracks, protected_vias) =
-            protected_copper_other_than(p, &rip_tracks, &rip_vias);
-        let layer = routing_layer_for_runs(p, &runs);
-        let foreign_track_floor = foreign_net_track_floor_protected(p, &protected_tracks, &nets);
-        let improve_kept = improve_routed(
-            p,
-            next,
-            &mut routed,
-            &ImproveRoutedOpts {
-                protected_tracks: &protected_tracks,
-                protected_vias: &protected_vias,
-                foreign_track_floor: &foreign_track_floor,
-                open_allowed: &open_before,
-                before_errors: &before_errors,
-                layer,
-                mode,
-                seed: a.seed,
-                max_attempts: improve_cap,
-            },
-        );
-        let outcome = RunOutcome {
-            scope: "net".into(),
-            open_count: connections.len(),
-            completed: routed.len() as u64,
-            failed: vec![],
-            attempts: connections.len() as u64,
-            seed: a.seed,
-            keep_existing: true,
-            improve_applied: improve_kept,
-            findings_before: before_errors.len(),
-        };
-        (outcome, kept_tracks)
-    } else {
-        p.board.tracks.retain(|t| !rip_tracks.contains(&t.id));
-        let (kept_tracks, _) = copper_id_set(p);
+    p.board.tracks.retain(|t| !rip_tracks.contains(&t.id));
+    let (kept_tracks, _) = copper_id_set(p);
 
-        let auto = RouteAutoParams {
-            scope: ScopeKind::Net,
-            nets: net_list.clone(),
+    let auto = RouteAutoParams {
+        scope: ScopeKind::Net,
+        nets: net_list.clone(),
+        layer: None,
+        mode: Some(mode),
+        max_ripups: default_max_ripups(),
+        seed: a.seed,
+        keep_existing: true,
+        improve: true,
+        max_improvement_attempts: a.max_improvement_attempts,
+    };
+
+    let out = match auto_route_body(
+        p,
+        next,
+        &auto,
+        &AutoRouteBodyInput {
             layer: None,
-            mode: Some(mode),
-            max_ripups: default_max_ripups(),
-            seed: a.seed,
-            keep_existing: true,
-            improve: true,
-            max_improvement_attempts: a.max_improvement_attempts,
-        };
-
-        match auto_route_body(
-            p,
-            next,
-            &auto,
-            &AutoRouteBodyInput {
-                layer: None,
-                mode,
-                scope_name: "net",
-                connections: &connections,
-                open_allowed: &open_before,
-            },
-        ) {
-            Err(e) => {
-                p.board = saved_board;
-                *next = saved_next;
-                return Err(e);
-            }
-            Ok(o) => (o, kept_tracks),
+            mode,
+            scope_name: "net",
+            connections: &connections,
+            open_allowed: &open_before,
+        },
+    ) {
+        Err(e) => {
+            p.board = saved_board;
+            *next = saved_next;
+            return Err(e);
         }
+        Ok(o) => o,
     };
 
     if !out.failed.is_empty() {
