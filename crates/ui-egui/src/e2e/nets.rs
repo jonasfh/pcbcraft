@@ -1099,7 +1099,7 @@ fn a_newcomer_opens_an_older_design_and_nothing_changes() -> Result<(), String> 
         let Some(id) = p.nets.iter().find(|n| n.name == name).map(|n| n.id) else {
             return 0;
         };
-        p.drawn_wires.iter().filter(|w| w.net == Some(id)).count()
+        p.wires.iter().filter(|w| w.net == id).count()
     };
     let expected = [
         (
