@@ -785,6 +785,7 @@ mod tests {
     use super::*;
     use crate::layers::{FabLayer, ShapePolarity};
     use pcbcraft_doc::{CopperZone, Footprint, Layer, Net, Pad, Project, Track, zone_fill};
+    use pcbcraft_geom::point_in_polygon;
 
     fn path_d_attribute(line: &str) -> Option<&str> {
         let start = line.find(" d=\"")? + 4;
@@ -1463,31 +1464,99 @@ mod tests {
 
     #[test]
     fn a_poured_zone_keeps_a_copper_island_inside_a_hole() -> Result<(), String> {
-        let mut p = pour_with_foreign_track()?;
-        p.board.zones[0].outline = vec![
-            Point::new(1.0, 1.0),
-            Point::new(39.0, 1.0),
-            Point::new(39.0, 29.0),
-            Point::new(1.0, 29.0),
-            Point::new(1.0, 1.0),
+        let hole = vec![
+            Point::new(27.0, 8.0),
+            Point::new(39.0, 8.0),
+            Point::new(39.0, 22.0),
+            Point::new(27.0, 22.0),
+            Point::new(27.0, 8.0),
         ];
+        let mut p = Project::default();
+        p.board.width = 40.0;
+        p.board.height = 30.0;
+        p.nets.push(Net {
+            id: 1,
+            name: "GND".into(),
+            ..Default::default()
+        });
+        p.nets.push(Net {
+            id: 2,
+            name: "SIG".into(),
+            ..Default::default()
+        });
+        let mut inner = CopperZone {
+            id: 10,
+            net: 1,
+            layer: Layer::Front,
+            outline: vec![
+                Point::new(29.0, 11.0),
+                Point::new(37.0, 11.0),
+                Point::new(37.0, 19.0),
+                Point::new(29.0, 19.0),
+                Point::new(29.0, 11.0),
+            ],
+            cutouts: vec![],
+            filled: true,
+            kind: None,
+            preserved: pcbcraft_doc::PreservedSource::default(),
+            pour: Some(pcbcraft_doc::ZonePour {
+                islands: pcbcraft_doc::ZoneIslands::Keep,
+                ..Default::default()
+            }),
+        };
+        inner.outline = vec![
+            Point::new(30.0, 12.0),
+            Point::new(36.0, 12.0),
+            Point::new(36.0, 18.0),
+            Point::new(30.0, 18.0),
+            Point::new(30.0, 12.0),
+        ];
+        p.board.zones.push(inner);
+        p.board.zones.push(CopperZone {
+            id: 11,
+            net: 1,
+            layer: Layer::Front,
+            outline: vec![
+                Point::new(0.0, 0.0),
+                Point::new(40.0, 0.0),
+                Point::new(40.0, 30.0),
+                Point::new(0.0, 30.0),
+                Point::new(0.0, 0.0),
+            ],
+            cutouts: vec![hole.clone()],
+            filled: true,
+            kind: None,
+            preserved: pcbcraft_doc::PreservedSource::default(),
+            pour: None,
+        });
+        p.board.tracks.push(Track {
+            id: 30,
+            net: 2,
+            start: Point::new(30.0, 15.0),
+            end: Point::new(36.0, 15.0),
+            width: 0.5,
+            layer: Layer::Front,
+            arc: None,
+            preserved: pcbcraft_doc::PreservedSource::default(),
+        });
         p.board.tracks.push(Track {
             id: 31,
             net: 2,
-            start: Point::new(33.0, 0.0),
-            end: Point::new(33.0, 30.0),
+            start: Point::new(35.0, 8.0),
+            end: Point::new(35.0, 22.0),
             width: 1.0,
             layer: Layer::Front,
             arc: None,
             preserved: pcbcraft_doc::PreservedSource::default(),
         });
-        p.board.zones[0].pour = Some(pcbcraft_doc::ZonePour {
-            islands: pcbcraft_doc::ZoneIslands::Keep,
-            ..Default::default()
-        });
         p.validate()?;
-        let fill = zone_fill(&p, &p.board.zones[0])?;
-        let island = Point::new(36.0, 15.0);
+        let inner = &p.board.zones[0];
+        let fill = zone_fill(&p, inner)?;
+        let island = Point::new(35.75, 15.0);
+        assert!(
+            point_in_polygon(island, &hole),
+            "the island sits inside the host zone cutout hole"
+        );
         assert!(fill.contains(island), "the island stays part of the pour");
         let opts = base_opts(FabLayer::CopperTop);
         let raster = layer_raster(&p, &opts)?;
