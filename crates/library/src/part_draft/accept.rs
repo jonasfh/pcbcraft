@@ -83,14 +83,18 @@ pub struct DraftedPart {
 /// - Sizes are the reviewed ones; the height is the largest the datasheet allows.
 /// - A datasheet draws a module's can but seldom gives its size. The can is drawn over the part
 ///   of the module that has pads beside it, which leaves an antenna end bare.
+/// Height shared by the part record and the 3D body: the largest the datasheet allows.
+fn body_height_mm(draft: &PartDraft) -> Option<f64> {
+    draft.field(F::Height).found().and_then(Span::most)
+}
+
 fn body_text(draft: &PartDraft) -> String {
     use DraftFamily as D;
-    let largest = |f: F| draft.field(f).found().and_then(Span::most);
     let (Some(family), Some(x), Some(y), Some(height)) = (
         draft.package.family.found(),
         draft.size(F::BodyX),
         draft.size(F::BodyY),
-        largest(F::Height),
+        body_height_mm(draft),
     ) else {
         return String::new();
     };
@@ -139,7 +143,7 @@ fn package_key(draft: &PartDraft) -> PackageKey {
         body_width_mm: size(F::BodyX),
         lead_span_mm: draft.size(F::LeadSpanX).unwrap_or_else(|| size(F::BodyX)),
         exposed_pad_mm: size(F::ExposedX).max(size(F::ExposedY)),
-        height_mm: size(F::Height),
+        height_mm: body_height_mm(draft).unwrap_or(0.0),
         courtyard_half_x: None,
         courtyard_half_y: None,
     }

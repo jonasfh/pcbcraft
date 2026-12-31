@@ -459,6 +459,52 @@ fn the_3d_body_has_the_datasheet_sizes() -> Outcome {
     Ok(())
 }
 
+fn accepted_heights(draft: &PartDraft) -> Result<(f64, f64), String> {
+    let made = accept(draft, &facts(draft), &all_ticked(draft)).map_err(|e| e.to_string())?;
+    let body: serde_json::Value = serde_json::from_str(&made.body).map_err(|e| e.to_string())?;
+    let record = made.part.package_key.height_mm;
+    let body_mm = body["height_mm"]
+        .as_f64()
+        .ok_or_else(|| format!("no body height in {body}"))?;
+    Ok((record, body_mm))
+}
+
+#[test]
+fn accept_uses_maximum_height_in_part_record_and_body_when_max_exceeds_typical() -> Outcome {
+    let draft = read(INA180)?;
+    let (record, body) = accepted_heights(&draft)?;
+    assert_eq!(record, 1.45);
+    assert_eq!(body, 1.45);
+    assert_eq!(record, body);
+    Ok(())
+}
+
+#[test]
+fn accept_uses_single_height_in_part_record_and_body_when_only_one_is_given() -> Outcome {
+    let mut draft = read(INA180)?;
+    draft.package.height.value = Some(Span::exact(2.1));
+    let (record, body) = accepted_heights(&draft)?;
+    assert_eq!(record, 2.1);
+    assert_eq!(body, 2.1);
+    assert_eq!(record, body);
+    Ok(())
+}
+
+#[test]
+fn accept_checks_part_record_height_and_body_height_for_typical_and_maximum_draft() -> Outcome {
+    let mut draft = read(INA180)?;
+    draft.package.height.value = Some(Span {
+        min: Some(1.0),
+        nom: Some(1.5),
+        max: Some(2.0),
+    });
+    let (record, body) = accepted_heights(&draft)?;
+    assert_eq!(record, 2.0);
+    assert_eq!(body, 2.0);
+    assert_eq!(record, body);
+    Ok(())
+}
+
 #[test]
 fn a_written_circuit_answer_is_checked_against_its_pages() -> Outcome {
     for (json, circuit, parts) in [
