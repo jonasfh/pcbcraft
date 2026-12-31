@@ -71,14 +71,22 @@ impl Default for State {
 impl State {
     /// Opens the wizard with the board size and default copper rules from `project`.
     pub fn open_for_project(project: &Project) -> Self {
-        Self {
+        let mut state = Self {
             width: project.board.width,
             height: project.board.height,
             default_clearance: project.board.clearance,
             default_width: project.board.track_width,
             open: true,
             ..Self::default()
+        };
+        let has_signal_class = project
+            .net_classes
+            .iter()
+            .any(|class| class.name == "Signal");
+        if !has_signal_class {
+            state.signal_width = project.board.track_width;
         }
+        state
     }
 
     fn preset_name(&self) -> Option<&'static str> {
@@ -503,6 +511,72 @@ mod tests {
         assert!(
             (state.default_width - 0.33).abs() < 1e-12,
             "the wizard should show the board track width"
+        );
+        assert!(
+            (state.signal_width - 0.33).abs() < 1e-12,
+            "signal width should match the board track width when no Signal class exists"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn new_board_signal_width_opens_at_default_track_width() -> Result<(), String> {
+        let project = Project::default();
+        let state = State::open_for_project(&project);
+        assert!(
+            (state.signal_width - project.board.track_width).abs() < 1e-12,
+            "signal width should follow the board default track width"
+        );
+        assert!(
+            (state.signal_width - 0.35).abs() < 1e-12,
+            "a new board default track width is 0.35 mm"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn signal_width_stays_at_wizard_default_when_signal_class_exists() -> Result<(), String> {
+        use pcbcraft_doc::NetClass;
+        let mut project = Project::default();
+        project.board.track_width = 0.5;
+        project.net_classes.push(NetClass {
+            id: 1,
+            name: "Signal".into(),
+            clearance: 0.2,
+            width: 0.18,
+            min_width: None,
+            max_width: None,
+            target_length: None,
+            length_tolerance: None,
+            max_stub: None,
+            via_diameter: None,
+            via_drill: None,
+            pair_width: None,
+            pair_gap: None,
+            nets: vec![],
+            profile: None,
+            impedance_target: None,
+            impedance_tolerance_pct: None,
+            line_structure: None,
+            reference_layers: vec![],
+            current: None,
+            temperature_rise: None,
+            working_voltage: None,
+            insulation: None,
+            return_path_rule: None,
+            backdrill: Default::default(),
+            fast: Default::default(),
+            max_vias: Default::default(),
+            target_impedance: Default::default(),
+            corner_radius: Default::default(),
+            min_radius: Default::default(),
+            rise_time: Default::default(),
+            max_length: Default::default(),
+        });
+        let state = State::open_for_project(&project);
+        assert!(
+            (state.signal_width - 0.25).abs() < 1e-12,
+            "an existing Signal class leaves the wizard signal draft at its built-in default"
         );
         Ok(())
     }
