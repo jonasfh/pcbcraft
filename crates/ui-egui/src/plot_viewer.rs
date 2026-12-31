@@ -31,6 +31,8 @@ const APERTURE_LIST_MAX: f32 = 200.0;
 const APERTURE_LIST_MIN: f32 = 130.0;
 /// Minimum plot canvas height when a package is loaded.
 const CANVAS_MIN_HEIGHT: f32 = 180.0;
+/// Load row, optional metadata hint, measure row and spacing above the canvas in the scroll viewport.
+const LOADED_CANVAS_CHROME_ABOVE: f32 = 140.0;
 /// Below this panel width the layer list, canvas and aperture list stack vertically.
 const LOADED_STACK_BELOW: f32 = 520.0;
 
@@ -71,11 +73,13 @@ fn side_by_side_canvas_width(row_left: f32, aperture_reserve: f32) -> f32 {
     (row_left - aperture_reserve).max(SIDE_LIST_MAX)
 }
 
-/// Height for the plot canvas from the space left in the visible viewport.
+/// Height for the plot canvas from the manufacture centre scroll viewport.
+///
+/// # Rules
+/// - Uses [`egui::Ui::clip_rect`] height minus [`LOADED_CANVAS_CHROME_ABOVE`], not the page cursor.
+/// - At least [`CANVAS_MIN_HEIGHT`]; does not grow when the page scrolls.
 fn loaded_canvas_height(ui: &egui::Ui) -> f32 {
-    let bottom = ui.ctx().content_rect().max.y;
-    let top = ui.cursor().top();
-    (bottom - top).max(CANVAS_MIN_HEIGHT)
+    (ui.clip_rect().height() - LOADED_CANVAS_CHROME_ABOVE).max(CANVAS_MIN_HEIGHT)
 }
 
 /// Camera for the plot canvas: a world centre in millimetres and a zoom.

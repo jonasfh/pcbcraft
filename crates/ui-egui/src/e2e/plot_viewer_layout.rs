@@ -288,6 +288,69 @@ fn a_newcomer_sees_a_larger_plot_on_a_large_window() -> Result<(), String> {
     Ok(())
 }
 
+fn scroll_manufacture_page(
+    ctx: &egui::Context,
+    app: &mut App,
+    size: egui::Vec2,
+    direction: f32,
+    steps: usize,
+) {
+    let x = size.x / 2.0;
+    let lanes = [(x, size.y * 0.35), (x, size.y * 0.5), (x, size.y * 0.65)];
+    for step in 0..steps {
+        let (lane_x, lane_y) = lanes[step % lanes.len()];
+        let wheel = egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, direction),
+            phase: egui::TouchPhase::Move,
+            modifiers: egui::Modifiers::NONE,
+        };
+        frame_at(
+            ctx,
+            app,
+            size,
+            vec![egui::Event::PointerMoved(egui::pos2(lane_x, lane_y)), wheel],
+            egui::Modifiers::NONE,
+        );
+    }
+}
+
+/// A newcomer scrolling the plot page sees a stable canvas height and a scroll end.
+#[test]
+fn a_newcomer_keeps_plot_canvas_height_stable_when_scrolling_the_page() -> Result<(), String> {
+    let (ctx, mut app) = fresh_plot_tab();
+    let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+    write_hint_plot(dir.path())?;
+    replay_frame(&ctx, &mut app, WIDE.x, WIDE.y, |_| {});
+    load_plot_folder(&ctx, &mut app, dir.path())?;
+    settled_at(&ctx, &mut app, WIDE);
+    let canvas_id = egui::Id::new(("manufacture", "plot-canvas"));
+    let height_at_start = widget_rect(&ctx, canvas_id)
+        .ok_or("a loaded plot viewer should register the plot canvas rect on a large window")?
+        .height();
+    scroll_manufacture_page(&ctx, &mut app, WIDE, -60.0, 280);
+    let height_after_scroll = widget_rect(&ctx, canvas_id)
+        .ok_or("the plot canvas should keep a layout rect while the page scrolls")?
+        .height();
+    scroll_manufacture_page(&ctx, &mut app, WIDE, -60.0, 80);
+    let height_at_end = widget_rect(&ctx, canvas_id)
+        .ok_or("the plot canvas should keep a layout rect after more scrolling")?
+        .height();
+    assert!(
+        (height_at_start - height_after_scroll).abs() < 0.5,
+        "page scroll should not change the plot canvas height: before {}, after {}",
+        height_at_start,
+        height_after_scroll
+    );
+    assert!(
+        (height_after_scroll - height_at_end).abs() < 0.5,
+        "extra page scroll at the end should not grow the plot canvas: mid {}, end {}",
+        height_after_scroll,
+        height_at_end
+    );
+    Ok(())
+}
+
 /// A newcomer sees the load hint wrap instead of spilling at 320 points.
 #[test]
 fn a_newcomer_sees_the_plot_load_hint_wrap_at_three_hundred_twenty_points() -> Result<(), String> {
