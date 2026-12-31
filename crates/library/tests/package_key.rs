@@ -2,8 +2,8 @@ use pcbcraft_library::listing::{
     ListingPackageKeyCompare, compare_listing_package_keys, package_key, package_key_for_footprint,
 };
 use pcbcraft_library::{
-    FootprintDefinition, LandPatternDensity, LandPatternParams, PackageKey, ParamBody,
-    generate_footprint,
+    FootprintDefinition, LandPatternDensity, LandPatternParams, PackageFamily, PackageKey,
+    ParamBody, generate_footprint,
 };
 
 fn generated_soic(
@@ -42,6 +42,39 @@ fn distributor_soic_listing(pins: u32, width: f64) -> String {
 }
 
 #[test]
+fn soic16_from_footprint_is_not_classified_as_bga() -> Result<(), String> {
+    let fp = generated_soic("SOIC16", 16, 7.5, 10.3)?;
+    let key = PackageKey::from_footprint(&fp)?;
+    assert_eq!(key.family, PackageFamily::GullWing);
+    Ok(())
+}
+
+#[test]
+fn full_bga_grid_from_footprint_is_classified_as_bga() -> Result<(), String> {
+    let p = LandPatternParams {
+        name: "BGA16".into(),
+        description: String::new(),
+        keywords: String::new(),
+        pitch: 0.8,
+        pin_count: 16,
+        body_length: 4.0,
+        body_width: 4.0,
+        row_spacing: 0.0,
+        lead_width: 0.0,
+        pad_length: 0.0,
+        lead_diameter: 0.0,
+        grid_rows: 4,
+        grid_cols: 4,
+        thermal_size: 0.0,
+        pad_number: String::new(),
+    };
+    let fp = generate_footprint("bga", LandPatternDensity::Nominal, &p)?;
+    let key = PackageKey::from_footprint(&fp)?;
+    assert_eq!(key.family, PackageFamily::Bga);
+    Ok(())
+}
+
+#[test]
 fn soic8_package_key_from_generated_footprint() -> Result<(), String> {
     let p = LandPatternParams {
         name: "SOIC8".into(),
@@ -64,6 +97,43 @@ fn soic8_package_key_from_generated_footprint() -> Result<(), String> {
     let key = PackageKey::from_footprint(&fp)?;
     assert_eq!(key.pin_count, 8);
     assert!((key.pitch_mm - 1.27).abs() < 0.1);
+    assert!(
+        (key.body_width_mm - 3.81).abs() < 0.01,
+        "pad-measured body width changed: {}",
+        key.body_width_mm
+    );
+    Ok(())
+}
+
+/// Twenty pins is not a square count, so the width stays the smaller pad span
+/// that saved parts carry, not the 7.0 mm between the pad rows.
+#[test]
+fn ssop20_keeps_the_smaller_pad_span_as_its_width() -> Result<(), String> {
+    let p = LandPatternParams {
+        name: "SSOP20".into(),
+        description: String::new(),
+        keywords: String::new(),
+        pitch: 0.65,
+        pin_count: 20,
+        body_length: 7.2,
+        body_width: 5.3,
+        row_spacing: 0.0,
+        lead_width: 0.0,
+        pad_length: 0.0,
+        lead_diameter: 0.0,
+        grid_rows: 0,
+        grid_cols: 0,
+        thermal_size: 0.0,
+        pad_number: String::new(),
+    };
+    let fp = generate_footprint("ssop", LandPatternDensity::Nominal, &p)?;
+    let key = PackageKey::from_footprint(&fp)?;
+    assert_eq!(key.family, PackageFamily::GullWing);
+    assert!(
+        (key.body_width_mm - 5.85).abs() < 0.01,
+        "pad-measured body width changed: {}",
+        key.body_width_mm
+    );
     Ok(())
 }
 

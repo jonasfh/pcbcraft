@@ -231,6 +231,74 @@ fn mil_width_from_name(name: &str) -> Option<f64> {
     None
 }
 
+/// Cluster pad centres on one axis within `tol` and return sorted bucket centres.
+fn cluster_axis(values: impl Iterator<Item = f64>, tol: f64) -> Vec<f64> {
+    let mut sorted: Vec<f64> = values.filter(|v| v.is_finite()).collect();
+    sorted.sort_by(|a, b| a.total_cmp(b));
+    let mut centers: Vec<f64> = Vec::new();
+    for v in sorted {
+        if let Some(last) = centers.last_mut()
+            && (v - *last).abs() <= tol
+        {
+            *last = (*last + v) / 2.0;
+            continue;
+        }
+        centers.push(v);
+    }
+    centers
+}
+
+/// True when pads fill an nx by ny grid with at least three rows and columns.
+///
+/// Two row gull wing parts can touch all four sides of the origin without
+/// forming a ball grid. Perimeter quad packages leave interior cells empty.
+fn is_full_pad_grid(pads: &[&crate::FootprintPad], pitch_mm: f64) -> bool {
+    let tol = pitch_mm.clamp(0.1, 5.0) * 0.4;
+    let xs = cluster_axis(pads.iter().map(|p| p.position.x), tol);
+    let ys = cluster_axis(pads.iter().map(|p| p.position.y), tol);
+    let (nx, ny) = (xs.len(), ys.len());
+    if nx < 3 || ny < 3 || pads.len() != nx * ny {
+        return false;
+    }
+    let mut filled = vec![false; nx * ny];
+    for p in pads {
+        let Some(xi) = xs.iter().position(|c| (p.position.x - c).abs() <= tol) else {
+            return false;
+        };
+        let Some(yi) = ys.iter().position(|c| (p.position.y - c).abs() <= tol) else {
+            return false;
+        };
+        let idx = yi * nx + xi;
+        if filled[idx] {
+            return false;
+        }
+        filled[idx] = true;
+    }
+    filled.iter().all(|cell| *cell)
+}
+
+/// Centre-to-centre distance between the two pad rows on a gull wing footprint.
+///
+/// Returns None when pads are not arranged as two rows along one axis.
+fn two_row_pad_row_distance_mm(pads: &[&crate::FootprintPad], pitch_mm: f64) -> Option<f64> {
+    let tol = pitch_mm.clamp(0.1, 5.0) * 0.4;
+    let xs = cluster_axis(pads.iter().map(|p| p.position.x), tol);
+    let ys = cluster_axis(pads.iter().map(|p| p.position.y), tol);
+    let row_coords = if xs.len() == 2 && ys.len() >= 2 {
+        xs
+    } else if ys.len() == 2 && xs.len() >= 2 {
+        ys
+    } else {
+        return None;
+    };
+    let distance = (row_coords[1] - row_coords[0]).abs();
+    if distance.is_finite() && distance > 0.0 {
+        Some(distance)
+    } else {
+        None
+    }
+}
+
 fn estimate_pitch(pads: &[&crate::FootprintPad]) -> Result<f64, String> {
     let mut pitches = Vec::new();
     for a in pads {
@@ -281,7 +349,8 @@ fn classify(
     }
     if sides >= 4 && pin_count >= 16 {
         let grid = (pin_count as f64).sqrt();
-        if (grid - grid.round()).abs() < 0.01 {
+        let square_count = (grid - grid.round()).abs() < 0.01;
+        if square_count && is_full_pad_grid(pads, pitch_mm) {
             return Ok((
                 PackageFamily::Bga,
                 span_x.max(span_y),
@@ -289,10 +358,17 @@ fn classify(
                 span_x.max(span_y),
             ));
         }
+        // Saved parts carry the smaller pad span as their width at every other
+        // pin count, so only square counts measure the row distance.
+        let row_distance_mm = if square_count {
+            two_row_pad_row_distance_mm(pads, pitch_mm)
+        } else {
+            None
+        };
         return Ok((
             PackageFamily::GullWing,
             span_x.max(span_y),
-            span_x.min(span_y).max(1.0),
+            row_distance_mm.unwrap_or_else(|| span_x.min(span_y).max(1.0)),
             span_x.max(span_y),
         ));
     }
