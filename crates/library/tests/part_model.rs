@@ -238,7 +238,8 @@ fn depth_limit_is_not_bypassed_by_a_quote_inside_a_processing_instruction() -> R
 }
 
 #[test]
-fn depth_limit_is_not_bypassed_by_greater_than_inside_a_processing_instruction() -> Result<(), Boxed> {
+fn depth_limit_is_not_bypassed_by_greater_than_inside_a_processing_instruction() -> Result<(), Boxed>
+{
     let mut xml = String::from("<PartModel>");
     for _ in 0..PART_MODEL_MAX_ELEMENT_DEPTH + 1 {
         xml.push_str("<w><?b > </w> ?>");
