@@ -802,8 +802,16 @@ fn a_newcomer_finds_a_disabled_tool_inside_the_more_menu() -> Result<(), String>
     );
     let bar = analyze_tool_bar(&ctx)?;
     assert!(
-        !paints_text_in_area_narrow(&ctx, &mut app, "Export image", bar)?,
-        "overflow tools do not paint on the row when More is open"
+        paints_text(&ctx, &mut app, "Run")?,
+        "Run is painted on the Scope page while More is open at 320 points"
+    );
+    assert!(
+        paints_text_in_area_narrow(&ctx, &mut app, "Run", bar)?,
+        "Run stays on the toolbar row while More is open at 320 points"
+    );
+    assert!(
+        !paints_text_in_more_menu_narrow(&ctx, &mut app, "Run")?,
+        "toolbar row labels must not count as inside the More menu"
     );
     Ok(())
 }
