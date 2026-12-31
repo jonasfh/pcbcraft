@@ -2105,7 +2105,11 @@ pub mod scan {
         paren: i32,
         bracket: i32,
         comma_ok: bool,
+        nest_scan: &BracketNestScan,
     ) -> bool {
+        if nest_scan.open_string.is_some() || nest_scan.in_block_comment {
+            return false;
+        }
         if !nesting_balanced(brace, paren, bracket) {
             return false;
         }
@@ -2155,7 +2159,7 @@ pub mod scan {
                 comma_ok = cfg_test_item_may_end_on_comma(rest);
                 awaiting_field_kind = false;
                 update_bracket_nesting(rest, &mut nest_scan, &mut brace, &mut paren, &mut bracket);
-                if cfg_test_skip_may_end(rest, brace, paren, bracket, comma_ok) {
+                if cfg_test_skip_may_end(rest, brace, paren, bracket, comma_ok, &nest_scan) {
                     skip = false;
                     comma_ok = false;
                 }
@@ -2170,7 +2174,7 @@ pub mod scan {
                     comma_ok = false;
                 }
                 update_bracket_nesting(line, &mut nest_scan, &mut brace, &mut paren, &mut bracket);
-                if cfg_test_skip_may_end(trimmed, brace, paren, bracket, comma_ok) {
+                if cfg_test_skip_may_end(trimmed, brace, paren, bracket, comma_ok, &nest_scan) {
                     skip = false;
                     comma_ok = false;
                     awaiting_field_kind = false;
@@ -3014,6 +3018,22 @@ fn prod(ui: &u8) {
         let stripped = scan::without_cfg_test_items(sample);
         assert!(stripped.contains("production literal"));
         assert!(!stripped.contains("still open"));
+    }
+
+    #[test]
+    fn cfg_test_const_with_multiline_raw_string_does_not_end_skip_on_string_line() {
+        let sample = r##"
+#[cfg(test)]
+const SAMPLE: &str = r#"fn demo(ui: &u8) {
+    ui.label("first");
+    ui.label("test only literal");
+}"#;
+fn prod() {}
+"##;
+        let stripped = scan::without_cfg_test_items(sample);
+        assert!(stripped.contains("fn prod"));
+        assert!(!stripped.contains("test only literal"));
+        assert!(!stripped.contains("first"));
     }
 
     #[test]
