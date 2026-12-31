@@ -2,7 +2,7 @@
 
 #[test]
 fn footprint_handedness_keeps_pad_length_before_thermal_size() -> Result<(), String> {
-    let src = include_str!("footprint_handedness.rs");
+    let src = include_str!("../../io-gerber-checks/tests/footprint_handedness.rs");
     if src.contains("thermal_size: 0.0,\n        pad_length:") {
         return Err(
             "pad_length must appear before thermal_size in LandPatternParams literals".into(),
