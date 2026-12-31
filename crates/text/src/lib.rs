@@ -1015,6 +1015,49 @@ mod tests {
     }
 
     #[test]
+    fn spanish_space_drag_label_says_to_hold_space_while_dragging() {
+        let value = Catalog::english()
+            .with_language("es", SPANISH_ES)
+            .get("shortcut.keys.space_drag");
+        assert!(
+            value.contains("manteniendo") && value.contains("Espacio"),
+            "the Spanish space-drag label should say Space is held, got {value:?}"
+        );
+    }
+
+    #[test]
+    fn spanish_space_drag_label_keeps_noun_form_like_other_spanish_drag_shortcuts() {
+        let value = Catalog::english()
+            .with_language("es", SPANISH_ES)
+            .get("shortcut.keys.space_drag");
+        assert!(
+            value.starts_with("Arrastre"),
+            "the Spanish space-drag label should start with Arrastre like the other drag shortcuts, got {value:?}"
+        );
+    }
+
+    #[test]
+    fn shortcut_keys_space_drag_spanish_string_still_matches_catalog_or_golden() {
+        let from_file = parse(SPANISH_ES)
+            .0
+            .into_iter()
+            .find(|(key, _)| key == "shortcut.keys.space_drag")
+            .map(|(_, value)| value);
+        let from_catalog = Catalog::english()
+            .with_language("es", SPANISH_ES)
+            .get("shortcut.keys.space_drag");
+        assert_eq!(
+            from_catalog,
+            from_file.as_deref().unwrap_or_default(),
+            "loaded catalog and es.txt should agree on shortcut.keys.space_drag"
+        );
+        assert_eq!(
+            from_catalog, "Arrastre manteniendo Espacio",
+            "shortcut.keys.space_drag should keep the expected Spanish wording"
+        );
+    }
+
+    #[test]
     fn spanish_catalog_uses_informal_address() {
         const BANNED: [&str; 59] = [
             "usted",
