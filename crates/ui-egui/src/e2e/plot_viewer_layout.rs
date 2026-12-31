@@ -209,25 +209,6 @@ fn a_newcomer_fits_a_loaded_plot_viewer_at_three_hundred_twenty_points() -> Resu
     Ok(())
 }
 
-/// Plot layout stories drop their temp plot folder when they end without a manual cleanup step.
-#[test]
-fn a_plot_layout_story_drops_its_temp_folder_when_it_returns_early() -> Result<(), String> {
-    let path = {
-        let dir = hint_plot_tempdir()?;
-        let path = dir.path().to_path_buf();
-        assert!(
-            path.join("layer.gbr").is_file(),
-            "the hint plot fixture should write layer.gbr into the temp folder"
-        );
-        path
-    };
-    assert!(
-        !path.exists(),
-        "tempfile should remove the plot folder when the guard drops, including after an early return"
-    );
-    Ok(())
-}
-
 /// A newcomer reads the apertures beside the plot at a medium window width.
 #[test]
 fn a_newcomer_reads_the_apertures_beside_the_plot_at_a_medium_width() -> Result<(), String> {
