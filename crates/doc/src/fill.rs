@@ -793,6 +793,60 @@ pub fn plated_item_connected_on_layer(
     false
 }
 
+/// Whether a through-hole pad ties to same-net copper on `layer` using its outline.
+fn plated_pad_connected_on_layer(
+    project: &Project,
+    footprint: &Footprint,
+    pad: &Pad,
+    layer: Layer,
+) -> bool {
+    let net = pad.net.unwrap_or(0);
+    let Some(pad_piece) = piece_of(&pad.outline_points(), |point| footprint.place(point)) else {
+        return false;
+    };
+    let pad_ref = std::slice::from_ref(&pad_piece);
+    let margin = pad.outline_error() + LAYER_CONNECT_EPS;
+    for track in project
+        .board
+        .tracks
+        .iter()
+        .filter(|t| t.layer == layer && t.net == net)
+    {
+        let track_piece = poly::capsule(track.start, track.end, track.width / 2.0 + margin);
+        if !poly::intersect(pad_ref, std::slice::from_ref(&track_piece)).is_empty() {
+            return true;
+        }
+    }
+    for zone in project
+        .board
+        .zones
+        .iter()
+        .filter(|z| z.layer == layer && z.net == net && z.filled)
+    {
+        if zone.pour_settings().pad_connect == ZoneConnect::None {
+            continue;
+        }
+        let Some(outline) = ring(&zone.outline) else {
+            continue;
+        };
+        let mut zone_piece = vec![outline];
+        zone_piece.extend(zone.cutouts.iter().filter_map(|cutout| ring(cutout)));
+        if !poly::intersect(pad_ref, std::slice::from_ref(&zone_piece)).is_empty() {
+            return true;
+        }
+    }
+    for via in project.board.vias.iter().filter(|v| v.net == net) {
+        if !project.via_span_layers(via).contains(&layer) {
+            continue;
+        }
+        let via_piece = poly::circle(via.position, via.diameter / 2.0 + margin);
+        if !poly::intersect(pad_ref, std::slice::from_ref(&via_piece)).is_empty() {
+            return true;
+        }
+    }
+    false
+}
+
 /// Whether a pad is plotted on `layer`, including unused inner pad removal.
 pub fn pad_exports_on_layer(
     project: &Project,
@@ -817,15 +871,7 @@ pub fn pad_exports_on_layer(
     if net == 0 {
         return false;
     }
-    let at = footprint.pad_world_position(pad);
-    plated_item_connected_on_layer(
-        project,
-        net,
-        at,
-        pad.contact_radius(),
-        layer,
-        PlatedConnectKind::Pad,
-    )
+    plated_pad_connected_on_layer(project, footprint, pad, layer)
 }
 
 /// Whether a pad has copper on `layer` of this board: a through-hole pad on
