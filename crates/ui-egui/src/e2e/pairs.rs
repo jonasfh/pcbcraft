@@ -150,8 +150,9 @@ fn align_footprint_to_component(app: &mut App, component: Id) -> Result<(), Stri
 /// Two connectors on a declared pair, each with duplicated pad number `1`.
 fn repeated_pad_pair_board() -> Result<(App, Id, Id, Id, Id), String> {
     let gap = 0.3;
-    let width = 0.2;
-    let pitch = gap + width;
+    // The route takes the board's default 0.35 mm track width, so the legs
+    // need more than 0.65 mm between centres to keep the pair gap.
+    let pitch = 0.8;
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
     let mut app = App::create(shared, Preferences::default(), None, None);
     app.refresh();
@@ -166,12 +167,16 @@ fn repeated_pad_pair_board() -> Result<(App, Id, Id, Id, Id), String> {
     )["id"]
         .as_u64()
         .ok_or("J1 was placed")?;
+    // `run_and_keep` leaves the app on the old revision, which the engine
+    // refuses for the next command.
+    app.refresh();
     let j2 = app.run_and_keep(
         "component.add",
         json!({"kind":"connector","reference":"J2","position":{"x":50.0,"y":20.0}}),
     )["id"]
         .as_u64()
         .ok_or("J2 was placed")?;
+    app.refresh();
     for pin in ["1", "2"] {
         app.run(
             "wire.connect",
@@ -375,7 +380,13 @@ fn a_newcomer_routes_a_pair_to_the_pointed_at_pad_when_numbers_repeat() -> Resul
         .collect();
     assert!(
         ends.iter().any(|p| p.distance(pointed_at) < 1e-6),
-        "the pair lands on the pad the pointer aimed at, not the nearer duplicate: {}",
+        "the pair starts on the pad the pointer aimed at, not the nearer duplicate: {}",
+        app.message
+    );
+    // Without `near` the far duplicate on J2 would win, being level with the start.
+    assert!(
+        ends.iter().any(|p| p.distance(to_at) < 1e-6),
+        "the pair ends on the pad the pointer aimed at on the second connector: {}",
         app.message
     );
     Ok(())
