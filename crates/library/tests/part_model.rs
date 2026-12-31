@@ -190,6 +190,40 @@ fn partmodel_fixtures_are_hand_authored_or_licence_allowed_in_repo() {
 }
 
 #[test]
+fn repeated_pin_number_in_one_table_adds_note_naming_that_number() -> Result<(), Boxed> {
+    let xml = r#"<PartModel>
+      <OrderablePartNumber><PartNumber>T</PartNumber></OrderablePartNumber>
+      <PackageTerminalMap>
+        <TerminalMap><TerminalName>A</TerminalName><TerminalNumber>1</TerminalNumber></TerminalMap>
+        <TerminalMap><TerminalName>B</TerminalName><TerminalNumber>1</TerminalNumber></TerminalMap>
+      </PackageTerminalMap>
+    </PartModel>"#;
+    let part = read_part_model(xml)?;
+    assert!(
+        part.missing
+            .iter()
+            .any(|m| m.contains("repeats pin number") && m.contains('1')),
+        "{:?}",
+        part.missing
+    );
+    Ok(())
+}
+
+#[test]
+fn table_without_repeated_pin_numbers_adds_no_duplicate_pin_note() -> Result<(), Boxed> {
+    let part = read_part_model(CURRENT)?;
+    assert!(
+        !part
+            .missing
+            .iter()
+            .any(|m| m.contains("repeats pin number")),
+        "{:?}",
+        part.missing
+    );
+    Ok(())
+}
+
+#[test]
 fn damaged_and_foreign_files_are_refused() {
     assert!(read_part_model("<PartModel>").is_err());
     assert!(read_part_model("<Other/>").is_err());
