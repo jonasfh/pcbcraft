@@ -149,7 +149,7 @@ mod sheet_table_tool;
 mod sheet_text_tool;
 mod shell_layout;
 #[cfg(feature = "shots")]
-mod shots;
+pub mod shots;
 mod showcase;
 mod si_findings;
 mod sources;
@@ -11360,6 +11360,12 @@ mod tests {
 
 #[cfg(test)]
 mod e2e;
+/// The two story helpers the shot runner drives the app with, without the stories.
+#[cfg(all(not(test), feature = "shots"))]
+mod e2e {
+    pub(crate) mod audit;
+    pub(crate) mod support;
+}
 #[cfg(any(test, feature = "shots"))]
 pub(crate) mod e2e_session;
 

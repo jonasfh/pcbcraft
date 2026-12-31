@@ -335,9 +335,12 @@ lines. The tracker is `wdunn001/pcbcraft`.
 ## Seeing UI changes
 
 The nightly job runs `cargo xtask screenshots` under Xvfb and uploads the captures as the
-`screenshots` artifact. Locally, `cargo xtask screenshots --out target/screenshots` needs a
-display and captures every view in `VIEWS` in `xtask/src/lib.rs` (`--sheet PAGE` opens the
-schematic views at that page).
+`screenshots` artifact. Locally, `cargo xtask screenshots --out target/screenshots` builds the
+app with the `shots` feature and renders every entry of `docs/shots/catalog.toml` outside the
+`guide` group. It needs a Vulkan driver but no display. It writes the PNG files and
+`shots.json` to the output folder and updates `docs/shots/hashes.toml`. With `--window` it
+captures the three views in `WINDOW_SMOKE` in `xtask/src/lib.rs` from a real window, which
+needs a display (`--sheet PAGE` opens the schematic view at that page).
 
 Site product images use a different path. After `npm ci` in `site/`, run
 `site/scripts/reshoot.sh` from anywhere. It renders every shot in `site/shots.json`

@@ -15,7 +15,7 @@ mod aside_widths;
 mod assistant;
 mod assistant_agents;
 mod assistant_browser;
-mod audit;
+pub(crate) mod audit;
 mod board;
 mod board3d;
 mod board_labels;

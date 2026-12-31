@@ -37,7 +37,7 @@ const DOCS_README_MD: &str = "docs/README.md";
 const SOURCES_RS: &str = "crates/library/src/sources.rs";
 const BACKEND_RS: &str = "crates/assistant/src/backend.rs";
 const SHEET_TEXT_TOOL_RS: &str = "crates/ui-egui/src/sheet_text_tool.rs";
-const SHOT_CATALOG_RS: &str = "crates/ui-egui/src/shots/catalog.rs";
+const SHOT_CATALOG_RS: &str = "crates/ui-egui/src/shots/site_catalog.rs";
 const E2E_SESSION_RS: &str = "crates/ui-egui/src/e2e_session.rs";
 const ROOT_DOC_LINK_FILES: [&str; 3] = ["CONTRIBUTING.md", "README.md", "AGENTS.md"];
 

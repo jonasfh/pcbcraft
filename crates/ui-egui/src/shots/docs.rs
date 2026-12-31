@@ -14,12 +14,14 @@
 //! - docs/shots/catalog.toml
 //! - docs/guide/en/
 //! - crates/ui-egui/src/shots/mod.rs
+//! - crates/ui-egui/src/shots/gates.rs
 //! - crates/ui-egui/src/keymap.rs
 
 use super::super::analyze::Entry;
 use super::super::keymap::{Keymap, action_label, format_chord, rebindable_actions};
 use super::super::{App, Tab};
-use super::shot_app;
+use super::gates::guide_shot_cites;
+use super::{parse_catalog, shot_app};
 use egui_kittest::Harness;
 use egui_kittest::kittest::NodeT as _;
 use serde_json::json;
@@ -463,17 +465,24 @@ fn the_user_guide_matches_the_app() -> Result<(), String> {
             }
         }
     }
-    let catalog: BTreeSet<String> = read("docs/shots/catalog.toml")?
-        .lines()
-        .filter_map(|l| l.strip_prefix("id = "))
-        .map(|id| id.trim_matches('"').to_owned())
+    let pages = guide_pages(&root)?;
+    let cited: BTreeSet<String> = pages
+        .iter()
+        .flat_map(|(_, page)| guide_shot_cites(page))
         .collect();
-    for id in catalog.symmetric_difference(&run.shots) {
-        problems.push(format!(
-            "shot `{id}` is in only one of the catalog and the scenes"
-        ));
+    let catalog = parse_catalog(&read("docs/shots/catalog.toml")?)?;
+    // The other groups are taken by the shot runner, so only guide pictures need a scene.
+    for shot in &catalog {
+        if (shot.group == "guide" || cited.contains(&shot.id)) && !run.shots.contains(&shot.id) {
+            problems.push(format!("no scene takes the guide shot `{}`", shot.id));
+        }
     }
-    for (name, page) in guide_pages(&root)? {
+    for id in &run.shots {
+        if !catalog.iter().any(|shot| shot.id == *id) {
+            problems.push(format!("shot `{id}` is in the scenes but not the catalog"));
+        }
+    }
+    for (name, page) in pages {
         let text = page
             .split_once(GENERATED_MARKER)
             .map_or(page.as_str(), |(written, _)| written);

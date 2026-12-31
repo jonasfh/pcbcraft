@@ -335,7 +335,7 @@ impl TreeView {
     pub(crate) fn reveal_row(&mut self, key: &str) {
         self.scroll_to = Some(key.to_owned());
     }
-    #[cfg(test)]
+    #[cfg(any(test, feature = "shots"))]
     /// Put the keyboard cursor and focus on the row with this key, as if it
     /// had been reached with the arrow keys.
     pub(crate) fn focus_row(&mut self, key: &str) {
