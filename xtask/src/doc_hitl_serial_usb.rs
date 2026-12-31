@@ -140,7 +140,7 @@ fn check_text(text: &str) -> Vec<String> {
     need(
         &mut errors,
         text.contains("tests for the object, not the browser name"),
-        "expected feature detection rule (object, not browser name)",
+        "expected feature detection rule (object, not the browser name)",
     );
     need(
         &mut errors,
