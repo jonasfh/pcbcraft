@@ -358,6 +358,9 @@ fn directives(
     Ok(found)
 }
 
+/// Top-level menu bar entries, in the same order as `xtask/src/guide_reference.rs`.
+const TOP_BAR_MENUS: &[&str] = &["File", "Edit", "View", "Library", "Help"];
+
 /// Runs of directives joined by ", then " that start at a menu in the top bar.
 fn menu_paths(text: &str, found: &[(usize, usize, String)]) -> Vec<Vec<String>> {
     let mut paths = Vec::new();
@@ -368,7 +371,7 @@ fn menu_paths(text: &str, found: &[(usize, usize, String)]) -> Vec<Vec<String>> 
             i += 1;
             path.push(found[i].2.clone());
         }
-        if path.len() > 1 && ["File", "Edit", "View", "Help"].contains(&path[0].as_str()) {
+        if path.len() > 1 && TOP_BAR_MENUS.contains(&path[0].as_str()) {
             paths.push(path);
         }
         i += 1;
@@ -506,5 +509,56 @@ fn the_user_guide_matches_the_app() -> Result<(), String> {
         Ok(())
     } else {
         Err(problems.join("\n"))
+    }
+}
+
+#[cfg(test)]
+mod menu_path_tests {
+    use super::{Run, menu_paths, walk_menu_path};
+    use std::collections::BTreeSet;
+    use std::path::PathBuf;
+
+    fn blank_run() -> Run {
+        Run {
+            root: PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../.."),
+            tmp: std::env::temp_dir().join(format!("pcbcraft-guide-test-{}", std::process::id())),
+            out: None,
+            seen: BTreeSet::new(),
+            shots: BTreeSet::new(),
+        }
+    }
+
+    #[test]
+    fn library_menu_paths_are_included_in_the_guide_walk() {
+        let text = "{{ui:menu.library}}, then {{ui:menu.library.parts}}";
+        let found = vec![
+            (0, "{{ui:menu.library}}".len(), "Library".to_owned()),
+            (
+                "{{ui:menu.library}}, then ".len(),
+                text.len(),
+                "Library parts".to_owned(),
+            ),
+        ];
+        let paths = menu_paths(text, &found);
+        assert_eq!(paths.len(), 1);
+        assert_eq!(paths[0], ["Library", "Library parts"]);
+    }
+
+    #[test]
+    fn a_wrong_submenu_under_every_top_menu_fails_the_walk() -> Result<(), String> {
+        let bogus = "Definitely not a menu entry";
+        let mut run = blank_run();
+        std::fs::create_dir_all(&run.tmp).map_err(|e| e.to_string())?;
+        for menu in super::TOP_BAR_MENUS {
+            let path = vec![(*menu).to_owned(), bogus.to_owned()];
+            let Err(err) = walk_menu_path(&path, &mut run) else {
+                return Err(format!("{menu}: bogus submenu should fail"));
+            };
+            assert!(
+                err.contains(bogus) || err.contains("is not on screen"),
+                "{menu}: {err}"
+            );
+        }
+        Ok(())
     }
 }
