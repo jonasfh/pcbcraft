@@ -487,7 +487,11 @@ fn a_newcomer_reads_what_a_numbered_pad_maps_to() -> Result<(), String> {
         .find(|f| f.component == mcu)
         .ok_or("MCU not on the board")?
         .clone();
-    let pad = f.pads.iter().find(|p| p.number == "27").ok_or("no pad 27")?;
+    let pad = f
+        .pads
+        .iter()
+        .find(|p| p.number == "27")
+        .ok_or("no pad 27")?;
     app.needs_fit = false;
     app.pcb.center = f.position;
     app.pcb.zoom = 46.0;
@@ -496,9 +500,7 @@ fn a_newcomer_reads_what_a_numbered_pad_maps_to() -> Result<(), String> {
     app.pcb.center = f.position;
     app.pcb.zoom = 46.0;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    let at = app
-        .pcb
-        .screen(f.pad_world_position(pad), app.canvas_rect);
+    let at = app.pcb.screen(f.pad_world_position(pad), app.canvas_rect);
     frame(
         &ctx,
         &mut app,
@@ -535,6 +537,17 @@ fn a_newcomer_reads_what_a_numbered_pad_maps_to() -> Result<(), String> {
     assert!(
         picked(&app, "33") && app.pin_lit(mcu, "33"),
         "the pin stays lit on the schematic"
+    );
+    let page = app
+        .project
+        .component(mcu)
+        .map(|c| c.sheet)
+        .ok_or("no MCU")?;
+    app.show_page(page);
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert!(
+        app.pin_lit(mcu, "33"),
+        "the pin is still lit after turning to its page"
     );
     Ok(())
 }

@@ -16,9 +16,18 @@ fn words(list: &[&str]) -> Vec<String> {
 fn a_long_pad_is_read_along_its_long_side_at_any_turn() -> Result<(), String> {
     for degrees in [0.0, 30.0, 90.0, 180.0, 270.0] {
         let room = PadBox::of(&bar(40.0, 10.0, degrees)).ok_or("no box")?;
-        assert!((room.long - 40.0).abs() < 0.1, "long side at {degrees}: {room:?}");
-        assert!((room.short - 10.0).abs() < 0.1, "short side at {degrees}: {room:?}");
-        assert!(room.along.x >= -0.01, "text is never upside down at {degrees}");
+        assert!(
+            (room.long - 40.0).abs() < 0.1,
+            "long side at {degrees}: {room:?}"
+        );
+        assert!(
+            (room.short - 10.0).abs() < 0.1,
+            "short side at {degrees}: {room:?}"
+        );
+        assert!(
+            room.along.x >= -0.01,
+            "text is never upside down at {degrees}"
+        );
     }
     Ok(())
 }
@@ -26,11 +35,24 @@ fn a_long_pad_is_read_along_its_long_side_at_any_turn() -> Result<(), String> {
 #[test]
 fn a_pad_shows_as_much_as_fits_and_nothing_when_too_small() -> Result<(), String> {
     let parts = words(&["12", "UART_TX", "3V3"]);
-    let fit = |w: f32, h: f32| PadBox::of(&bar(w, h, 0.0)).and_then(|r| Fit::choose(&parts, r, 48.0));
-    assert_eq!(fit(120.0, 90.0).ok_or("big")?.lines, parts, "three lines in a big pad");
+    let fit =
+        |w: f32, h: f32| PadBox::of(&bar(w, h, 0.0)).and_then(|r| Fit::choose(&parts, r, 48.0));
+    assert_eq!(
+        fit(120.0, 90.0).ok_or("big")?.lines,
+        parts,
+        "three lines in a big pad"
+    );
     let long = fit(200.0, 14.0).ok_or("long")?;
-    assert_eq!(long.lines, words(&["12 UART_TX 3V3"]), "one line along a long pad");
-    assert_eq!(fit(24.0, 10.0).ok_or("small")?.lines, words(&["12"]), "number alone");
+    assert_eq!(
+        long.lines,
+        words(&["12 UART_TX 3V3"]),
+        "one line along a long pad"
+    );
+    assert_eq!(
+        fit(24.0, 10.0).ok_or("small")?.lines,
+        words(&["12"]),
+        "number alone"
+    );
     assert_eq!(fit(6.0, 6.0), None, "a speck carries no label");
     Ok(())
 }
@@ -68,7 +90,10 @@ fn stacked_lines_read_number_first_on_level_and_upright_pads() -> Result<(), Str
         if degrees == 0.0 {
             assert!(number.y < name.y, "the number sits above the name");
         } else {
-            assert!(number.x < name.x, "the number sits left of the name, read sideways");
+            assert!(
+                number.x < name.x,
+                "the number sits left of the name, read sideways"
+            );
         }
     }
     Ok(())
@@ -88,7 +113,12 @@ fn mcu_pad_labels_stay_inside_their_pads_and_never_cover_each_other() -> Result<
         .map(|c| c.id)
         .ok_or("no MCU")?;
     project.board.footprints.retain(|f| f.component == mcu);
-    let footprint = project.board.footprints.first().ok_or("no footprint")?.clone();
+    let footprint = project
+        .board
+        .footprints
+        .first()
+        .ok_or("no footprint")?
+        .clone();
     let strings: Vec<String> = app
         .project
         .components
@@ -137,9 +167,9 @@ fn mcu_pad_labels_stay_inside_their_pads_and_never_cover_each_other() -> Result<
                     .filter_map(|s| match &s.shape {
                         egui::Shape::Text(t)
                             if t.fallback_color == app.art().on_copper
-                                && strings.iter().any(|w| {
-                                    t.galley.text().split(' ').any(|part| part == w)
-                                }) =>
+                                && strings
+                                    .iter()
+                                    .any(|w| t.galley.text().split(' ').any(|part| part == w)) =>
                         {
                             Some(s.shape.visual_bounding_rect())
                         }
@@ -165,6 +195,9 @@ fn mcu_pad_labels_stay_inside_their_pads_and_never_cover_each_other() -> Result<
             }
         }
     }
-    assert!(most > 33, "zoomed in, pads carry names and nets too: {most}");
+    assert!(
+        most > 33,
+        "zoomed in, pads carry names and nets too: {most}"
+    );
     Ok(())
 }

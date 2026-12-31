@@ -5,8 +5,8 @@
 //! - A label is drawn inside its own pad, along the long side. It is left out
 //!   when it would be smaller than `MIN_NUMBER_POINTS` or would cover another.
 //! - Pin names and nets come from the design. A pin with no name shows none.
-//! - A focused pin stays lit while its part is selected, so it is still lit
-//!   after moving between Layout and Schematic.
+//! - A picked pin stays lit until another part is picked, a click lands away
+//!   from any pin or Esc is pressed, so it follows across tabs and pages.
 //!
 //! # Dependencies
 //! - crates/ui-egui/src/canvas.rs (`paint_board`, `paint_schematic`)
@@ -126,12 +126,10 @@ impl PadBox {
     pub(crate) fn of(outline: &[Pos2]) -> Option<Self> {
         let first = *outline.first()?;
         let span = |axis: Vec2| {
-            outline
-                .iter()
-                .fold((f32::MAX, f32::MIN), |(low, high), p| {
-                    let v = (*p - first).dot(axis);
-                    (low.min(v), high.max(v))
-                })
+            outline.iter().fold((f32::MAX, f32::MIN), |(low, high), p| {
+                let v = (*p - first).dot(axis);
+                (low.min(v), high.max(v))
+            })
         };
         let measure = |along: Vec2| {
             let (a, b) = (span(along), span(along.rot90()));
@@ -182,7 +180,10 @@ impl PadBox {
     }
 
     fn corners(&self, width: f32, height: f32) -> [Pos2; 4] {
-        let (u, v) = (self.along * (width / 2.0), self.along.rot90() * (height / 2.0));
+        let (u, v) = (
+            self.along * (width / 2.0),
+            self.along.rot90() * (height / 2.0),
+        );
         [
             self.center - u - v,
             self.center + u - v,
@@ -309,8 +310,7 @@ pub(crate) fn paint_pad_labels(painter: &egui::Painter, mut labels: Vec<PadLabel
         let middle = (fit.lines.len() as f32 - 1.0) / 2.0;
         for (i, line) in fit.lines.into_iter().enumerate() {
             let at = label.room.center + down * ((i as f32 - middle) * step);
-            let galley =
-                painter.layout_no_wrap(line, fonts::scaled(true, fit.points), label.color);
+            let galley = painter.layout_no_wrap(line, fonts::scaled(true, fit.points), label.color);
             painter.add(
                 TextShape::new(at - galley.size() / 2.0, galley, label.color)
                     .with_angle_and_anchor(angle, egui::Align2::CENTER_CENTER),
@@ -400,12 +400,20 @@ impl App {
     }
 
     /// Follow the pointer: light the pin under it and say what it maps to.
-    pub(crate) fn hover_pin(&mut self, ui: &egui::Ui, response: &egui::Response, at: Option<(Point, f32)>) {
+    pub(crate) fn hover_pin(
+        &mut self,
+        ui: &egui::Ui,
+        response: &egui::Response,
+        at: Option<(Point, f32)>,
+    ) {
         self.pin_hover = None;
-        if self
-            .pin_focus
-            .as_ref()
-            .is_some_and(|pin| !self.part_selected(pin.component))
+        // Picking another part lets the pin go, and so does Esc. A page change
+        // only clears the selection, so the pin stays lit on its new page.
+        if ui.input(|i| i.key_pressed(egui::Key::Escape))
+            || self
+                .pin_focus
+                .as_ref()
+                .is_some_and(|pin| self.selected.is_some() && !self.part_selected(pin.component))
         {
             self.pin_focus = None;
         }
@@ -455,19 +463,29 @@ impl App {
         if self.pin_hover.is_none() && self.pin_focus.is_none() {
             return;
         }
-        let ring = Stroke::new(3.0, self.accent());
+        // Light over dark, so the ring shows on copper, mask and bare board.
+        let art = self.art();
+        let rings = [Stroke::new(6.0, art.bg), Stroke::new(2.5, art.silk)];
         if self.tab == Tab::Pcb {
             for f in &self.project.board.footprints {
                 if !self.part_pads_shown(f) {
                     continue;
                 }
-                for pad in f.pads.iter().filter(|p| self.pin_lit(f.component, &p.number)) {
+                for pad in f
+                    .pads
+                    .iter()
+                    .filter(|p| self.pin_lit(f.component, &p.number))
+                {
+                    let middle = camera.screen(f.pad_world_position(pad), rect);
                     let outline: Vec<Pos2> = pad
                         .outline_points()
                         .into_iter()
                         .map(|p| camera.screen(f.place(p), rect))
+                        .map(|p| p + (p - middle).normalized() * 4.0)
                         .collect();
-                    painter.add(egui::Shape::closed_line(outline, ring));
+                    for ring in rings {
+                        painter.add(egui::Shape::closed_line(outline.clone(), ring));
+                    }
                 }
             }
         } else if self.tab == Tab::Schematic {
@@ -482,7 +500,9 @@ impl App {
                 for view in c.schematic_views() {
                     for pin in view.pins.iter().filter(|p| self.pin_lit(c.id, &p.number)) {
                         if let Some(at) = view.pin_position(&pin.number) {
-                            painter.circle_stroke(camera.screen(at, rect), 7.0, ring);
+                            for ring in rings {
+                                painter.circle_stroke(camera.screen(at, rect), 8.0, ring);
+                            }
                         }
                     }
                 }

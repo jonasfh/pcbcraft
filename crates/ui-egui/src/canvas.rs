@@ -3046,7 +3046,13 @@ impl App {
             sheet::paint_selection(painter, outline, &sc);
         }
     }
-    pub(crate) fn paint_board(&self, painter: &egui::Painter, rect: Rect, camera: Camera, p: &Project) {
+    pub(crate) fn paint_board(
+        &self,
+        painter: &egui::Painter,
+        rect: Rect,
+        camera: Camera,
+        p: &Project,
+    ) {
         let art = self.art();
         let sub_on = |layer: pcbcraft_doc::Layer, sub: crate::layer_visibility::SubLayer| {
             self.board_sub_effective_on_layer(layer, sub)
@@ -3481,11 +3487,7 @@ impl App {
                     if self.preferences.pad_labels != PadLabels::Off && !pad.number.is_empty() {
                         // A drilled pad carries its label over the hole.
                         let drilled = !hole_outline.is_empty();
-                        let room = if drilled {
-                            &hole_outline
-                        } else {
-                            &outline
-                        };
+                        let room = if drilled { &hole_outline } else { &outline };
                         let info = pad_info::pin_info(p, f.component, &pad.number, pad.net);
                         if let Some(room) = pad_info::PadBox::of(room) {
                             pad_labels.push(pad_info::PadLabel {
