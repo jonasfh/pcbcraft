@@ -890,7 +890,8 @@ mod tests {
     }
 
     #[test]
-    fn the_summary_says_the_title_can_be_shown_translated_in_other_languages() -> Result<(), String> {
+    fn the_summary_says_the_title_can_be_shown_translated_in_other_languages() -> Result<(), String>
+    {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
         let path = find_changeset_file(&root, LAYER_CHANGE_NOTE_SLUG)?;
         let text =
