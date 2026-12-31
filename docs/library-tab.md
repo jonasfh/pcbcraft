@@ -70,8 +70,10 @@ The model is edited on the footprint in the project's library with `library.foot
 (offset in millimetres, rotation in degrees, scale), one undo step per change. Scale factors must
 be finite and non-zero. A negative scale on one axis mirrors the model; zero scale is rejected. A
 footprint that is not in the project's library shows its model read-only. A part with no model
-file shows the generated body. Saving the design to another folder copies the `companion-cad` tree
-beside the old file when needed so folder-relative companion model paths still resolve.
+file shows the generated body. Saving the design to another folder copies each referenced
+companion model file and its STEP sidecars into the same relative paths beside the new file when
+needed so folder-relative companion model paths still resolve. Other files under `companion-cad`
+stay beside the old design.
 
 ## Parts from the open library
 
