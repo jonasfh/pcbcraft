@@ -61,7 +61,7 @@ fn esp32_enable_pins_are_inputs() -> Result<(), String> {
     for (id, package) in PACKAGES {
         let file = load_builtin(id)?;
         for variant in &file.package {
-            if variant.id != package {
+            if variant.id != *package {
                 continue;
             }
             for pin in &variant.pin {
