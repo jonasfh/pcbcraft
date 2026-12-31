@@ -344,7 +344,8 @@ fn a_newcomer_nudges_a_cutout_side_with_arrows_on_the_curve_marker() -> Result<(
         Some(CutoutHandle::Curve(side)),
         "the probe should sit on the curve marker, not the side stroke"
     );
-    click(&ctx, &mut app, screen_of(&app, probe), Modifiers::NONE);
+    let at = screen_of(&app, probe);
+    click(&ctx, &mut app, at, Modifiers::NONE);
     frame(&ctx, &mut app, vec![], Modifiers::NONE);
     match app.picked_part() {
         Some((_, CutoutHandle::Curve(i))) if i == side => {}
