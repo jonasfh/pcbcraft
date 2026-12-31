@@ -942,7 +942,6 @@ impl App {
         if !fields.is_empty() {
             params["fields"] = json!(fields);
         }
-        let history_before = self.session.lock().map(|s| s.history_len()).unwrap_or(0);
         let before = self.project.components.len();
         self.run("library.place_online", params);
         if self.project.components.len() == before {
@@ -966,7 +965,7 @@ impl App {
                 if around > 0
                     && let Ok(mut session) = self.session.lock()
                 {
-                    session.squash_undo_since(history_before);
+                    session.squash_last_undo(2);
                 }
             }
             self.selected = Some(id);
