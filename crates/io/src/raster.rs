@@ -785,7 +785,7 @@ pub fn raster_job_pngs(p: &Project) -> Result<Vec<(String, Vec<u8>)>, String> {
 mod tests {
     use super::*;
     use crate::layers::{FabLayer, ShapePolarity};
-    use pcbcraft_doc::{CopperZone, Footprint, Layer, Net, Pad, Project, Track, zone_fill};
+    use pcbcraft_doc::{CopperZone, Footprint, Layer, Net, Pad, Project, Track, Via, zone_fill};
 
     fn path_d_attribute(line: &str) -> Option<&str> {
         let start = line.find(" d=\"")? + 4;
@@ -1321,14 +1321,13 @@ mod tests {
         assert_layer_svg_stroke_paths_use_round_caps_and_joins(&svg)
     }
 
-    #[test]
-    fn filled_pads_pours_and_circles_in_layer_svg_are_unchanged() -> Result<(), String> {
-        let p = pad_project(8.0)?;
-        let svg = raster_svg(&p, &base_opts(FabLayer::CopperTop))?;
-        assert!(
-            svg.contains("<circle"),
-            "pad disks still export as filled circles"
-        );
+    fn is_layer_svg_fill_path(line: &str) -> bool {
+        line.contains("<path")
+            && !line.contains("fill=\"none\"")
+            && line.contains("stroke=\"none\"")
+    }
+
+    fn assert_layer_svg_fill_markup_unchanged(svg: &str) -> Result<(), String> {
         for line in svg.lines() {
             if line.contains("stroke=\"none\"") && line.contains("stroke-linecap") {
                 return Err(format!("fill-only path must not set stroke caps: {line}"));
@@ -1337,6 +1336,37 @@ mod tests {
                 return Err(format!("filled circle must not set stroke caps: {line}"));
             }
         }
+        Ok(())
+    }
+
+    #[test]
+    fn filled_pads_pours_and_circles_in_layer_svg_are_unchanged() -> Result<(), String> {
+        let mut p = pad_project(8.0)?;
+        p.board.vias.push(Via {
+            id: 77,
+            net: 0,
+            position: Point::new(30.0, 30.0),
+            diameter: 1.0,
+            drill: 0.5,
+            preserved: pcbcraft_doc::PreservedSource::default(),
+        });
+        p.validate()?;
+        let svg = raster_svg(&p, &base_opts(FabLayer::CopperTop))?;
+        assert_layer_svg_fill_markup_unchanged(&svg)?;
+        assert!(
+            svg.lines().any(is_layer_svg_fill_path),
+            "pad disks still export as filled paths without stroke"
+        );
+        assert!(
+            svg.contains("<circle"),
+            "via disks still export as filled circles"
+        );
+        let pour_svg = raster_svg(&pour_with_foreign_track()?, &base_opts(FabLayer::CopperTop))?;
+        assert_layer_svg_fill_markup_unchanged(&pour_svg)?;
+        assert!(
+            pour_svg.lines().any(is_layer_svg_fill_path),
+            "copper pours still export as fill-only paths"
+        );
         Ok(())
     }
 
