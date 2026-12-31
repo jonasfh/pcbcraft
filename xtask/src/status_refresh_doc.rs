@@ -4,6 +4,7 @@
 //! - Every GitHub list path on a cold refresh must be named in `docs/ci.md`.
 //! - The doc must say issues and pulls are paged separately.
 //! - Every `repos/{repo}/` path template in `fetch_snapshot` must match a `REFRESH_PATH_NEEDLES` entry.
+//! - A path matches an entry only when it is equal or adds query parameters; a sub-path is a new request.
 //!
 //! # Dependencies
 //! - docs/ci.md
@@ -112,7 +113,7 @@ pub fn fetch_snapshot_requests_are_documented(status_data_rs: &str) -> Vec<Strin
     for kind in kinds {
         if !REFRESH_PATH_NEEDLES
             .iter()
-            .any(|needle| kind.contains(*needle))
+            .any(|needle| is_same_request(kind, needle))
         {
             out.push(format!(
                 "{STATUS_DATA_RS} `fetch_snapshot` uses `{kind}` with no entry in REFRESH_PATH_NEEDLES; update {CI_DOC} and this module"
@@ -120,6 +121,15 @@ pub fn fetch_snapshot_requests_are_documented(status_data_rs: &str) -> Vec<Strin
         }
     }
     out
+}
+
+/// True when `path` is `needle` itself or `needle` with more query parameters.
+///
+/// A longer path such as `branches/main/protection` is another endpoint, so it does not match.
+fn is_same_request(path: &str, needle: &str) -> bool {
+    let separator = if needle.contains('?') { '&' } else { '?' };
+    path.strip_prefix(needle)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with(separator))
 }
 
 /// The `fetch_snapshot` function body, including its outer braces.
@@ -159,28 +169,18 @@ fn fetch_snapshot_body(src: &str) -> Option<&str> {
     None
 }
 
-/// Distinct normalized path kinds after `repos/{repo}/` inside `fetch_snapshot`.
-fn request_kinds_in_fetch_snapshot(body: &str) -> Vec<String> {
+/// Distinct path templates after `repos/{repo}/` inside `fetch_snapshot`, placeholders included.
+fn request_kinds_in_fetch_snapshot(body: &str) -> BTreeSet<&str> {
     const PREFIX: &str = "repos/{repo}/";
     let mut kinds = BTreeSet::new();
     let mut search = body;
     while let Some(idx) = search.find(PREFIX) {
         let tail = &search[idx + PREFIX.len()..];
         let end = tail.find('"').unwrap_or(tail.len());
-        let raw = &tail[..end];
-        kinds.insert(normalize_request_kind(raw));
+        kinds.insert(&tail[..end]);
         search = &tail[end..];
     }
-    kinds.into_iter().collect()
-}
-
-/// Collapses incremental issue polls into the same kind as the full issues list.
-fn normalize_request_kind(raw: &str) -> String {
-    let before_brace = raw.split('{').next().unwrap_or(raw);
-    if let Some(idx) = before_brace.find("&since=") {
-        return before_brace[..idx].to_string();
-    }
-    before_brace.to_string()
+    kinds
 }
 
 #[cfg(test)]
@@ -247,6 +247,37 @@ fn fetch_snapshot(
                 .any(|p| p.contains("milestones") && p.contains(CI_DOC)),
             "{problems:?}"
         );
+    }
+
+    #[test]
+    fn a_request_below_a_listed_path_fails() {
+        for path in [
+            "branches/main/protection",
+            "branches/main{suffix}",
+            "actions/workflows/ci.yml/runs/{id}/jobs",
+        ] {
+            let snippet =
+                format!("fn fetch_snapshot() {{ let _ = format!(\"repos/{{repo}}/{path}\"); }}");
+            let problems = fetch_snapshot_requests_are_documented(&snippet);
+            assert!(
+                problems.len() == 1 && problems.iter().all(|p| p.contains(path)),
+                "{path}: {problems:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn more_query_parameters_on_a_listed_path_pass() {
+        for path in [
+            "branches/main",
+            "issues?state=all&since={since_ts}",
+            "actions/workflows/ci.yml/runs?branch=main&per_page=100",
+        ] {
+            let snippet =
+                format!("fn fetch_snapshot() {{ let _ = format!(\"repos/{{repo}}/{path}\"); }}");
+            let problems = fetch_snapshot_requests_are_documented(&snippet);
+            assert!(problems.is_empty(), "{path}: {problems:?}");
+        }
     }
 
     #[test]
