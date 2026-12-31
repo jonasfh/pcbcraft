@@ -145,11 +145,30 @@ fn imported_definition_shows_preview_and_source_notice() -> Result<(), String> {
     );
     assert!(
         paints_text_tall(&ctx, &mut app, "Import a file")?,
-        "when the server names no drawing, the manual import path is shown"
+        "the dialog offers file import"
     );
     assert!(
         paints_text_tall(&ctx, &mut app, SOURCE_NAME)?,
-        "the place dialog keeps the source name beside the server id"
+        "the dialog names the source"
     );
+    Ok(())
+}
+
+#[test]
+fn story_assertion_messages_match_what_they_check() -> Result<(), String> {
+    let source = include_str!("inventree.rs");
+    let marker = "fn imported_definition_shows_preview_and_source_notice";
+    let start = source
+        .find(marker)
+        .ok_or_else(|| format!("missing {marker}"))?;
+    let story = source[start..]
+        .split("\n#[test]")
+        .next()
+        .ok_or("story body")?;
+    if story.contains("names no drawing") {
+        return Err(
+            "imported_definition_shows_preview_and_source_notice must not claim file import depends on server drawing state in an assertion message".into(),
+        );
+    }
     Ok(())
 }
