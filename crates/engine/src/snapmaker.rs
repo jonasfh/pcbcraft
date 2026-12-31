@@ -344,6 +344,12 @@ mod tests {
         Ok(s)
     }
 
+    fn first_file_body(out: &Value) -> Result<&str, Error> {
+        out["result"]["files"][0]["body"]
+            .as_str()
+            .ok_or_else(|| Error::Invalid("no file".into()))
+    }
+
     const A350T: &str = "snapmaker-2-a350t-200w-cnc";
 
     #[test]
@@ -437,13 +443,8 @@ mod tests {
             json!({"profile_id":A350T,"tool_id":"iso-0.2","tabs":null}),
             None,
         )?;
-        let body = |out: &Value| -> Result<&str, Error> {
-            out["result"]["files"][0]["body"]
-                .as_str()
-                .ok_or_else(|| Error::Invalid("no file".into()))
-        };
-        assert_eq!(body(&missing)?, body(&explicit)?);
-        assert_eq!(body(&null_tabs)?, body(&explicit)?);
+        assert_eq!(first_file_body(&missing)?, first_file_body(&explicit)?);
+        assert_eq!(first_file_body(&null_tabs)?, first_file_body(&explicit)?);
         Ok(())
     }
 
@@ -460,13 +461,8 @@ mod tests {
             json!({"profile_id":A350T,"tool_id":"iso-0.2","tabs":16}),
             None,
         )?;
-        let read_body = |out: &Value| -> Result<&str, Error> {
-            out["result"]["files"][0]["body"]
-                .as_str()
-                .ok_or_else(|| Error::Invalid("no file".into()))
-        };
-        let z_body = read_body(&zero)?;
-        let s_body = read_body(&sixteen)?;
+        let z_body = first_file_body(&zero)?;
+        let s_body = first_file_body(&sixteen)?;
         assert_ne!(z_body, s_body);
         assert!(z_body.starts_with(";Header Start\n"));
         Ok(())
