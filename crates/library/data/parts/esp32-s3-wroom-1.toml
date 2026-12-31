@@ -15,7 +15,7 @@ dock_category = "ic_mcu"
 
 [[package]]
 id = "module"
-label = "ESP32-S3-WROOM-1"
+label = "Module-41 (ESP32-S3-WROOM-1)"
 pin_count = 41
 body_length_mm = 25.5
 body_width_mm = 18.0
