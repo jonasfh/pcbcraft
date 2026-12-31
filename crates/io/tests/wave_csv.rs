@@ -115,7 +115,7 @@ fn more_than_max_samples_data_rows_is_refused_with_first_over_limit_row() -> Res
 #[test]
 fn records_are_not_all_copied_before_sample_limit() -> Result<(), String> {
     let mut text = wave_csv_with_data_rows(MAX_SAMPLES)?;
-    text.push('x');
+    text.push_str("\"open");
     const TAIL_LEN: usize = 4 * 1024 * 1024;
     text.reserve(TAIL_LEN);
     for _ in 0..TAIL_LEN {
