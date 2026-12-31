@@ -217,8 +217,16 @@ mod tooltip_copy_tests {
                 "via start-layer tip should not call micro a laser-drilled blind".to_string(),
             );
         }
-        if !tip.contains("nearby layers") {
-            return Err("via start-layer tip should say micro vias link nearby layers".to_string());
+        if !tip.contains("no deeper than its hole is wide") {
+            return Err(
+                "via start-layer tip should say a micro via is shallow and no deeper than its hole is wide"
+                    .to_string(),
+            );
+        }
+        if !tip.contains("Through joins both outer layers") {
+            return Err(
+                "via start-layer tip should explain through, blind and buried spans".to_string(),
+            );
         }
         Ok(())
     }
