@@ -1050,6 +1050,17 @@ pub fn check_doc_standard_markdown(
     errors
 }
 
+/// The `fn` identifier on a line, if the line declares a function.
+fn declared_function_name(line: &str) -> Option<String> {
+    let rest = line.trim().split_once("fn ")?;
+    let name: String = rest
+        .1
+        .chars()
+        .take_while(|c| c.is_alphanumeric() || *c == '_')
+        .collect();
+    (!name.is_empty()).then_some(name)
+}
+
 /// The shot catalog file header must list `e2e_session.rs` when `app_for` calls `private_config`.
 fn check_shot_catalog_e2e_session_dependency(rel: &str, text: &str) -> Vec<String> {
     if rel != SHOT_CATALOG_RS {
@@ -1096,7 +1107,7 @@ fn check_sheet_text_tool_submit_note(rel: &str, text: &str) -> Vec<String> {
         let Some(line) = source_lines.get(idx) else {
             continue;
         };
-        if !line.contains("fn submit_sheet_text") {
+        if declared_function_name(line).as_deref() != Some("submit_sheet_text") {
             continue;
         }
         let deps_section = sections(&block)
@@ -2106,6 +2117,15 @@ mod tests {
         } else {
             Err(bad.join("\n"))
         }
+    }
+
+    #[test]
+    fn only_exact_submit_sheet_text_matches_not_submit_sheet_text_now() {
+        let body = "|/// Place text now.\n|///\n|/// # Dependencies\n\
+            |/// - crates/engine/src/lib.rs (`graphic.add`)\n|pub(crate) fn submit_sheet_text_now() {}";
+        let bad = check_sheet_text_tool_submit_note(SHEET_TEXT_TOOL_RS, &fx(body));
+        assert_eq!(bad.len(), 1);
+        assert!(bad[0].contains("submit_sheet_text doc block not found"));
     }
 
     #[test]
