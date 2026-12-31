@@ -206,8 +206,14 @@ fn schema(properties: Value, required: &[&str]) -> Value {
 fn id_schema() -> Value {
     json!({"type":"integer","minimum":1})
 }
+fn pad_ref_schema() -> Value {
+    schema(
+        json!({"footprint":id_schema(),"pad":{"type":"string"},"near":{"description":"when several pads share the number, take the one nearest this board point; the default is the one nearest the other end","type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"}},"required":["x","y"],"additionalProperties":false}}),
+        &["footprint", "pad"],
+    )
+}
 fn endpoint_schema() -> Value {
-    json!({"description":"A pad (footprint and pad number) or a point on the board in millimetres; a route between two points also needs net","oneOf":[schema(json!({"footprint":id_schema(),"pad":{"type":"string"},"near":{"description":"when several pads share the number, take the one nearest this board point; the default is the one nearest the other end","type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"}},"required":["x","y"],"additionalProperties":false}}),&["footprint","pad"]),point_schema()]})
+    json!({"description":"A pad (footprint and pad number) or a point on the board in millimetres; a route between two points also needs net","oneOf":[pad_ref_schema(),point_schema()]})
 }
 fn point_schema() -> Value {
     schema(
@@ -2049,7 +2055,7 @@ pub fn commands() -> Vec<CommandSpec> {
             "track.route_pair",
             "Route both nets of a declared differential pair between two pad pairs on the chosen copper layer with coupled geometry at the pair gap; corners are cut at 45 degrees by default, mode orthogonal keeps right angles",
             schema(
-                json!({"from_p":schema(json!({"footprint":id_schema(),"pad":{"type":"string"}}),&["footprint","pad"]),"from_n":schema(json!({"footprint":id_schema(),"pad":{"type":"string"}}),&["footprint","pad"]),"to_p":schema(json!({"footprint":id_schema(),"pad":{"type":"string"}}),&["footprint","pad"]),"to_n":schema(json!({"footprint":id_schema(),"pad":{"type":"string"}}),&["footprint","pad"]),"width":{"type":"number","exclusiveMinimum":0},"layer":{"type":"string","enum":["F.Cu","B.Cu"]},"mode":{"type":"string","enum":["octilinear","orthogonal"]}}),
+                json!({"from_p":pad_ref_schema(),"from_n":pad_ref_schema(),"to_p":pad_ref_schema(),"to_n":pad_ref_schema(),"width":{"type":"number","exclusiveMinimum":0},"layer":{"type":"string","enum":["F.Cu","B.Cu"]},"mode":{"type":"string","enum":["octilinear","orthogonal"]}}),
                 &["from_p", "from_n", "to_p", "to_n"],
             ),
         ),
@@ -10545,6 +10551,7 @@ struct Route {
 ///
 /// # Rules
 /// - Pads must stay on their net on each side; the two nets must differ and be a registered pair.
+/// - Each `PadRef` may carry `near` when several pads share a number.
 /// - Octilinear or orthogonal coupling only; clearance checks run before tracks are kept.
 ///
 /// # Dependencies
@@ -42350,6 +42357,31 @@ mod tests {
         Ok(fp)
     }
 
+    fn pair_pitch_footprint_with_repeated_pad_one(
+        name: &str,
+        pitch: f64,
+        extra_pad_local: Point,
+    ) -> Result<pcbcraft_library::FootprintDefinition, Error> {
+        let template = library::footprint(std::path::Path::new(&library_fixture(
+            "R_0805_2012Metric.kicad_mod",
+        )))
+        .map_err(Error::Invalid)?;
+        let pad = template.pads.first().ok_or_else(missing)?.clone();
+        let mut fp = template;
+        fp.name = name.into();
+        let mut one = pad.clone();
+        one.number = "1".into();
+        one.position = Point::new(0.0, -pitch / 2.0);
+        let mut one_repeat = pad.clone();
+        one_repeat.number = "1".into();
+        one_repeat.position = extra_pad_local;
+        let mut two = pad.clone();
+        two.number = "2".into();
+        two.position = Point::new(0.0, pitch / 2.0);
+        fp.pads = vec![one, one_repeat, two];
+        Ok(fp)
+    }
+
     fn drc_codes(s: &mut Session) -> Result<Vec<String>, Error> {
         Ok(s.checks()["drc"]
             .as_array()
@@ -42359,16 +42391,15 @@ mod tests {
             .collect())
     }
 
-    fn setup_parallel_pair_connectors(
+    fn setup_parallel_pair_connectors_with_footprint(
         s: &mut Session,
         gap: f64,
-        width: f64,
+        definition: pcbcraft_library::FootprintDefinition,
     ) -> Result<(Id, Id, Id, Id), Error> {
         disable_auto_sync(s);
-        let pitch = gap + width;
         s.execute(
             "library.footprint.upsert",
-            json!({"definition": pair_pitch_footprint("PairConn", pitch)?}),
+            json!({"definition": definition}),
             None,
         )?;
         let j1 = s.execute(
@@ -42446,6 +42477,81 @@ mod tests {
             .ok_or_else(missing)?
             .id;
         Ok((fp_j1, fp_j2, net_p, net_n))
+    }
+
+    fn setup_parallel_pair_connectors(
+        s: &mut Session,
+        gap: f64,
+        width: f64,
+    ) -> Result<(Id, Id, Id, Id), Error> {
+        let pitch = gap + width;
+        setup_parallel_pair_connectors_with_footprint(
+            s,
+            gap,
+            pair_pitch_footprint("PairConn", pitch)?,
+        )
+    }
+
+    fn pad_one_points(s: &Session, footprint: Id) -> Result<Vec<Point>, Error> {
+        let f = s.project.footprint(footprint).ok_or_else(missing)?;
+        Ok(f.pads_numbered("1")
+            .map(|pad| f.pad_world_position(pad))
+            .collect())
+    }
+
+    #[test]
+    fn pair_route_ends_on_pointed_at_pad_when_pad_number_is_repeated() -> Result<(), Error> {
+        let gap = 0.3;
+        let width = 0.2;
+        let pitch = gap + width;
+        let mut s = Session::default();
+        let (fp_j1, fp_j2, net_p, net_n) = setup_parallel_pair_connectors_with_footprint(
+            &mut s,
+            gap,
+            pair_pitch_footprint_with_repeated_pad_one("PairConn", pitch, Point::new(0.0, -12.0))?,
+        )?;
+        let mut on_j1 = pad_one_points(&s, fp_j1)?;
+        assert_eq!(on_j1.len(), 2, "two pads share number 1");
+        let to_p = s
+            .project
+            .footprint(fp_j2)
+            .ok_or_else(missing)?
+            .pad_position("1")
+            .ok_or_else(missing)?;
+        on_j1.sort_by(|a, b| a.distance(to_p).total_cmp(&b.distance(to_p)));
+        let (default_pad, pointed_at) = (on_j1[0], on_j1[1]);
+        assert!(
+            pointed_at.distance(default_pad) > 1.0,
+            "the duplicate pad is far enough apart to tell apart"
+        );
+        s.execute(
+            "track.route_pair",
+            json!({
+                "from_p":{"footprint":fp_j1,"pad":"1","near":pointed_at},
+                "from_n":{"footprint":fp_j1,"pad":"2"},
+                "to_p":{"footprint":fp_j2,"pad":"1","near":to_p},
+                "to_n":{"footprint":fp_j2,"pad":"2"},
+                "width":width,
+            }),
+            None,
+        )?;
+        let ends: Vec<Point> = s
+            .project
+            .board
+            .tracks
+            .iter()
+            .filter(|t| t.net == net_p || t.net == net_n)
+            .flat_map(|t| [t.start, t.end])
+            .collect();
+        assert!(
+            ends.iter().any(|p| p.distance(pointed_at) < 1e-6),
+            "the positive leg starts on the pad that was named: {ends:?}"
+        );
+        assert!(
+            ends.iter().all(|p| p.distance(default_pad) >= 1e-6),
+            "the route did not fall back to the nearer duplicate: {ends:?}"
+        );
+        Ok(())
     }
 
     #[test]
