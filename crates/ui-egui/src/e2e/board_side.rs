@@ -378,3 +378,74 @@ fn adopting_the_active_layer_skips_a_refused_through_hole_flip() -> Result<(), S
     );
     Ok(())
 }
+
+#[test]
+fn a_large_bottom_layer_add_with_a_refused_flip_keeps_the_earlier_undo_history()
+-> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    let empty = app.project.board.footprints.len();
+    app.route_layer = pcbcraft_doc::Layer::Front;
+    app.run(
+        "pad.add",
+        json!({"shape":"circle","width":0.5,"position":{"x":50.0,"y":30.0}}),
+    );
+    let before = app.project.board.footprints.len();
+    assert_eq!(before, empty + 1, "the earlier edit adds one pad");
+
+    // More surface pads than the engine keeps undo steps, plus one refused flip.
+    let surface = 40;
+    app.route_layer = pcbcraft_doc::Layer::Back;
+    let known = crate::board_side::footprint_ids(&app.project);
+    let mut add: Vec<pcbcraft_engine::Command> = (0..surface)
+        .map(|i| pcbcraft_engine::Command {
+            command: "pad.add".into(),
+            params: json!({"shape":"circle","width":0.5,
+                   "position":{"x":2.0 + f64::from(i % 10) * 2.0,"y":2.0 + f64::from(i / 10) * 2.0}}),
+        })
+        .collect();
+    add.push(pcbcraft_engine::Command {
+        command: "pad.add".into(),
+        params: json!({"side":"through","drill":0.8,"shape":"circle",
+               "position":{"x":40.0,"y":20.0}}),
+    });
+    assert!(
+        app.run_together(&add),
+        "the pads should be added: {}",
+        app.message
+    );
+    let sides: Vec<pcbcraft_doc::Layer> = app
+        .project
+        .board
+        .footprints
+        .iter()
+        .filter(|f| !known.contains(&f.id))
+        .map(|f| f.board_side())
+        .collect();
+    assert_eq!(sides.len(), add.len(), "every pad lands on the board");
+    assert_eq!(
+        sides
+            .iter()
+            .filter(|side| **side == pcbcraft_doc::Layer::Front)
+            .count(),
+        1,
+        "only the refused through-hole pad stays on the top"
+    );
+
+    app.tool_call("undo", json!({}));
+    app.refresh();
+    assert_eq!(
+        crate::board_side::footprint_ids(&app.project),
+        known,
+        "one undo removes every added pad and keeps the earlier one"
+    );
+    app.tool_call("undo", json!({}));
+    app.refresh();
+    assert_eq!(
+        app.project.board.footprints.len(),
+        empty,
+        "the edit made before the add can still be undone"
+    );
+    Ok(())
+}

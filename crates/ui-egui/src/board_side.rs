@@ -391,7 +391,11 @@ impl App {
     /// Why: the engine rejects a flip that would change nothing on an all through-hole
     /// footprint with centred pads; one refusal must not block the rest.
     ///
-    /// Returns how many undo steps succeeded.
+    /// # Rules
+    /// - Single flips merge into one undo step as they land. The engine keeps a short
+    ///   history, so merging only at the end would drop the step from before the add.
+    ///
+    /// Returns how many undo steps the flips used (0 or 1).
     fn flip_fresh_footprints(&mut self, ids: &[Id]) -> usize {
         if ids.is_empty() {
             return 0;
@@ -418,28 +422,28 @@ impl App {
                 1
             }
             Err(_) => {
-                let mut steps = 0;
-                for id in ids {
-                    let single = vec![pcbcraft_engine::Command {
-                        command: "footprint.flip".into(),
-                        params: json!({"id": id}),
-                    }];
-                    if self
-                        .session
-                        .lock()
-                        .map_err(|_| t!("dialogs.run.session_unavailable"))
-                        .and_then(|mut s| {
-                            s.batch(&single, Some(self.revision))
-                                .map_err(|e| e.to_string())
-                        })
-                        .is_ok()
-                    {
-                        self.canvas_refusal = None;
-                        steps += 1;
-                        self.refresh();
+                let mut flipped = false;
+                if let Ok(mut session) = self.session.lock() {
+                    let mut expected = self.revision;
+                    for command in &commands {
+                        if session
+                            .batch(std::slice::from_ref(command), Some(expected))
+                            .is_err()
+                        {
+                            continue;
+                        }
+                        expected = session.revision;
+                        if flipped {
+                            session.squash_last_undo(2);
+                        }
+                        flipped = true;
                     }
                 }
-                steps
+                if flipped {
+                    self.canvas_refusal = None;
+                    self.refresh();
+                }
+                usize::from(flipped)
             }
         }
     }
