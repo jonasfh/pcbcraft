@@ -864,8 +864,9 @@ pub fn archive_project(bytes: &[u8]) -> Result<Project, String> {
     }
     let design = design.ok_or_else(|| "archive holds no design.json".to_string())?;
     let text = std::str::from_utf8(design).map_err(|_| "design.json is not UTF-8".to_string())?;
-    let project =
+    let mut project =
         migrate::parse_project(text).map_err(|e| format!("design.json is invalid: {e}"))?;
+    project.prune_variant_component_refs();
     project
         .validate()
         .map_err(|e| format!("archived design is invalid: {e}"))?;
@@ -1903,6 +1904,7 @@ pub fn hpgl_plot(p: &Project, view: &str) -> Result<String, String> {
 /// dependency.
 pub fn odb_package(p: &Project) -> Result<Vec<u8>, String> {
     p.validate()?;
+    fab_layers::ensure_odb_features_stems_distinct(p)?;
     const MAX_FEATURES: usize = 100_000;
     const MAX_SYMBOLS: usize = 256;
     const MAX_COMPONENTS: usize = 5_000;
@@ -4819,6 +4821,8 @@ fn gerber_files_core(
     for (name, text) in assembly_profiles::gerber_component_layers(p, None)? {
         files.insert(name, text);
     }
+    let stack_masks = gerber_fidelity::mask_stack_gerber_files_at(p, creation)?;
+    let skip_fab_masks = gerber_fidelity::fab_soldermask_keys_superseded_by_stack(p);
     let extras = fab_export::gerber_files_at(p, creation)?;
     for key in [
         "pcb-F.Mask.gbr",
@@ -4829,6 +4833,9 @@ fn gerber_files_core(
         "pcb-NPTH.drl",
         "pcb-Rout.drl",
     ] {
+        if skip_fab_masks.contains(&key) {
+            continue;
+        }
         if let Some(text) = extras.get(key) {
             files.insert(key.to_string(), text.clone());
         }
@@ -4844,7 +4851,7 @@ fn gerber_files_core(
     if !files.contains_key("pcb-Plated.drl") {
         files.insert("pcb-Plated.drl".into(), plated_drill);
     }
-    for (name, text) in gerber_fidelity::mask_stack_gerber_files_at(p, creation)? {
+    for (name, text) in stack_masks {
         files.insert(name, text);
     }
     if gerber_fidelity::board_needs_viafill(p) {
@@ -5221,15 +5228,7 @@ pub fn bom_rows_grouped(
         let mpn = c.bom_value("MPN");
         let distributor_pn = c.bom_value("Distributor PN");
         let property_values: Vec<String> = keys.iter().map(|key| c.bom_value(key)).collect();
-        let is_dnp = variant.is_some_and(|v| v.dnp.contains(&c.id))
-            || c.fields.iter().any(|f| {
-                let name = f.key.to_lowercase();
-                (name == "dnp" || name == "exclude from bom")
-                    && matches!(
-                        f.value.trim().to_lowercase().as_str(),
-                        "yes" | "y" | "true" | "x" | "dnp" | "1"
-                    )
-            });
+        let is_dnp = variant.is_some_and(|v| v.dnp.contains(&c.id)) || c.field_marks_left_off();
         let apart = if group {
             if is_dnp {
                 variant
@@ -6346,7 +6345,10 @@ pub fn stackup_text(p: &Project) -> Result<String, String> {
             let label = fab_layers::copper_fabrication_label(p, layer);
             let name = p.layer_name(layer);
             let function = fab_layers::copper_gerber_file_function(p, layer);
-            out.push_str(&format!("{position},{label},{name},{function}\n"));
+            out.push_str(&format!(
+                "{position},{label},{name},{}\n",
+                csv_cell(&function)
+            ));
         }
     }
     if let Some(m) = &p.board.machining {
@@ -11714,8 +11716,8 @@ mod tests {
         let project = four_layer_sig_gnd_fixture()?;
         let stackup = stackup_text(&project)?;
         assert!(stackup.contains("POSITION,LABEL,NAME,GERBER_FUNCTION"));
-        assert!(stackup.contains("2,Inner 1,In1.Cu,Copper,L2,Inr,Plane"));
-        assert!(stackup.contains("4,Bottom,B.Cu,Copper,L4,Bot"));
+        assert!(stackup.contains("2,Inner 1,In1.Cu,\"Copper,L2,Inr,Plane\""));
+        assert!(stackup.contains("4,Bottom,B.Cu,\"Copper,L4,Bot\""));
         Ok(())
     }
 
