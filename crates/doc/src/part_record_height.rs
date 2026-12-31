@@ -39,6 +39,7 @@ impl Project {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{Component, ComponentField};
     use pcbcraft_geom::Point;
     use pcbcraft_library::{
         FootprintSource, MpnSource, PackageFamily, PackageKey, Part, Verification,
