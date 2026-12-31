@@ -7,6 +7,7 @@ use crate::distributor_place::{FootPick, SymbolPick};
 use crate::library_dock::Card;
 use crate::library_workspace::{Active, Page};
 use pcbcraft_library::credentials::{KeyStore, MemoryKeyStore};
+use pcbcraft_library::distributor_place::PartShape;
 use pcbcraft_library::http_client::{HttpClient, HttpError, HttpRequest, HttpResponse};
 use pcbcraft_library::server_sources::ServerKind;
 use std::collections::BTreeMap;
@@ -133,8 +134,12 @@ fn a_newcomer_picks_a_parts_database_part_in_the_distributor_placing_dialog() ->
     let draft = app.distributor_place.draft.as_ref().ok_or("no dialog")?;
     assert_eq!(
         draft.symbol,
-        SymbolPick::Choose,
-        "the server's symbol name is shown, not picked for the person"
+        SymbolPick::Shape(PartShape::Numbered),
+        "the word module suggests a plain numbered box, and the server's symbol name is not picked"
+    );
+    assert!(
+        !draft.touched_symbol && !draft.checked,
+        "the numbered box is only a suggestion until the person compares its pins"
     );
     assert_eq!(
         draft.footprint,
