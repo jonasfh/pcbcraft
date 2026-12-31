@@ -165,21 +165,22 @@ impl Project {
             return to_netless_hole;
         }
         let class = self
-            .net_class(via.net)
+            .net_class(zone_net)
             .map(|c| c.clearance)
             .unwrap_or(board)
             .max(board);
-        class.max(to_netless_hole)
+        class
+            .max(to_netless_hole)
+            .max(self.required_clearance(zone_net, via.net))
     }
 
-    /// Clearance copper rules require from an item to a via's back-drill hole.
+    /// Clearance copper rules require from routing copper to a via's back-drill hole.
     ///
     /// # Rules
-    /// - Copper on the via's own net is checked against the board default only.
+    /// - Tracks and pads on the via's own net use the board default only.
     /// - Other nets use the usual netless pairing, including rule areas.
-    /// - A refill on the via net uses `backdrill_hole_pour_clearance`, which may
-    ///   be wider; rules must not require more than the board default there or
-    ///   they false-report tracks and filled pours that already match routing.
+    /// - Filled pours on the via net use `backdrill_hole_pour_clearance` in the
+    ///   rule pass so refill and check stay aligned; that path may be wider.
     pub fn backdrill_hole_rule_clearance(
         &self,
         copper_net: Id,

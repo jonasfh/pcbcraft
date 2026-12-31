@@ -2147,9 +2147,12 @@ fn copper_pair_clearance(project: &Project, a: &Copper, b: &Copper) -> f64 {
         return default();
     };
     let other = if a.id == via.id { b } else { a };
-    project
-        .backdrill_hole_rule_clearance(other.net, via, mid(other), a.layer)
-        .max(footprint_clearance)
+    let required = if other.outline.is_some() {
+        project.backdrill_hole_pour_clearance(other.net, via, mid(other), a.layer)
+    } else {
+        project.backdrill_hole_rule_clearance(other.net, via, mid(other), a.layer)
+    };
+    required.max(footprint_clearance)
 }
 
 /// Clearance, board edge and cutout findings for the copper in `items`. When
