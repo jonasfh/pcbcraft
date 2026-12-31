@@ -230,7 +230,7 @@ fn a_newcomer_walks_the_whole_tree_with_the_keyboard_alone() -> Result<(), Strin
     );
     let rows = layout_tree_row_keys(&app);
     let last = rows.last().ok_or("the layout tree has rows")?;
-    key(&ctx, &mut app, egui::Key::End);
+    press_on(&ctx, &mut app, "components", egui::Key::End);
     assert_eq!(
         app.tree.cursor.as_deref(),
         Some(last.as_str()),
