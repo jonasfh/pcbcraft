@@ -17,7 +17,7 @@
 
 use crate::spice_netlist::spice_comment_fragment;
 use pcbcraft_doc::{Component, Id, Project};
-use pcbcraft_sim::{Element, Netlist, check, parse_value};
+use pcbcraft_sim::{Element, Netlist, check, parse_inductor_value, parse_value};
 use std::collections::BTreeMap;
 
 const MAX_NETS: usize = pcbcraft_sim::MAX_NODES;
@@ -124,7 +124,12 @@ fn sim_value(
             comp.reference
         ));
     };
-    match parse_value(value_text) {
+    let parsed = if model == "L" {
+        parse_inductor_value(value_text)
+    } else {
+        parse_value(value_text)
+    };
+    match parsed {
         Ok(value) => Ok(value),
         Err(e) => {
             if allow_inductor_without_value && model == "L" {
@@ -1238,6 +1243,119 @@ mod tests {
             .unwrap_or_default();
         if !err.contains("L1") {
             return Err(format!("wanted L1 named in the error, got: {err}"));
+        }
+        Ok(())
+    }
+
+    fn vin_gnd_mid_with_inductor(value: &str) -> Project {
+        let mut p = ferrite_divider_project();
+        p.components.retain(|c| c.reference != "L1");
+        p.components.push(Component {
+            id: 11,
+            reference: "L1".into(),
+            value: value.into(),
+            kind: "inductor".into(),
+            position: pcbcraft_geom::Point::default(),
+            rotation: 0.0,
+            pins: vec![
+                Pin {
+                    number: "1".into(),
+                    name: "1".into(),
+                    offset: pcbcraft_geom::Point::default(),
+                    net: Some(3),
+                    electrical_type: "passive".into(),
+                    direction: None,
+                    unit: 1,
+                    appearances: Default::default(),
+                },
+                Pin {
+                    number: "2".into(),
+                    name: "2".into(),
+                    offset: pcbcraft_geom::Point::default(),
+                    net: Some(2),
+                    electrical_type: "passive".into(),
+                    direction: None,
+                    unit: 1,
+                    appearances: Default::default(),
+                },
+            ],
+            units: vec![],
+            library_symbol: None,
+            library_footprint: None,
+            fields: vec![ComponentField {
+                key: "sim.model".into(),
+                value: "L".into(),
+            }],
+            sheet: 0,
+            compliance: Default::default(),
+            include_in_bom: true,
+            include_in_placement: true,
+            instance: Default::default(),
+            part: None,
+            prototype: Default::default(),
+            sourcing: Default::default(),
+        });
+        p
+    }
+
+    #[test]
+    fn spice_export_refuses_inductor_valued_600r_and_names_part_and_value() -> Result<(), String> {
+        let err = spice_netlist(&vin_gnd_mid_with_inductor("600R"))
+            .err()
+            .ok_or("wanted spice export to refuse 600R on L1")?;
+        if !err.contains("L1") || !err.contains("600R") {
+            return Err(format!("wanted L1 and 600R in the error, got: {err}"));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn spice_export_refuses_inductor_valued_600_ohm_and_names_part_and_value() -> Result<(), String>
+    {
+        let err = spice_netlist(&vin_gnd_mid_with_inductor("600Ω"))
+            .err()
+            .ok_or("wanted spice export to refuse 600Ω on L1")?;
+        if !err.contains("L1") || !err.contains("600Ω") {
+            return Err(format!("wanted L1 and 600Ω in the error, got: {err}"));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn spice_export_accepts_inductor_10u_and_4_7_uh() -> Result<(), String> {
+        for value in ["10u", "4.7uH"] {
+            let text = spice_netlist(&vin_gnd_mid_with_inductor(value))?;
+            if !text.contains("L1") || !text.contains(".END") {
+                return Err(format!("incomplete netlist for inductor value {value}"));
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn sim_dc_solves_and_treats_l_as_short_after_ohm_style_rejection_at_export()
+    -> Result<(), String> {
+        use pcbcraft_sim::solve_dc;
+
+        let p = vin_gnd_mid_with_inductor("600R");
+        let err = spice_netlist(&p)
+            .err()
+            .ok_or("wanted spice export to refuse 600R on L1")?;
+        if !err.contains("L1") {
+            return Err(format!("wanted L1 in spice refusal, got: {err}"));
+        }
+        let built = build_schematic_netlist_for_dc(&p)?;
+        let mid = built
+            .node_by_net
+            .values()
+            .find(|n| n.name == "MID")
+            .ok_or("wanted MID node")?;
+        let solution = solve_dc(&built.net)?;
+        let volts = solution.node_volts[mid.index];
+        if (volts - 10.0).abs() > 1e-9 {
+            return Err(format!(
+                "wanted 10 V on MID with the inductor shorted at DC, got {volts}"
+            ));
         }
         Ok(())
     }
