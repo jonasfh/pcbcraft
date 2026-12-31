@@ -2661,7 +2661,7 @@ fn inspector(ui: &mut egui::Ui) {
         ])
     }
 
-    fn contributing_build_report_template<'a>(text: &'a str) -> Result<&'a str, String> {
+    fn contributing_build_report_template(text: &str) -> Result<&str, String> {
         const OPEN: &str = "Do not repeat it in an issue comment. Format:\n\n```markdown\n";
         let start = text
             .find(OPEN)
