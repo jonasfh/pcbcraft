@@ -320,6 +320,17 @@ mod tests {
     }
 
     #[test]
+    fn missing_usb_device_trait_fails() -> Result<(), String> {
+        let sample = sample_adr_pins().replace("UsbDevice", "");
+        let errs = check_text(&sample);
+        if errs.iter().any(|e| e.contains("SerialPort and UsbDevice")) {
+            Ok(())
+        } else {
+            Err(format!("expected UsbDevice trait error, got {errs:?}"))
+        }
+    }
+
+    #[test]
     fn missing_web_serial_section_fails() -> Result<(), String> {
         let sample = sample_adr_pins().replace("WebSerial", "");
         let errs = check_text(&sample);
@@ -327,6 +338,17 @@ mod tests {
             Ok(())
         } else {
             Err(format!("expected WebSerial section error, got {errs:?}"))
+        }
+    }
+
+    #[test]
+    fn missing_web_usb_section_fails() -> Result<(), String> {
+        let sample = sample_adr_pins().replace("WebSerial WebUSB", "WebSerial");
+        let errs = check_text(&sample);
+        if errs.iter().any(|e| e.contains("WebSerial and WebUSB")) {
+            Ok(())
+        } else {
+            Err(format!("expected WebUSB section error, got {errs:?}"))
         }
     }
 
@@ -342,8 +364,30 @@ mod tests {
     }
 
     #[test]
-    fn missing_firefox_151_fails() -> Result<(), String> {
-        let sample = sample_adr_pins().replace("Firefox 151", "");
+    fn missing_webusb_support_table_row_fails() -> Result<(), String> {
+        let sample = sample_adr_pins().replace("| WebUSB | 61 |", "");
+        let errs = check_text(&sample);
+        if errs.iter().any(|e| e.contains("WebUSB 61")) {
+            Ok(())
+        } else {
+            Err(format!("expected WebUSB 61 table error, got {errs:?}"))
+        }
+    }
+
+    #[test]
+    fn missing_firefox_fails() -> Result<(), String> {
+        let sample = sample_adr_pins().replace("Firefox", "");
+        let errs = check_text(&sample);
+        if errs.iter().any(|e| e.contains("Firefox 151")) {
+            Ok(())
+        } else {
+            Err(format!("expected Firefox 151 error, got {errs:?}"))
+        }
+    }
+
+    #[test]
+    fn missing_151_fails() -> Result<(), String> {
+        let sample = sample_adr_pins().replace(" 151", "");
         let errs = check_text(&sample);
         if errs.iter().any(|e| e.contains("Firefox 151")) {
             Ok(())
@@ -356,10 +400,40 @@ mod tests {
     fn missing_navigator_serial_fails() -> Result<(), String> {
         let sample = sample_adr_pins().replace("navigator.serial", "");
         let errs = check_text(&sample);
-        if errs.iter().any(|e| e.contains("navigator.serial")) {
+        if errs
+            .iter()
+            .any(|e| e.contains("navigator.serial and navigator.usb"))
+        {
             Ok(())
         } else {
             Err(format!("expected navigator.serial error, got {errs:?}"))
+        }
+    }
+
+    #[test]
+    fn missing_navigator_usb_fails() -> Result<(), String> {
+        let sample = sample_adr_pins().replace("navigator.usb", "");
+        let errs = check_text(&sample);
+        if errs
+            .iter()
+            .any(|e| e.contains("navigator.serial and navigator.usb"))
+        {
+            Ok(())
+        } else {
+            Err(format!("expected navigator.usb error, got {errs:?}"))
+        }
+    }
+
+    #[test]
+    fn missing_serialport_crate_name_fails() -> Result<(), String> {
+        let sample = sample_adr_pins().replace("serialport", "");
+        let errs = check_text(&sample);
+        if errs.iter().any(|e| e.contains("serialport with MPL-2.0")) {
+            Ok(())
+        } else {
+            Err(format!(
+                "expected serialport crate name error, got {errs:?}"
+            ))
         }
     }
 
@@ -408,6 +482,19 @@ mod tests {
     }
 
     #[test]
+    fn missing_usb_browser_compat_data_url_fails() -> Result<(), String> {
+        let sample = sample_adr_pins().replace("browser-compat-data/blob/main/api/USB.json", "");
+        let errs = check_text(&sample);
+        if errs.iter().any(|e| e.contains("browser-compat-data")) {
+            Ok(())
+        } else {
+            Err(format!(
+                "expected USB browser-compat-data error, got {errs:?}"
+            ))
+        }
+    }
+
+    #[test]
     fn missing_cdc_acm_nusb_fails() -> Result<(), String> {
         let sample = sample_adr_pins().replace("CDC-ACM", "");
         let errs = check_text(&sample);
@@ -415,6 +502,17 @@ mod tests {
             Ok(())
         } else {
             Err(format!("expected CDC-ACM nusb error, got {errs:?}"))
+        }
+    }
+
+    #[test]
+    fn missing_nusb_fails() -> Result<(), String> {
+        let sample = sample_adr_pins().replace("nusb", "");
+        let errs = check_text(&sample);
+        if errs.iter().any(|e| e.contains("CDC-ACM and nusb")) {
+            Ok(())
+        } else {
+            Err(format!("expected nusb error, got {errs:?}"))
         }
     }
 
