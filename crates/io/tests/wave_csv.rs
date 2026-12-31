@@ -92,12 +92,8 @@ fn wave_csv_with_data_rows(rows: usize) -> Result<String, String> {
     let mut text = String::from("time (s),a (V)\n");
     text.reserve(rows.saturating_mul(34));
     for i in 0..rows {
-        write!(
-            &mut text,
-            "{:.9e},1.000000000e0\n",
-            f64::from(i as u64) * 1e-9
-        )
-        .map_err(|e| e.to_string())?;
+        write!(&mut text, "{:.9e},1.000000000e0\n", (i as f64) * 1e-9)
+            .map_err(|e| e.to_string())?;
     }
     Ok(text)
 }
