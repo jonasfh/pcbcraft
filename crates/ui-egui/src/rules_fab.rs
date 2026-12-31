@@ -691,7 +691,7 @@ mod tests {
             }
         }
         let temp_key = draft_key.ok_or("the decoupling field draft key was not captured")?;
-        let mut paint = |ui: &mut egui::Ui| {
+        let paint = |ui: &mut egui::Ui| {
             commit_decoupling_limit(ui, salt, "Decoupling distance limit", "tip", 5.0, Some(5.0))
         };
         let select_all = |pressed: bool| Event::Key {
