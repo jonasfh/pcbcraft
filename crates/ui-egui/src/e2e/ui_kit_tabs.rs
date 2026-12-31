@@ -18,9 +18,7 @@
 
 #![cfg(test)]
 
-use crate::theme::{STATUS_HEIGHT, Tokens};
-use crate::ui_kit::card::CARD_HEADER_HEIGHT;
-use crate::ui_kit::empty_state::DISC;
+use crate::theme::Tokens;
 use crate::ui_kit::gallery::{GalleryState, Page, tabs};
 use crate::ui_kit::segmented::{Segment, TRACK_HEIGHT, group_id, segmented};
 use crate::ui_kit::tab_bar::{TabBarExtras, TabItem, TabSize, tab_bar, tab_id};
@@ -215,7 +213,7 @@ fn has_card_panel_and_header(out: &egui::FullOutput, t: &Tokens) -> bool {
     let Some(rule_y) = header_rule_y_in_card(out, card, t.line) else {
         return false;
     };
-    rect_height_near(rule_y - card.min.y, CARD_HEADER_HEIGHT)
+    rect_height_near(rule_y - card.min.y, 44.0)
 }
 
 /// Empty state disc: 40 px on `raised`, above the title.
@@ -228,7 +226,7 @@ fn has_empty_state_raised_disc(out: &egui::FullOutput, t: &Tokens) -> bool {
             return false;
         };
         c.fill == t.raised
-            && rect_height_near(c.radius * 2.0, DISC)
+            && rect_height_near(c.radius * 2.0, 40.0)
             && c.center.y < title.y
             && title.distance(c.center) < 60.0
     })
@@ -253,7 +251,7 @@ fn has_status_items_sized_and_muted(out: &egui::FullOutput, t: &Tokens) -> bool 
         let Some(rect) = status_button_bounds(out, label) else {
             return false;
         };
-        if !rect_height_near(rect.height(), STATUS_HEIGHT) {
+        if !rect_height_near(rect.height(), 24.0) {
             return false;
         }
         if text_ink(out, label) != Some(t.muted) {
