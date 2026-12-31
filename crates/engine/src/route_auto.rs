@@ -414,21 +414,6 @@ fn selection_misses_owned_tracks_on_affected_net(
     })
 }
 
-/// True when every track on an affected net is listed for removal.
-fn rip_covers_all_tracks_on_affected_nets(
-    p: &Project,
-    rip_tracks: &BTreeSet<Id>,
-    nets: &BTreeSet<Id>,
-) -> bool {
-    nets.iter().all(|net| {
-        p.board
-            .tracks
-            .iter()
-            .filter(|t| t.net == *net)
-            .all(|t| rip_tracks.contains(&t.id))
-    })
-}
-
 /// True when other nets still carry routed copper (a blocking neighbour may exist).
 fn other_nets_have_routed_copper(p: &Project, nets: &BTreeSet<Id>) -> bool {
     p.board.tracks.iter().any(|t| !nets.contains(&t.net))
@@ -1344,8 +1329,7 @@ fn run_improve(p: &mut Project, next: &mut Id, params: &Value) -> Result<Value, 
         connections.push(run.conn);
     }
     let allow_same_cost = selection_misses_owned_tracks_on_affected_net(p, &selected, &nets)
-        && other_nets_have_routed_copper(p, &nets)
-        && !rip_covers_all_tracks_on_affected_nets(p, &rip_tracks, &nets);
+        && other_nets_have_routed_copper(p, &nets);
     let joined_before = joined_copper(p, &rip_tracks);
     let foreign_order_trials = if other_nets_have_routed_copper(p, &nets) {
         foreign_connections_for_improve_trials(p, &nets)
