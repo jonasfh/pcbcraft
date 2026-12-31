@@ -116,7 +116,7 @@ Fixed benchmark boards are generated in code with fixed seeds, so no third party
 | `area-array` | 8 by 8 pad array escaping to the board edge, two layers |
 | `random` | 60 two pad nets with fixed seed, two layers |
 | `obstacles` | 20 connections around round cutouts, one layer |
-| `showcase` | `examples/showcase.pcbcraft` with its tracks removed |
+| `showcase` | `examples/showcase.pcbcraft` with its tracks, vias and copper zones removed |
 
 Metrics per board and method: completed connections out of total, via count, total track length, new design rule errors, search iterations. CI prints the table and fails when a committed bound is broken. Wall clock time is reported and never gated.
 
