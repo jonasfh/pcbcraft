@@ -346,12 +346,12 @@ impl App {
         if button::primary_button(ui, None, &label, &tip, Size::Normal, ready).clicked()
             && let Ok(part) = made
         {
-            self.dock_polar_cap_place(kind, part, target);
+            self.dock_polar_cap_place(part, target);
         }
         ui.add_space(6.0);
     }
 
-    fn dock_polar_cap_place(&mut self, kind: PolarCapKind, part: GeneratedPolarCap, target: &str) {
+    fn dock_polar_cap_place(&mut self, part: GeneratedPolarCap, target: &str) {
         let at = crate::canvas::snap(if target == "board" {
             self.pcb.center
         } else {
@@ -376,7 +376,11 @@ impl App {
         );
         self.run("part.place", params);
         self.dock_after_place(target);
-        let _ = kind;
+    }
+
+    #[cfg(test)]
+    pub(crate) fn dock_polar_cap_place_for_test(&mut self, part: GeneratedPolarCap, target: &str) {
+        self.dock_polar_cap_place(part, target);
     }
 }
 
@@ -448,5 +452,26 @@ mod tests {
             assert!(found.contains(&PolarCapKind::Electrolytic), "query {query}");
             assert!(found.contains(&PolarCapKind::Tantalum), "query {query}");
         }
+    }
+
+    #[test]
+    fn schematic_place_adds_one_component_for_a_generated_electrolytic() -> Result<(), String> {
+        use crate::Preferences;
+        use pcbcraft_engine::Session;
+        use pcbcraft_mcp::shared;
+
+        let shared = shared(Session::default());
+        let mut app = App::create(shared, Preferences::default(), None, None);
+        app.refresh();
+        assert!(app.tool_call("sample_design", json!({})));
+        let part = generate_electrolytic(10e-6, "16 V", "P2.5", "positive_pad_1")?;
+        let before = app.project.components.len();
+        app.dock_polar_cap_place_for_test(part, "schematic");
+        assert_eq!(
+            app.project.components.len(),
+            before + 1,
+            "part.place should add one schematic component"
+        );
+        Ok(())
     }
 }
