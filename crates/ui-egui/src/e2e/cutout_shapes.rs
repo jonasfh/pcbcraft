@@ -527,6 +527,60 @@ fn a_newcomer_clears_the_board_corner_pick_after_accepted_removal() -> Result<()
 }
 
 #[test]
+fn a_newcomer_keeps_a_picked_board_corner_when_the_inspector_remove_is_refused()
+-> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    app.run(
+        "board.set_outline",
+        json!({"points": [
+            {"x":0.0,"y":0.0},
+            {"x":60.0,"y":0.0},
+            {"x":0.0,"y":40.0}
+        ]}),
+    );
+    app.change_tab(Tab::Pcb);
+    app.tool = Tool::Select;
+    let ctx = egui::Context::default();
+    for _ in 0..3 {
+        frame(&ctx, &mut app, vec![], Modifiers::NONE);
+    }
+    open_tree_row(&ctx, &mut app, "edge");
+    frame(&ctx, &mut app, vec![], Modifiers::NONE);
+    assert!(
+        app.try_pick_outline(Point::new(0.0, 0.0), 20.0),
+        "a board corner should be picked: {}",
+        app.message
+    );
+    let picked = app
+        .outline_ui
+        .corner()
+        .ok_or("the inspector needs a picked corner")?;
+    let before = app.project.board.outline.as_ref().map(Vec::len);
+    authoring::tests::tap(&ctx, &mut app, "Remove this corner")?;
+    frame(&ctx, &mut app, vec![], Modifiers::NONE);
+    assert_eq!(
+        app.project.board.outline.as_ref().map(Vec::len),
+        before,
+        "no corner was removed: {}",
+        app.message
+    );
+    assert!(
+        app.message.contains("3 corners"),
+        "the refusal is explained: {}",
+        app.message
+    );
+    assert_eq!(
+        app.outline_ui.corner(),
+        Some(picked),
+        "the pick stays on the corner: {}",
+        app.message
+    );
+    Ok(())
+}
+
+#[test]
 fn a_newcomer_keeps_a_picked_board_corner_when_delete_is_refused() -> Result<(), String> {
     let (ctx, mut app) = bare_board()?;
     app.tool = Tool::Select;
