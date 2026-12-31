@@ -1984,7 +1984,7 @@ mod tests {
         let machine = machine_with_stencil_kerf(-0.01)?;
         let laser_msg = fiber_laser_stencil_kerf_refusal(&machine.name);
         let laser = fiber_laser_package(&p, &machine, &FiberLaserOptions::default());
-        if !laser.as_ref().is_err_and(|e| e == laser_msg) {
+        if !laser.as_ref().is_err_and(|e| *e == laser_msg) {
             return Err(format!(
                 "fiber laser export must refuse negative kerf with {laser_msg:?}, got {laser:?}"
             ));
@@ -2009,7 +2009,7 @@ mod tests {
         let machine = machine_with_stencil_kerf(0.51)?;
         let laser_msg = fiber_laser_stencil_kerf_refusal(&machine.name);
         let laser = fiber_laser_package(&p, &machine, &FiberLaserOptions::default());
-        if !laser.as_ref().is_err_and(|e| e == laser_msg) {
+        if !laser.as_ref().is_err_and(|e| *e == laser_msg) {
             return Err(format!(
                 "fiber laser export must refuse oversized kerf with {laser_msg:?}, got {laser:?}"
             ));
