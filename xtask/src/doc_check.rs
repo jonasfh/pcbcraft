@@ -113,34 +113,47 @@ fn list_item_continuation(line: &str) -> bool {
     !t.is_empty() && !t.starts_with("# ") && !t.starts_with("- ")
 }
 
+/// True when `line` continues a list item after a blank line (indented body text).
+fn list_item_indented_continuation(line: &str) -> bool {
+    line.starts_with(char::is_whitespace) && list_item_continuation(line)
+}
+
 /// Splits a block into `# Name` sections with their `- ` items.
 fn sections(block: &Block) -> Vec<Section> {
     let mut out: Vec<Section> = Vec::new();
     let mut list_item_open = false;
+    let mut after_blank = false;
     for (offset, line) in block.lines.iter().enumerate() {
         let t = line.trim();
         if t.is_empty() {
-            list_item_open = false;
+            after_blank = true;
             continue;
         }
         if let Some(name) = t.strip_prefix("# ") {
             list_item_open = false;
+            after_blank = false;
             out.push(Section {
                 name: name.trim().to_string(),
                 items: Vec::new(),
             });
         } else if let (Some(item), Some(section)) = (t.strip_prefix("- "), out.last_mut()) {
             list_item_open = true;
+            after_blank = false;
             section
                 .items
                 .push((block.start + offset, item.trim().to_string()));
         } else if let Some(section) = out.last_mut()
             && list_item_open
             && list_item_continuation(line)
+            && (!after_blank || list_item_indented_continuation(line))
             && let Some((_, item)) = section.items.last_mut()
         {
+            after_blank = false;
             item.push(' ');
             item.push_str(t);
+        } else {
+            list_item_open = false;
+            after_blank = false;
         }
     }
     out
@@ -1150,7 +1163,7 @@ mod tests {
     }
 
     #[test]
-    fn blank_line_ends_the_current_list_item() {
+    fn unindented_paragraph_after_blank_stays_outside_list_item() {
         let text = fx(
             "|//! # Dependencies\n|//! - crates/a/src/one.rs\n|//!\n|//! See also crates/a/src/two.rs.\n",
         );
@@ -1163,6 +1176,24 @@ mod tests {
         assert_eq!(deps_items.len(), 1);
         assert!(!deps_items[0].1.contains("crates/a/src/two.rs"));
         assert_eq!(deps_items[0].1, "crates/a/src/one.rs");
+    }
+
+    #[test]
+    fn indented_second_paragraph_reports_missing_path() {
+        let text = fx(
+            "|//! # Dependencies\n|//! - crates/a/src/one.rs\n|//!\n|//!   also crates/a/src/gone.rs.\n",
+        );
+        let blocks = parse_blocks(&text);
+        let deps_items = sections(&blocks[0])
+            .into_iter()
+            .find(|s| s.name == "Dependencies")
+            .map(|s| s.items)
+            .unwrap_or_default();
+        assert_eq!(deps_items.len(), 1);
+        assert!(deps_items[0].1.contains("crates/a/src/gone.rs"));
+        let bad = check_paths("f.rs", &blocks, &exists_in(&["crates/a/src/one.rs"]));
+        assert_eq!(bad.len(), 1);
+        assert!(bad[0].contains("one path per line") || bad[0].contains("does not exist"));
     }
 
     #[test]
