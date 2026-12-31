@@ -870,7 +870,7 @@ mod tests {
             .map_err(|e| format!("parse main guide refresh changeset: {e}"))?;
         let cmds = "docs/guide/en/reference/commands.md";
         let checks = "docs/guide/en/reference/checks.md";
-        if c.docs != [cmds.into(), checks.into()] {
+        if c.docs != vec![cmds.to_string(), checks.to_string()] {
             return Err(format!(
                 "expected docs [{cmds}, {checks}], got {:?}",
                 c.docs
