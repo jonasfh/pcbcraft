@@ -698,6 +698,11 @@ fn place_suggest_lists_more_than_eight_legal_poses_when_the_fixture_allows() -> 
         .map(|c| c.id)
         .ok_or(Error::Invalid("no connector".into()))?;
     place(&mut s, j1, 30.0, 40.0)?;
+    s.execute(
+        "rules.decoupling_set",
+        json!({"max_distance_mm": 5.0}),
+        None,
+    )?;
     let r = s.execute(
         "layout.place_suggest",
         json!({"satellite": c1, "anchor": u1, "rule": "decoupling"}),

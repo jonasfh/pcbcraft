@@ -826,7 +826,8 @@ mod tests {
             .ok_or_else(|| "no id".to_string())
     }
 
-    /// U1 on VCC, C1 decoupling capacitor, J1 power connector (layout_report fixture).
+    /// U1 on VCC, C1 decoupling capacitor, J1 power connector; five millimetre
+    /// decoupling limit so several anchor radii stay legal on the layout_report board.
     fn decoupling_fixture() -> Result<(Session, u64, u64), String> {
         let mut s = Session::default();
         s.project.auto_sync = false;
@@ -882,6 +883,12 @@ mod tests {
         }
         s.execute("board.sync", json!({}), None)
             .map_err(|e| e.to_string())?;
+        s.execute(
+            "rules.decoupling_set",
+            json!({"max_distance_mm": 5.0}),
+            None,
+        )
+        .map_err(|e| e.to_string())?;
         let fp_u1 = s
             .project
             .board
