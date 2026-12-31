@@ -310,7 +310,15 @@ fn electrolytic_value_body_diameter_mm(capacitance_f: f64, voltage_v: f64) -> f6
 
 fn voltage_volts(rating: &str) -> Result<f64, String> {
     let slug = voltage_slug(rating)?;
-    slug.parse::<f64>()
+    let numeric: String = slug
+        .chars()
+        .take_while(|c| c.is_ascii_digit() || *c == '.')
+        .collect();
+    if numeric.is_empty() {
+        return Err("voltage rating must include a number".into());
+    }
+    numeric
+        .parse::<f64>()
         .map_err(|_| "voltage rating must include a number".into())
 }
 
