@@ -333,9 +333,10 @@ lines. The tracker is `wdunn001/pcbcraft`.
 
 ## Seeing UI changes
 
-The nightly job uploads `cargo xtask screenshots --out target/screenshots` artifacts.
-Locally, the same command captures every view in `VIEWS` in `xtask/src/main.rs` (pass
-`--sheet PAGE` for one schematic page).
+The nightly job runs `cargo xtask screenshots` under Xvfb and uploads the captures as the
+`screenshots` artifact. Locally, `cargo xtask screenshots --out target/screenshots` needs a
+display and captures every view in `VIEWS` in `xtask/src/lib.rs` (`--sheet PAGE` opens the
+schematic views at that page).
 
 Site product images use a different path. After `npm ci` in `site/`, run
 `site/scripts/reshoot.sh` from anywhere. It renders every shot in `site/shots.json`
