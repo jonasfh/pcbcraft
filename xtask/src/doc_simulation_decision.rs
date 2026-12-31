@@ -91,12 +91,12 @@ fn check_text(text: &str) -> Vec<String> {
     );
     need(
         &mut errors,
-        section_one_scope(&text),
+        section_one_scope(text),
         "section 1 must point transient and AC scope to section 10, not an external engine only",
     );
     need(
         &mut errors,
-        section_seven_superseded(&text),
+        section_seven_superseded(text),
         "section 7 must mark transient and AC as superseded by section 10",
     );
     errors
