@@ -202,32 +202,9 @@ fn routed_copper_cost(p: &Project, routed: &[RoutedConnection]) -> f64 {
     copper_cost(p, &tracks, &vias)
 }
 
-fn routed_copper_cost_nets(p: &Project, routed: &[RoutedConnection], nets: &BTreeSet<Id>) -> f64 {
-    let mut tracks = BTreeSet::new();
-    let mut vias = BTreeSet::new();
-    for step in routed.iter().filter(|s| nets.contains(&s.conn.net)) {
-        tracks.extend(step.tracks.iter().copied());
-        vias.extend(step.vias.iter().copied());
-    }
-    copper_cost(p, &tracks, &vias)
-}
-
 fn routed_track_length(p: &Project, routed: &[RoutedConnection]) -> f64 {
     let mut tracks = BTreeSet::new();
     for step in routed {
-        tracks.extend(step.tracks.iter().copied());
-    }
-    p.board
-        .tracks
-        .iter()
-        .filter(|t| tracks.contains(&t.id))
-        .map(|t| t.length())
-        .sum()
-}
-
-fn routed_track_length_nets(p: &Project, routed: &[RoutedConnection], nets: &BTreeSet<Id>) -> f64 {
-    let mut tracks = BTreeSet::new();
-    for step in routed.iter().filter(|s| nets.contains(&s.conn.net)) {
         tracks.extend(step.tracks.iter().copied());
     }
     p.board
@@ -297,8 +274,6 @@ struct SelectedRun {
 /// # Rules
 /// - A run has one net, one layer and one width, and ends at a pad, a via, a
 ///   branch or a change of width or layer, so none of those is ever part of it.
-/// - A polyline splits at vias; when any segment in that piece is selected, the
-///   whole piece is one run so the improvement pass can revisit all of it.
 /// - An arc track is a run of its own.
 ///
 /// # Dependencies
@@ -338,12 +313,13 @@ fn selected_runs(p: &Project, selected: &BTreeSet<Id>) -> Vec<SelectedRun> {
             for (k, (&id, &end)) in line.ids.iter().zip(line.pts.iter().skip(1)).enumerate() {
                 ids.push(id);
                 let last = k + 1 == line.ids.len();
-                let at_via = p
-                    .board
-                    .vias
-                    .iter()
-                    .any(|v| v.net == line.net && via_touches(p, v, lay, end, end));
-                if !last && !at_via {
+                let at_via = || {
+                    p.board
+                        .vias
+                        .iter()
+                        .any(|v| v.net == line.net && via_touches(p, v, lay, end, end))
+                };
+                if !last && !at_via() {
                     continue;
                 }
                 let piece = std::mem::take(&mut ids);
@@ -417,110 +393,6 @@ fn selection_misses_owned_tracks_on_affected_net(
 /// True when other nets still carry routed copper (a blocking neighbour may exist).
 fn other_nets_have_routed_copper(p: &Project, nets: &BTreeSet<Id>) -> bool {
     p.board.tracks.iter().any(|t| !nets.contains(&t.net))
-}
-
-/// Pad-to-pad span of routed copper on one layer, for re-route trials.
-///
-/// Uses the same `lay` choice as `open_connections` so order-swap trials match `route.auto`.
-fn connection_for_routed_net(p: &Project, net: Id) -> Option<Connection> {
-    for layer in p.copper_layers() {
-        for line in crate::route::lines(p, layer) {
-            if line.net != net {
-                continue;
-            }
-            let &from = line.pts.first()?;
-            let &to = line.pts.last()?;
-            return Some(Connection {
-                net,
-                from,
-                to,
-                lay: None,
-            });
-        }
-    }
-    None
-}
-
-/// Foreign nets that already have tracks, as connections for order-swap improve trials.
-fn foreign_connections_for_improve_trials(
-    p: &Project,
-    routing_nets: &BTreeSet<Id>,
-) -> Vec<Connection> {
-    let mut foreign = BTreeSet::new();
-    for t in &p.board.tracks {
-        if !routing_nets.contains(&t.net) {
-            foreign.insert(t.net);
-        }
-    }
-    let mut out: Vec<Connection> = foreign
-        .into_iter()
-        .filter_map(|net| connection_for_routed_net(p, net))
-        .collect();
-    out.sort_by(|a, b| {
-        let class_a = p.net_class_id(a.net).unwrap_or(0);
-        let class_b = p.net_class_id(b.net).unwrap_or(0);
-        if class_a != class_b {
-            return class_a.cmp(&class_b);
-        }
-        if a.net != b.net {
-            return a.net.cmp(&b.net);
-        }
-        let cmp = a.from.x.total_cmp(&b.from.x);
-        if cmp != std::cmp::Ordering::Equal {
-            return cmp;
-        }
-        let cmp = a.from.y.total_cmp(&b.from.y);
-        if cmp != std::cmp::Ordering::Equal {
-            return cmp;
-        }
-        let cmp = a.to.x.total_cmp(&b.to.x);
-        if cmp != std::cmp::Ordering::Equal {
-            return cmp;
-        }
-        a.to.y.total_cmp(&b.to.y)
-    });
-    out
-}
-
-fn existing_routed_connection(p: &Project, conn: &Connection) -> RoutedConnection {
-    let tracks = p
-        .board
-        .tracks
-        .iter()
-        .filter(|t| t.net == conn.net)
-        .map(|t| t.id)
-        .collect();
-    let vias = p
-        .board
-        .vias
-        .iter()
-        .filter(|v| v.net == conn.net)
-        .map(|v| v.id)
-        .collect();
-    RoutedConnection {
-        conn: conn.clone(),
-        tracks,
-        vias,
-    }
-}
-
-/// Tracks on `routing_nets` within `protected` that improve trials must not rip.
-fn improve_trial_rip_protected(
-    p: &Project,
-    protected: &BTreeSet<Id>,
-    routing_nets: &BTreeSet<Id>,
-) -> BTreeSet<Id> {
-    protected
-        .iter()
-        .copied()
-        .filter(|id| {
-            p.board
-                .tracks
-                .iter()
-                .find(|t| t.id == *id)
-                .is_some_and(|t| routing_nets.contains(&t.net))
-        })
-        .collect()
 }
 
 /// True when net copper cost after `route.improve` is low enough to keep the result.
@@ -730,10 +602,6 @@ fn reroute_indices_for_trial(
 struct ImproveRoutedOpts<'a> {
     protected_tracks: &'a BTreeSet<Id>,
     protected_vias: &'a BTreeSet<Id>,
-    /// Tracks improvement trials may rip; usually matches `protected_tracks`.
-    trial_rip_protected_tracks: &'a BTreeSet<Id>,
-    /// When set, a kept trial must shorten copper on these nets only (foreign order trials).
-    improve_measure_nets: Option<&'a BTreeSet<Id>>,
     foreign_track_floor: &'a BTreeMap<Id, usize>,
     open_allowed: &'a BTreeMap<Id, usize>,
     before_errors: &'a BTreeSet<(&'static str, Vec<Id>)>,
@@ -765,21 +633,8 @@ fn improve_routed(
 
     let mut rng = Rng::new(opts.seed.wrapping_add(0x524F_5545_4D50));
     let mut kept = 0u32;
-    let improve_measure_nets = opts.improve_measure_nets;
-    let measure_cost = |p: &Project, routed: &[RoutedConnection]| -> f64 {
-        match improve_measure_nets {
-            Some(nets) => routed_copper_cost_nets(p, routed, nets),
-            None => routed_copper_cost(p, routed),
-        }
-    };
-    let measure_length = |p: &Project, routed: &[RoutedConnection]| -> f64 {
-        match improve_measure_nets {
-            Some(nets) => routed_track_length_nets(p, routed, nets),
-            None => routed_track_length(p, routed),
-        }
-    };
-    let mut best_cost = measure_cost(p, routed);
-    let mut best_track_length = measure_length(p, routed);
+    let mut best_cost = routed_copper_cost(p, routed);
+    let mut best_track_length = routed_track_length(p, routed);
     let max_tries = opts.max_attempts.min(candidates.len() as u32 * 16);
     let routed_nets: BTreeSet<Id> = routed.iter().map(|r| r.conn.net).collect();
     let trial_mode = match opts.mode {
@@ -803,7 +658,7 @@ fn improve_routed(
             rip_vias.extend(step.vias.iter().copied());
         }
         for t in &p.board.tracks {
-            if trial_nets.contains(&t.net) && !opts.trial_rip_protected_tracks.contains(&t.id) {
+            if trial_nets.contains(&t.net) && !opts.protected_tracks.contains(&t.id) {
                 rip_tracks.insert(t.id);
             }
         }
@@ -816,7 +671,7 @@ fn improve_routed(
             p,
             &rip_tracks,
             &rip_vias,
-            opts.trial_rip_protected_tracks,
+            opts.protected_tracks,
             opts.protected_vias,
         );
 
@@ -867,8 +722,8 @@ fn improve_routed(
             continue;
         }
 
-        let trial_cost = measure_cost(p, routed);
-        let trial_track_length = measure_length(p, routed);
+        let trial_cost = routed_copper_cost(p, routed);
+        let trial_track_length = routed_track_length(p, routed);
         if trial_cost + 1e-6 < best_cost && trial_track_length <= best_track_length + 1e-6 {
             best_cost = trial_cost;
             best_track_length = trial_track_length;
@@ -1015,8 +870,6 @@ struct AutoRouteBodyInput<'a> {
     connections: &'a [Connection],
     /// Open connections each net may still have afterwards; a missing net may have none.
     open_allowed: &'a BTreeMap<Id, usize>,
-    /// Routed foreign neighbours included only in the improvement pass (order-swap trials).
-    foreign_order_trials: &'a [Connection],
 }
 
 fn auto_route_body(
@@ -1083,30 +936,14 @@ fn auto_route_body(
     }
 
     let improve_cap = a.max_improvement_attempts.min(MAX_IMPROVEMENT_ATTEMPTS);
-    let trial_rip_protected = if input.foreign_order_trials.is_empty() {
-        protected_tracks.clone()
-    } else {
-        improve_trial_rip_protected(p, &protected_tracks, &routing_nets)
-    };
-    let improve_measure_nets = if input.foreign_order_trials.is_empty() {
-        None
-    } else {
-        Some(&routing_nets)
-    };
     let improve_applied = if a.improve && !routed.is_empty() {
-        let mut improve_routed_vec = routed.clone();
-        for conn in input.foreign_order_trials {
-            improve_routed_vec.push(existing_routed_connection(p, conn));
-        }
         improve_routed(
             p,
             next,
-            &mut improve_routed_vec,
+            &mut routed,
             &ImproveRoutedOpts {
                 protected_tracks: &protected_tracks,
                 protected_vias: &protected_vias,
-                trial_rip_protected_tracks: &trial_rip_protected,
-                improve_measure_nets,
                 foreign_track_floor: &foreign_track_floor,
                 open_allowed: input.open_allowed,
                 before_errors: &before,
@@ -1256,7 +1093,6 @@ fn run_auto(p: &mut Project, next: &mut Id, params: &Value) -> Result<Value, Err
             scope_name,
             connections: &connections,
             open_allowed: &open_allowed,
-            foreign_order_trials: &[],
         },
     )?;
     Ok(run_outcome_json(&out))
@@ -1313,6 +1149,8 @@ fn run_improve(p: &mut Project, next: &mut Id, params: &Value) -> Result<Value, 
     let saved_next = *next;
     let before_errors = crate::route::errors(p);
     let before_cost = net_copper_cost(p, &nets);
+    let allow_same_cost = selection_misses_owned_tracks_on_affected_net(p, &selected, &nets)
+        && other_nets_have_routed_copper(p, &nets);
     let open_before = open_counts(p, &nets);
     let mode = a.mode.unwrap_or(Mode::Octilinear);
     let net_list: Vec<Id> = nets.iter().copied().collect();
@@ -1328,14 +1166,7 @@ fn run_improve(p: &mut Project, next: &mut Id, params: &Value) -> Result<Value, 
         rip_tracks.extend(run.ids);
         connections.push(run.conn);
     }
-    let allow_same_cost = selection_misses_owned_tracks_on_affected_net(p, &selected, &nets)
-        && other_nets_have_routed_copper(p, &nets);
     let joined_before = joined_copper(p, &rip_tracks);
-    let foreign_order_trials = if other_nets_have_routed_copper(p, &nets) {
-        foreign_connections_for_improve_trials(p, &nets)
-    } else {
-        Vec::new()
-    };
     p.board.tracks.retain(|t| !rip_tracks.contains(&t.id));
     let (kept_tracks, _) = copper_id_set(p);
 
@@ -1361,7 +1192,6 @@ fn run_improve(p: &mut Project, next: &mut Id, params: &Value) -> Result<Value, 
             scope_name: "net",
             connections: &connections,
             open_allowed: &open_before,
-            foreign_order_trials: &foreign_order_trials,
         },
     ) {
         Err(e) => {
@@ -2487,59 +2317,67 @@ mod tests {
             "the detour leaves multiple segments on the long net: {}",
             on_net.len()
         );
-        let mut pick = on_net[0];
-        let mut pick_len = 0.0;
-        for id in &on_net {
-            let Some(track) = s.project.board.tracks.iter().find(|t| t.id == *id) else {
-                return Err(Error::Invalid(format!("track {id} is gone")));
-            };
-            let len = track.length();
-            if len > pick_len {
-                pick_len = len;
-                pick = *id;
-            }
-        }
-        let nets: BTreeSet<Id> = [n_long].into_iter().collect();
-        let selected: BTreeSet<Id> = [pick].into_iter().collect();
-        assert!(
-            selection_misses_owned_tracks_on_affected_net(&s.project, &selected, &nets),
-            "one segment on a multi segment net is partial selection"
-        );
-        assert!(
-            other_nets_have_routed_copper(&s.project, &nets),
-            "the blocking net leaves foreign copper on the board"
-        );
-        let runs = selected_runs(&s.project, &selected);
-        assert_eq!(
-            runs.len(),
-            1,
-            "one selected segment on one polyline piece must be one run"
-        );
-        let run_ids: BTreeSet<Id> = runs[0].ids.iter().copied().collect();
-        assert!(
-            run_ids.len() >= 2,
-            "the detour must span multiple segments in the run that gets replaced"
-        );
-        assert!(
-            on_net.iter().all(|id| run_ids.contains(id)),
-            "partial selection must still replace every segment on the long net run"
-        );
-        let before_cost = net_copper_cost(&s.project, &nets);
+        let pick = on_net[0];
         s.execute("route.improve", json!({"tracks":[pick],"seed":1}), None)?;
-        for id in &run_ids {
+        for id in &on_net {
             assert!(
                 !s.project.board.tracks.iter().any(|t| t.id == *id),
-                "improve must replace track {id} from the ripped run"
+                "improve must replace track {id}, which is in the run of the selected track"
             );
         }
-        let after_cost = net_copper_cost(&s.project, &nets);
-        assert!(
-            after_cost + 1e-5 < before_cost,
-            "partial selection beside foreign copper must keep a shorter net: {before_cost} vs {after_cost}"
-        );
         assert!(
             airwires(&s.project).iter().all(|w| w.net != n_long),
             "the long net must stay fully routed after improve"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn route_improve_keeps_a_shorter_path_for_a_partial_selection_beside_foreign_copper()
+    -> Result<(), Error> {
+        let (mut s, net) = two_resistors_on_one_net()?;
+        let r = s.execute("net.create", json!({"name":"N2"}), None)?;
+        let other = r["result"]["id"]
+            .as_u64()
+            .ok_or_else(|| Error::Invalid("net id not found".into()))?;
+        let foreign = lay_tracks(
+            &mut s,
+            other,
+            0.25,
+            &[Point::new(10.0, 5.0), Point::new(20.0, 5.0)],
+        )?;
+        let foreign_before = track_json(&s, foreign[0])?;
+        let (a, b) = (pin_one(&s, "R1")?, pin_one(&s, "R2")?);
+        let detour = lay_tracks(
+            &mut s,
+            net,
+            0.25,
+            &[a, Point::new(a.x, 50.0), Point::new(b.x, 50.0), b],
+        )?;
+        let nets: BTreeSet<Id> = [net].into_iter().collect();
+        let before_cost = net_copper_cost(&s.project, &nets);
+
+        s.execute("route.improve", json!({"tracks":[detour[1]]}), None)?;
+
+        let after_cost = net_copper_cost(&s.project, &nets);
+        assert!(
+            after_cost + 5.0 < before_cost,
+            "the shorter path must be kept: {before_cost} vs {after_cost}"
+        );
+        for id in &detour {
+            assert!(
+                !s.project.board.tracks.iter().any(|t| t.id == *id),
+                "track {id} of the detour must be replaced although only one was selected"
+            );
+        }
+        assert_eq!(
+            track_json(&s, foreign[0])?,
+            foreign_before,
+            "copper on the other net must not change"
+        );
+        assert!(
+            airwires(&s.project).iter().all(|w| w.net != net),
+            "both pads must stay connected"
         );
         Ok(())
     }
@@ -2613,8 +2451,8 @@ mod tests {
             .ok_or_else(|| Error::Invalid(format!("no net {name}")))
     }
 
-    /// Board position of one pad on a placed part.
-    fn pin_number(s: &Session, reference: &str, pin: &str) -> Result<Point, Error> {
+    /// Board position of pin 1 of a placed part.
+    fn pin_one(s: &Session, reference: &str) -> Result<Point, Error> {
         let part = s
             .project
             .component_by_reference(reference)
@@ -2625,13 +2463,8 @@ mod tests {
             .footprints
             .iter()
             .find(|f| f.component == part)
-            .and_then(|f| f.pad_position(pin))
-            .ok_or_else(|| Error::Invalid(format!("no pin {pin} on {reference}")))
-    }
-
-    /// Board position of pin 1 of a placed part.
-    fn pin_one(s: &Session, reference: &str) -> Result<Point, Error> {
-        pin_number(s, reference, "1")
+            .and_then(|f| f.pad_position("1"))
+            .ok_or_else(|| Error::Invalid(format!("no pin 1 on {reference}")))
     }
 
     /// Lays straight tracks through `points` and returns their ids in order.
