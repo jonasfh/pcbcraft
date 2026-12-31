@@ -101,8 +101,8 @@ pub fn build_schematic_netlist(p: &Project) -> Result<SchematicNetlist, String> 
 
 /// Builds the same netlist as [`build_schematic_netlist`] for a DC solve.
 ///
-/// An inductor with no value, or a value that does not parse as inductance, is stamped
-/// with a placeholder; the DC solver still treats it as a short.
+/// An inductor with no value, a zero value such as `0R`, or a value that does not parse
+/// as inductance, is stamped with a placeholder; the DC solver still treats it as a short.
 pub fn build_schematic_netlist_for_dc(p: &Project) -> Result<SchematicNetlist, String> {
     build_schematic_netlist_inner(p, true)
 }
@@ -130,7 +130,13 @@ fn sim_value(
         parse_value(value_text)
     };
     match parsed {
-        Ok(value) => Ok(value),
+        Ok(value) => {
+            if allow_inductor_without_value && model == "L" && value == 0.0 {
+                Ok(DC_INDUCTOR_PLACEHOLDER_H)
+            } else {
+                Ok(value)
+            }
+        }
         Err(e) => {
             if allow_inductor_without_value && model == "L" {
                 Ok(DC_INDUCTOR_PLACEHOLDER_H)
@@ -1298,6 +1304,17 @@ mod tests {
         p
     }
 
+    fn zero_inductor_divider_project() -> Result<Project, String> {
+        let mut p = ferrite_divider_project();
+        let l1 = p
+            .components
+            .iter_mut()
+            .find(|c| c.reference == "L1")
+            .ok_or_else(|| "ferrite divider fixture missing L1".to_string())?;
+        l1.value = "0R".into();
+        Ok(p)
+    }
+
     #[test]
     fn spice_export_refuses_inductor_valued_600r_and_names_part_and_value() -> Result<(), String> {
         let err = spice_netlist(&vin_gnd_mid_with_inductor("600R"))
@@ -1305,6 +1322,15 @@ mod tests {
             .ok_or("wanted spice export to refuse 600R on L1")?;
         if !err.contains("L1") || !err.contains("600R") {
             return Err(format!("wanted L1 and 600R in the error, got: {err}"));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn dc_netlist_builds_when_an_inductor_value_reads_as_zero() -> Result<(), String> {
+        let built = build_schematic_netlist_for_dc(&zero_inductor_divider_project()?)?;
+        if built.net.elements().iter().all(|e| e.name() != "L1") {
+            return Err("wanted L1 stamped for a zero-valued inductor at DC".into());
         }
         Ok(())
     }
@@ -1355,6 +1381,19 @@ mod tests {
         if (volts - 10.0).abs() > 1e-9 {
             return Err(format!(
                 "wanted 10 V on MID with the inductor shorted at DC, got {volts}"
+            ));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn spice_export_still_refuses_zero_inductance() -> Result<(), String> {
+        let err = spice_netlist(&zero_inductor_divider_project()?)
+            .err()
+            .unwrap_or_default();
+        if !err.contains("L1") || !err.contains("inductance") {
+            return Err(format!(
+                "wanted L1 and inductance in the zero-L spice refusal, got: {err}"
             ));
         }
         Ok(())
