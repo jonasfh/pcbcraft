@@ -76,3 +76,10 @@ export function astroDocRedirectPublicPath(base, sourceKey) {
   if (base === '/') return sourceKey;
   return `${base.replace(/\/$/, '')}${sourceKey}`;
 }
+
+/** Relative path under `dist/` for a built redirect source page (matches `check-links.mjs`). */
+export function astroDocRedirectDistRel(base, sourceKey) {
+  const from = astroDocRedirectPublicPath(base, sourceKey);
+  const rel = from.startsWith(base) ? from.slice(base.length) : from.replace(/^\//, '');
+  return rel.endsWith('.html') ? rel : `${rel}index.html`;
+}

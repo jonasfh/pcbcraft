@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   allDocRedirects,
+  astroDocRedirectDistRel,
   astroDocRedirectPublicPath,
   astroDocRedirects,
 } from './doc-redirects.mjs';
@@ -32,9 +33,12 @@ test('astro_doc_redirects_honour_site_base', () => {
 
 test('a_build_with_site_base_shows_where_redirect_pages_are_written', () => {
   const base = '/pcbcraft/';
-  const key = '/docs/use/capabilities/';
-  const distRel = astroDocRedirectPublicPath(base, key).replace(/^\//, '');
-  assert.equal(distRel, 'pcbcraft/docs/use/capabilities/');
+  const sourceKey = '/docs/use/capabilities/';
+  const redirects = astroDocRedirects(base);
+  assert.ok(Object.hasOwn(redirects, sourceKey), 'redirect map keys must omit base');
+  assert.equal(redirects[sourceKey], '/pcbcraft/docs/guide/getting-started/');
+  assert.equal(astroDocRedirectPublicPath(base, sourceKey), '/pcbcraft/docs/use/capabilities/');
+  assert.equal(astroDocRedirectDistRel(base, sourceKey), 'docs/use/capabilities/index.html');
 });
 
 test('each_old_address_under_base_redirects_with_base_once_in_source_and_destination', () => {
