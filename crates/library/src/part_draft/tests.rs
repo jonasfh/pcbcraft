@@ -393,6 +393,17 @@ fn prose_with_braces_before_valid_object_is_read() -> Outcome {
 }
 
 #[test]
+fn prose_braces_on_both_sides_of_a_valid_form_still_allow_read() -> Outcome {
+    let wanted = read(INA180)?;
+    let mut draft = blank(&wanted);
+    let reply = format!("Use {{ to open.\n{MIN_PINS_FORM}\nand }} to close.");
+    take_reply(Topic::Pins, &reply, &[4], &mut draft).map_err(|e| e.to_string())?;
+    assert_eq!(draft.pins.len(), 1);
+    assert_eq!(draft.pins[0].name, "OUT");
+    Ok(())
+}
+
+#[test]
 fn braces_in_prose_before_and_after_a_valid_form_still_allow_read() -> Outcome {
     let wanted = read(INA180)?;
     let mut draft = blank(&wanted);
@@ -415,14 +426,6 @@ fn a_trailing_comma_with_nested_objects_returns_not_a_form() -> Outcome {
         take_reply(Topic::Pins, TRAILING_COMMA_PINS, &[4], &mut draft),
         Err(ReplyError::NotAForm)
     );
-    Ok(())
-}
-
-#[test]
-fn the_draft_is_unchanged_when_trailing_comma_form_fails() -> Outcome {
-    let wanted = read(INA180)?;
-    let mut draft = wanted.clone();
-    let _ = take_reply(Topic::Pins, TRAILING_COMMA_PINS, &[4], &mut draft);
     assert_eq!(draft, wanted);
     Ok(())
 }
@@ -437,14 +440,6 @@ fn a_form_cut_off_after_a_complete_inner_object_returns_not_a_form() -> Outcome 
         take_reply(Topic::Pins, CUT_OFF_AFTER_INNER, &[4], &mut draft),
         Err(ReplyError::NotAForm)
     );
-    Ok(())
-}
-
-#[test]
-fn the_draft_is_unchanged_when_cut_off_form_fails() -> Outcome {
-    let wanted = read(INA180)?;
-    let mut draft = wanted.clone();
-    let _ = take_reply(Topic::Pins, CUT_OFF_AFTER_INNER, &[4], &mut draft);
     assert_eq!(draft, wanted);
     Ok(())
 }

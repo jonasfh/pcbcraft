@@ -362,8 +362,8 @@ fn object_opens_like_json(text: &str, open_brace: usize) -> bool {
 
 /// Parse the first JSON object in `text`, trying each `{` that starts a balanced span.
 ///
-/// A balanced span that does not parse is one broken form; nested objects inside it are skipped.
-/// An unclosed `{` that opens like JSON means the answer was cut off; a stray brace in prose is skipped.
+/// A balanced span that does not parse and opens like JSON is one broken form and is skipped whole.
+/// Otherwise only that `{` is skipped. An unclosed `{` that opens like JSON means the answer was cut off.
 fn json_object_in(text: &str) -> Option<Value> {
     let mut from = 0;
     while let Some(rel) = text[from..].find('{') {
@@ -384,7 +384,11 @@ fn json_object_in(text: &str) -> Option<Value> {
         {
             return Some(value);
         }
-        from = end + 1;
+        if object_opens_like_json(text, start) {
+            from = end + 1;
+        } else {
+            from = start + 1;
+        }
     }
     None
 }
