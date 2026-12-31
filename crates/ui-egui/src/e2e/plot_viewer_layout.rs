@@ -19,6 +19,10 @@ const OLD_CANVAS_HEIGHT: f32 = 180.0;
 const APERTURE_COLUMN_MIN: f32 = 120.0;
 /// Narrow reserved-column layout kept the canvas below this width at 1280 points (issue #1545).
 const REGRESSION_CANVAS_MAX: f32 = 320.0;
+/// Short enough that the Manufacture centre scrolls with a loaded plot package.
+const SCROLL_TEST: egui::Vec2 = egui::Vec2::new(900.0, 420.0);
+const SCROLL_MARKER_Y_TOL: f32 = 0.5;
+const ZOOM_CHANGE_TOL: f32 = 0.01;
 
 /// Gerber without layer metadata so the viewer shows the filename guess hint.
 const GUESS_HINT_GERBER: &str =
@@ -104,6 +108,64 @@ fn horizontal_centre_delta(output: &egui::FullOutput, needle: &str) -> Option<f3
 fn write_hint_plot(dir: &std::path::Path) -> Result<(), String> {
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     std::fs::write(dir.join("layer.gbr"), GUESS_HINT_GERBER).map_err(|e| e.to_string())
+}
+
+fn plot_scroll_marker(output: &egui::FullOutput) -> Result<f32, String> {
+    text_top(output, "Plot folder or zip")
+        .ok_or_else(|| "the plot folder label should be on screen".to_string())
+}
+
+fn wheel_at(
+    ctx: &egui::Context,
+    app: &mut App,
+    size: egui::Vec2,
+    at: egui::Pos2,
+    delta_y: f32,
+) -> egui::FullOutput {
+    frame_at(
+        ctx,
+        app,
+        size,
+        vec![
+            egui::Event::PointerMoved(at),
+            egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0.0, delta_y),
+                phase: egui::TouchPhase::Move,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ],
+        egui::Modifiers::NONE,
+    )
+}
+
+fn settled_plot_scroll_test(ctx: &egui::Context, app: &mut App) -> Result<(), String> {
+    let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+    write_hint_plot(dir.path())?;
+    load_plot_folder(ctx, app, dir.path())?;
+    for _ in 0..2 {
+        settled_at(ctx, app, SCROLL_TEST);
+    }
+    Ok(())
+}
+
+fn scroll_page_outside_canvas(
+    ctx: &egui::Context,
+    app: &mut App,
+    lane_x: f32,
+    steps: usize,
+) -> Result<f32, String> {
+    let mut marker = plot_scroll_marker(&settled_at(ctx, app, SCROLL_TEST))?;
+    let lane_y = 240.0;
+    for _ in 0..steps {
+        let out = wheel_at(ctx, app, SCROLL_TEST, egui::pos2(lane_x, lane_y), -80.0);
+        let next = plot_scroll_marker(&out)?;
+        if (next - marker).abs() > SCROLL_MARKER_Y_TOL {
+            return Ok(next);
+        }
+        marker = next;
+    }
+    Err("wheel outside the plot canvas should scroll the Manufacture page".to_string())
 }
 
 fn load_plot_folder(
@@ -305,6 +367,52 @@ fn a_newcomer_sees_the_plot_load_hint_wrap_at_three_hundred_twenty_points() -> R
     assert!(
         spills.is_empty(),
         "the load hint should wrap inside 320 points: {spills:?}"
+    );
+    Ok(())
+}
+
+/// Wheel over the plot canvas changes zoom without shifting Manufacture page scroll.
+#[test]
+fn wheel_over_plot_canvas_zooms_without_scrolling_page() -> Result<(), String> {
+    let (ctx, mut app) = fresh_plot_tab();
+    settled_plot_scroll_test(&ctx, &mut app)?;
+    let canvas = app
+        .plot_viewer
+        .test_canvas_rect()
+        .ok_or_else(|| "the plot canvas should have a size".to_string())?;
+    let outside_x = (canvas.min.x - 24.0).max(80.0);
+    let _ = scroll_page_outside_canvas(&ctx, &mut app, outside_x, 80)?;
+    let marker = plot_scroll_marker(&settled_at(&ctx, &mut app, SCROLL_TEST))?;
+    let zoom_before = app.plot_viewer.test_camera_zoom();
+    wheel_at(&ctx, &mut app, SCROLL_TEST, canvas.center(), 72.0);
+    let zoom_after = app.plot_viewer.test_camera_zoom();
+    assert!(
+        (zoom_after - zoom_before).abs() > ZOOM_CHANGE_TOL,
+        "the wheel over the canvas should change zoom: {zoom_before} to {zoom_after}"
+    );
+    let marker_after = plot_scroll_marker(&settled_at(&ctx, &mut app, SCROLL_TEST))?;
+    assert!(
+        (marker_after - marker).abs() <= SCROLL_MARKER_Y_TOL,
+        "wheel zoom should not move the page: label at {marker}, then {marker_after}"
+    );
+    Ok(())
+}
+
+/// Wheel outside the plot canvas still scrolls the Manufacture page.
+#[test]
+fn wheel_outside_plot_canvas_scrolls_page() -> Result<(), String> {
+    let (ctx, mut app) = fresh_plot_tab();
+    settled_plot_scroll_test(&ctx, &mut app)?;
+    let canvas = app
+        .plot_viewer
+        .test_canvas_rect()
+        .ok_or_else(|| "the plot canvas should have a size".to_string())?;
+    let outside_x = (canvas.min.x - 24.0).max(80.0);
+    let before = plot_scroll_marker(&settled_at(&ctx, &mut app, SCROLL_TEST))?;
+    let after = scroll_page_outside_canvas(&ctx, &mut app, outside_x, 80)?;
+    assert!(
+        (after - before).abs() > SCROLL_MARKER_Y_TOL,
+        "wheel outside the canvas should scroll the page: label at {before}, then {after}"
     );
     Ok(())
 }
