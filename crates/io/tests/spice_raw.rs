@@ -1,6 +1,6 @@
 //! SPICE raw result files: operating point, transient and AC fixtures.
 
-use pcbcraft_io::{SpiceRawSample, read_spice_raw};
+use pcbcraft_io::{MAX_QUOTED_ERROR_LINE_BYTES, SpiceRawSample, read_spice_raw};
 
 fn load(name: &str) -> Result<Vec<u8>, String> {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -285,6 +285,54 @@ Values:\n\
     if !err.contains("Binary: misplaced") {
         return Err(format!(
             "expected the bad variable line in the error, got: {err}"
+        ));
+    }
+    Ok(())
+}
+
+#[test]
+fn very_long_variables_line_keeps_error_message_short() -> Result<(), String> {
+    let pad = "p".repeat(50_000);
+    let text = format!(
+        "\
+Title: generated\n\
+Plotname: Transient Analysis\n\
+Flags: real forward\n\
+No. Variables: 2\n\
+No. Points: 1\n\
+Variables:\n\
+\t0\ttime\ttime\n\
+Binary: {pad}\n\
+Values:\n\
+0\t0.0\n\
+\t1.0\n"
+    );
+    let err = match read_spice_raw(text.as_bytes()) {
+        Err(e) => e,
+        Ok(_) => {
+            return Err("expected parse to fail for a Binary marker in Variables".into());
+        }
+    };
+    let prefix = "the variable line is not valid: ";
+    let quoted = err
+        .strip_prefix(prefix)
+        .ok_or_else(|| format!("expected a variable line error, got: {err}"))?;
+    if quoted.len() > MAX_QUOTED_ERROR_LINE_BYTES {
+        return Err(format!(
+            "quoted line is {} bytes, above the {MAX_QUOTED_ERROR_LINE_BYTES} byte cap",
+            quoted.len()
+        ));
+    }
+    if !quoted.contains("(shortened)") {
+        return Err(format!(
+            "expected a shortened marker in the quoted line, got: {quoted}"
+        ));
+    }
+    if err.len() > prefix.len() + MAX_QUOTED_ERROR_LINE_BYTES {
+        return Err(format!(
+            "full error is {} bytes, expected at most {}",
+            err.len(),
+            prefix.len() + MAX_QUOTED_ERROR_LINE_BYTES
         ));
     }
     Ok(())
