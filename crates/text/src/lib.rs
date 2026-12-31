@@ -2729,7 +2729,6 @@ fn demo(ui: &u8) {
     }
 
     #[test]
-    #[test]
     fn unmatched_open_paren_in_string_keeps_following_production_line() {
         let sample = r#"
 #[cfg(test)]
