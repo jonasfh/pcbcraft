@@ -445,7 +445,8 @@ impl Entry {
 
 /// The cards in the order the library crate ranks one search for `query`
 /// (exact part number, package, name), a part held by two sources once.
-/// An empty query leaves the list as it is.
+/// An empty query leaves the list as it is. A part record of the project never
+/// hides another source's card for the same part.
 ///
 /// # Dependencies
 /// - crates/ui-egui/src/library_rank.rs
@@ -644,16 +645,19 @@ fn ranked(query: &str, cards: Vec<Entry>, parts: &[pcbcraft_library::Part]) -> V
                 let source_ref = id.to_string();
                 let mpn = part.map(|p| p.mpn.as_str()).unwrap_or("");
                 let manufacturer = part.map(|p| p.manufacturer.as_str()).unwrap_or("");
-                let description = part.map(|p| p.category.as_str()).unwrap_or("");
+                let category = part.map(|p| p.category.as_str()).unwrap_or("");
                 let package = part.map(|p| p.footprint.as_str()).unwrap_or("");
+                // A listing that names its maker absorbs the shop's row for the same part, and
+                // only that row places the part again. So the maker is searched as plain words.
+                let description = format!("{manufacturer} {category}");
                 found_for(
                     &CardFacts {
                         source: ListingSource::Project,
                         source_id: "part-record",
                         source_ref: &source_ref,
                         mpn,
-                        manufacturer,
-                        description,
+                        manufacturer: "",
+                        description: description.trim(),
                         package,
                     },
                     None,
@@ -4269,5 +4273,37 @@ mod ranked_record_tests {
         let cards = vec![Entry::Part(Card::Record(1)), Entry::Part(Card::Record(2))];
         let ordered = ranked("microcontroller", cards, &parts);
         assert_eq!(record_id(&ordered[0]), Some(2));
+    }
+
+    #[test]
+    fn a_part_record_leaves_the_shop_card_of_the_same_part_in_the_list() {
+        let parts = vec![stub_part(1, "INA180A1IDBVR", "Texas Instruments", "")];
+        let shop = pcbcraft_library::sources::PartResult {
+            source: "Mouser".to_owned(),
+            mpn: "INA180A1IDBVR".to_owned(),
+            manufacturer: "Texas Instruments".to_owned(),
+            description: String::new(),
+            kind: String::new(),
+            distributor: "Mouser".to_owned(),
+            sku: "595-INA180A1IDBVR".to_owned(),
+            stock: 1200,
+            price_breaks: Vec::new(),
+            lifecycle: String::new(),
+            datasheet_url: String::new(),
+            product_url: String::new(),
+            retrieved_at: 0,
+            package: String::new(),
+        };
+        let cards = vec![
+            Entry::Part(Card::Online(Box::new(shop), String::new())),
+            Entry::Part(Card::Record(1)),
+        ];
+        let ordered = ranked("ina180", cards, &parts);
+        assert_eq!(ordered.len(), 2, "both cards stay in the list");
+        assert_eq!(record_id(&ordered[0]), Some(1), "the record comes first");
+        assert!(
+            matches!(&ordered[1], Entry::Part(Card::Online(..))),
+            "the shop's card follows it"
+        );
     }
 }
