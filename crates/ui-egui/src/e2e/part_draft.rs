@@ -133,11 +133,11 @@ pub(crate) fn found() -> Result<(egui::Context, App), String> {
 }
 
 /// Click the distributor's row, which opens the place dialog.
+///
+/// Once placed, the project's own symbol and part record have rows with the same part number,
+/// so the row is found by its part number and its source.
 pub(crate) fn pick(ctx: &egui::Context, app: &mut App) -> Result<(), String> {
-    // Once placed, the project's own symbol and part record have the same name in rows above
-    // this one, so the row is found by its source too.
-    let row = format!("Button {MPN}, Mouser");
-    tap_named_holding(ctx, app, &row, egui::Modifiers::NONE)?;
+    tap_id(ctx, app, "button:INA#A#IDBVR, Mouser")?;
     if app.distributor_place.draft.is_some() {
         Ok(())
     } else {
