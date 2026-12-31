@@ -296,7 +296,7 @@ fn electrolytic_value_body_diameter_mm(capacitance_f: f64, voltage_v: f64) -> f6
         6.3
     } else if uf < 330.0 {
         8.0
-    } else if uf < 1_000.0 {
+    } else if uf <= 1_000.0 {
         10.0
     } else if uf < 2_200.0 {
         12.5
@@ -608,6 +608,15 @@ mod tests {
             .filter(|f| f.severity == FindingSeverity::Error)
             .map(|f| f.code.clone())
             .collect()
+    }
+
+    #[test]
+    fn one_thousand_microfarad_on_default_pitch_generates() -> Result<(), String> {
+        let (_, body_l, body_w) = electrolytic_land_dims(1000e-6, "16 V", "P2.5")?;
+        assert!(body_l <= 10.0 + 1e-6, "body length was {body_l}");
+        assert_eq!(body_l, body_w);
+        generate_electrolytic(1000e-6, "16 V", "P2.5", POLAR_CAP_PINOUTS[0].id)?;
+        Ok(())
     }
 
     #[test]
