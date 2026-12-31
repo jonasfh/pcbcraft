@@ -218,7 +218,7 @@ fn settled(harness: &mut Harness<'_, App>) -> Result<RgbaImage, String> {
             previous = None;
             continue;
         }
-        let image = harness.render()?;
+        let image = super::render_wait::harness_render(harness)?;
         if previous
             .as_ref()
             .is_some_and(|prev| prev.as_raw() == image.as_raw())
