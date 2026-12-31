@@ -1552,7 +1552,7 @@ mod tests {
         p.validate()?;
         let inner = &p.board.zones[0];
         let fill = zone_fill(&p, inner)?;
-        let island = Point::new(35.75, 15.0);
+        let island = Point::new(31.5, 16.5);
         assert!(
             point_in_polygon(island, &hole),
             "the island sits inside the host zone cutout hole"
