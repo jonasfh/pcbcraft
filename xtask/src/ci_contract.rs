@@ -277,17 +277,24 @@ fn components_array_lists_clippy(array_text: &str) -> bool {
     components_array_lists_component(array_text, "clippy")
 }
 
-/// True when the toolchain `components` array lists the named rustup component.
-fn toolchain_text_lists_component(toolchain: &str, component: &str) -> bool {
+/// True when the toolchain `components` array lists the Clippy rustup component.
+fn toolchain_text_lists_clippy(toolchain: &str) -> bool {
     let Some(array_text) = toolchain_components_array_text(toolchain) else {
         return false;
     };
-    components_array_lists_component(&array_text, component)
+    components_array_lists_clippy(&array_text)
 }
 
-/// True when the toolchain `components` array lists the Clippy rustup component.
-fn toolchain_text_lists_clippy(toolchain: &str) -> bool {
-    toolchain_text_lists_component(toolchain, "clippy")
+/// True when the toolchain `components` array lists the named rustup component.
+fn toolchain_text_lists_component(toolchain: &str, component: &str) -> bool {
+    if component == "clippy" {
+        toolchain_text_lists_clippy(toolchain)
+    } else {
+        let Some(array_text) = toolchain_components_array_text(toolchain) else {
+            return false;
+        };
+        components_array_lists_component(&array_text, component)
+    }
 }
 
 /// `rust-toolchain.toml` must list Clippy when CI installs it and docs say locals get the same lints.
