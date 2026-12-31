@@ -489,6 +489,98 @@ fn a_newcomer_group_move_leaves_behind_only_the_parts_that_are_refused() -> Resu
 }
 
 #[test]
+fn a_newcomer_group_move_slides_wired_parts_together_when_a_refused_part_sits_in_the_selection()
+-> Result<(), String> {
+    let (mut app, _ctx) = sample(Tab::Schematic);
+    let (a, _) = resistor(&mut app, 0.0, 0.0)?;
+    let (b, _) = resistor(&mut app, 50.0, 18.0)?;
+    let from = app
+        .project
+        .component(a)
+        .and_then(|c| c.pin_position("2"))
+        .ok_or("pin 2 should exist on the first part")?;
+    let to = pin_of(&app, b)?;
+    app.run("net.create", json!({"name": "SIG"}));
+    let net = app
+        .project
+        .nets
+        .last()
+        .map(|n| n.id)
+        .ok_or("the net should be created")?;
+    let mid = Point::new((from.x + to.x) / 2.0, from.y);
+    let elbow = Point::new(mid.x, to.y);
+    app.run(
+        "wire.place",
+        json!({
+            "points": [from, mid, elbow, to],
+            "pins": [
+                {"component": a, "pin": "2"},
+                {"component": b, "pin": "1"}
+            ],
+            "net": net
+        }),
+    );
+    let wire = app
+        .project
+        .drawn_wires
+        .last()
+        .ok_or("the wire should be placed")?
+        .id;
+    let (stuck, _) = resistor(&mut app, 0.0, 40.0)?;
+    app.run(
+        "component.move",
+        json!({"id": stuck, "position": {"x": 99_999.0, "y": 40.0}}),
+    );
+    let at = |app: &App, id: Id| -> Result<Point, String> {
+        Ok(app.project.component(id).ok_or("part")?.position)
+    };
+    let stuck_before = at(&app, stuck)?;
+    let a_before = at(&app, a)?;
+    let b_before = at(&app, b)?;
+    let wire_before = app
+        .project
+        .drawn_wires
+        .iter()
+        .find(|w| w.id == wire)
+        .map(|w| w.points.clone())
+        .ok_or("the wire should remain")?;
+    app.set_selection(vec![stuck, a, b]);
+    app.move_selection(10.0, 0.0);
+    assert!(
+        (at(&app, stuck)?.x - stuck_before.x).abs() < 1e-6,
+        "the refused part should stay put: {}",
+        app.message
+    );
+    assert!(
+        (at(&app, a)?.x - a_before.x - 10.0).abs() < 1e-6
+            && (at(&app, b)?.x - b_before.x - 10.0).abs() < 1e-6,
+        "the wired pair should slide together: {}",
+        app.message
+    );
+    let wire_after = app
+        .project
+        .drawn_wires
+        .iter()
+        .find(|w| w.id == wire)
+        .map(|w| w.points.clone())
+        .ok_or("the wire should remain")?;
+    let shifted: Vec<Point> = wire_before
+        .iter()
+        .map(|q| Point::new(q.x + 10.0, q.y))
+        .collect();
+    assert_eq!(
+        wire_after, shifted,
+        "the wire should follow the pair: {wire_after:?}"
+    );
+    assert!(
+        app.message.contains("stayed") || app.message.contains("invalid component"),
+        "the status should mention the refused part: {}",
+        app.message
+    );
+    Ok(())
+}
+
+#[test]
 fn a_newcomer_group_moves_two_parts_and_the_z_wire_slides() -> Result<(), String> {
     let (mut app, _ctx) = sample(Tab::Schematic);
     let (a, _) = resistor(&mut app, 0.0, 0.0)?;
