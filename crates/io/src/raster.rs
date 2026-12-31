@@ -1143,22 +1143,68 @@ mod tests {
             .and_then(path_d_attribute)
     }
 
-    fn svg_circle_fill_at(svg: &str, cx: f64, cy: f64, r: f64) -> Option<String> {
-        svg.lines().find_map(|line| {
-            if !line.contains("<circle") {
-                return None;
+    fn svg_line_fill(line: &str) -> Option<String> {
+        let start = line.find("fill=\"")? + 6;
+        let rest = &line[start..];
+        let end = rest.find('"')?;
+        Some(rest[..end].to_string())
+    }
+
+    fn svg_simple_path_ring(d: &str) -> Option<Vec<Point>> {
+        let mut ring = Vec::new();
+        let mut parts = d.split_whitespace();
+        while let Some(token) = parts.next() {
+            match token {
+                "M" | "L" => {
+                    let x: f64 = parts.next()?.parse().ok()?;
+                    let y: f64 = parts.next()?.parse().ok()?;
+                    ring.push(Point::new(x, y));
+                }
+                "Z" => {}
+                _ => return None,
             }
-            let lcx = svg_attr_f64(line, "cx")?;
-            let lcy = svg_attr_f64(line, "cy")?;
-            let lr = svg_attr_f64(line, "r")?;
-            if !(approx_eq_mm(lcx, cx) && approx_eq_mm(lcy, cy) && approx_eq_mm(lr, r)) {
-                return None;
+        }
+        if ring.len() >= 3 { Some(ring) } else { None }
+    }
+
+    /// Last painted fill at a point in SVG mm space (background rect, then layer shapes).
+    fn svg_fill_at_point(svg: &str, x: f64, y: f64) -> Option<String> {
+        let at = Point::new(x, y);
+        let mut hit = None;
+        for line in svg.lines() {
+            if line.contains("<circle") {
+                let Some(lcx) = svg_attr_f64(line, "cx") else {
+                    continue;
+                };
+                let Some(lcy) = svg_attr_f64(line, "cy") else {
+                    continue;
+                };
+                let Some(lr) = svg_attr_f64(line, "r") else {
+                    continue;
+                };
+                if at.distance(Point::new(lcx, lcy)) <= lr + SVG_MM_TOL {
+                    hit = svg_line_fill(line);
+                }
+            } else if line.starts_with("<path")
+                && line.contains("stroke=\"none\"")
+                && !line.contains("fill-rule=\"evenodd\"")
+            {
+                let Some(d) = path_d_attribute(line) else {
+                    continue;
+                };
+                let Some(fill) = svg_line_fill(line) else {
+                    continue;
+                };
+                if let Some(ring) = svg_simple_path_ring(d) {
+                    if point_in_polygon_ring(&ring, at) {
+                        hit = Some(fill);
+                    }
+                }
+            } else if line.starts_with("<rect width=") {
+                hit = svg_line_fill(line);
             }
-            let start = line.find("fill=\"")? + 6;
-            let rest = &line[start..];
-            let end = rest.find('"')?;
-            Some(rest[..end].to_string())
-        })
+        }
+        hit
     }
 
     fn assert_drill_marks_match_png(
@@ -1527,17 +1573,9 @@ mod tests {
             Some("black"),
             "inverted export uses dark paper in the background rect"
         );
-        let shapes = layer_shapes(&p, FabLayer::CopperTop)?.shapes;
-        let disk = shapes
-            .iter()
-            .find(|shape| matches!(shape, Shape::Disk(_, _, ShapePolarity::Positive)))
-            .ok_or("expected a positive pad disk")?;
-        let Shape::Disk(center, radius, ShapePolarity::Positive) = disk else {
-            return Err("expected a pad disk".into());
-        };
-        let pad = fab_point_to_svg_mm(&p, &opts, *center);
+        let pad = board_point_in_svg_mm(&p, &opts, Point::new(15.0, -15.0));
         assert_eq!(
-            svg_circle_fill_at(&svg, pad.x, pad.y, *radius).as_deref(),
+            svg_fill_at_point(&svg, pad.x, pad.y).as_deref(),
             Some("white"),
             "inverted export draws the pad in clear ink"
         );
