@@ -807,9 +807,7 @@ impl App {
         let executed = session.execute("cam.isolation_paths", params.clone(), Some(self.revision));
         match executed {
             Ok(out) => {
-                let Some(result) = out.pointer("/result").cloned() else {
-                    return None;
-                };
+                let result = out.pointer("/result").cloned()?;
                 ctx.data_mut(|d| {
                     d.insert_temp(
                         cache_id,
