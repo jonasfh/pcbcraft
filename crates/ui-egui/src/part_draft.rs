@@ -1390,9 +1390,8 @@ impl Open {
 mod record_height_load_tests {
     use super::Saved;
     use super::State;
-    use pcbcraft_library::part_draft::DraftedPart;
-    use pcbcraft_library::part_types::*;
-    use pcbcraft_library::{FootprintDefinition, PackageFamily, PackageKey, Part, PartDraft};
+    use pcbcraft_library::part_draft::{DraftedPart, PartDraft};
+    use pcbcraft_library::{FootprintDefinition, PackageFamily, PackageKey, Part};
     use pcbcraft_library::{FootprintSource, MpnSource, SymbolDefinition, Verification};
 
     type Outcome = Result<(), String>;
