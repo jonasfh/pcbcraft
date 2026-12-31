@@ -44,16 +44,16 @@ export function shouldSkipLinkTarget(link) {
   return false;
 }
 
-/** Maps a built HTML file to the site path of that page (pathname with trailing slash). */
+/** Maps a built HTML file to the browser URL used when resolving relative links. */
 export function distFileToPagePath(file, distDir, basePath) {
   const distRoot = distDir.replace(/\\/g, '/').replace(/\/$/, '');
   const html = file.replace(/\\/g, '/');
   const prefix = `${distRoot}/`;
   if (!html.startsWith(prefix)) throw new Error('html file is not under dist');
   let rel = html.slice(prefix.length);
-  if (rel.endsWith('/index.html')) rel = rel.slice(0, -'index.html'.length);
-  else if (rel.endsWith('.html')) rel = `${rel.slice(0, -'.html'.length)}/`;
-  else if (rel && !rel.endsWith('/')) rel = `${rel}/`;
+  if (rel === 'index.html') rel = '';
+  else if (rel.endsWith('/index.html')) rel = rel.slice(0, -'index.html'.length);
+  else if (rel && !rel.endsWith('/') && !rel.endsWith('.html')) rel = `${rel}/`;
   if (basePath === '/') return `/${rel}`;
   return `${basePath}${rel}`.replace(/\/{2,}/g, '/');
 }
@@ -190,6 +190,70 @@ test('relative_link_on_docs_index_resolves_against_that_page_in_built_site', () 
     (distDir) => {
       const { problems } = collectLinkProblems(distDir, '/');
       assert.deepEqual(problems, []);
+    },
+  );
+});
+
+test('relative_link_in_foo_html_resolves_like_from_foo_html_root_base', () => {
+  const distDir = join(tmpdir(), 'linkgate-map');
+  assert.equal(distFileToPagePath(join(distDir, 'foo.html'), distDir, '/'), '/foo.html');
+  assert.equal(resolveInternalPath('/foo.html', 'bar.html'), '/bar.html');
+  assert.equal(resolveInternalPath('/foo.html', 'dir/baz.html'), '/dir/baz.html');
+});
+
+test('relative_link_in_foo_html_resolves_like_from_foo_html_non_root_base', () => {
+  const distDir = join(tmpdir(), 'linkgate-map');
+  const basePath = '/pcbcraft/';
+  assert.equal(distFileToPagePath(join(distDir, 'foo.html'), distDir, basePath), '/pcbcraft/foo.html');
+  assert.equal(resolveInternalPath('/pcbcraft/foo.html', 'bar.html'), '/pcbcraft/bar.html');
+});
+
+function withNonIndexPageFixture(fn, basePath) {
+  withLinkFixture((distDir) => {
+    mkdirSync(distDir, { recursive: true });
+    writeFileSync(join(distDir, 'foo.html'), '<a href="bar.html">ok</a>');
+    writeFileSync(join(distDir, 'bar.html'), '<p>bar</p>');
+  }, (distDir) => fn(distDir, basePath));
+}
+
+test('relative_link_to_existing_file_on_non_index_page_passes_both_bases', () => {
+  for (const basePath of ['/', '/pcbcraft/']) {
+    withNonIndexPageFixture((distDir, base) => {
+      const { problems } = collectLinkProblems(distDir, base);
+      assert.deepEqual(problems, [], basePath);
+    }, basePath);
+  }
+});
+
+test('relative_link_to_missing_file_on_non_index_page_fails_both_bases', () => {
+  for (const basePath of ['/', '/pcbcraft/']) {
+    withLinkFixture(
+      (distDir) => {
+        mkdirSync(join(distDir, 'foo'), { recursive: true });
+        writeFileSync(join(distDir, 'foo.html'), '<a href="missing.html">bad</a>');
+        writeFileSync(join(distDir, 'foo', 'missing.html'), '<p>decoy</p>');
+      },
+      (distDir) => {
+        const { problems } = collectLinkProblems(distDir, basePath);
+        assert.equal(problems.length, 1, basePath);
+        assert.match(problems[0], /missing\.html/);
+      },
+    );
+  }
+});
+
+test('relative_links_in_index_html_still_resolve_as_before', () => {
+  const distDir = join(tmpdir(), 'linkgate-map');
+  assert.equal(distFileToPagePath(join(distDir, 'docs', 'index.html'), distDir, '/'), '/docs/');
+  assert.equal(distFileToPagePath(join(distDir, 'index.html'), distDir, '/'), '/');
+  withLinkFixture(
+    (d) => {
+      mkdirSync(join(d, 'docs', 'child'), { recursive: true });
+      writeFileSync(join(d, 'docs', 'index.html'), '<a href="child/">Child</a>');
+      writeFileSync(join(d, 'docs', 'child', 'index.html'), '<p>c</p>');
+    },
+    (d) => {
+      assert.deepEqual(collectLinkProblems(d, '/').problems, []);
     },
   );
 });
