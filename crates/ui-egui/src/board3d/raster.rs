@@ -1924,27 +1924,61 @@ mod mark_tests {
         worst
     }
 
+    fn miter_corner_bisector_dot(ring: &[Point], i: usize) -> Option<f64> {
+        let n = ring.len();
+        let prev = ring[(i + n - 1) % n];
+        let curr = ring[i];
+        let next = ring[(i + 1) % n];
+        let (n1x, n1y) = segment_outward(prev, curr)?;
+        let (n2x, n2y) = segment_outward(curr, next)?;
+        let mx = n1x + n2x;
+        let my = n1y + n2y;
+        let ml = (mx * mx + my * my).sqrt();
+        let (nx, ny) = if ml < 1e-12 {
+            (n1x, n1y)
+        } else {
+            (mx / ml, my / ml)
+        };
+        Some(nx * n1x + ny * n1y)
+    }
+
     #[test]
-    fn the_miter_offset_never_exceeds_twice_the_rim_width_on_obtuse_corners() {
+    fn a_sixty_degree_corner_reaches_near_twice_the_offset_distance() {
         use pcbcraft_geom::Point;
+        use std::f64::consts::SQRT_3;
+        // Equilateral triangle, counter-clockwise: each interior angle is 60 degrees.
         let ring = vec![
             Point::new(0.0, 0.0),
             Point::new(10.0, 0.0),
-            Point::new(10.0, 10.0),
-            Point::new(0.0, 10.0),
+            Point::new(5.0, 5.0 * SQRT_3),
         ];
         let distance = 1.0;
         let off = offset_vertices_outward(&ring, distance);
         assert_eq!(off.len(), ring.len());
         let max_scale = EDGE_BAND_MITER_MAX_SCALE;
-        for (i, pt) in off.iter().enumerate() {
-            let curr = &ring[i];
+        let limit_dot = 0.5;
+        let limit_idx = (0..ring.len()).find(|&i| {
+            miter_corner_bisector_dot(&ring, i).is_some_and(|dot| dot + 1e-12 >= limit_dot)
+        });
+        let i = limit_idx.expect("a corner with dot at or above 0.5");
+        let curr = &ring[i];
+        let pt = &off[i];
+        let dx = pt[0] - curr.x;
+        let dy = pt[1] - curr.y;
+        let len = (dx * dx + dy * dy).sqrt();
+        let expected = distance * max_scale;
+        assert!(
+            (len - expected).abs() < 1e-9,
+            "corner {i}: offset {len} should be near {expected} when dot is at least {limit_dot}"
+        );
+        for (j, pt) in off.iter().enumerate() {
+            let curr = &ring[j];
             let dx = pt[0] - curr.x;
             let dy = pt[1] - curr.y;
             let len = (dx * dx + dy * dy).sqrt();
             assert!(
                 len <= distance * max_scale + 1e-9,
-                "vertex {i}: offset {len} exceeds {max_scale} times the rim width"
+                "vertex {j}: offset {len} exceeds {max_scale} times the distance"
             );
         }
     }
