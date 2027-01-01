@@ -210,12 +210,30 @@ fn point_past_arc_endpoint_within_reach_is_connected() -> Result<(), String> {
     let mut project = net_one();
     bulge_arc_track(&mut project);
     let track = &project.board.tracks[0];
+    let arc = track
+        .curve()
+        .ok_or_else(|| "fixture: bulge track must define an arc".to_string())?;
     let pad_radius = 0.4;
     let endpoint_reach = pad_radius + 0.01 + track.width / 2.0;
-    let pad_at = Point::new(9.6, 0.0);
+    let pad_at = Point::new(10.0, -0.5);
+    let probe_angle = (pad_at.y - arc.center.y).atan2(pad_at.x - arc.center.x);
+    let wrap = |a: f64| {
+        let mut a = a % (2.0 * std::f64::consts::PI);
+        if a < 0.0 {
+            a += 2.0 * std::f64::consts::PI;
+        }
+        a
+    };
+    let span = wrap(arc.start_angle + arc.sweep - arc.start_angle);
+    let on = wrap(probe_angle - arc.start_angle);
+    let on_arc = if arc.sweep >= 0.0 {
+        on <= span + 1e-9
+    } else {
+        on >= span - 1e-9
+    };
     assert!(
-        pad_at.x < track.start.x,
-        "fixture: probe sits just past the arc start endpoint"
+        !on_arc,
+        "fixture: probe angle sits outside the arc sweep, so endpoint reach must apply"
     );
     assert!(
         pad_at.distance(track.start) <= endpoint_reach,
