@@ -5,7 +5,7 @@ use pcbcraft_geom::Point;
 use pcbcraft_library::{Drill, FootprintPad};
 
 const OVAL_PAD_LONG_HALF_MM: f64 = 1.5;
-const FOOTPRINT_CENTER: Point = Point::new(12.0, 10.0);
+const FOOTPRINT_CENTER: Point = Point { x: 12.0, y: 10.0 };
 const FOOTPRINT_ROTATION_DEG: f64 = 90.0;
 
 fn stack_layers(count: u8) -> Project {
