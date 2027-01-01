@@ -58,8 +58,32 @@ pub(crate) struct EyeState {
     pub error: Option<String>,
     /// Differential pair name when channel fields came from the design.
     pub source_pair_name: Option<String>,
-    /// Project revision this state last matched.
-    pub synced_revision: Option<u64>,
+    /// Design pair and dimensions the channel fields were last loaded from.
+    loaded_channel: Option<EyeChannelSync>,
+    /// Stored bit rate last copied into `bit_rate_mbps`.
+    applied_stored_bit_rate_hz: Option<Option<f64>>,
+}
+
+/// Routed pair geometry the eye page last pulled from the open design.
+#[derive(Clone, Debug, PartialEq)]
+struct EyeLoadedChannel {
+    stored_pair_id: Option<pcbcraft_doc::Id>,
+    pair_id: pcbcraft_doc::Id,
+    channel_length_mm: f64,
+    trace_width_mm: f64,
+    dielectric_mm: f64,
+}
+
+/// When no routed pair resolves, track which stored pair id was already handled.
+#[derive(Clone, Debug, PartialEq)]
+struct EyeNoRoutedChannel {
+    stored_pair_id: Option<pcbcraft_doc::Id>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+enum EyeChannelSync {
+    Routed(EyeLoadedChannel),
+    NoRoute(EyeNoRoutedChannel),
 }
 
 impl Default for EyeState {
@@ -76,7 +100,8 @@ impl Default for EyeState {
             last: None,
             error: None,
             source_pair_name: None,
-            synced_revision: None,
+            loaded_channel: None,
+            applied_stored_bit_rate_hz: None,
         }
     }
 }
@@ -127,33 +152,51 @@ impl App {
         self.run("eye.set_settings", params);
     }
 
-    /// Pull stored bit rate and routed pair dimensions from the open project.
+    /// Copy stored bit rate and routed pair dimensions from the open project into the page.
     pub(super) fn ensure_eye_synced(&mut self) {
-        if self.analyze.eye.synced_revision == Some(self.revision) {
-            return;
-        }
         let stored = &self.project.eye_diagram;
-        let bit_rate_hz = stored.bit_rate_hz.unwrap_or(EYE_PANEL_DEFAULT_BIT_RATE_HZ);
-        self.analyze.eye.bit_rate_mbps = bit_rate_hz / 1.0e6;
-        if let Some(channel) = eye_design_channel(&self.project, stored.diff_pair_id) {
-            self.analyze.eye.channel_length_mm = channel.channel_length_mm;
-            self.analyze.eye.trace_width_mm = channel.trace_width_mm;
-            self.analyze.eye.dielectric_mm = channel.dielectric_mm;
-            self.analyze.eye.source_pair_name = Some(channel.pair_name);
-            let need_pair = stored.diff_pair_id != Some(channel.pair_id);
-            let need_rate = stored.bit_rate_hz.is_none();
-            if need_pair || need_rate {
-                self.eye_persist_settings(Some(channel.pair_id), bit_rate_hz);
-            }
-        } else {
-            self.analyze.eye.source_pair_name = None;
-            if stored.bit_rate_hz.is_none() {
-                self.eye_persist_settings(None, bit_rate_hz);
-            }
+        if self.analyze.eye.applied_stored_bit_rate_hz != Some(stored.bit_rate_hz) {
+            let bit_rate_hz = stored.bit_rate_hz.unwrap_or(EYE_PANEL_DEFAULT_BIT_RATE_HZ);
+            self.analyze.eye.bit_rate_mbps = bit_rate_hz / 1.0e6;
+            self.analyze.eye.applied_stored_bit_rate_hz = Some(stored.bit_rate_hz);
         }
-        self.analyze.eye.last = None;
-        self.analyze.eye.error = None;
-        self.analyze.eye.synced_revision = Some(self.revision);
+
+        let channel_now = eye_design_channel(&self.project, stored.diff_pair_id);
+        let sync_now = channel_now
+            .as_ref()
+            .map(|channel| {
+                EyeChannelSync::Routed(EyeLoadedChannel {
+                    stored_pair_id: stored.diff_pair_id,
+                    pair_id: channel.pair_id,
+                    channel_length_mm: channel.channel_length_mm,
+                    trace_width_mm: channel.trace_width_mm,
+                    dielectric_mm: channel.dielectric_mm,
+                })
+            })
+            .unwrap_or(EyeChannelSync::NoRoute(EyeNoRoutedChannel {
+                stored_pair_id: stored.diff_pair_id,
+            }));
+
+        let reload_channel = match (&self.analyze.eye.loaded_channel, &sync_now) {
+            (None, _) => true,
+            (Some(EyeChannelSync::Routed(was)), EyeChannelSync::Routed(now)) => was != now,
+            (Some(EyeChannelSync::NoRoute(was)), EyeChannelSync::NoRoute(now)) => was != now,
+            (Some(_), _) => true,
+        };
+
+        if reload_channel {
+            if let Some(channel) = channel_now {
+                self.analyze.eye.channel_length_mm = channel.channel_length_mm;
+                self.analyze.eye.trace_width_mm = channel.trace_width_mm;
+                self.analyze.eye.dielectric_mm = channel.dielectric_mm;
+                self.analyze.eye.source_pair_name = Some(channel.pair_name);
+            } else {
+                self.analyze.eye.source_pair_name = None;
+            }
+            self.analyze.eye.loaded_channel = Some(sync_now);
+            self.analyze.eye.last = None;
+            self.analyze.eye.error = None;
+        }
     }
 
     fn eye_refresh_if_needed(&mut self) {

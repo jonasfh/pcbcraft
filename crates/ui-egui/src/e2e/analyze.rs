@@ -968,16 +968,79 @@ fn a_newcomer_eye_diagram_starts_from_the_usb_differential_pair() -> Result<(), 
         painted(&ctx, &mut app)
     );
     assert!(
-        app.project.eye_diagram.diff_pair_id.is_some(),
-        "the chosen pair should be stored on the project"
+        app.project.eye_diagram.diff_pair_id.is_none(),
+        "opening the page should not write pair settings to the project"
     );
     assert!(
-        app.project.eye_diagram.bit_rate_hz.is_some(),
-        "the bit rate should be stored on the project"
+        app.project.eye_diagram.bit_rate_hz.is_none(),
+        "opening the page should not write the bit rate to the project"
     );
     assert!(
         (app.analyze.eye.channel_length_mm - 30.0).abs() < 2.0,
         "channel length should come from the routed pair, not the 80 mm default"
+    );
+    Ok(())
+}
+
+fn session_revision_and_undo(app: &App) -> Result<(u64, bool), String> {
+    let s = app
+        .session
+        .lock()
+        .map_err(|_| "session is busy".to_owned())?;
+    Ok((s.revision, s.can_undo()))
+}
+
+#[test]
+fn opening_the_eye_diagram_page_does_not_change_revision_or_undo() -> Result<(), String> {
+    let _tall = TallScope::enter();
+    let mut app = eye_board_with_usb_pair()?;
+    let (revision, undoable) = session_revision_and_undo(&app)?;
+    app.change_tab(Tab::Analyze);
+    let ctx = egui::Context::default();
+    press(&ctx, &mut app, "Eye diagram")?;
+    for _ in 0..6 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    let (after_revision, after_undoable) = session_revision_and_undo(&app)?;
+    assert_eq!(
+        after_revision, revision,
+        "opening the eye page should not bump revision"
+    );
+    assert_eq!(
+        after_undoable, undoable,
+        "opening the eye page should not add an undo step"
+    );
+    let tracks_before = app.project.board.tracks.len();
+    undo(&mut app)?;
+    for _ in 0..3 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    assert!(
+        app.project.board.tracks.len() < tracks_before,
+        "undo should still work while the eye page is open"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_typed_eye_channel_length_survives_a_bit_rate_change() -> Result<(), String> {
+    let _tall = TallScope::enter();
+    let mut app = eye_board_with_usb_pair()?;
+    app.change_tab(Tab::Analyze);
+    let ctx = egui::Context::default();
+    press(&ctx, &mut app, "Eye diagram")?;
+    for _ in 0..3 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    let typed_length = 55.0;
+    type_into(&ctx, &mut app, "spinbutton:Channel length", "55")?;
+    type_into(&ctx, &mut app, "spinbutton:Bit rate", "3200")?;
+    for _ in 0..4 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    assert!(
+        (app.analyze.eye.channel_length_mm - typed_length).abs() < 0.05,
+        "changing bit rate should not reset a typed channel length"
     );
     Ok(())
 }
