@@ -9812,6 +9812,9 @@ mod tests {
     /// - A test session has no folder. Tests must not write the real config, cache or data folders.
     /// - A child process runs the stories of the `covered` name filters with empty sentinel folders.
     /// - The library stories have a child of their own, so neither child has to run them all.
+    /// - A filter matches any part of a test name. The frame budget measurement of
+    ///   `settings_freeze` stays out: it runs the full board checks for every project setting,
+    ///   uses a session without a folder, and runs on its own in the unit job.
     /// - A source scan fails when a new file names those folders.
     ///
     /// # Do not
@@ -9900,7 +9903,8 @@ mod tests {
             &[
                 "e2e::board3d",
                 "e2e::files_home",
-                "e2e::settings",
+                "e2e::settings::",
+                "e2e::settings_freeze::a_",
                 "e2e::datasheet",
                 "e2e::online",
                 "e2e::tours_progress",
