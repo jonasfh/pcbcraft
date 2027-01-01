@@ -597,16 +597,25 @@ impl HeaderConnectorKind {
     }
 }
 
-fn cmp_pin_number(a: &str, b: &str) -> std::cmp::Ordering {
-    match (a.parse::<u32>(), b.parse::<u32>()) {
-        (Ok(a), Ok(b)) => a.cmp(&b),
-        _ => a.cmp(b),
+/// Sort key for pin preview rows: all-digit labels by numeric value, then others by text.
+fn pin_number_sort_key(s: &str) -> (u8, u32, &str) {
+    if !s.is_empty()
+        && s.bytes().all(|b| b.is_ascii_digit())
+        && let Ok(n) = s.parse::<u32>()
+    {
+        return (0, n, "");
     }
+    (1, 0, s)
+}
+
+fn cmp_pin_number(a: &str, b: &str) -> std::cmp::Ordering {
+    pin_number_sort_key(a).cmp(&pin_number_sort_key(b))
 }
 
 /// Rows for the pin to pad preview: symbol pin number and footprint pad label.
 ///
-/// Rows are sorted by pin number so custom maps do not reorder the table.
+/// Rows are sorted by pin number (numeric value for all-digit labels, then text)
+/// so custom maps do not reorder the table.
 pub fn pin_pad_preview_rows(symbol: &SymbolDefinition, map: &PinPadMap) -> Vec<(String, String)> {
     let mut seen = std::collections::BTreeSet::new();
     let mut out = Vec::new();
@@ -629,6 +638,42 @@ mod tests {
     use super::*;
     use crate::footprint_check::check_footprint;
     use crate::validate_pin_pad_map;
+    use crate::{SymbolPin, pin_pad_map::PinPadMap};
+    use pcbcraft_geom::Point;
+
+    fn symbol_with_pin_numbers(numbers: &[&str]) -> SymbolDefinition {
+        let pins = numbers
+            .iter()
+            .map(|number| SymbolPin {
+                number: (*number).into(),
+                name: String::new(),
+                position: Point::new(0.0, 0.0),
+                angle: 0.0,
+                length: 2.54,
+                electrical_type: "passive".into(),
+                unit: 1,
+                body_style: 1,
+                graphical_style: "line".into(),
+                visible: true,
+            })
+            .collect();
+        SymbolDefinition {
+            name: "TEST".into(),
+            reference: "J".into(),
+            value: String::new(),
+            description: String::new(),
+            keywords: String::new(),
+            footprint: String::new(),
+            set: String::new(),
+            pins,
+            graphics: vec![],
+            extends: None,
+            raw_source: String::new(),
+            unsupported: Vec::new(),
+            retained: vec![],
+        }
+    }
+
     fn base_input(
         kind: HeaderConnectorKind,
         rows: u32,
@@ -797,6 +842,52 @@ mod tests {
         assert_eq!(pin1, Some("5"), "pin 1 should still map to physical pad 5");
         assert_eq!(pin5, Some("1"), "pin 5 should still map to physical pad 1");
         Ok(())
+    }
+
+    #[test]
+    fn numeric_pin_numbers_sort_by_value_not_lexicographic() {
+        let mut pins = ["10", "2", "1"].map(String::from);
+        pins.sort_by(|a, b| cmp_pin_number(a, b));
+        assert_eq!(pins, ["1", "2", "10"]);
+    }
+
+    #[test]
+    fn mixed_pin_numbers_use_a_total_order() {
+        const EXPECTED: &[&str] = &["2", "10", "1a"];
+        for order in [["1a", "10", "2"], ["10", "2", "1a"], ["2", "1a", "10"]] {
+            let mut pins: Vec<_> = order.iter().map(|s| (*s).to_string()).collect();
+            pins.sort_by(|a, b| cmp_pin_number(a, b));
+            assert_eq!(
+                pins.iter().map(|s| s.as_str()).collect::<Vec<_>>(),
+                EXPECTED,
+                "order {:?} should sort to 2, 10, 1a",
+                order
+            );
+        }
+    }
+
+    #[test]
+    fn pin_pad_preview_rows_same_order_for_2_10_1a_regardless_of_input_order() {
+        const EXPECTED: &[&str] = &["2", "10", "1a"];
+        let permutations = [
+            ["2", "10", "1a"],
+            ["2", "1a", "10"],
+            ["10", "2", "1a"],
+            ["10", "1a", "2"],
+            ["1a", "2", "10"],
+            ["1a", "10", "2"],
+        ];
+        let map = PinPadMap::default();
+        for order in permutations {
+            let symbol = symbol_with_pin_numbers(&order);
+            let preview = pin_pad_preview_rows(&symbol, &map);
+            let labels: Vec<_> = preview.iter().map(|(pin, _)| pin.as_str()).collect();
+            assert_eq!(
+                labels, EXPECTED,
+                "symbol pin order {:?} should not change preview sort",
+                order
+            );
+        }
     }
 
     #[test]
