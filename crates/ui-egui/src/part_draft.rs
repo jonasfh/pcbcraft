@@ -1430,8 +1430,13 @@ mod read_stop_tests {
         let pages = vec!["Pin Functions\n1 IN+".to_string()];
         let bytes = pcbcraft_datasheet::fixtures::text_pages(&pages);
         open.take_sheet("t.pdf", bytes);
-        if !open.text_ready() {
-            return Err("the test sheet did not finish reading".into());
+        if open.sheet.is_none() {
+            return Err(format!("the test sheet did not open: {}", open.note));
+        }
+        // The window reads page text a little per frame, so read until every page is in.
+        let ctx = egui::Context::default();
+        while !open.text_ready() {
+            open.read_text(&ctx);
         }
         Ok(open)
     }
