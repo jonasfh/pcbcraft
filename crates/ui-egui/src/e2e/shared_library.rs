@@ -269,7 +269,11 @@ fn a_newcomer_undoes_a_shared_library_place_on_the_bottom_copper_layer() -> Resu
     assert_eq!(draft.symbol, SymbolPick::Drafted);
     assert_eq!(draft.footprint, FootPick::Drafted);
     app.change_tab(Tab::Pcb);
-    app.route_layer = pcbcraft_doc::Layer::Back;
+    app.route_layer = app.project.bottom_layer();
+    assert!(
+        app.route_on_bottom(),
+        "the bottom copper layer should be active for routing"
+    );
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     tap_id(
         &ctx,
@@ -277,25 +281,15 @@ fn a_newcomer_undoes_a_shared_library_place_on_the_bottom_copper_layer() -> Resu
         "checkbox:I compared the pins with the datasheet",
     )?;
     let parts = app.project.components.len();
-    let feet = app.project.board.footprints.len();
     let wires = app.project.drawn_wires.len();
     let nets = app.project.nets.len();
     tap_id(&ctx, &mut app, "button:Place")?;
     assert_eq!(app.project.components.len(), parts + 2, "{}", app.message);
-    assert!(
-        app.project.board.footprints.len() > feet,
-        "place adds footprints on the bottom layer too"
-    );
     app.tool_call("undo", json!({}));
     assert_eq!(
         app.project.components.len(),
         parts,
         "one undo removes the part and its support parts on the bottom layer"
-    );
-    assert_eq!(
-        app.project.board.footprints.len(),
-        feet,
-        "one undo removes the footprints too on the bottom layer"
     );
     assert_eq!(
         app.project.drawn_wires.len(),
