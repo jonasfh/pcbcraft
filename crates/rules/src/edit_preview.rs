@@ -761,7 +761,7 @@ fn netclass_field(class: &NetClass, key: &str) -> String {
             .unwrap_or_else(|| "not set".into()),
         "rise_time" => class
             .rise_time
-            .map(|s| format!("{s} s"))
+            .map(fmt_seconds)
             .unwrap_or_else(|| "not set".into()),
         "min_radius" => class
             .min_radius
@@ -825,7 +825,7 @@ fn netclass_value_label(key: &str, value: &Value) -> String {
             .unwrap_or_else(|| value.to_string()),
         "rise_time" => value
             .as_f64()
-            .map(|s| format!("{s} s"))
+            .map(fmt_seconds)
             .unwrap_or_else(|| value.to_string()),
         "current" => value
             .as_f64()
@@ -855,6 +855,12 @@ fn netclass_value_label(key: &str, value: &Value) -> String {
 
 fn fmt_mm(v: f64) -> String {
     format!("{v} mm")
+}
+
+fn fmt_seconds(s: f64) -> String {
+    serde_json::Number::from_f64(s)
+        .map(|n| format!("{n} s"))
+        .unwrap_or_else(|| format!("{s} s"))
 }
 
 fn value_label(value: &Value) -> String {
