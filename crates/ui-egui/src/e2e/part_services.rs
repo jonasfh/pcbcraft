@@ -1,4 +1,4 @@
-//! Stories for part services: drop a downloaded archive, and open Ultra Librarian search links.
+//! Stories for part services: drop a downloaded archive, and list download-by-hand services.
 use super::super::*;
 use super::support::*;
 use pcbcraft_library::sources::PartResult;
@@ -120,7 +120,7 @@ fn a_newcomer_chooses_snapmagic_part_in_library_tab() -> Result<(), String> {
 }
 
 #[test]
-fn ultra_librarian_part_selectable_in_library_tab() -> Result<(), String> {
+fn ultra_librarian_listed_in_library_tab() -> Result<(), String> {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
     let mut app = App::create(shared, Preferences::default(), None, None);
     app.refresh();
@@ -289,7 +289,7 @@ fn a_newcomer_part_service_pick_clears_on_new_design() -> Result<(), String> {
 }
 
 #[test]
-fn ultra_librarian_part_selectable_in_distributor_placing_dialog() -> Result<(), String> {
+fn ultra_librarian_listed_in_distributor_placing_dialog() -> Result<(), String> {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
     let mut app = App::create(shared, Preferences::default(), None, None);
     app.refresh();
