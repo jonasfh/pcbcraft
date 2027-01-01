@@ -1942,7 +1942,7 @@ pub fn top_authored_graphic_from_bottom_board(
 ) -> pcbcraft_library::Graphic {
     use pcbcraft_library::Graphic as G;
     let flip = |p: Point| Point::new(-p.x, p.y);
-    let layer = |name: String| swap_board_side_layer(&name);
+    let swap_layer = |name: String| swap_board_side_layer(&name);
     match graphic {
         G::Line {
             start,
@@ -1953,7 +1953,7 @@ pub fn top_authored_graphic_from_bottom_board(
             start: flip(start),
             end: flip(end),
             width,
-            layer: layer(layer),
+            layer: swap_layer(layer),
         },
         G::Rectangle {
             start,
@@ -1966,7 +1966,7 @@ pub fn top_authored_graphic_from_bottom_board(
             end: flip(end),
             width,
             fill,
-            layer: layer(layer),
+            layer: swap_layer(layer),
         },
         G::Circle {
             center,
@@ -1979,7 +1979,7 @@ pub fn top_authored_graphic_from_bottom_board(
             radius,
             width,
             fill,
-            layer: layer(layer),
+            layer: swap_layer(layer),
         },
         G::Arc {
             start,
@@ -1992,7 +1992,7 @@ pub fn top_authored_graphic_from_bottom_board(
             mid: flip(mid),
             end: flip(end),
             width,
-            layer: layer(layer),
+            layer: swap_layer(layer),
         },
         G::Polyline {
             points,
@@ -2003,7 +2003,7 @@ pub fn top_authored_graphic_from_bottom_board(
             points: points.iter().map(|p| flip(*p)).collect(),
             width,
             fill,
-            layer: layer(layer),
+            layer: swap_layer(layer),
         },
         G::Text {
             position,
@@ -2016,7 +2016,7 @@ pub fn top_authored_graphic_from_bottom_board(
             angle: -angle,
             text,
             size,
-            layer: layer(layer),
+            layer: swap_layer(layer),
         },
     }
 }
