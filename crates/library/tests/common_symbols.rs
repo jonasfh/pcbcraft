@@ -16,6 +16,16 @@ fn common_root() -> PathBuf {
     PathBuf::from(COMMON_ROOT)
 }
 
+fn reject_duplicate_symbol_paths(paths: &[&str], list_name: &str) -> Result<(), String> {
+    let mut seen = std::collections::HashSet::new();
+    for path in paths {
+        if !seen.insert(*path) {
+            return Err(format!("duplicate symbol path {path} in {list_name}"));
+        }
+    }
+    Ok(())
+}
+
 fn pin_number_and_names(def: &pcbcraft_library::SymbolDefinition) -> Vec<(String, String)> {
     def.pins
         .iter()
@@ -81,13 +91,24 @@ fn every_common_symbol_loads() -> Result<(), String> {
 #[test]
 fn embedded_symbol_paths_and_hashes_match_the_manifest() -> Result<(), String> {
     let manifest = parse_manifest().map_err(|e| e.to_string())?;
-    let from_manifest: std::collections::BTreeMap<String, String> = manifest
+    let manifest_symbol_rows: Vec<_> = manifest
         .files
         .iter()
         .filter(|row| row.path.starts_with("symbols/"))
+        .collect();
+    let manifest_paths: Vec<&str> = manifest_symbol_rows
+        .iter()
+        .map(|row| row.path.as_str())
+        .collect();
+    reject_duplicate_symbol_paths(&manifest_paths, "manifest")?;
+    let embed_rows = embedded_symbol_manifest_rows();
+    let embed_paths: Vec<&str> = embed_rows.iter().map(|(path, _)| *path).collect();
+    reject_duplicate_symbol_paths(&embed_paths, "embedded table")?;
+    let from_manifest: std::collections::BTreeMap<String, String> = manifest_symbol_rows
+        .iter()
         .map(|row| (row.path.clone(), row.sha256.clone()))
         .collect();
-    let from_embed: std::collections::BTreeMap<String, String> = embedded_symbol_manifest_rows()
+    let from_embed: std::collections::BTreeMap<String, String> = embed_rows
         .into_iter()
         .map(|(path, sha)| (path.to_string(), sha.to_string()))
         .collect();
@@ -110,6 +131,53 @@ fn embedded_symbol_paths_and_hashes_match_the_manifest() -> Result<(), String> {
             return Err(format!(
                 "common.rs embed table has no row for manifest path {path}"
             ));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn duplicate_embedded_symbol_path_is_rejected_with_list_name() -> Result<(), String> {
+    let paths = [
+        "symbols/Device.kicad_symdir/R.kicad_sym",
+        "symbols/Device.kicad_symdir/R.kicad_sym",
+    ];
+    let err = reject_duplicate_symbol_paths(&paths, "embedded table")
+        .err()
+        .ok_or_else(|| "expected duplicate embedded path to fail".to_string())?;
+    if !err.contains(paths[0]) || !err.contains("embedded table") {
+        return Err(format!("unexpected error text: {err}"));
+    }
+    Ok(())
+}
+
+#[test]
+fn duplicate_manifest_symbol_path_is_rejected_with_list_name() -> Result<(), String> {
+    let paths = [
+        "symbols/Device.kicad_symdir/C.kicad_sym",
+        "symbols/Device.kicad_symdir/C.kicad_sym",
+    ];
+    let err = reject_duplicate_symbol_paths(&paths, "manifest")
+        .err()
+        .ok_or_else(|| "expected duplicate manifest path to fail".to_string())?;
+    if !err.contains(paths[0]) || !err.contains("manifest") {
+        return Err(format!("unexpected error text: {err}"));
+    }
+    Ok(())
+}
+
+#[test]
+fn duplicate_failure_message_names_path_and_source_list() -> Result<(), String> {
+    let path = "symbols/Timer.kicad_symdir/NE555D.kicad_sym";
+    for list_name in ["embedded table", "manifest"] {
+        let err = reject_duplicate_symbol_paths(&[path, path], list_name)
+            .err()
+            .ok_or_else(|| format!("expected duplicate in {list_name} to fail"))?;
+        if !err.contains(path) {
+            return Err(format!("error missing path in {list_name}: {err}"));
+        }
+        if !err.contains(list_name) {
+            return Err(format!("error missing list name {list_name}: {err}"));
         }
     }
     Ok(())
