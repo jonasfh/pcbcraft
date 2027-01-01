@@ -40762,12 +40762,16 @@ mod tests {
             Some(3.5),
             "the same field is the radius on a circle"
         );
-        s.execute("graphic.set", json!({"id":line,"sublayer":"B.SilkS"}), None)?;
+        s.execute(
+            "graphic.set",
+            json!({"id":circle,"sublayer":"B.SilkS"}),
+            None,
+        )?;
         assert_eq!(
             s.project
                 .graphics
                 .iter()
-                .find(|g| g.id == line)
+                .find(|g| g.id == circle)
                 .map(|g| g.sublayer.as_str()),
             Some("B.SilkS")
         );
@@ -40783,7 +40787,7 @@ mod tests {
             json!({"id":999,"width":0.3}),
             json!({"id":line,"width":0.3,"extra":1}),
             json!({"id":note,"sublayer":"F.SilkS"}),
-            json!({"id":line,"sublayer":"F.Cu"}),
+            json!({"id":circle,"sublayer":"F.Cu"}),
         ] {
             assert!(s.execute("graphic.set", params, None).is_err());
         }
