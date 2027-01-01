@@ -305,8 +305,11 @@ lines. The tracker is `wdunn001/pcbcraft`.
   runs `cargo xtask status-data --refresh` before the site build.
 - The Site job on a pull request runs `cargo xtask status-data --check` against a file
   built from the recorded fixture, so the pull request does not need the network.
-  `--check` validates `site/src/data/status.schema.json`, the `features.yaml` joins, missing
-  linked issues, maturity and `claim: available` rules, and warns on built issues no feature lists.
+  `--check` validates `site/src/data/status.schema.json`, the `features.yaml` joins, empty
+  issue lists, missing linked issues, maturity and `claim: available` rules, and warns on
+  built issues no feature lists. Output built from the recorded fixture sets
+  `source.recorded_fixture`, so a missing snapshot issue warns there and still errors on a
+  live refresh.
 - Each refresh writes a job summary: counted requests, `x-ratelimit-remaining`, warning
   count, and the stale flag.
 - Merge evidence comes from `git log --first-parent` of the checkout. Issue numbers
