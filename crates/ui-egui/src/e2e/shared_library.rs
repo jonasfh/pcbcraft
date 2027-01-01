@@ -329,10 +329,7 @@ fn a_newcomer_keeps_an_imported_archive_when_a_shared_part_arrives_later() -> Re
 
 #[test]
 fn a_newcomer_without_a_connection_still_finds_parts_read_before() -> Result<(), String> {
-    let dir = std::env::temp_dir().join(format!(
-        "pcbcraft-shared-offline-{}",
-        std::process::id()
-    ));
+    let dir = std::env::temp_dir().join(format!("pcbcraft-shared-offline-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let (ctx, mut app) = found()?;
     app.use_open_source(repository("INA180A1IDBVR", |_| {})?, Some(dir.clone()));
@@ -348,12 +345,10 @@ fn a_newcomer_without_a_connection_still_finds_parts_read_before() -> Result<(),
     app.distributor_place.draft = None;
     pick(&ctx, &mut app)?;
     let answered = waits_until(&ctx, &mut app, |app| {
-        app.distributor_place.draft.as_ref().is_some_and(|d| {
-            d.shared
-                .answer
-                .as_ref()
-                .is_some_and(|a| a.part.is_some())
-        })
+        app.distributor_place
+            .draft
+            .as_ref()
+            .is_some_and(|d| d.shared.answer.as_ref().is_some_and(|a| a.part.is_some()))
     });
     assert!(
         answered,
@@ -420,10 +415,10 @@ fn a_newcomer_writes_a_part_of_their_own_for_a_shared_library() -> Result<(), St
     let files = std::fs::read_dir(&part).map_err(|e| e.to_string())?.count();
     let message = app.message.clone();
     let record = std::fs::read_to_string(part.join("part.json")).map_err(|e| e.to_string())?;
-    let symbol = std::fs::read_to_string(part.join("ina180a1idbvr.kicad_sym"))
-        .map_err(|e| e.to_string())?;
-    let footprint = std::fs::read_to_string(part.join("ina180a1idbvr.kicad_mod"))
-        .map_err(|e| e.to_string())?;
+    let symbol =
+        std::fs::read_to_string(part.join("ina180a1idbvr.kicad_sym")).map_err(|e| e.to_string())?;
+    let footprint =
+        std::fs::read_to_string(part.join("ina180a1idbvr.kicad_mod")).map_err(|e| e.to_string())?;
     let read = pcbcraft_library::shared_parts::SharedPart::read(&record, &symbol, &footprint)?;
     std::fs::remove_dir_all(&folder).map_err(|e| e.to_string())?;
     assert_eq!(files, 3, "record, symbol and footprint");
