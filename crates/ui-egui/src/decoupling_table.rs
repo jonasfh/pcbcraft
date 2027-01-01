@@ -14,11 +14,16 @@
 use super::*;
 use crate::a11y::Named;
 use crate::ui_kit::{
-    button::{Size, secondary_button},
+    button::{Kind, Look, Size, measure, secondary_button},
     table::{self, Column},
 };
 use pcbcraft_doc::Id;
 use serde_json::Value;
+
+/// Least width of the Part column in points; it takes what the other columns leave.
+const PART_MIN: f32 = 80.0;
+/// Widths in points of the columns Pin, Cap, Distance, Limit, Return and Loop.
+const FIXED: [f32; 6] = [70.0, 70.0, 80.0, 70.0, 80.0, 70.0];
 
 #[derive(Clone)]
 struct Row {
@@ -161,99 +166,129 @@ impl App {
                 egui::Frame::NONE
                     .inner_margin(egui::Margin::symmetric(8, 0))
                     .show(ui, |ui| {
-                        let free = (ui.available_width() - 70.0 * 4.0 - 80.0).max(80.0);
+                        let open_label = t!("sheet.decoupling_table.open");
+                        let open_width = theme::SPACE[1]
+                            + measure(
+                                ui,
+                                &Look {
+                                    kind: Kind::Secondary,
+                                    size: Size::Small,
+                                    icon: None,
+                                    label: &open_label,
+                                },
+                            )
+                            .x;
+                        let taken = FIXED.iter().sum::<f32>() + open_width;
+                        // Below its least width the table scrolls sideways, so Loop and Open
+                        // stay within reach on a narrow window.
+                        let width = ui.available_width().floor().max(PART_MIN + taken);
+                        let [pin, cap, distance, limit, ground_return, loop_length] = FIXED;
                         let columns = [
                             Column {
                                 title: &t!("sheet.decoupling_table.col_part"),
-                                width: free,
+                                width: width - taken,
                             },
                             Column {
                                 title: &t!("sheet.decoupling_table.col_pin"),
-                                width: 70.0,
+                                width: pin,
                             },
                             Column {
                                 title: &t!("sheet.decoupling_table.col_cap"),
-                                width: 70.0,
+                                width: cap,
                             },
                             Column {
                                 title: &t!("sheet.decoupling_table.col_distance"),
-                                width: 80.0,
+                                width: distance,
                             },
                             Column {
                                 title: &t!("sheet.decoupling_table.col_limit"),
-                                width: 70.0,
+                                width: limit,
                             },
                             Column {
                                 title: &t!("sheet.decoupling_table.col_return"),
-                                width: 80.0,
+                                width: ground_return,
                             },
                             Column {
                                 title: &t!("sheet.decoupling_table.col_loop"),
-                                width: 70.0,
+                                width: loop_length,
                             },
                             Column {
                                 title: "",
                                 width: 0.0,
                             },
                         ];
-                        table::head(ui, &columns);
                         let mut open: Option<Id> = None;
-                        for row in &rows {
-                            table::row(ui, &columns, |cells| {
-                                cells.cell(|ui| {
-                                    ui.label(
-                                        fonts::text(fonts::Role::Body, &row.part_reference)
-                                            .color(tokens.text),
-                                    );
-                                });
-                                cells.cell(|ui| {
-                                    ui.label(
-                                        fonts::mono(row.pin_number.clone()).color(tokens.muted),
-                                    );
-                                });
-                                cells.cell(|ui| {
-                                    ui.label(
-                                        fonts::strong(&row.capacitor_reference).color(tokens.text),
-                                    );
-                                });
-                                cells.cell(|ui| {
-                                    ui.label(
-                                        fonts::mono(row.distance_text.clone()).color(tokens.text),
-                                    );
-                                });
-                                cells.cell(|ui| {
-                                    ui.label(
-                                        fonts::mono(row.limit_text.clone()).color(tokens.muted),
-                                    );
-                                });
-                                cells.cell(|ui| {
-                                    ui.label(
-                                        fonts::mono(row.return_text.clone()).color(tokens.text),
-                                    );
-                                });
-                                cells.cell(|ui| {
-                                    ui.label(fonts::mono(row.loop_text.clone()).color(tokens.text));
-                                });
-                                cells.cell(|ui| {
-                                    let name = t!(
-                                        "sheet.decoupling_table.open_named",
-                                        reference = row.capacitor_reference.clone()
-                                    );
-                                    let open_cap = secondary_button(
-                                        ui,
-                                        None,
-                                        &t!("sheet.decoupling_table.open"),
-                                        &t!("sheet.decoupling_table.open.tip"),
-                                        Size::Small,
-                                        true,
-                                    );
-                                    crate::a11y::name_control(&open_cap, &name, None);
-                                    if open_cap.named(&name).clicked() {
-                                        open = Some(row.capacitor_id);
-                                    }
-                                });
+                        egui::ScrollArea::horizontal()
+                            .id_salt("decoupling-cap-table-scroll")
+                            .auto_shrink([false, true])
+                            .show(ui, |ui| {
+                                ui.set_width(width);
+                                table::head(ui, &columns);
+                                for row in &rows {
+                                    table::row(ui, &columns, |cells| {
+                                        cells.cell(|ui| {
+                                            ui.label(
+                                                fonts::text(fonts::Role::Body, &row.part_reference)
+                                                    .color(tokens.text),
+                                            );
+                                        });
+                                        cells.cell(|ui| {
+                                            ui.label(
+                                                fonts::mono(row.pin_number.clone())
+                                                    .color(tokens.muted),
+                                            );
+                                        });
+                                        cells.cell(|ui| {
+                                            ui.label(
+                                                fonts::strong(&row.capacitor_reference)
+                                                    .color(tokens.text),
+                                            );
+                                        });
+                                        cells.cell(|ui| {
+                                            ui.label(
+                                                fonts::mono(row.distance_text.clone())
+                                                    .color(tokens.text),
+                                            );
+                                        });
+                                        cells.cell(|ui| {
+                                            ui.label(
+                                                fonts::mono(row.limit_text.clone())
+                                                    .color(tokens.muted),
+                                            );
+                                        });
+                                        cells.cell(|ui| {
+                                            ui.label(
+                                                fonts::mono(row.return_text.clone())
+                                                    .color(tokens.text),
+                                            );
+                                        });
+                                        cells.cell(|ui| {
+                                            ui.label(
+                                                fonts::mono(row.loop_text.clone())
+                                                    .color(tokens.text),
+                                            );
+                                        });
+                                        cells.cell(|ui| {
+                                            let name = t!(
+                                                "sheet.decoupling_table.open_named",
+                                                reference = row.capacitor_reference.clone()
+                                            );
+                                            let open_cap = secondary_button(
+                                                ui,
+                                                None,
+                                                &open_label,
+                                                &t!("sheet.decoupling_table.open.tip"),
+                                                Size::Small,
+                                                true,
+                                            );
+                                            crate::a11y::name_control(&open_cap, &name, None);
+                                            if open_cap.named(&name).clicked() {
+                                                open = Some(row.capacitor_id);
+                                            }
+                                        });
+                                    });
+                                }
                             });
-                        }
                         if let Some(id) = open {
                             self.change_tab(Tab::Pcb);
                             self.select(Some(id));

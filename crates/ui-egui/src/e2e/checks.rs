@@ -1053,9 +1053,8 @@ fn a_newcomer_narrows_the_findings_to_warnings_and_back() -> Result<(), String> 
     Ok(())
 }
 
-/// A newcomer reads the decoupling table on the Checks sheet and opens a capacitor.
-#[test]
-fn a_newcomer_reads_the_decoupling_table_and_opens_a_capacitor() -> Result<(), String> {
+/// The sample board with one IC power pin, 5 mm of copper from its capacitor C9, and the id of C9.
+fn app_with_a_decoupled_pin() -> Result<(App, Id), String> {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
     let mut app = App::create(shared.clone(), Preferences::default(), None, None);
     app.refresh();
@@ -1178,6 +1177,26 @@ fn a_newcomer_reads_the_decoupling_table_and_opens_a_capacitor() -> Result<(), S
         "track.add",
         json!({"net":vcc,"start":{"x":u_pad.0,"y":u_pad.1},"end":{"x":u_pad.0,"y":u_pad.1 - 5.0},"width":0.2}),
     )?;
+    Ok((app, c9))
+}
+
+/// True when the whole caption of the Loop column is inside the visible part of the table.
+fn shows_the_loop_caption(output: &egui::FullOutput) -> bool {
+    output.shapes.iter().any(|shape| match &shape.shape {
+        egui::Shape::Text(text) => {
+            text.galley.text().eq_ignore_ascii_case("loop")
+                && shape
+                    .clip_rect
+                    .contains_rect(text.galley.rect.translate(text.pos.to_vec2()))
+        }
+        _ => false,
+    })
+}
+
+/// A newcomer reads the decoupling table on the Checks sheet and opens a capacitor.
+#[test]
+fn a_newcomer_reads_the_decoupling_table_and_opens_a_capacitor() -> Result<(), String> {
+    let (mut app, c9) = app_with_a_decoupled_pin()?;
     let ctx = egui::Context::default();
     app.open_sheet(SheetTab::Findings);
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
@@ -1193,14 +1212,68 @@ fn a_newcomer_reads_the_decoupling_table_and_opens_a_capacitor() -> Result<(), S
         paints_text(&ctx, &mut app, "5.0 mm")?,
         "the copper distance is shown"
     );
+    let output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert!(
+        shows_the_loop_caption(&output),
+        "the Loop column fits inside the table"
+    );
     app.selected = None;
-    tap_id(&ctx, &mut app, "button:Open # on the board")?;
+    tap_id(&ctx, &mut app, "button:Open C# on the board")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     assert_eq!(app.tab, Tab::Pcb);
     assert_eq!(
         app.selected,
         Some(c9),
         "Open selects the capacitor on the board"
+    );
+    Ok(())
+}
+
+/// On a window narrower than the table, a newcomer scrolls it sideways to Loop and Open.
+#[test]
+fn a_newcomer_scrolls_the_decoupling_table_sideways_in_a_narrow_window() -> Result<(), String> {
+    let (mut app, c9) = app_with_a_decoupled_pin()?;
+    let ctx = egui::Context::default();
+    app.open_sheet(SheetTab::Findings);
+    REPLAY_SCREEN.with(|cell| cell.set(Some((520.0, 940.0))));
+    let result = (|| -> Result<(), String> {
+        for _ in 0..4 {
+            frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+        }
+        let row = leftmost_painted_text_center_filtered(&ctx, &mut app, "5.0 mm", |_| true)?
+            .ok_or("the table row is on screen in a narrow window")?;
+        for _ in 0..10 {
+            let wheel = egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(-60.0, 0.0),
+                phase: egui::TouchPhase::Move,
+                modifiers: egui::Modifiers::NONE,
+            };
+            frame(
+                &ctx,
+                &mut app,
+                vec![egui::Event::PointerMoved(row), wheel],
+                egui::Modifiers::NONE,
+            );
+        }
+        // The wheel is smoothed over a few frames, so let it come to rest.
+        let mut output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+        for _ in 0..20 {
+            output = frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+        }
+        assert!(
+            shows_the_loop_caption(&output),
+            "scrolling sideways brings the Loop column into view"
+        );
+        app.selected = None;
+        tap_id(&ctx, &mut app, "button:Open C# on the board")
+    })();
+    REPLAY_SCREEN.with(|cell| cell.set(None));
+    result?;
+    assert_eq!(
+        app.selected,
+        Some(c9),
+        "Open selects the capacitor in a narrow window too"
     );
     Ok(())
 }
