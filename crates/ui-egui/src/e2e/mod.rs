@@ -144,6 +144,7 @@ mod secondary_toolbar;
 mod selection;
 mod settings;
 mod settings_freeze;
+mod setup_wizard;
 mod shared_library;
 mod sheet_instances;
 mod sheet_rows;
