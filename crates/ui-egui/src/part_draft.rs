@@ -483,7 +483,7 @@ impl Open {
     ///
     /// # Rules
     /// - Only page text and page pictures of the open datasheet go out, never the design.
-    /// - While the question is in flight, [`Asked::stop`] can cancel the model request.
+    /// - While the question is in flight, Stop can cancel it through [`Question::cancel`].
     fn ask_model(
         &mut self,
         ctx: &egui::Context,
@@ -1496,10 +1496,7 @@ mod read_stop_tests {
         open.may_send = true;
         open.ask_model(&ctx, Topic::Pins, provider.as_ref(), false);
         open.stop_reading();
-        for _ in 0..20 {
-            let _ = open.take_answer();
-            thread::sleep(Duration::from_millis(2));
-        }
+        assert!(open.take_answer().is_none());
         assert_eq!(provider.requests(), 1);
         Ok(())
     }
