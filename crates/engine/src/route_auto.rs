@@ -609,6 +609,8 @@ fn reroute_indices_for_trial(
 /// # Rules
 /// - Keeps a change only when total routed length plus via cost falls and no
 ///   new check error appears.
+/// - Rips only vias recorded on routed steps for the trial nets; other vias on
+///   those nets, such as stitching grids, stay.
 /// - Trial order depends only on `seed` and the routed connection count.
 /// - Stops after `max_attempts` trials even when improvement is still possible.
 ///
@@ -678,9 +680,9 @@ fn improve_routed(
                 rip_tracks.insert(t.id);
             }
         }
-        for v in &p.board.vias {
-            if trial_nets.contains(&v.net) && !opts.protected_vias.contains(&v.id) {
-                rip_vias.insert(v.id);
+        for step in routed.iter() {
+            if trial_nets.contains(&step.conn.net) {
+                rip_vias.extend(step.vias.iter().copied());
             }
         }
         remove_copper(
@@ -2444,6 +2446,54 @@ mod tests {
         assert!(
             airwires(&s.project).iter().all(|w| w.net != net),
             "both pads must stay connected"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn route_auto_improve_with_keep_existing_false_keeps_stitching_vias() -> Result<(), Error> {
+        let (mut s, net) = two_resistors_on_one_net()?;
+        s.execute("board.resize", json!({"width":60,"height":50}), None)?;
+        s.execute(
+            "via.stitch",
+            json!({
+                "net":net,
+                "bounds":{"x":2.0,"y":35.0,"width":20.0,"height":10.0},
+                "spacing":5.0,
+                "diameter":1.4,
+                "drill":0.4
+            }),
+            None,
+        )?;
+        let stitch_before = s.project.board.vias.len();
+        assert!(
+            stitch_before > 1,
+            "the stitch grid should add several vias, got {stitch_before}"
+        );
+        let before_positions: Vec<_> = s.project.board.vias.iter().map(|v| v.position).collect();
+        s.execute(
+            "route.auto",
+            json!({"scope":"net","nets":[net],"keep_existing":false,"seed":1}),
+            None,
+        )?;
+        assert_eq!(
+            s.project.board.vias.len(),
+            stitch_before,
+            "stitching vias must survive route.auto when improvement runs with keep_existing false"
+        );
+        for pos in before_positions {
+            assert!(
+                s.project
+                    .board
+                    .vias
+                    .iter()
+                    .any(|v| v.position.distance(pos) < 1e-6),
+                "each stitching via must remain at {pos:?}"
+            );
+        }
+        assert!(
+            airwires(&s.project).iter().all(|w| w.net != net),
+            "the net must be routed after auto"
         );
         Ok(())
     }
