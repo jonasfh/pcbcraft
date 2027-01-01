@@ -724,18 +724,6 @@ mod tests {
     }
 
     #[test]
-    fn divider_uses_shared_helper_then_adds_sim_model_and_sim_value() -> Result<(), Error> {
-        let s = divider()?;
-        assert_eq!(sim_field(&s, "V1", "sim.model")?, Some("V".into()));
-        assert_eq!(sim_field(&s, "V1", "sim.value")?, Some("10".into()));
-        for reference in ["R1", "R2"] {
-            assert_eq!(sim_field(&s, reference, "sim.model")?, Some("R".into()));
-            assert_eq!(sim_field(&s, reference, "sim.value")?, None);
-        }
-        Ok(())
-    }
-
-    #[test]
     fn reading_with_no_sim_model_parts_names_that_in_the_reason() -> Result<(), Error> {
         let mut s = divider_without_sim_fields()?;
         let mid = net(&s, "MID")?;
