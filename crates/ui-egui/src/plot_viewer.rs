@@ -251,6 +251,12 @@ impl State {
     pub(crate) fn measure_active(&self) -> bool {
         self.measure_mode
     }
+
+    /// Plot canvas zoom after the last `ui` pass; end-to-end tests only.
+    #[cfg(test)]
+    pub(crate) fn test_camera_zoom(&self) -> f32 {
+        self.camera.zoom
+    }
 }
 
 /// Colours used by the plot viewer.
@@ -580,6 +586,7 @@ fn canvas_block(
 /// # Rules
 /// - Reads `state` camera, hidden layers and measure points; writes pan, zoom and measure.
 /// - Fit uses `layer_bounds` once, then clears `needs_fit`.
+/// - Hover zoom clears vertical `smooth_scroll_delta` so an outer scroll area does not move.
 ///
 /// # Dependencies
 /// - crates/io/src/plot_read.rs
@@ -623,6 +630,9 @@ fn paint_canvas(
         if scroll != 0.0 {
             let factor = (1.0 + scroll * 0.002).clamp(0.2, 5.0);
             state.camera.zoom = (state.camera.zoom * factor).clamp(0.5, 120.0);
+            ui.ctx().input_mut(|i| {
+                i.smooth_scroll_delta.y = 0.0;
+            });
         }
     }
 
