@@ -164,6 +164,7 @@ mod targets;
 pub mod theme;
 mod tool_modifiers;
 mod toolbar;
+mod toolbar_context;
 mod tour;
 mod track_round_ui;
 mod track_runs;
@@ -1580,6 +1581,9 @@ pub struct App {
     via_tool: via_tool::ViaToolOptions,
     art_layer: Option<Id>,
     art_shape: DrawShape,
+    /// The armed tool and shape the tool bar last saw, so a new one can move
+    /// the drawing layer.
+    tool_seen: Option<(std::mem::Discriminant<Tool>, DrawShape)>,
     art_start: Option<Point>,
     sheet_shape_start: Option<Point>,
     sheet_shape_points: Vec<Point>,
@@ -2591,6 +2595,7 @@ impl App {
             via_tool: via_tool::ViaToolOptions::default(),
             art_layer: None,
             art_shape: DrawShape::Line,
+            tool_seen: None,
             art_start: None,
             sheet_shape_start: None,
             sheet_shape_points: Vec::new(),
@@ -8156,6 +8161,7 @@ impl App {
                                     );
                                 }
                             }
+                            self.tool_search_rows(ui, &query);
                             for (row, spec) in matches.iter().enumerate() {
                                 let row_text = t!(
                                     "board.footer.id_description",
