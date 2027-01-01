@@ -169,7 +169,10 @@ pub fn pick_pages(topic: Topic, draft: &PartDraft, pages: &[String]) -> Vec<u32>
     let mut picked = Vec::new();
     let mut bytes = 0;
     let mut take = |i: usize, picked: &mut Vec<usize>| {
-        let size = pages.get(i).map_or(usize::MAX, String::len);
+        // The page after the last one does not exist.
+        let Some(size) = pages.get(i).map(String::len) else {
+            return;
+        };
         if picked.len() < MAX_PAGES && !picked.contains(&i) && bytes + size <= MAX_TEXT_BYTES {
             bytes += size;
             picked.push(i);
