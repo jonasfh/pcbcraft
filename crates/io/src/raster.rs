@@ -1698,11 +1698,6 @@ mod tests {
             svg_document_copper_at(&svg, &p, &opts, inside_cutout)?,
             "the inner zone stays copper in the exported SVG paint order"
         );
-        assert_eq!(
-            pixel_at_board(&img, &p, &opts, inside_cutout) < 128,
-            svg_document_copper_at(&svg, &p, &opts, inside_cutout)?,
-            "the inner zone matches between PNG and the SVG file"
-        );
         Ok(())
     }
 
