@@ -391,12 +391,7 @@ fn offset_vertices_outward(ring: &[Point], distance: f64) -> Vec<[f64; 2]> {
             (mx / ml, my / ml)
         };
         let dot = nx * n1x + ny * n1y;
-        let raw = if dot.abs() < 1e-9 {
-            distance
-        } else {
-            distance / dot
-        };
-        let scale = if dot < 0.5 { distance } else { raw };
+        let scale = if dot < 0.5 { distance } else { distance / dot };
         out.push([curr.x + nx * scale, curr.y + ny * scale]);
     }
     out
@@ -1922,6 +1917,122 @@ mod mark_tests {
             worst = worst.max(best);
         }
         worst
+    }
+
+    fn miter_dot_at_vertex(ring: &[Point], i: usize) -> Option<f64> {
+        let n = ring.len();
+        let prev = ring[(i + n - 1) % n];
+        let curr = ring[i];
+        let next = ring[(i + 1) % n];
+        let Some((n1x, n1y)) = segment_outward(prev, curr) else {
+            return None;
+        };
+        let Some((n2x, n2y)) = segment_outward(curr, next) else {
+            return None;
+        };
+        let mx = n1x + n2x;
+        let my = n1y + n2y;
+        let ml = (mx * mx + my * my).sqrt();
+        let (nx, ny) = if ml < 1e-12 {
+            (n1x, n1y)
+        } else {
+            (mx / ml, my / ml)
+        };
+        Some(nx * n1x + ny * n1y)
+    }
+
+    fn expected_miter_scale(dot: f64, distance: f64) -> f64 {
+        if dot < 0.5 { distance } else { distance / dot }
+    }
+
+    #[test]
+    fn near_zero_dot_branch_is_removed() {
+        const SRC: &str = include_str!("raster.rs");
+        assert!(
+            !SRC.contains("dot.abs() < 1e-9"),
+            "the redundant near-zero branch must be removed from offset_vertices_outward"
+        );
+    }
+
+    #[test]
+    fn scale_uses_distance_when_dot_below_half() {
+        use pcbcraft_geom::Point;
+        let ring = vec![
+            Point::new(0.0, 0.0),
+            Point::new(50.0, 0.0),
+            Point::new(49.0, 3.0),
+            Point::new(25.0, 28.0),
+            Point::new(1.0, 3.0),
+        ];
+        let distance = 1.0;
+        let off = offset_vertices_outward(&ring, distance);
+        let mut checked = false;
+        for i in 0..ring.len() {
+            let Some(dot) = miter_dot_at_vertex(&ring, i) else {
+                continue;
+            };
+            if dot >= 0.5 {
+                continue;
+            }
+            checked = true;
+            let curr = &ring[i];
+            let dx = off[i][0] - curr.x;
+            let dy = off[i][1] - curr.y;
+            let len = (dx * dx + dy * dy).sqrt();
+            let want = expected_miter_scale(dot, distance);
+            assert!(
+                (len - want).abs() < 1e-6,
+                "vertex {i} with dot {dot}: offset length {len} should be {want}"
+            );
+        }
+        assert!(
+            checked,
+            "the acute ring should include a corner with dot below 0.5"
+        );
+    }
+
+    #[test]
+    fn scale_divides_by_dot_when_dot_at_least_half() {
+        use pcbcraft_geom::Point;
+        let ring = vec![
+            Point::new(0.0, 0.0),
+            Point::new(10.0, 0.0),
+            Point::new(10.0, 10.0),
+            Point::new(0.0, 10.0),
+        ];
+        let distance = 1.0;
+        let off = offset_vertices_outward(&ring, distance);
+        for i in 0..ring.len() {
+            let dot = miter_dot_at_vertex(&ring, i).expect("rectangle corner normals");
+            assert!(
+                dot >= 0.5,
+                "rectangle corner {i} should have dot at least 0.5 for this test"
+            );
+            let curr = &ring[i];
+            let dx = off[i][0] - curr.x;
+            let dy = off[i][1] - curr.y;
+            let len = (dx * dx + dy * dy).sqrt();
+            let want = expected_miter_scale(dot, distance);
+            assert!(
+                (len - want).abs() < 1e-6,
+                "vertex {i} with dot {dot}: offset length {len} should be {want}"
+            );
+        }
+    }
+
+    #[test]
+    fn outline_edge_band_tests_still_pass() -> Result<(), String> {
+        use pcbcraft_doc::Project;
+        let mut project = Project::default();
+        project.board.width = 40.0;
+        project.board.height = 30.0;
+        let ring = pcbcraft_io::board_outer_ring(&project).ok_or("board outline")?;
+        let band = outline_edge_band_from_ring(&ring, project.board.thickness);
+        assert!(
+            !band.positions.is_empty() && !band.indices.is_empty(),
+            "the view outline band should still mesh a default board"
+        );
+        Ok(())
     }
 
     #[test]
