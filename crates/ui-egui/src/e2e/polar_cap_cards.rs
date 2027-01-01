@@ -192,7 +192,7 @@ fn a_newcomer_clicks_each_chip_on_the_tantalum_card_and_places_the_part() -> Res
 fn a_newcomer_sees_electrolytic_body_size_before_placing() -> Result<(), String> {
     let (ctx, mut app) = dock();
     open_card(&ctx, &mut app, "Electrolytic capacitor generator")?;
-    press(&ctx, &mut app, "Button 1000 uF")?;
+    press(&ctx, &mut app, "Button 1000 uF", "1000 uF")?;
     let (_, body_l, body_w) = pcbcraft_library::electrolytic_land_dims(1000e-6, "16 V", "P2.5")?;
     let length = if (body_l.fract()).abs() < 1e-6 {
         format!("{body_l:.0}")
