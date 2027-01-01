@@ -396,6 +396,8 @@ fn offset_vertices_outward(ring: &[Point], distance: f64) -> Vec<[f64; 2]> {
         } else {
             distance / dot
         };
+        // Offset length is at most 2 * distance, so no separate miter cap: raw uses
+        // distance / dot only when dot >= 0.5 (scale then at most 2 * distance); else scale is distance.
         let scale = if dot < 0.5 { distance } else { raw };
         out.push([curr.x + nx * scale, curr.y + ny * scale]);
     }
@@ -1980,6 +1982,53 @@ mod mark_tests {
             );
         }
         Ok(())
+    }
+
+    #[test]
+    fn offset_never_exceeds_twice_distance_when_dot_at_least_half() {
+        use pcbcraft_geom::Point;
+        let ring = vec![
+            Point::new(0.0, 0.0),
+            Point::new(10.0, 0.0),
+            Point::new(10.0, 10.0),
+            Point::new(0.0, 10.0),
+        ];
+        let distance = 1.0;
+        let off = offset_vertices_outward(&ring, distance);
+        assert_eq!(off.len(), ring.len());
+        let max_scale = EDGE_BAND_MITER_MAX_SCALE;
+        for (i, pt) in off.iter().enumerate() {
+            let curr = &ring[i];
+            let dx = pt[0] - curr.x;
+            let dy = pt[1] - curr.y;
+            let len = (dx * dx + dy * dy).sqrt();
+            assert!(
+                len <= distance * max_scale + 1e-9,
+                "vertex {i}: offset {len} exceeds {max_scale} times distance"
+            );
+        }
+    }
+
+    #[test]
+    fn offset_vertices_outward_behaviour_unchanged() {
+        use pcbcraft_geom::Point;
+        let ring = vec![
+            Point::new(0.0, 0.0),
+            Point::new(10.0, 0.0),
+            Point::new(10.0, 10.0),
+            Point::new(0.0, 10.0),
+        ];
+        let off = offset_vertices_outward(&ring, 1.0);
+        let expect = [[-1.0, -1.0], [11.0, -1.0], [11.0, 11.0], [-1.0, 11.0]];
+        assert_eq!(off.len(), expect.len());
+        for (got, want) in off.iter().zip(expect.iter()) {
+            assert!(
+                (got[0] - want[0]).abs() < 1e-9 && (got[1] - want[1]).abs() < 1e-9,
+                "got {:?}, want {:?}",
+                got,
+                want
+            );
+        }
     }
 
     #[test]

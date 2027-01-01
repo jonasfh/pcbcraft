@@ -74,6 +74,7 @@ mod keymap;
 mod layer_shape;
 mod layers;
 mod layout;
+mod lcsc_drawings;
 mod led_tvs_cards;
 mod library;
 mod library_browser;
