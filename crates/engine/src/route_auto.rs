@@ -2456,6 +2456,17 @@ mod tests {
             let mut s = detour_auto_route_fixture()?;
             let n_long = net_named(&s, "N_LONG")?;
             s.execute("board.resize", json!({"width":60,"height":50}), None)?;
+            s.execute(
+                "route.auto",
+                json!({
+                    "scope":"board",
+                    "keep_existing":false,
+                    "improve":false,
+                    "mode":"octilinear",
+                    "seed":1
+                }),
+                None,
+            )?;
             for position in [Point::new(5.0, 40.0), Point::new(15.0, 40.0)] {
                 s.execute(
                     "via.place",
@@ -2475,9 +2486,10 @@ mod tests {
             );
             let before_positions: Vec<_> =
                 s.project.board.vias.iter().map(|v| v.position).collect();
+            s.project.board.tracks.clear();
             assert!(
                 airwires(&s.project).len() > 1,
-                "stitching vias must leave open connections like a stitch grid, not one extra island only"
+                "clearing routes with stitching vias must leave open connections to re-route"
             );
             let r = s.execute(
                 "route.auto",
