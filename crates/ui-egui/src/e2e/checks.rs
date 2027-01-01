@@ -1168,14 +1168,7 @@ fn a_newcomer_reads_the_decoupling_table_and_opens_a_capacitor() -> Result<(), S
             .map(|f| (f.position.x, f.position.y))
             .ok_or("footprint")?;
         let now = pad(app, fp, number)?;
-        move_fp(
-            app,
-            fp,
-            (
-                origin.0 + at.0 - now.0,
-                origin.1 + at.1 - now.1,
-            ),
-        )
+        move_fp(app, fp, (origin.0 + at.0 - now.0, origin.1 + at.1 - now.1))
     };
     place_pad(&mut app, fp_u1, "1", (40.0, 40.0))?;
     let u_pad = pad(&app, fp_u1, "1")?;
