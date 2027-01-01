@@ -182,6 +182,7 @@ mod tests {
             packages: packages.iter().map(|p| (*p).to_owned()).collect(),
             stories,
             wasm: false,
+            guide: false,
         }
     }
 
