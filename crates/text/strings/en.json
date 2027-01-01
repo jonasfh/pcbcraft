@@ -15,7 +15,7 @@
   "shell.recovery.recover": "Recover",
   "shell.recovery.recover.tip": "Open this snapshot as the design, as unsaved work you can keep editing or save.",
   "shell.recovery.discard.tip": "Delete this snapshot and its record; the design file on disk is not touched.",
-  "shell.recovery.saved_revision": "saved {when} · revision {revision}",
+  "shell.recovery.saved_revision": "saved {when} · snapshot {revision}",
   "app.about": "About",
   "app.about.tip": "Show the version, licence and credits for PCBCraft.",
   "brand.mark": "PCBCraft logo",
