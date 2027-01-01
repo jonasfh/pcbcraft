@@ -107,9 +107,9 @@ Without one the part goes on Main.
 
 ### Parts from the Celestial library
 
-The Celestial library is a free community library of about 7,900 symbols and 2,200 footprints with STEP models. It is off until you switch it on, with the button below the online results or on the Sources page.
+The Celestial library is a free community library of about 7,900 symbols and 2,200 footprints with STEP models. It is off until you switch it on, with the button above the search results or on the Sources page.
 
-- Search shows a card for each symbol and footprint whose name matches. Placing or importing a card fetches only the files of that part.
+- Search shows a card for each symbol and footprint whose name matches. Only the files of the cards on screen and of the parts you place or import are fetched.
 - The list of names is read again after a day. Files already fetched stay in the cache on your computer.
 - The files may be used in commercial designs. They may not be sold, and their author Mark Harris must be credited.
 - The public files do not say which footprint belongs to which part number. PCBCraft looks for the footprint the symbol file names, then for one with the symbol's own name. Capital letters, spaces and punctuation in the names do not count. It joins the two only when exactly one footprint has that name and every pin has a pad. About 80 symbols have a footprint of the same name. Where nothing is joined you choose a footprint yourself. If the library does not answer while PCBCraft looks for the footprint, the part is not placed or imported and a message says why, so you can try again.

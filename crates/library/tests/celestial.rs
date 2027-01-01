@@ -11,6 +11,7 @@ use pcbcraft_library::celestial::{CelestialSource, SOURCE_NAME};
 use pcbcraft_library::online_import::{pin_every_pad, read_footprint_file};
 use pcbcraft_library::open_import::import_open;
 use pcbcraft_library::open_library::{CardScope, FetchError, Fetcher};
+use pcbcraft_library::pcblib::{PcbLibOptions, read_pcblib};
 use pcbcraft_library::symbol_inherit::read_symbol_with_parents;
 use sha1::{Digest, Sha1};
 use std::collections::BTreeMap;
@@ -245,6 +246,40 @@ fn a_3d_model_is_unpacked_into_the_cache() -> Result<(), Boxed> {
     // A footprint file without a model says so.
     let none = CadRef::new(CadKind::Model, "Leaded - SOIC", "MAKER IC16")?;
     assert!(s.fetch_model(&none).is_err());
+    Ok(())
+}
+
+#[test]
+fn a_footprint_whose_3d_model_is_damaged_is_still_read() -> Result<(), Boxed> {
+    // Streams in the file start on 64 byte steps, and a packed one starts with this byte.
+    const STREAM_STEP: usize = 64;
+    const PACKED: u8 = 0x78;
+    let (_, s) = fresh()?;
+    let mut file = s.fetch(&CadRef::new(CadKind::Footprint, "Module", "MAKER BLOCK")?)?;
+    let with_model = PcbLibOptions {
+        mechanical: &[],
+        models: true,
+    };
+    let damaged = (0..file.bytes.len())
+        .step_by(STREAM_STEP)
+        .filter(|at| file.bytes[*at] == PACKED)
+        .map(|at| {
+            let mut copy = file.bytes.clone();
+            copy[at] = 0;
+            copy
+        })
+        .find(|copy| {
+            read_pcblib(copy, &with_model).is_err()
+                && read_pcblib(copy, &PcbLibOptions::default()).is_ok()
+        })
+        .ok_or("the test file has no packed 3D model to damage")?;
+    let whole = read_footprint_file(&s, &file)?;
+    file.bytes = damaged;
+    assert_eq!(
+        read_footprint_file(&s, &file)?,
+        whole,
+        "the footprint is the same with and without a usable model"
+    );
     Ok(())
 }
 

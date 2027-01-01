@@ -55,7 +55,8 @@ fn invalid(text: String) -> SourceError {
 /// - crates/library/src/pcblib.rs
 ///
 /// # Do not
-/// - Read its 3D model here; that is a fetch of the source's model file.
+/// - Read its 3D model here; that is a fetch of the source's model file. A model that cannot
+///   be unpacked must not cost the person the footprint.
 pub fn read_footprint_file(
     source: &dyn CadSource,
     file: &CadFile,
@@ -66,7 +67,7 @@ pub fn read_footprint_file(
     }
     let options = PcbLibOptions {
         mechanical: source.mechanical_layers(),
-        models: true,
+        models: false,
     };
     let read = read_pcblib(&file.bytes, &options).map_err(|e| unreadable(e.to_string()))?;
     let names: Vec<&str> = read
