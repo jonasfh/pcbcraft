@@ -364,10 +364,21 @@ fn a_newcomer_without_a_connection_still_finds_parts_read_before() -> Result<(),
             .is_some_and(|d| d.shared.answer.is_some())
     });
     assert!(warmed, "the shared library answers while online");
+    let part = app
+        .distributor_place
+        .draft
+        .as_ref()
+        .ok_or("no dialog")?
+        .part
+        .clone();
+    tap_id(&ctx, &mut app, "button:Cancel")?;
+    assert!(
+        app.distributor_place.draft.is_none(),
+        "the place dialog is closed before going offline"
+    );
     age_shared_index_listing(&dir)?;
     app.use_open_source(Box::new(Gone), Some(dir));
-    app.distributor_place.draft = None;
-    pick(&ctx, &mut app)?;
+    app.distributor_place_open(&ctx, part, "schematic", app.schematic.center, None);
     let answered = waits_until(&ctx, &mut app, |app| {
         app.distributor_place
             .draft
