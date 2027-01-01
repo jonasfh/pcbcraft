@@ -11961,7 +11961,8 @@ fn label_style(kind: &str, style: Option<&str>) -> Result<String, Error> {
 /// - The name is 1 to 128 bytes after trimming and holds no control characters.
 ///
 /// # Dependencies
-/// - crates/engine/src/lib.rs for `net.rename` applies the same length bound
+/// - crates/engine/src/lib.rs
+/// - `net.rename` applies the same length bound
 ///
 /// # Do not
 /// - Store the untrimmed text: a stray space would make two labels of one
@@ -45377,6 +45378,30 @@ mod tests {
                 .map_err(|e| Error::Invalid(e.to_string()))?;
             assert!(!text.is_empty(), "{name} should not be empty");
         }
+        Ok(())
+    }
+
+    #[test]
+    fn bring_up_preview_lists_no_probe_gaps_until_minimums_are_set() -> Result<(), Error> {
+        let mut s = Session::default();
+        s.project.nets.push(pcbcraft_doc::Net {
+            id: 2,
+            name: "SIG".into(),
+            ..Default::default()
+        });
+        s.execute(
+            "track.add",
+            json!({"net":2,"start":[1.0,1.0],"end":[5.0,1.0],"width":0.3,"layer":"F.Cu"}),
+            None,
+        )?;
+        let out = s.execute("bring_up.preview", json!({}), None)?;
+        let findings = out["result"]["findings"]
+            .as_array()
+            .ok_or_else(|| Error::Invalid("expected findings".into()))?;
+        assert!(
+            findings.is_empty(),
+            "bring-up preview matches DRC: {findings:?}"
+        );
         Ok(())
     }
 
