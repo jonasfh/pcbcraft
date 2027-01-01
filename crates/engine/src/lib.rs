@@ -58,6 +58,7 @@ mod plugins;
 mod power_port;
 mod probe;
 pub mod profiles;
+mod programming;
 pub mod publication;
 pub mod recents;
 pub mod recovery;
@@ -3325,6 +3326,7 @@ pub fn commands() -> Vec<CommandSpec> {
         .chain(part_save::commands())
         .chain(publication::commands())
         .chain(assumption::commands())
+        .chain(programming::commands())
         .chain(teardrop::commands())
         .chain(legalize::commands())
         .chain(route_auto::commands())
@@ -10710,6 +10712,7 @@ fn command_never_edits(command: &str) -> bool {
             | "plugins.approve"
             | "pinmap.export"
             | "pinmap.check"
+            | "programming.detail"
             | "plugins.list"
             | "bom.export"
             | "gerber.files"
@@ -12543,6 +12546,7 @@ fn run_read_only(p: &Project, command: &str, params: &Value) -> Result<Value, Er
             firmware_plugin::run(p, c, params).map_err(Error::Invalid)
         }
         c if assumption::handles_read(c) => assumption::run_read(p, params),
+        c if programming::handles_read(c) => programming::run_read(p, params),
         _ => Err(Error::Invalid(format!(
             "unknown read-only command: {command}"
         ))),
@@ -12897,6 +12901,12 @@ fn run_command(
     }
     if assumption::handles(command) {
         return assumption::run_mutating(p, command, params, actor);
+    }
+    if programming::handles_read(command) {
+        return programming::run_read(p, params);
+    }
+    if programming::handles(command) {
+        return programming::run_mutating(p, command, params);
     }
     #[cfg(feature = "vendor-handoff")]
     if let Some(result) = vendor_handoff::run(p, command, params) {
