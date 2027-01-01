@@ -1690,10 +1690,10 @@ mod tests {
             !even_odd_svg_has_redundant_white_hole_paths(&svg),
             "nested pours must not paint white paths over even-odd holes"
         );
-        // The SVG copper probe inside the cutout can pass in either paint order because
-        // the even-odd host zone does not paint inside its own cutout. This assertion is
-        // the only check in this test that fails when SVG paint order is wrong.
         assert!(
+            // The SVG copper probe inside the cutout can pass in either paint order because
+            // the even-odd host zone does not paint inside its own cutout. This assertion is
+            // the only check in this test that fails when SVG paint order is wrong.
             even_odd_host_painted_before_inner_pour(&svg, &p, &opts),
             "the host pour must be painted before the inner zone in the SVG"
         );
