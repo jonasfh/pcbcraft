@@ -139,8 +139,11 @@ impl State {
     pub(crate) fn load(&mut self, text: &str) {
         let entries: Vec<Value> = serde_json::from_str(text).unwrap_or_default();
         for entry in entries {
-            match serde_json::from_value(entry.clone()) {
-                Ok(saved) => self.saved.push(saved),
+            match serde_json::from_value::<Saved>(entry.clone()) {
+                Ok(mut saved) => {
+                    saved.made.reconcile_record_height();
+                    self.saved.push(saved);
+                }
                 Err(_) => self.unread.push(entry),
             }
         }
@@ -1393,6 +1396,106 @@ impl Open {
     /// The datasheet page on screen, counted from 1.
     pub(crate) fn shown_page(&self) -> Option<usize> {
         self.sheet.as_ref().map(|s| s.page + 1)
+    }
+}
+
+#[cfg(test)]
+mod record_height_load_tests {
+    use super::Saved;
+    use super::State;
+    use pcbcraft_library::part_draft::{DraftedPart, PartDraft};
+    use pcbcraft_library::{FootprintDefinition, PackageFamily, PackageKey, Part};
+    use pcbcraft_library::{FootprintSource, MpnSource, SymbolDefinition, Verification};
+
+    type Outcome = Result<(), String>;
+
+    fn sample_part(height_mm: f64) -> Part {
+        Part {
+            id: 1,
+            manufacturer: "M".into(),
+            mpn: "P".into(),
+            base_mpn: String::new(),
+            orderables: Vec::new(),
+            family: None,
+            category: String::new(),
+            lifecycle: String::new(),
+            msl: None,
+            datasheet: None,
+            symbol: "S".into(),
+            footprint: "F".into(),
+            package_key: PackageKey {
+                family: PackageFamily::Sot,
+                pin_count: 5,
+                pitch_mm: 0.95,
+                body_length_mm: 2.9,
+                body_width_mm: 1.6,
+                lead_span_mm: 1.6,
+                exposed_pad_mm: 0.0,
+                height_mm,
+                courtyard_half_x: None,
+                courtyard_half_y: None,
+            },
+            footprint_source: FootprintSource::Generated,
+            model3d: None,
+            pins: vec![],
+            limits: Default::default(),
+            requirements: vec![],
+            layout_notes: vec![],
+            circuit: None,
+            verification: Verification::default(),
+            mpn_source: MpnSource::Distributor,
+            attribution: vec![],
+            import_warnings: vec![],
+        }
+    }
+
+    fn saved_with_heights(record_h: f64, body_h: f64) -> Saved {
+        Saved {
+            draft: PartDraft::default(),
+            made: DraftedPart {
+                symbol: SymbolDefinition {
+                    name: String::new(),
+                    reference: String::new(),
+                    value: String::new(),
+                    description: String::new(),
+                    keywords: String::new(),
+                    footprint: String::new(),
+                    set: String::new(),
+                    pins: vec![],
+                    graphics: vec![],
+                    extends: None,
+                    raw_source: String::new(),
+                    unsupported: vec![],
+                    retained: vec![],
+                },
+                footprint: FootprintDefinition::default(),
+                part: sample_part(record_h),
+                body: serde_json::json!({
+                    "family": "sot",
+                    "height_mm": body_h,
+                    "size_mm": [1.6, 2.9],
+                })
+                .to_string(),
+            },
+        }
+    }
+
+    #[test]
+    fn stored_drafted_part_height_is_reconciled_when_storage_loads() -> Outcome {
+        let saved = saved_with_heights(1.0, 1.45);
+        let text = serde_json::to_string(&vec![saved]).map_err(|e| e.to_string())?;
+        let mut state = State::default();
+        state.load(&text);
+        let height = state
+            .saved
+            .first()
+            .ok_or("expected one saved part")?
+            .made
+            .part
+            .package_key
+            .height_mm;
+        assert_eq!(height, 1.45);
+        Ok(())
     }
 }
 

@@ -8,8 +8,10 @@
 //! - A test session has no folder. Stories must not write the real config, cache or data folders.
 //! - A child sets [`INNER`] so it does not spawn again.
 //! - A filter matches any test path that contains it. End it with `::` when another module
-//!   name starts with the same words: `e2e::settings` alone also replays `settings_freeze`,
-//!   a timing test that runs the full board checks after every setting and has no folder.
+//!   name starts with the same words.
+//! - The frame budget measurement of `settings_freeze` stays out: it runs the full board checks
+//!   for every project setting, uses a session without a folder, and runs on its own in the
+//!   unit job. `e2e::settings_freeze::a_` replays the other stories of that module.
 //!
 //! # Do not
 //! - Add a story that writes on disk without listing its module in one of the tests here.
@@ -110,7 +112,11 @@ fn the_ui_suite_leaves_the_real_configuration_folder_untouched_files_settings() 
 {
     stories_leave_the_real_folders_untouched(
         "files-settings",
-        &["e2e::files_home::", "e2e::settings::"],
+        &[
+            "e2e::files_home::",
+            "e2e::settings::",
+            "e2e::settings_freeze::a_",
+        ],
         12,
     )
 }

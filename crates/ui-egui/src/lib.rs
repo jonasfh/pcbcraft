@@ -60,6 +60,7 @@ mod files_home;
 mod finding_set;
 pub mod fonts;
 mod footprint_wizard;
+mod graphic_edit;
 mod help_reference;
 mod help_reference_calc;
 mod hover_affordance;
@@ -2089,8 +2090,18 @@ fn object_detail_rows(project: &Project, id: Id) -> Vec<(String, String)> {
             ),
         ));
     } else if let Some(g) = project.graphics.iter().find(|g| g.id == id) {
-        rows.push((t!("schematic.object_detail_rows.shape"), g.shape.clone()));
+        rows.push((t!("schematic.object_detail_rows.shape"), g.tree_label()));
         rows.push((t!("schematic.object_detail_rows.layer"), g.layer.clone()));
+        if g.layer == "board" && !g.sublayer.is_empty() {
+            let side = match g.sublayer.as_str() {
+                "F.SilkS" => t!("tree.layer.top_silk"),
+                "B.SilkS" => t!("tree.layer.bottom_silk"),
+                "F.Mask" => t!("tree.layer.top_mask"),
+                "B.Mask" => t!("tree.layer.bottom_mask"),
+                other => other.into(),
+            };
+            rows.push((t!("props.side"), side));
+        }
         if !g.text.is_empty() {
             rows.push((t!("schematic.object_detail_rows.text"), g.text.clone()));
         }
@@ -4168,10 +4179,10 @@ impl App {
         }
     }
 
-    /// Rotates the selected component unit or board footprint by 90 degrees.
+    /// Rotates the selected component unit, board footprint or graphic by 90 degrees.
     ///
     /// # Do not
-    /// - Rotate geometry without `component.rotate` or `footprint.rotate`.
+    /// - Rotate geometry without `component.rotate`, `footprint.rotate` or `graphic.rotate`.
     fn rotate(&mut self) {
         if let Some(id) = self.selected {
             if let Some(c) = self.project.component(id) {
@@ -4184,6 +4195,8 @@ impl App {
                     "footprint.rotate",
                     json!({"id":id,"degrees":f.rotation+90.0}),
                 );
+            } else {
+                self.rotate_graphic(id);
             }
         }
     }
