@@ -145,20 +145,20 @@ fn assert_soic8_footprint(part: &GeneratedBuiltinPart, drawing: &str) -> Result<
 }
 
 fn assert_soic18_footprint(part: &GeneratedBuiltinPart, drawing: &str) -> Result<(), String> {
-    assert_at(part, "1", -4.665, -10.16)?;
-    assert_at(part, "9", -4.665, 10.16)?;
-    assert_at(part, "10", 4.665, 10.16)?;
-    assert_at(part, "18", 4.665, -10.16)?;
+    assert_at(part, "1", -4.665, -5.08)?;
+    assert_at(part, "9", -4.665, 5.08)?;
+    assert_at(part, "10", 4.665, 5.08)?;
+    assert_at(part, "18", 4.665, -5.08)?;
     assert_size(part, "1", 1.67, 0.6)?;
     let _ = drawing;
     Ok(())
 }
 
 fn assert_soic28_footprint(part: &GeneratedBuiltinPart, drawing: &str) -> Result<(), String> {
-    assert_at(part, "1", -4.665, -16.51)?;
-    assert_at(part, "14", -4.665, 16.51)?;
-    assert_at(part, "15", 4.665, 16.51)?;
-    assert_at(part, "28", 4.665, -16.51)?;
+    assert_at(part, "1", -4.665, -8.255)?;
+    assert_at(part, "14", -4.665, 8.255)?;
+    assert_at(part, "15", 4.665, 8.255)?;
+    assert_at(part, "28", 4.665, -8.255)?;
     assert_size(part, "1", 1.67, 0.6)?;
     let _ = drawing;
     Ok(())
