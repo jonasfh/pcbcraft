@@ -659,6 +659,107 @@ fn a_newcomer_sees_why_a_decoupling_limit_above_50_mm_was_refused() -> Result<()
     Ok(())
 }
 
+/// A newcomer refuses a class decoupling limit, starts another project, then
+/// opens the first project again and does not see the old range sentence on the
+/// class that keeps the same id.
+#[test]
+fn a_newcomer_does_not_see_a_decoupling_refusal_after_switching_projects_with_the_same_class_id()
+-> Result<(), String> {
+    const REFUSAL: &str = "Enter a value from 0.100 to 50.000 mm.";
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let class_id = {
+        let mut s = shared.lock().map_err(|e| e.to_string())?;
+        let class = s
+            .execute(
+                "netclass.add",
+                json!({"name":"Supply","clearance":0.2,"width":0.3}),
+                None,
+            )
+            .map_err(|e| e.to_string())?;
+        let class_id = class["result"]["id"]
+            .as_u64()
+            .ok_or("netclass.add returned no id")?;
+        s.execute(
+            "rules.decoupling_set",
+            json!({"class": class_id, "max_distance_mm": 5.0}),
+            None,
+        )
+        .map_err(|e| e.to_string())?;
+        class_id
+    };
+    // The setup wizard would open over the menus when the second project starts.
+    let preferences = Preferences {
+        setup_wizard_seen: true,
+        ..Preferences::default()
+    };
+    let mut app = App::create(shared, preferences, None, None);
+    app.refresh();
+    let ctx = egui::Context::default();
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    authoring::tests::open_page(&ctx, &mut app, "Rules")?;
+    authoring::tests::tap(&ctx, &mut app, "Net classes")?;
+    authoring::tests::tap(&ctx, &mut app, "Supply")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    type_into(
+        &ctx,
+        &mut app,
+        "spinbutton:Decoupling distance limit",
+        "0.05",
+    )?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert!(
+        paints_text(&ctx, &mut app, REFUSAL)?,
+        "project A shows the refusal under Supply: {}",
+        app.message
+    );
+    let path = std::env::temp_dir().join(format!(
+        "pcbcraft-decoupling-refusal-{}.pcbcraft",
+        std::process::id()
+    ));
+    let path = path.to_string_lossy().into_owned();
+    app.path = path.clone();
+    if !app.tool_call("save", json!({"path": &path})) {
+        return Err(format!("could not save project A: {}", app.message));
+    }
+    if !app.tool_call("new_design", json!({})) {
+        return Err(format!("new_design failed: {}", app.message));
+    }
+    app.refresh();
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert!(
+        !paints_text(&ctx, &mut app, REFUSAL)?,
+        "a fresh project must not show project A's refusal: {}",
+        app.message
+    );
+    if !app.tool_call("open", json!({"path": &path})) {
+        return Err(format!("could not reopen project A: {}", app.message));
+    }
+    app.refresh();
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    authoring::tests::open_page(&ctx, &mut app, "Rules")?;
+    authoring::tests::tap(&ctx, &mut app, "Net classes")?;
+    authoring::tests::tap(&ctx, &mut app, "Supply")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let reopened_id = app
+        .project
+        .net_classes
+        .iter()
+        .find(|c| c.name == "Supply")
+        .map(|c| c.id)
+        .ok_or("Supply class missing after reopen")?;
+    assert_eq!(
+        reopened_id, class_id,
+        "the reopened class keeps the same id"
+    );
+    assert!(
+        !paints_text(&ctx, &mut app, REFUSAL)?,
+        "reopened Supply must not show the earlier refusal: {}",
+        app.message
+    );
+    let _ = std::fs::remove_file(&path);
+    Ok(())
+}
+
 /// A newcomer presses Use default on a net class decoupling limit and the
 /// class no longer overrides the project distance.
 #[test]

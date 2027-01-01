@@ -269,8 +269,13 @@ fn decoupling_limit_after_commit(v: f64, stored_mm: Option<f64>) -> Result<Optio
     Ok(Some(v))
 }
 
-fn decoupling_limit_error_slot(class_id: pcbcraft_doc::Id) -> egui::Id {
-    egui::Id::new(("decoupling-limit-error", class_id))
+/// Temp slot for a refused decoupling limit sentence, scoped to one project view.
+fn decoupling_limit_error_slot(
+    project_path: &str,
+    revision: u64,
+    class_id: pcbcraft_doc::Id,
+) -> egui::Id {
+    egui::Id::new(("decoupling-limit-error", project_path, revision, class_id))
 }
 
 /// A millimetre field for the class decoupling limit. It always shows a
@@ -445,7 +450,7 @@ impl App {
         let label = pcbcraft_text::lookup("rules.fab.decoupling_limit", &[]);
         let tip = pcbcraft_text::lookup("rules.fab.decoupling_limit.tip", &[]);
         let muted = self.muted();
-        let error_slot = decoupling_limit_error_slot(class.id);
+        let error_slot = decoupling_limit_error_slot(&self.path, self.revision, class.id);
         let mut refused = None;
         ui.horizontal_wrapped(|ui| {
             ui.label(&label);
