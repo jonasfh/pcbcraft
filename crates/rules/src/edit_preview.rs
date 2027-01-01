@@ -573,13 +573,13 @@ fn custom_check_remove_lines(project: &Project, params: &Value) -> Vec<String> {
     vec![format!("custom check: {name} -> removed")]
 }
 
-fn net_class_of_net(project: &Project, net_id: u64) -> &'static str {
+fn net_class_of_net(project: &Project, net_id: u64) -> String {
     project
         .net_classes
         .iter()
         .find(|c| c.nets.contains(&net_id))
-        .map(|c| c.name.as_str())
-        .unwrap_or("none")
+        .map(|c| c.name.clone())
+        .unwrap_or_else(|| "none".into())
 }
 
 fn netclass_assign_lines(project: &Project, params: &Value) -> Vec<String> {
@@ -587,7 +587,7 @@ fn netclass_assign_lines(project: &Project, params: &Value) -> Vec<String> {
         return Vec::new();
     };
     let net_name = net_name(project, net_id);
-    let old = net_class_of_net(project, net_id).to_string();
+    let old = net_class_of_net(project, net_id);
     let new = match params.get("class") {
         None | Some(Value::Null) => "none".into(),
         Some(v) => v
@@ -643,7 +643,7 @@ fn netclass_assign_pattern_lines(project: &Project, params: &Value) -> Vec<Strin
         .filter(|n| class_pattern_matches(pattern, &n.name))
     {
         let from = net_class_of_net(project, net.id);
-        if from != target.as_str() {
+        if from != target {
             out.push(format!("{}: {from} -> {target}", net.name));
         }
     }
