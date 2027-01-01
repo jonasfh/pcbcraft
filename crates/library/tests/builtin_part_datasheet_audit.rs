@@ -65,7 +65,12 @@ fn dual_pad_after_upright(
     } else {
         (-column, off)
     };
-    Ok((y, x, land.pad_length_mm, land.pad_width_mm))
+    let (sx, sy) = if land.pad_length_mm > 0.0 {
+        (land.pad_length_mm, land.pad_width_mm)
+    } else {
+        (land.pad_width_mm, land.pad_width_mm)
+    };
+    Ok((y, x, sx, sy))
 }
 
 fn upright_pos_size(x: f64, y: f64, w: f64, h: f64) -> (f64, f64, f64, f64) {

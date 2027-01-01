@@ -285,7 +285,7 @@ fn ft232rl_ssop28_land_matches_the_derived_0_65_mm_pitch_pattern() -> Result<(),
     );
     let at28 = pad_named(&part, "28")?.position;
     assert!(
-        (at28.x - off).abs() < 0.001 && (at28.y - (-pin1_y)).abs() < 0.001,
+        (at28.x - off).abs() < 0.001 && (at28.y - pin1_y).abs() < 0.001,
         "pad 28 at {:?}",
         at28
     );
