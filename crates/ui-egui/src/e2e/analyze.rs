@@ -1053,8 +1053,7 @@ fn undo_after_an_eye_bit_rate_change_matches_the_restored_rate() -> Result<(), S
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
     const EYE_PRBS_ORDERS: [u8; 4] = [7, 15, 23, 31];
-    let prbs_order =
-        EYE_PRBS_ORDERS[app.analyze.eye.prbs_index.min(EYE_PRBS_ORDERS.len() - 1)];
+    let prbs_order = EYE_PRBS_ORDERS[app.analyze.eye.prbs_index.min(EYE_PRBS_ORDERS.len() - 1)];
     let at_open = app
         .analyze
         .eye
