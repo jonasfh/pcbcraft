@@ -1,4 +1,5 @@
-//! Stories for part services: drop a downloaded archive, open search links, and list services.
+//! Stories for part services: drop a downloaded archive, open search links, and list
+//! download-by-hand services.
 use super::super::*;
 use super::part_draft::{found, pick};
 use super::support::*;
@@ -213,7 +214,7 @@ fn imported_definition_is_shown_before_use_with_source_and_licence() -> Result<(
 }
 
 #[test]
-fn ultra_librarian_part_selectable_in_library_tab() -> Result<(), String> {
+fn ultra_librarian_listed_in_library_tab() -> Result<(), String> {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
     let mut app = App::create(shared, Preferences::default(), None, None);
     app.refresh();
@@ -247,7 +248,7 @@ fn sample_part(mpn: &str) -> PartResult {
 }
 
 #[test]
-fn ultra_librarian_part_selectable_in_distributor_placing_dialog() -> Result<(), String> {
+fn ultra_librarian_listed_in_distributor_placing_dialog() -> Result<(), String> {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
     let mut app = App::create(shared, Preferences::default(), None, None);
     app.refresh();
