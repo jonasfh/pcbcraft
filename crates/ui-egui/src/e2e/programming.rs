@@ -118,3 +118,54 @@ fn a_newcomer_records_how_the_board_is_recovered() -> Result<(), String> {
     );
     Ok(())
 }
+
+#[test]
+fn a_newcomer_stores_a_recovery_note_when_the_value_field_takes_focus() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared.clone(), Preferences::default(), None, None);
+    shared
+        .lock()
+        .map_err(|_| "the session is busy".to_string())?
+        .project = firmware_project_with_programming_pins()?;
+    app.refresh();
+    let ctx = egui::Context::default();
+    select_firmware_mcu(&mut app, &shared)?;
+    for _ in 0..4 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    let note = "Short the recovery header and power-cycle.";
+    tap_id(&ctx, &mut app, "textinput:programming recovery note")?;
+    frame(
+        &ctx,
+        &mut app,
+        vec![egui::Event::Key {
+            key: egui::Key::A,
+            physical_key: Some(egui::Key::A),
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::COMMAND,
+        }],
+        egui::Modifiers::COMMAND,
+    );
+    frame(
+        &ctx,
+        &mut app,
+        vec![egui::Event::Text(note.to_owned())],
+        egui::Modifiers::NONE,
+    );
+    tap_id(&ctx, &mut app, "textinput:Value")?;
+    for _ in 0..4 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    assert_eq!(
+        shared
+            .lock()
+            .map_err(|_| "the session is busy".to_string())?
+            .project
+            .programming_recovery_note(1),
+        Some(note),
+        "the recovery note is stored when focus moves to Value: {}",
+        app.message
+    );
+    Ok(())
+}

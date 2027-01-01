@@ -97,10 +97,6 @@ pub(crate) fn mcu_programming_section(app: &mut App, ui: &mut egui::Ui, c: &Comp
             let mut buffer: String = ui
                 .data(|d| d.get_temp(field_id))
                 .unwrap_or_else(|| current.to_owned());
-            let focused = ui.memory(|m| m.has_focus(field_id));
-            if !focused && buffer != current {
-                buffer = current.to_owned();
-            }
             let response = ui
                 .add(
                     crate::targets::text_field(&mut buffer)
@@ -109,7 +105,11 @@ pub(crate) fn mcu_programming_section(app: &mut App, ui: &mut egui::Ui, c: &Comp
                 )
                 .named("programming recovery note")
                 .on_hover_text(t!("props.mcu_programming.recovery.tip"));
+            if response.changed() {
+                ui.data_mut(|d| d.insert_temp(field_id, buffer.clone()));
+            }
             if response.lost_focus() {
+                ui.data_mut(|d| d.remove::<String>(field_id));
                 let trimmed = buffer.trim();
                 if trimmed.is_empty() && !current.is_empty() {
                     app.run("programming.recovery.clear", json!({"component": c.id}));
@@ -119,8 +119,9 @@ pub(crate) fn mcu_programming_section(app: &mut App, ui: &mut egui::Ui, c: &Comp
                         json!({"component": c.id, "note": trimmed}),
                     );
                 }
+            } else if !response.has_focus() && !response.changed() {
+                ui.data_mut(|d| d.remove::<String>(field_id));
             }
-            ui.data_mut(|d| d.insert_temp(field_id, buffer));
         },
     );
 }
