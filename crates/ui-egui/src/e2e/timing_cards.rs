@@ -169,11 +169,11 @@ fn a_newcomer_makes_an_hc49_crystal_from_its_card_and_checks_the_pin_map() -> Re
         "the form shows the HC-49 part number, frequency and load it makes"
     );
     assert!(
-        paints_text(&ctx, &mut app, "Pin X1 goes to pad 1.")?,
+        paints_text_tall(&ctx, &mut app, "Pin X1 goes to pad 1.")?,
         "the form shows which pad the X1 pin reaches"
     );
     assert!(
-        paints_text(&ctx, &mut app, "Pin X2 goes to pad 2.")?,
+        paints_text_tall(&ctx, &mut app, "Pin X2 goes to pad 2.")?,
         "the form shows which pad the X2 pin reaches"
     );
     let before = app.project.components.len();
