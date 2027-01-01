@@ -647,39 +647,22 @@ fn paints_text_in_area_narrow(
     }))
 }
 
-/// Screen bounds of the open Analyze tool bar More menu at 320 points wide.
-fn analyze_more_menu_rect(ctx: &egui::Context, app: &mut App) -> Result<egui::Rect, String> {
-    ctx.enable_accesskit();
-    let bar = analyze_tool_bar(ctx)?;
-    let output = frame_at(ctx, app, NARROW_TOOLBAR, vec![], egui::Modifiers::NONE);
-    let update = output
-        .platform_output
-        .accesskit_update
-        .as_ref()
-        .ok_or_else(|| "the window has no accessibility tree".to_string())?;
-    let mut best: Option<(f32, egui::Rect)> = None;
-    for (_, node) in &update.nodes {
-        if node.role() != egui::accesskit::Role::Menu {
-            continue;
-        }
-        let Some(bounds) = node.bounds() else {
-            continue;
-        };
-        let rect = egui::Rect::from_min_max(
-            egui::pos2(bounds.x0 as f32, bounds.y0 as f32),
-            egui::pos2(bounds.x1 as f32, bounds.y1 as f32),
-        );
-        if rect.min.y + 1.0 < bar.min.y {
-            continue;
-        }
-        let score = rect.min.y;
-        match best {
-            Some((y, _)) if y <= score => {}
-            _ => best = Some((score, rect)),
-        }
+/// Screen bounds of the menu the More button opened, as of the last frame.
+///
+/// Why: egui gives a popup no menu role in the accessibility tree, so the menu is found by the
+/// popup id egui derives from the More button. egui remembers the area of a closed popup, so
+/// the popup must also be open.
+fn analyze_more_menu_rect(ctx: &egui::Context, app: &App) -> Result<egui::Rect, String> {
+    let more = control_named(ctx, app, "More")?;
+    let response = ctx
+        .read_response(more.widget)
+        .ok_or_else(|| "the More button was not drawn in the last frame".to_string())?;
+    let popup = egui::Popup::default_response_id(&response);
+    if !egui::Popup::is_id_open(ctx, popup) {
+        return Err("the More menu is not open".to_string());
     }
-    best.map(|(_, rect)| rect)
-        .ok_or_else(|| "the More menu is not open".to_string())
+    ctx.memory(|m| m.area_rect(popup))
+        .ok_or_else(|| "the open More menu has no area on screen".to_string())
 }
 
 /// True when `needle` is painted inside the open More menu at 320 points wide.
@@ -885,7 +868,7 @@ fn a_newcomer_reaches_the_last_analyze_toolbar_button_at_three_twenty_points() -
             ToolbarTool::InMoreDisabled => {
                 assert!(
                     control_named(&ctx, &app, "More").is_err()
-                        || analyze_more_menu_rect(&ctx, &mut app).is_err(),
+                        || analyze_more_menu_rect(&ctx, &app).is_err(),
                     "More is closed after the disabled last tool on {aside} ({last})"
                 );
             }
