@@ -94,7 +94,8 @@ fn to220_land_matches_the_ti_to220_row_spacing() -> Result<(), String> {
         assert_at(&part, "2", 0.0, 0.0)?;
         assert_at(&part, "3", 2.54, 0.0)?;
         assert_size(&part, "1", 1.7, 1.7)?;
-        let drill = pad(&part, "1")?
+        let pad1 = pad(&part, "1")?;
+        let drill = pad1
             .drill
             .as_ref()
             .ok_or_else(|| format!("{id} to220 pad 1 needs a drill"))?;
