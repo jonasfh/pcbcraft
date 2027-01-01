@@ -36,13 +36,13 @@ pub(crate) fn mcu_programming_section(app: &mut App, ui: &mut egui::Ui, c: &Comp
         |ui| {
             if !detail.loading_reachable {
                 ui.label(
-                    fonts::text(Role::Body, &t!("props.mcu_programming.unreachable")).color(t.gold),
+                    fonts::text(Role::Body, t!("props.mcu_programming.unreachable")).color(t.gold),
                 )
-                .on_hover_text(&t!("props.mcu_programming.unreachable.tip"));
+                .on_hover_text(t!("props.mcu_programming.unreachable.tip"));
             }
-            ui.label(fonts::section_caption(&t!("props.mcu_programming.boot")).color(t.muted));
+            ui.label(fonts::section_caption(t!("props.mcu_programming.boot")).color(t.muted));
             if detail.boot_pins.is_empty() {
-                ui.label(fonts::caption(&t!("props.mcu_programming.boot_none")).color(t.muted));
+                ui.label(fonts::caption(t!("props.mcu_programming.boot_none")).color(t.muted));
             } else {
                 egui::Grid::new("mcu-boot-table")
                     .num_columns(3)
@@ -65,9 +65,9 @@ pub(crate) fn mcu_programming_section(app: &mut App, ui: &mut egui::Ui, c: &Comp
                     });
             }
             ui.add_space(8.0);
-            ui.label(fonts::section_caption(&t!("props.mcu_programming.loading")).color(t.muted));
+            ui.label(fonts::section_caption(t!("props.mcu_programming.loading")).color(t.muted));
             if detail.loading.is_empty() {
-                ui.label(fonts::caption(&t!("props.mcu_programming.loading_none")).color(t.muted));
+                ui.label(fonts::caption(t!("props.mcu_programming.loading_none")).color(t.muted));
             } else {
                 for iface in &detail.loading {
                     let title = if iface.label.is_empty() {
@@ -82,7 +82,7 @@ pub(crate) fn mcu_programming_section(app: &mut App, ui: &mut egui::Ui, c: &Comp
                             ui.label(fonts::text(Role::Body, &pin.net).color(t.muted));
                             if iface.reachable {
                                 ui.label(
-                                    fonts::caption(&t!("props.mcu_programming.reachable"))
+                                    fonts::caption(t!("props.mcu_programming.reachable"))
                                         .color(t.mask),
                                 );
                             }
@@ -91,7 +91,7 @@ pub(crate) fn mcu_programming_section(app: &mut App, ui: &mut egui::Ui, c: &Comp
                 }
             }
             ui.add_space(8.0);
-            ui.label(fonts::section_caption(&t!("props.mcu_programming.recovery")).color(t.muted));
+            ui.label(fonts::section_caption(t!("props.mcu_programming.recovery")).color(t.muted));
             let field_id = egui::Id::new(("programming-recovery", c.id));
             let current = detail.recovery_note.as_str();
             let mut buffer: String = ui
@@ -108,7 +108,7 @@ pub(crate) fn mcu_programming_section(app: &mut App, ui: &mut egui::Ui, c: &Comp
                         .desired_width(f32::INFINITY),
                 )
                 .named("programming recovery note")
-                .on_hover_text(&t!("props.mcu_programming.recovery.tip"));
+                .on_hover_text(t!("props.mcu_programming.recovery.tip"));
             if response.lost_focus() {
                 let trimmed = buffer.trim();
                 if trimmed.is_empty() && !current.is_empty() {
