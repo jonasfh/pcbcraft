@@ -3512,6 +3512,7 @@ kind.power = Versorgungssymbol
 props.unit = Einheit
 props.value = Wert
 props.value.hint = Ein Name oder Wert, etwa R1 oder 10k. Enter drücken zum Anwenden.
+props.graphic.radius.tip = Kreisradius in Millimetern vom Mittelpunkt aus gemessen.
 props.footprint = Footprint
 props.footprint_none = Nicht zugewiesen
 props.footprint_starter = Starter-Paket
