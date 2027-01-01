@@ -76,6 +76,51 @@ fn partdb_search_merges_number_and_name_matches() -> Result<(), String> {
 }
 
 #[test]
+fn inventree_attributes_returns_empty_without_http() -> Result<(), String> {
+    let http = Arc::new(RecordedHttp::new(vec![]));
+    let source = ServerSource::new(
+        ServerKind::InvenTree,
+        http.clone(),
+        keys(ServerKind::InvenTree, "https://parts.example/app/")?,
+    );
+    assert!(source.attributes("R 10k").is_empty());
+    assert_eq!(http.calls_made(), 0);
+    Ok(())
+}
+
+#[test]
+fn part_db_attributes_still_returns_symbol_and_footprint_names() -> Result<(), String> {
+    let part = r#"[{"id":7,"name":"Module","manufacturer_product_number":"ESP32-WROOM-32E",
+        "manufacturer":{"name":"Espressif"},"description":"Wi-Fi module","total_instock":4}]"#;
+    let http = Arc::new(RecordedHttp::new(vec![
+        step(
+            "https://parts.example/app/api/parts?manufacturer_product_number=%25ESP32-WROOM-32E%25&itemsPerPage=25",
+            part,
+        ),
+        step(
+            "https://parts.example/app/api/parts?name=%25ESP32-WROOM-32E%25&itemsPerPage=25",
+            part,
+        ),
+        step(
+            "https://parts.example/app/kicad-api/v1/parts/7.json",
+            r#"{"symbolIdStr":"RF:ESP32","fields":{"footprint":{"value":"RF:ESP32_MODULE"}}}"#,
+        ),
+    ]));
+    let source = ServerSource::new(
+        ServerKind::PartDb,
+        http,
+        keys(ServerKind::PartDb, "https://parts.example/app/")?,
+    );
+    let names = source.attributes("ESP32-WROOM-32E");
+    assert_eq!(names.get("Symbol").map(String::as_str), Some("RF:ESP32"));
+    assert_eq!(
+        names.get("Footprint").map(String::as_str),
+        Some("RF:ESP32_MODULE")
+    );
+    Ok(())
+}
+
+#[test]
 fn inventree_search_reads_a_page_of_parts() -> Result<(), String> {
     let found = source(
         ServerKind::InvenTree,
