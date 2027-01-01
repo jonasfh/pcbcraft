@@ -23,7 +23,7 @@ use std::collections::{BTreeMap, BTreeSet};
 /// # Rules
 /// - `distance_mm` is the copper path from the pin pad to the capacitor supply pad.
 /// - `ground_return_mm` is absent when the return check does not apply to the ground pad,
-///   and `DECOUPLING_TABLE_NO_RETURN_MM` when the net has no via or pour in reach.
+///   and `DECOUPLING_TABLE_NO_RETURN_MM` when no via or pour lies within `GROUND_RETURN_MM`.
 /// - `loop_mm` is supply distance plus ground return gap when both are known.
 /// - `unrouted` is true when no copper connects the pin to the capacitor.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -543,7 +543,12 @@ fn is_return_net(project: &Project, net: Id) -> bool {
 /// - Drop a pin because copper is missing; that is what `unrouted` records.
 pub fn decoupling_table(project: &Project) -> Vec<DecouplingTableRow> {
     let mut rows = decoupling_table_rows(project);
-    rows.sort_by(|a, b| sort_loop_mm(b).total_cmp(&sort_loop_mm(a)));
+    rows.sort_by(|a, b| {
+        sort_loop_mm(b)
+            .total_cmp(&sort_loop_mm(a))
+            .then_with(|| table_row_distance_mm(b).total_cmp(&table_row_distance_mm(a)))
+            .then_with(|| a.capacitor_reference.cmp(&b.capacitor_reference))
+    });
     rows
 }
 
@@ -552,6 +557,10 @@ fn table_row_no_ground_return(row: &DecouplingTableRow) -> bool {
         row.ground_return_mm,
         Some(g) if g >= DECOUPLING_TABLE_NO_RETURN_MM
     )
+}
+
+fn table_row_distance_mm(row: &DecouplingTableRow) -> f64 {
+    row.distance_mm.unwrap_or(f64::NEG_INFINITY)
 }
 
 fn sort_loop_mm(row: &DecouplingTableRow) -> f64 {
@@ -563,7 +572,7 @@ fn sort_loop_mm(row: &DecouplingTableRow) -> f64 {
     }
     match row.loop_mm {
         Some(v) if v.is_finite() => v,
-        None => row.distance_mm.unwrap_or(f64::NEG_INFINITY),
+        None => table_row_distance_mm(row),
         _ => f64::NEG_INFINITY,
     }
 }
@@ -573,7 +582,7 @@ fn round_table_mm(v: f64) -> f64 {
 }
 
 fn table_ground_return_mm(gap_mm: f64) -> f64 {
-    if gap_mm.is_finite() {
+    if gap_mm.is_finite() && gap_mm <= GROUND_RETURN_MM {
         round_table_mm(gap_mm)
     } else {
         DECOUPLING_TABLE_NO_RETURN_MM
