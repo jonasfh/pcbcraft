@@ -12,6 +12,9 @@ const FIXTURES: &str = "../library/tests/fixtures/sources";
 const EXAMPLE_BASE: &str = "https://parts.example/app";
 const PART_MPN: &str = "R 10k";
 const SOURCE_NAME: &str = "InvenTree";
+const PART_DESCRIPTION: &str = "0603 resistor";
+const SERVER_PART_NUMBER: &str = "3";
+const PLACE_DIALOG: &str = "distributor-place";
 
 struct Recorded {
     body: Vec<u8>,
@@ -98,7 +101,7 @@ fn row_center(ctx: &egui::Context, app: &mut App, label: &str) -> Result<egui::P
 }
 
 #[test]
-fn inventree_part_appears_in_library_tab() -> Result<(), String> {
+fn a_newcomer_finds_inventree_parts_in_the_library_dock() -> Result<(), String> {
     let http = Arc::new(Recorded::new()?);
     let (ctx, mut app) = dock(http.clone(), inventree_store()?);
     search_dock(&ctx, &mut app)?;
@@ -119,7 +122,7 @@ fn inventree_part_appears_in_library_tab() -> Result<(), String> {
 }
 
 #[test]
-fn inventree_part_appears_in_distributor_placing_dialog() -> Result<(), String> {
+fn a_newcomer_opens_the_place_dialog_from_an_inventree_row() -> Result<(), String> {
     let http = Arc::new(Recorded::new()?);
     let (ctx, mut app) = dock(http, inventree_store()?);
     search_dock(&ctx, &mut app)?;
@@ -133,23 +136,41 @@ fn inventree_part_appears_in_distributor_placing_dialog() -> Result<(), String> 
 }
 
 #[test]
-fn imported_definition_shows_preview_and_source_notice() -> Result<(), String> {
+fn a_newcomer_reads_preview_and_source_in_the_inventree_place_dialog() -> Result<(), String> {
     let http = Arc::new(Recorded::new()?);
     let (ctx, mut app) = dock(http, inventree_store()?);
     search_dock(&ctx, &mut app)?;
     let card = row_center(&ctx, &mut app, PART_MPN)?;
     tap_at(&ctx, &mut app, card)?;
     assert!(
-        waits_for_text(&ctx, &mut app, "0603 resistor")?,
-        "the dialog previews the description from the server"
+        waits_for_text(&ctx, &mut app, &format!("Place {PART_MPN}"))?,
+        "the row opens the place dialog"
+    );
+    let draft = app
+        .distributor_place
+        .draft
+        .as_ref()
+        .ok_or("no place dialog")?;
+    assert_eq!(
+        draft.part.description, PART_DESCRIPTION,
+        "the dialog draft holds the server description"
+    );
+    assert_eq!(draft.part.source, SOURCE_NAME, "the draft names the server");
+    assert_eq!(
+        draft.part.sku, SERVER_PART_NUMBER,
+        "the draft holds the server part number"
     );
     assert!(
-        paints_text_tall(&ctx, &mut app, "Import a file")?,
-        "the dialog offers file import"
+        paints_text_in_dialog(&ctx, &mut app, PART_DESCRIPTION, PLACE_DIALOG)?,
+        "the dialog shows the description from the server"
     );
     assert!(
-        paints_text_tall(&ctx, &mut app, SOURCE_NAME)?,
-        "the dialog names the source"
+        paints_text_in_dialog(&ctx, &mut app, "InvenTree number 3", PLACE_DIALOG)?,
+        "the dialog shows the server name and part number"
+    );
+    assert!(
+        paints_text_in_dialog(&ctx, &mut app, "Import a file", PLACE_DIALOG)?,
+        "the dialog offers a file import"
     );
     Ok(())
 }
@@ -157,17 +178,18 @@ fn imported_definition_shows_preview_and_source_notice() -> Result<(), String> {
 #[test]
 fn story_assertion_messages_match_what_they_check() -> Result<(), String> {
     let source = include_str!("inventree.rs");
-    let marker = "fn imported_definition_shows_preview_and_source_notice";
+    // The leading line break keeps the search from finding this literal instead of the story.
+    let marker = "\nfn a_newcomer_reads_preview_and_source_in_the_inventree_place_dialog";
     let start = source
         .find(marker)
-        .ok_or_else(|| format!("missing {marker}"))?;
+        .ok_or_else(|| format!("missing {}", marker.trim_start()))?;
     let story = source[start..]
         .split("\n#[test]")
         .next()
         .ok_or("story body")?;
     if story.contains("names no drawing") {
         return Err(
-            "imported_definition_shows_preview_and_source_notice must not claim file import depends on server drawing state in an assertion message".into(),
+            "the InvenTree place dialog story must not claim file import depends on server drawing state in an assertion message".into(),
         );
     }
     Ok(())
