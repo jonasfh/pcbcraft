@@ -83,8 +83,17 @@ fn send_cancellable(request: &HttpRequest) -> Result<HttpResponse, String> {
     loop {
         if request.user_cancelled() {
             agent.clone().shutdown();
-            let _ = handle.join();
-            return Err(USER_CANCELLED.into());
+            match rx.recv_timeout(Duration::from_secs(5)) {
+                Ok(result) => {
+                    let _ = handle.join();
+                    return finish_or_cancel(request, result);
+                }
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+                | Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                    let _ = handle.join();
+                    return Err(USER_CANCELLED.into());
+                }
+            }
         }
         match rx.try_recv() {
             Ok(result) => return finish_or_cancel(request, result),
@@ -239,12 +248,13 @@ impl ModelKeyStore for Keychain {
 #[cfg(test)]
 mod cancel_tests {
     use super::*;
-    use std::net::TcpListener;
+    use std::io::Read;
+    use std::net::{TcpListener, TcpStream};
+    use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::mpsc::channel;
     use std::thread;
-
-    use std::net::TcpStream;
+    use std::time::Duration;
 
     /// A server that accepts one connection and sends nothing back.
     fn silent_url() -> Result<(String, std::sync::mpsc::Receiver<TcpStream>), String> {
@@ -280,7 +290,10 @@ mod cancel_tests {
         thread::spawn(move || {
             let _ = tx.send(http(&request));
         });
-        thread::sleep(Duration::from_millis(30));
+        let mut server = server_conn
+            .recv_timeout(Duration::from_secs(2))
+            .map_err(|_| "the client never connected".to_string())?;
+        thread::sleep(Duration::from_millis(20));
         stop.store(true, Ordering::Relaxed);
         let started = pcbcraft_clock::instant_now();
         let got = rx
@@ -296,9 +309,6 @@ mod cancel_tests {
             "took {:?}",
             started.elapsed()
         );
-        let mut server = server_conn
-            .recv_timeout(Duration::from_secs(2))
-            .map_err(|_| "the server never accepted the connection".to_string())?;
         server
             .set_read_timeout(Some(Duration::from_secs(2)))
             .map_err(|e| e.to_string())?;
