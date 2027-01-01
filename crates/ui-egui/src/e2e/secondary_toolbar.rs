@@ -176,8 +176,8 @@ fn layout_tab_shows_correct_tools() -> Result<(), String> {
         );
     }
     assert!(
-        on_screen(&ctx, &mut app, "icon:tool-box"),
-        "the Layout strip keeps shape tools on the row"
+        !on_screen(&ctx, &mut app, "icon:tool-box"),
+        "shape tools wait in More while copper is the drawing layer"
     );
     // The tools that do not fit fold into More, where Measure can still be picked.
     tap_strip(&ctx, &mut app, "icon:tool-measure")?;
@@ -528,6 +528,7 @@ fn a_newcomer_sees_the_same_layout_tools_on_the_row_in_both_directions() -> Resu
 
     let size = egui::Vec2::new(320.0, 640.0);
     let (ctx, mut app) = sample_app();
+    let wide = layout_row_tool_labels(&ctx, &mut app, egui::Vec2::new(1280.0, 640.0))?;
     let mut ltr = layout_row_tool_labels(&ctx, &mut app, size)?;
     ltr.sort();
     assert!(
@@ -535,8 +536,8 @@ fn a_newcomer_sees_the_same_layout_tools_on_the_row_in_both_directions() -> Resu
         "Select stays on the Layout row at 320 points: {ltr:?}"
     );
     assert!(
-        ltr.len() < 15,
-        "some Layout tools should move into More at 320 points: {ltr:?}"
+        ltr.len() < wide.len(),
+        "some Layout tools should move into More at 320 points: {ltr:?} of {wide:?}"
     );
 
     app.set_language(&ctx, FIXTURE_RTL_TAG);
