@@ -40,9 +40,5 @@ pub fn tool_rules_edit_detail(tool: &str, args: &Value, session: &Session) -> Op
         .map(|(command, params)| (command.as_str(), params))
         .collect();
     let text = preview_text(&session.project, &pairs);
-    if text.is_empty() {
-        None
-    } else {
-        Some(text)
-    }
+    if text.is_empty() { None } else { Some(text) }
 }
