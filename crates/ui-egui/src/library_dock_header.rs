@@ -156,6 +156,21 @@ fn pitch_label(mm: f64) -> String {
     t!("library.dock.header.pitch.value", mm = format!("{mm}"))
 }
 
+fn pinout_label(pinout: HeaderPinout) -> String {
+    pcbcraft_text::lookup(pinout.label_key(), &[])
+}
+
+fn pinout_numbering(pinout: HeaderPinout, rows: u32, positions: u32) -> String {
+    let n = positions * rows;
+    match pinout {
+        HeaderPinout::DualRowMajor => pcbcraft_text::lookup(
+            pinout.numbering_key(),
+            &[("positions", &positions.to_string())],
+        ),
+        _ => pcbcraft_text::lookup(pinout.numbering_key(), &[("n", &n.to_string())]),
+    }
+}
+
 impl App {
     pub(crate) fn dock_header_wanted(&self, query: &str) -> Vec<HeaderConnectorKind> {
         if self.dock.tag.is_some() {
@@ -233,11 +248,12 @@ impl App {
             ui.horizontal_wrapped(|ui| {
                 ui.label(fonts::caption(t!("library.dock.header.pinout")).color(muted));
                 for pinout in state.pinouts() {
-                    let text = pinout.label().to_owned();
+                    let label = pinout_label(*pinout);
+                    let text = label.clone();
                     let tip = t!(
                         "library.dock.header.pinout.tip",
-                        name = pinout.label(),
-                        order = pinout.numbering_sentence(state.rows, state.positions)
+                        name = label,
+                        order = pinout_numbering(*pinout, state.rows, state.positions)
                     );
                     let on = !custom_map && state.pinout == *pinout;
                     if chip(ui, &text, &tip, on) {
@@ -258,6 +274,7 @@ impl App {
                         .desired_width(80.0)
                         .hint_text(t!("library.dock.header.optional")),
                 )
+                .named(&t!("library.dock.header.voltage"))
                 .on_hover_text(tip);
                 ui.add_space(8.0);
                 ui.label(fonts::caption(t!("library.dock.header.current")).color(muted));
@@ -267,6 +284,7 @@ impl App {
                         .desired_width(80.0)
                         .hint_text(t!("library.dock.header.optional")),
                 )
+                .named(&t!("library.dock.header.current"))
                 .on_hover_text(tip);
             });
         });
@@ -280,16 +298,17 @@ impl App {
                     t!(
                         "library.dock.header.makes",
                         name = part.name,
-                        pinout = part.pinout.label()
+                        pinout = pinout_label(part.pinout)
                     )
                 };
                 ui.label(fonts::text(fonts::Role::Body, makes).strong());
                 if !custom_map {
                     ui.label(
-                        fonts::caption(
-                            part.pinout
-                                .numbering_sentence(part.rows, part.positions_per_row),
-                        )
+                        fonts::caption(pinout_numbering(
+                            part.pinout,
+                            part.rows,
+                            part.positions_per_row,
+                        ))
                         .color(muted),
                     );
                 }
@@ -348,7 +367,7 @@ impl App {
                                     }
                                 })
                                 .response
-                                .named(&t!("libws.padmap.pad_for", pin = pin.clone()))
+                                .named(&t!("libws.padmap.pad_for", pin = pin))
                                 .on_hover_text(t!("library.dock.header.mapping.tip"));
                         }
                     });
