@@ -1354,6 +1354,15 @@ pub(crate) fn tap_properties_segment(
     count: usize,
 ) -> Result<(), String> {
     let _tall = TallScope::enter();
+    // Lay the tall screen out first: the strip is measured from the last frame.
+    for _ in 0..3 {
+        frame(
+            ctx,
+            app,
+            vec![egui::Event::PointerGone],
+            egui::Modifiers::NONE,
+        );
+    }
     tap_segment(ctx, app, group, PROPERTIES_LEFT, f32::INFINITY, slot, count)
 }
 

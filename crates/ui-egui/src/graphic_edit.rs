@@ -146,8 +146,9 @@ impl App {
                 );
                 let side_label = t!("props.side");
                 let (top_tip, bottom_tip) = (t!("props.side_top.tip"), t!("props.side_bottom.tip"));
+                // Short names: the full layer names do not fit the control column of the aside.
                 let (top_label, bottom_label) =
-                    (t!("tree.layer.top_silk"), t!("tree.layer.bottom_silk"));
+                    (t!("workspace.side_top"), t!("workspace.side_bottom"));
                 let items = [
                     Segment::text(&top_label, &top_tip),
                     Segment::text(&bottom_label, &bottom_tip),
@@ -283,13 +284,10 @@ impl App {
                     .changed()
                 });
                 let side_label = t!("props.side");
-                let on_mask = graphic.sublayer.ends_with("Mask");
                 let (top_tip, bottom_tip) = (t!("props.side_top.tip"), t!("props.side_bottom.tip"));
-                let (top_label, bottom_label) = if on_mask {
-                    (t!("tree.layer.top_mask"), t!("tree.layer.bottom_mask"))
-                } else {
-                    (t!("tree.layer.top_silk"), t!("tree.layer.bottom_silk"))
-                };
+                // Short names: the full layer name is in the General rows above.
+                let (top_label, bottom_label) =
+                    (t!("workspace.side_top"), t!("workspace.side_bottom"));
                 let items = [
                     Segment::text(&top_label, &top_tip),
                     Segment::text(&bottom_label, &bottom_tip),
