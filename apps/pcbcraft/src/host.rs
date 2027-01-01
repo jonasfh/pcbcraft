@@ -143,7 +143,7 @@ impl<In: UreqTransport> UreqTransport for Stoppable<In> {
             let turn = left.min(STOP_POLL);
             let result = self.inner.await_input(NextTimeout {
                 after: turn.into(),
-                reason: timeout.reason,
+                ..timeout
             });
             match result {
                 Err(ureq::Error::Timeout(_)) if left > turn => left -= turn,
