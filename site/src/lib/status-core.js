@@ -44,6 +44,17 @@ export function badgePillLabelsOrdered(feature) {
   return [labels.state, labels.maturity, labels.proof].filter((label) => label !== null);
 }
 
+/**
+ * Snapshot row for a status badge. Listed ids come from features.yaml; a listed id not yet in
+ * the snapshot is undefined and draws no pills. An id that is not listed fails the build.
+ */
+export function featureForStatusBadge(data, id, listedFeatureIds) {
+  if (!listedFeatureIds.has(id)) {
+    throw new Error(`status badge: unknown feature id \`${id}\``);
+  }
+  return data.features.find((row) => row.id === id);
+}
+
 const DATA_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'data');
 
 export function loadStatusData(dir = DATA_DIR, env = process.env) {
