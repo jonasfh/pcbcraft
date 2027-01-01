@@ -195,8 +195,12 @@ impl App {
                 .iter()
                 .find(|l| l.id == id)
                 .map(|l| {
-                    let at = canvas::sheet::schematic_label_anchor(p, l).0;
-                    around(at, 1.5)
+                    let spot = canvas::sheet::label_spot(p, l, self.schematic);
+                    let (a, b) = (around(spot.at, 1.5), around(spot.end, 1.5));
+                    (
+                        Point::new(a.0.x.min(b.0.x), a.0.y.min(b.0.y)),
+                        Point::new(a.1.x.max(b.1.x), a.1.y.max(b.1.y)),
+                    )
                 })
                 .or_else(|| {
                     p.ports

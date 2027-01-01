@@ -470,10 +470,10 @@ fn compute(p: &mut Pen) -> Res<()> {
         ("6", "26", "UART_RX"),
     ] {
         if net == "SWDIO" {
-            // Placed name: skips the wire label that would sit on the 3V3 stub.
+            // Placed name: sits on its own wire, right of the 3V3 stub above it.
             let end = p.stub(net, "J3", a, 3.0)?;
             p.dot(net, end)?;
-            p.tag(net, gp(72.0, 47.0))?;
+            p.tag(net, gp(20.0, 18.0))?;
             p.wire(net, &[end, p.at("U3", b)?])?;
         } else {
             p.wire(net, &[p.at("J3", a)?, p.at("U3", b)?])?;
@@ -959,13 +959,9 @@ fn collect(p: &pcbcraft_doc::Project, page: u64) -> Page {
         let name = p.net_name(l.net);
         let (x, y) = (l.position.x, l.position.y);
         match l.kind.as_str() {
-            "label" => {
-                let at = audit_label_point(p, l);
-                out.texts.push((
-                    format!("label {name}"),
-                    text_box(name, 12.0, at.x, at.y, 'b'),
-                ));
-            }
+            "label" => out
+                .texts
+                .push((format!("label {name}"), text_box(name, 12.0, x, y, 'b'))),
             "power" => {
                 if name.starts_with("GND") {
                     out.symbols.push((
@@ -1005,7 +1001,7 @@ fn collect(p: &pcbcraft_doc::Project, page: u64) -> Page {
     out
 }
 
-/// Along-run fraction for a net name on a wire, matching `paint_schematic_wire_net_name`.
+/// Along-run fraction for a net name on a wire, as `paint_schematic` passes it.
 fn wire_label_fraction(p: &pcbcraft_doc::Project, net: u64) -> Option<f64> {
     if power_kind(p.net_name(net)) == Some(PowerLabel::Ground) {
         return None;
@@ -1048,94 +1044,6 @@ fn canvas_power_net(p: &pcbcraft_doc::Project, net: u64) -> bool {
         return true;
     }
     p.labels.iter().any(|l| l.kind == "power" && l.net == net)
-}
-
-fn wire_label_net(name: &str) -> Option<&str> {
-    name.strip_suffix(" wire label")
-}
-
-fn supply_net(name: &str) -> Option<&str> {
-    name.strip_prefix("supply name ")
-        .or_else(|| name.strip_prefix("supply symbol "))
-        .or_else(|| name.strip_prefix("ground name "))
-        .or_else(|| name.strip_prefix("ground symbol "))
-}
-
-const LABEL_ON_PIN_MM: f64 = 0.05;
-const LABEL_OFF_PIN_MM: f64 = 6.0;
-
-/// Pin direction outward, matching the canvas `pin_outward` snap.
-fn audit_pin_outward(
-    p: &pcbcraft_doc::Project,
-    component: pcbcraft_doc::Id,
-    number: &str,
-) -> Option<Point> {
-    use pcbcraft_doc::PinRef;
-    let pin = p.pin(&PinRef {
-        component,
-        pin: number.to_string(),
-        unit: None,
-    })?;
-    let local = match pin.direction {
-        Some(angle) => Point::new(-angle.to_radians().cos(), angle.to_radians().sin()),
-        None => pin.offset,
-    };
-    let (_, rotation) = p.component(component)?.unit_placement(pin.unit)?;
-    let d = local.rotate(-rotation);
-    Some(if d.x.abs() >= d.y.abs() {
-        Point::new(d.x.signum(), 0.0)
-    } else {
-        Point::new(0.0, d.y.signum())
-    })
-}
-
-/// Where the canvas paints a `label` that sits on a pin centre.
-fn audit_label_point(p: &pcbcraft_doc::Project, l: &pcbcraft_doc::Label) -> Point {
-    if l.kind != "label" {
-        return l.position;
-    }
-    for c in &p.components {
-        for pin in &c.pins {
-            if pin.net != Some(l.net) {
-                continue;
-            }
-            let Some(at) = c.pin_position(&pin.number) else {
-                continue;
-            };
-            if at.distance(l.position) >= LABEL_ON_PIN_MM {
-                continue;
-            }
-            let Some(out) = audit_pin_outward(p, c.id, &pin.number) else {
-                continue;
-            };
-            return Point::new(
-                at.x + out.x * LABEL_OFF_PIN_MM,
-                at.y + out.y * LABEL_OFF_PIN_MM,
-            );
-        }
-    }
-    l.position
-}
-
-fn parallel_bus_net(name: &str) -> bool {
-    matches!(
-        name,
-        "SPI_CS"
-            | "SPI_SCK"
-            | "SPI_MOSI"
-            | "SPI_MISO"
-            | "SWDIO"
-            | "SWCLK"
-            | "UART_TX"
-            | "UART_RX"
-            | "NRST"
-    )
-}
-
-/// A painted net name on the wire and its supply symbol name the same net.
-fn rail_name_pair(a: &str, b: &str) -> bool {
-    wire_label_net(a).is_some_and(|n| Some(n) == supply_net(b))
-        || wire_label_net(b).is_some_and(|n| Some(n) == supply_net(a))
 }
 
 fn run_point(run: (Point, Point), fraction: f64) -> Point {
@@ -1182,8 +1090,7 @@ fn push_wire_label(
         out.texts
             .push((key, text_box(name, 12.0, at.x + 7.0 / PX, at.y, 'm')));
     } else {
-        out.texts
-            .push((key, text_box(name, 12.0, at.x, at.y - 6.0 / PX, 'b')));
+        out.texts.push((key, text_box(name, 12.0, at.x, at.y, 'b')));
     }
 }
 
@@ -1320,11 +1227,6 @@ pub fn audit(p: &pcbcraft_doc::Project) -> Vec<String> {
             for (nb, b) in c.texts.iter().skip(i + 1) {
                 let numbers = na.contains("pin number") && nb.contains("pin number");
                 let label_pair = na.starts_with("label ") && nb.starts_with("label ");
-                let wire_label_vs_tag = wire_label_net(na)
-                    .is_some_and(|n| nb.as_str() == format!("label {n}"))
-                    || wire_label_net(nb).is_some_and(|n| na.as_str() == format!("label {n}"));
-                let reference_vs_wire = na.contains(" reference") && nb.ends_with(" wire label")
-                    || nb.contains(" reference") && na.ends_with(" wire label");
                 let port_caption = |s: &str| s.starts_with("port ");
                 let beside_port = na.starts_with("label ") && port_caption(nb)
                     || port_caption(na) && nb.starts_with("label ");
@@ -1335,19 +1237,12 @@ pub fn audit(p: &pcbcraft_doc::Project) -> Vec<String> {
                 let supply_at_pin = |s: &str| s.starts_with("supply ") || s.starts_with("ground ");
                 let stub_join =
                     pin_caption(na) && supply_at_pin(nb) || pin_caption(nb) && supply_at_pin(na);
-                let pin_name_names_wire = wire_label_net(nb)
-                    .is_some_and(|n| na.ends_with(&format!(" pin name {n}")))
-                    || wire_label_net(na).is_some_and(|n| nb.ends_with(&format!(" pin name {n}")));
                 if hit(tight, grow(*b, -0.3))
                     && !(numbers && own(na, nb))
                     && !stub_join
                     && !label_pair
-                    && !wire_label_vs_tag
-                    && !reference_vs_wire
                     && !beside_port
                     && !value_near_label
-                    && !rail_name_pair(na, nb)
-                    && !pin_name_names_wire
                 {
                     out.push(at(&format!("{na} overlaps {nb} near {}", spot_text(*a))));
                 }
@@ -1361,9 +1256,7 @@ pub fn audit(p: &pcbcraft_doc::Project) -> Vec<String> {
                 let supply_dup = na.starts_with("label ")
                     && nb.starts_with("supply symbol ")
                     && na.strip_prefix("label ") == nb.strip_prefix("supply symbol ");
-                let same_rail =
-                    wire_label_net(na).is_some_and(|n| nb == &format!("supply symbol {n}"));
-                if hit(tight, *b) && !supply_dup && !same_rail {
+                if hit(tight, *b) && !supply_dup {
                     out.push(at(&format!("{na} overlaps {nb} near {}", spot_text(*a))));
                 }
             }
@@ -1376,14 +1269,7 @@ pub fn audit(p: &pcbcraft_doc::Project) -> Vec<String> {
             for (net, s0, s1) in &c.segments {
                 let names_wire =
                     *na == format!("label {net}") || *na == format!("{net} wire label");
-                let parallel = na.ends_with(" wire label")
-                    && wire_label_net(na).is_some_and(|own| {
-                        parallel_bus_net(own)
-                            && parallel_bus_net(net)
-                            && own != net
-                            && (s0.y - s1.y).abs() < 1e-6
-                    });
-                if cuts((*s0, *s1), tight) && !names_wire && !parallel {
+                if cuts((*s0, *s1), tight) && !names_wire {
                     out.push(at(&format!("{na} sits on a wire of {net}")));
                 }
             }

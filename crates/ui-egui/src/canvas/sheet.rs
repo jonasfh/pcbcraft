@@ -883,20 +883,91 @@ pub(crate) fn schematic_wire_paints_net_name(
     true
 }
 
+/// Gap in points between an upright run and the name to its right.
+const UPRIGHT_NAME_GAP: f32 = 7.0;
+
+/// The screen box of a net name on a wire, or `None` when no run has room for it.
+///
+/// # Rules
+/// - The run `net_label_run` picks comes first, then the other runs in order.
+/// - The name is no longer than its run and covers none of the boxes in `numbers`.
+/// - Upright or level is judged on screen, so a turned view keeps the name beside the wire.
+pub(super) fn wire_name_box(
+    path: &[Point],
+    camera: Camera,
+    rect: Rect,
+    size: Vec2,
+    fraction: f32,
+    numbers: &[Rect],
+) -> Option<Rect> {
+    let preferred = net_label_run(path)?;
+    std::iter::once(preferred)
+        .chain(path.windows(2).map(|w| (w[0], w[1])))
+        .find_map(|run| {
+            let (start, end) = (camera.screen(run.0, rect), camera.screen(run.1, rect));
+            let along = end - start;
+            let length = along.length();
+            let upright = along.x.abs() < along.y.abs();
+            let extent = if upright { size.y } else { size.x };
+            if length <= extent {
+                return None;
+            }
+            let half = extent / 2.0;
+            let centre = (length * fraction).clamp(half, length - half);
+            let spot = start + along * (centre / length);
+            let name = if upright {
+                Align2::LEFT_CENTER.anchor_size(spot + Vec2::new(UPRIGHT_NAME_GAP, 0.0), size)
+            } else {
+                Align2::CENTER_BOTTOM.anchor_size(spot, size)
+            };
+            (!numbers.iter().any(|n| n.intersects(name))).then_some(name)
+        })
+}
+
+/// The words a net label shows on the sheet.
+pub(crate) fn label_text(p: &Project, l: &pcbcraft_doc::Label) -> String {
+    match l.kind.as_str() {
+        "global" => format!("{{{}}}", p.net_name(l.net)),
+        "hierarchical" => format!("/{}", p.net_name(l.net)),
+        "bus" => l.text.clone(),
+        _ => p.net_name(l.net).to_string(),
+    }
+}
+
 /// Label and pin share a spot within this many millimetres.
 const LABEL_ON_PIN_MM: f64 = 0.05;
-/// How far outward from the pin a pin-centred label is painted.
-const LABEL_OFF_PIN_MM: f64 = 6.0;
+/// Room a label on a pin leaves for the pin number, which grows with the zoom.
+const LABEL_OFF_PIN_MM: f64 = 2.54;
+/// Further room in points, for the fixed offset and the smallest size of a pin number.
+const LABEL_OFF_PIN_POINTS: f64 = 16.0;
+/// Width of one fixed-width character as a share of its point size.
+const CHAR_WIDTH: f64 = 0.6;
 
-/// World anchor for a schematic net label before screen offset.
-pub(crate) fn schematic_label_anchor(
-    p: &Project,
-    l: &pcbcraft_doc::Label,
-) -> (Point, Align2, egui::Vec2) {
+/// Where a net label is painted: the end of the text nearest its pin, the far end and the alignment.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct LabelSpot {
+    pub at: Point,
+    pub end: Point,
+    pub anchor: Align2,
+}
+
+/// Where a schematic net label is painted and picked.
+///
+/// # Rules
+/// - A label on a pin starts clear of the pin number and its text grows away from the pin,
+///   so a longer name never reaches back to the number.
+/// - Any other label stands on its own position.
+pub(crate) fn label_spot(p: &Project, l: &pcbcraft_doc::Label, camera: Camera) -> LabelSpot {
     use pcbcraft_doc::PinRef;
+    let own = LabelSpot {
+        at: l.position,
+        end: l.position,
+        anchor: Align2::CENTER_BOTTOM,
+    };
     if !matches!(l.kind.as_str(), "label" | "global" | "hierarchical") {
-        return (l.position, Align2::CENTER_BOTTOM, egui::Vec2::ZERO);
+        return own;
     }
+    let zoom = f64::from(camera.zoom.max(f32::EPSILON));
     for c in &p.components {
         for pin in &c.pins {
             if pin.net != Some(l.net) {
@@ -916,19 +987,33 @@ pub(crate) fn schematic_label_anchor(
             let Some(out) = pin_outward(p, &r) else {
                 continue;
             };
-            let spot = Point::new(
-                at.x + out.x * LABEL_OFF_PIN_MM,
-                at.y + out.y * LABEL_OFF_PIN_MM,
-            );
-            return (spot, Align2::CENTER_BOTTOM, egui::vec2(0.0, -6.0));
+            let (right, down) = camera.turn(out.x, out.y);
+            let level = right.abs() > down.abs();
+            let anchor = match (level, right > 0.0, down > 0.0) {
+                (true, true, _) => Align2::LEFT_BOTTOM,
+                (true, false, _) => Align2::RIGHT_BOTTOM,
+                (false, _, true) => Align2::CENTER_TOP,
+                (false, _, false) => Align2::CENTER_BOTTOM,
+            };
+            let letter = f64::from(role_font(TextRole::NetName, camera.zoom).size) / zoom;
+            let length = if level {
+                label_text(p, l).chars().count() as f64 * CHAR_WIDTH * letter
+            } else {
+                letter
+            };
+            let near = LABEL_OFF_PIN_MM + LABEL_OFF_PIN_POINTS / zoom;
+            let outward = |by: f64| Point::new(at.x + out.x * by, at.y + out.y * by);
+            return LabelSpot {
+                at: outward(near),
+                end: outward(near + length),
+                anchor,
+            };
         }
     }
-    (l.position, Align2::CENTER_BOTTOM, egui::Vec2::ZERO)
+    own
 }
 
-/// Where a net label sits on a wire: the point and whether the run is
-/// horizontal. `fraction` is how far along the run, so a supply symbol and
-/// its wire label never land on the same spot.
+/// The point `fraction` of the way along a run.
 pub(super) fn run_point(run: (Point, Point), fraction: f64) -> Point {
     Point::new(
         run.0.x + (run.1.x - run.0.x) * fraction,
@@ -1182,14 +1267,10 @@ pub(super) fn hit_outlines(
             HitKind::NetLabel
         };
         let half = if kind == HitKind::Junction { 6.0 } else { 14.0 };
-        let at = if kind == HitKind::NetLabel {
-            schematic_label_anchor(p, l).0
-        } else {
-            l.position
-        };
+        let spot = label_spot(p, l, camera);
         out.push(HitOutline {
             kind,
-            bounds: dot(at, half),
+            bounds: dot(spot.at, half).union(dot(spot.end, half)),
         });
     }
     out
@@ -1355,6 +1436,43 @@ mod tests {
             (run.0.y - run.1.y).abs() < 1e-6 || (run.0.x - run.1.x).abs() > 10.0,
             "the chosen run should span the long segment: {:?}",
             run
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_wire_name_never_hangs_past_its_run_or_covers_a_pin_number() -> Result<(), String> {
+        let rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(400.0, 400.0));
+        let camera = Camera {
+            mirror: false,
+            turns: 0,
+            up: false,
+            center: Point::new(0.0, 0.0),
+            zoom: 10.0,
+        };
+        let bent = [
+            Point::new(0.0, 0.0),
+            Point::new(5.08, 0.0),
+            Point::new(5.08, 5.08),
+        ];
+        let name = Vec2::new(60.0, 24.0);
+        let beside = wire_name_box(&bent, camera, rect, name, 0.5, &[])
+            .ok_or("the upright leg has room for the height of the name")?;
+        assert!(
+            beside.left() > camera.screen(bent[1], rect).x,
+            "a name wider than the level leg goes beside the upright leg: {beside:?}"
+        );
+        assert_eq!(
+            wire_name_box(&bent, camera, rect, name, 0.5, &[beside]),
+            None,
+            "with a pin number there, the short wire shows no name"
+        );
+        let straight = [Point::new(0.0, 0.0), Point::new(20.0, 0.0)];
+        let on_run = wire_name_box(&straight, camera, rect, name, 0.9, &[])
+            .ok_or("a long straight wire shows its name")?;
+        assert!(
+            on_run.right() <= camera.screen(straight[1], rect).x + 0.01,
+            "the name stops at the end of the run: {on_run:?}"
         );
         Ok(())
     }

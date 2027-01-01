@@ -371,32 +371,65 @@ fn on_page(p: &Project, page: Id, object: Id) -> bool {
     crate::page_scope::object_in_view(p, page, object)
 }
 
-fn paint_schematic_wire_net_name(
-    painter: &egui::Painter,
+/// Paints net names on wires, clear of every pin number on the page.
+struct WireNames<'a> {
+    painter: &'a egui::Painter,
     rect: Rect,
     camera: Camera,
-    sc: &sheet::SheetColours,
-    path: &[Point],
-    name: &str,
-    fraction: f64,
-) {
-    let Some(run) = sheet::net_label_run(path) else {
-        return;
-    };
-    let at = camera.screen(sheet::run_point(run, fraction), rect);
-    let vertical = (run.0.x - run.1.x).abs() < 1e-6;
-    let (anchor, offset) = if vertical {
-        (Align2::LEFT_CENTER, Vec2::new(7.0, 0.0))
-    } else {
-        (Align2::CENTER_BOTTOM, Vec2::new(0.0, -6.0))
-    };
-    painter.text(
-        at + offset,
-        anchor,
-        name,
-        role_font(TextRole::NetName, camera.zoom),
-        sc.wire,
-    );
+    ink: Color32,
+    /// Screen boxes of the pin numbers a name may not cover.
+    numbers: Vec<Rect>,
+}
+
+impl<'a> WireNames<'a> {
+    /// Measure the pin numbers of `page` as `symbol_labels` places them.
+    fn new(
+        painter: &'a egui::Painter,
+        rect: Rect,
+        camera: Camera,
+        ink: Color32,
+        p: &Project,
+        page: Id,
+    ) -> Self {
+        let named = !p.wires.is_empty() || !p.drawn_wires.is_empty();
+        let numbers = p
+            .components
+            .iter()
+            .filter(|_| named)
+            .flat_map(|c| c.schematic_views())
+            .filter(|c| crate::page_scope::in_view(p, page, c.sheet))
+            .flat_map(|c| symbol_labels(&c, camera, rect, p))
+            .filter(|label| label.role == TextRole::PinNumber && !label.text.is_empty())
+            .map(|label| {
+                let font = role_font(label.role, camera.zoom);
+                let size = painter.layout_no_wrap(label.text, font, ink).size();
+                label.anchor.anchor_size(label.at, size)
+            })
+            .collect();
+        Self {
+            painter,
+            rect,
+            camera,
+            ink,
+            numbers,
+        }
+    }
+
+    /// Paint `name` on `path`, or nothing when no run has room for it.
+    fn paint(&self, path: &[Point], name: &str, fraction: f32) {
+        let font = role_font(TextRole::NetName, self.camera.zoom);
+        let galley = self.painter.layout_no_wrap(name.to_owned(), font, self.ink);
+        if let Some(at) = sheet::wire_name_box(
+            path,
+            self.camera,
+            self.rect,
+            galley.size(),
+            fraction,
+            &self.numbers,
+        ) {
+            self.painter.galley(at.min, galley, self.ink);
+        }
+    }
 }
 
 /// Target of a right-click context menu on the canvas.
@@ -2695,6 +2728,7 @@ impl App {
         underlay::paint(painter, rect, camera, p, "schematic");
         let kinds = sheet::power_nets(p);
         let wire = Stroke::new(2.5, sc.wire);
+        let names = WireNames::new(painter, rect, camera, sc.wire, p, page);
         for w in p
             .wires
             .iter()
@@ -2727,15 +2761,7 @@ impl App {
                 false,
                 kinds.contains_key(&w.net),
             ) {
-                paint_schematic_wire_net_name(
-                    painter,
-                    rect,
-                    camera,
-                    &sc,
-                    &path,
-                    p.net_name(w.net),
-                    fraction,
-                );
+                names.paint(&path, p.net_name(w.net), fraction);
             }
         }
         if row_shown("power") {
@@ -2769,15 +2795,7 @@ impl App {
                 true,
                 kinds.contains_key(&net),
             ) {
-                paint_schematic_wire_net_name(
-                    painter,
-                    rect,
-                    camera,
-                    &sc,
-                    &w.points,
-                    p.net_name(net),
-                    fraction,
-                );
+                names.paint(&w.points, p.net_name(net), fraction);
             }
         }
         for g in p
@@ -2829,18 +2847,11 @@ impl App {
                     sc.wire,
                 );
             } else {
-                let text = match l.kind.as_str() {
-                    "global" => format!("{{{}}}", p.net_name(l.net)),
-                    "hierarchical" => format!("/{}", p.net_name(l.net)),
-                    "bus" => l.text.clone(),
-                    _ => p.net_name(l.net).to_string(),
-                };
-                let (world, anchor, offset) = sheet::schematic_label_anchor(p, l);
-                let label_at = camera.screen(world, rect);
+                let spot = sheet::label_spot(p, l, camera);
                 painter.text(
-                    label_at + offset,
-                    anchor,
-                    text,
+                    camera.screen(spot.at, rect),
+                    spot.anchor,
+                    sheet::label_text(p, l),
                     role_font(TextRole::NetName, camera.zoom),
                     sc.wire,
                 );
