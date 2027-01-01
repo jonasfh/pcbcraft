@@ -644,7 +644,7 @@ mod tests {
             (state.default_clearance - 0.001).abs() < 1e-12,
             "the wizard should keep a 0.001 mm board clearance"
         );
-        state.finish_commands()?;
+        state.finish_commands(&project)?;
         Ok(())
     }
 
@@ -657,7 +657,7 @@ mod tests {
             (state.default_width - 100.0).abs() < 1e-9,
             "the wizard should keep a 100 mm board track width"
         );
-        state.finish_commands()?;
+        state.finish_commands(&project)?;
         Ok(())
     }
 
