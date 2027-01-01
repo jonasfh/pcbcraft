@@ -4630,9 +4630,7 @@ mod ranked_record_tests {
         assert_eq!(ordered.len(), 2, "both cards stay in the list");
         assert_eq!(record_id(&ordered[0]), Some(1), "the record comes first");
         assert!(
-            ordered
-                .iter()
-                .any(|e| matches!(e, Entry::Part(Card::Online(..)))),
+            matches!(ordered[1], Entry::Part(Card::Online(..))),
             "the distributor's card can still be picked to place the part again"
         );
     }

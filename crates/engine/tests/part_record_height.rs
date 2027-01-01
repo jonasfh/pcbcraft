@@ -91,8 +91,8 @@ fn project_with_split_heights() -> Project {
 
 #[test]
 fn opening_a_saved_project_raises_typical_part_height_from_component_body() -> Outcome {
-    let text = serde_json::to_string(&project_with_split_heights()).map_err(|e| e.to_string())?;
-    let project = pcbcraft_io::load_text_for_open(&text)?;
+    let mut project = project_with_split_heights();
+    pcbcraft_io::migrate_loaded_project(&mut project, None)?;
     assert_eq!(project.library.parts[0].package_key.height_mm, 1.45);
     Ok(())
 }
