@@ -229,3 +229,44 @@ fn a_newcomer_makes_a_sixteen_megahertz_oscillator_from_its_card_and_places_it_o
     assert_eq!(app.project.components.len(), before + 1);
     Ok(())
 }
+
+#[test]
+fn a_newcomer_makes_an_hc49_crystal_from_its_card_and_checks_the_pin_map() -> Result<(), String> {
+    let (ctx, mut app) = dock();
+    open_card(&ctx, &mut app, "Crystal generator")?;
+    press(&ctx, &mut app, "Button HC-49 can")?;
+    let made = generate_timing_part(
+        TimingKind::Crystal,
+        16e6,
+        TimingPackage::Hc49Can,
+        "18 pF",
+        "",
+        CrystalPinout::CaseOn24,
+        OscillatorPinout::VddOnPin4,
+    )?;
+    assert!(
+        paints_text_tall(
+            &ctx,
+            &mut app,
+            &format!("Makes {}, 16 MHz, load {}", made.mpn, made.load_capacitance)
+        )?,
+        "the form shows the HC-49 part number, frequency and load it makes"
+    );
+    assert!(
+        paints_text_tall(&ctx, &mut app, "Pin X1 goes to pad 1.")?,
+        "the form shows which pad the X1 pin reaches"
+    );
+    assert!(
+        paints_text_tall(&ctx, &mut app, "Pin X2 goes to pad 2.")?,
+        "the form shows which pad the X2 pin reaches"
+    );
+    let before = app.project.components.len();
+    tap_id(&ctx, &mut app, "button:Place on schematic")?;
+    settle(&ctx, &mut app);
+    assert_eq!(
+        app.project.components.len(),
+        before + 1,
+        "the HC-49 crystal was placed on the schematic"
+    );
+    Ok(())
+}
