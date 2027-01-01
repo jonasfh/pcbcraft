@@ -1357,6 +1357,45 @@ fn feature_state_skips_epic_issues_for_least_advanced() {
 }
 
 #[test]
+fn feature_linked_only_to_epics_is_unlinked() {
+    let mut snap = snapshot();
+    if let Some(list) = snap["issues"].as_array_mut() {
+        list.push(json!({
+            "number": 9200,
+            "title": "Epic only one",
+            "url": "https://example.com/9200",
+            "state": "open",
+            "tags_line": "**Tags:** `kind:epic` `status:open`",
+            "migrated_from": null,
+            "depends_line": ""
+        }));
+        list.push(json!({
+            "number": 9201,
+            "title": "Epic only two",
+            "url": "https://example.com/9201",
+            "state": "open",
+            "tags_line": "**Tags:** `kind:epic` `status:ready`",
+            "migrated_from": null,
+            "depends_line": ""
+        }));
+    }
+    let yaml = "- area: test\n  id: epic-only\n  name: Epic only\n  summary: x\n  status: browser\n  issues: [9200, 9201]\n  evidence: [command:layer.record]\n";
+    let doc = generate(
+        &snap,
+        yaml,
+        &load("ROADMAP.md"),
+        &scan_tests(&dir().join("repo")),
+        false,
+    )
+    .unwrap_or(Value::Null);
+    assert_eq!(
+        feature(&doc, "Epic only")["state"],
+        "unlinked",
+        "epic-linked issues alone must not set feature state"
+    );
+}
+
+#[test]
 fn block_evidence_reads_like_inline() {
     let inline = "\
 - area: test\n  id: block-evidence\n  name: Block evidence\n  status: browser\n\
