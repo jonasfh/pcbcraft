@@ -1363,7 +1363,7 @@ mod tests {
 
     #[test]
     fn de_txt_has_no_formal_reader_address() {
-        const BANNED: [&str; 52] = [
+        const BANNED: [&str; 50] = [
             "Wählen Sie",
             "Öffnen Sie",
             "Geben Sie",
@@ -1401,8 +1401,6 @@ mod tests {
             "Sie den aus",
             "Sie gerade erstellen",
             "Sie können auch",
-            "Sie bearbeiten den",
-            "Sie sind ein",
             "Sie sehen sie",
             "Ihre Position",
             "Ihren Fortschritt",
@@ -1459,6 +1457,18 @@ mod tests {
                 .get("analyze.entry.placement.tip")
                 .contains("Sie haben noch keine eigene Seite"),
             "de.txt analyze.entry.placement.tip should keep Sie for placement checks"
+        );
+        assert!(
+            german
+                .get("assistant.undo.body")
+                .contains("Sie sind ein Rückgängig-Schritt"),
+            "de.txt assistant.undo.body should keep Sie for the assistant changes"
+        );
+        assert!(
+            german
+                .get("agents.access.allow.hint")
+                .contains("Sie bearbeiten den offenen Entwurf"),
+            "de.txt agents.access.allow.hint should keep Sie for the agents"
         );
     }
 
