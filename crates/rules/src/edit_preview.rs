@@ -309,14 +309,40 @@ mod tests {
     fn board_with_class() -> (Project, u64) {
         let mut project = Project::default();
         project.board.clearance = 0.2;
-        let class: NetClass = serde_json::from_value(json!({
-            "id": 7,
-            "name": "SIG",
-            "clearance": 0.18,
-            "width": 0.25,
-        }))
-        .expect("class deserialises");
-        project.net_classes.push(class);
+        project.net_classes.push(NetClass {
+            id: 7,
+            name: "SIG".into(),
+            clearance: 0.18,
+            width: 0.25,
+            min_width: None,
+            max_width: None,
+            target_length: None,
+            length_tolerance: None,
+            max_length: None,
+            max_stub: None,
+            max_vias: None,
+            via_diameter: None,
+            via_drill: None,
+            pair_width: None,
+            pair_gap: None,
+            nets: Vec::new(),
+            profile: None,
+            backdrill: None,
+            target_impedance: None,
+            impedance_target: None,
+            impedance_tolerance_pct: None,
+            line_structure: None,
+            reference_layers: Vec::new(),
+            current: None,
+            temperature_rise: None,
+            working_voltage: None,
+            insulation: None,
+            return_path_rule: None,
+            fast: false,
+            rise_time: None,
+            min_radius: None,
+            corner_radius: None,
+        });
         (project, 7)
     }
 

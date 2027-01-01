@@ -20,17 +20,29 @@ pub fn tool_touches_rules_edit(tool: &str, args: &Value) -> bool {
 
 /// Old and new values for every rules-related command in `tool` and `args`.
 pub fn tool_rules_edit_detail(tool: &str, args: &Value, session: &Session) -> Option<String> {
-    let pairs: Vec<(&str, &Value)> = engine_commands(tool, args)
+    let commands = engine_commands(tool, args);
+    let owned: Vec<(String, Value)> = commands
         .iter()
         .filter_map(|c| {
             let command = c.get("command")?.as_str()?;
-            let params = c.get("params").unwrap_or(&Value::Null);
-            is_rules_edit_command(command).then_some((command, params))
+            if !is_rules_edit_command(command) {
+                return None;
+            }
+            let params = c.get("params").cloned().unwrap_or(Value::Null);
+            Some((command.to_string(), params))
         })
         .collect();
-    if pairs.is_empty() {
+    if owned.is_empty() {
         return None;
     }
+    let pairs: Vec<(&str, &Value)> = owned
+        .iter()
+        .map(|(command, params)| (command.as_str(), params))
+        .collect();
     let text = preview_text(&session.project, &pairs);
-    if text.is_empty() { None } else { Some(text) }
+    if text.is_empty() {
+        None
+    } else {
+        Some(text)
+    }
 }
