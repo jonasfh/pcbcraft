@@ -2453,21 +2453,10 @@ mod tests {
     #[test]
     fn route_auto_improve_with_keep_existing_false_keeps_stitching_vias() -> Result<(), Error> {
         let stitch_positions = [Point::new(5.0, 40.0), Point::new(15.0, 40.0)];
-        let mut s = detour_auto_route_fixture()?;
+        let (mut s, _, _) = minimal_long_net_beside_foreign_copper()?;
         let n_long = net_named(&s, "N_LONG")?;
         let n_block = net_named(&s, "N_BLOCK")?;
         s.execute("board.resize", json!({"width":60,"height":50}), None)?;
-        s.execute(
-            "route.auto",
-            json!({
-                "scope":"board",
-                "keep_existing":false,
-                "improve":false,
-                "mode":"octilinear",
-                "seed":1
-            }),
-            None,
-        )?;
         for position in stitch_positions {
             s.execute(
                 "via.place",
@@ -2480,15 +2469,20 @@ mod tests {
                 None,
             )?;
         }
-        s.project.board.tracks.retain(|t| t.net == n_block);
+        s.project.board.tracks.clear();
         s.project.board.vias.retain(|v| {
             stitch_positions
                 .iter()
                 .any(|p| v.position.distance(*p) < 1e-6)
         });
+        let open = airwires(&s.project);
         assert!(
-            airwires(&s.project).len() > 1,
-            "clearing the long net with stitching vias and foreign copper must leave open connections to re-route"
+            open.len() > 1,
+            "clearing routes with stitching vias must leave open connections to re-route"
+        );
+        assert!(
+            open.iter().any(|w| w.net == n_long) && open.iter().any(|w| w.net == n_block),
+            "both nets must need routing so improvement can swap the detour order like the bare detour fixture"
         );
         let r = s.execute(
             "route.auto",
