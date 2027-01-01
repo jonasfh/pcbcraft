@@ -2452,8 +2452,8 @@ mod tests {
 
     #[test]
     fn route_auto_improve_with_keep_existing_false_keeps_stitching_vias() -> Result<(), Error> {
-        let stitch_positions = [Point::new(5.0, 40.0), Point::new(15.0, 40.0)];
-        let (mut s, _, _) = minimal_long_net_beside_foreign_copper()?;
+        let stitch_positions = [Point::new(22.0, -20.0), Point::new(38.0, -20.0)];
+        let mut s = detour_auto_route_fixture()?;
         let n_long = net_named(&s, "N_LONG")?;
         let n_block = net_named(&s, "N_BLOCK")?;
         s.execute("board.resize", json!({"width":60,"height":50}), None)?;
@@ -2469,22 +2469,13 @@ mod tests {
                 None,
             )?;
         }
-        s.project.board.tracks.retain(|t| t.net != n_long);
-        let mut block_track_ids: Vec<Id> = s
-            .project
-            .board
-            .tracks
-            .iter()
-            .filter(|t| t.net == n_block)
-            .map(|t| t.id)
-            .collect();
-        block_track_ids.sort();
-        assert!(
-            block_track_ids.len() >= 2,
-            "the block net must leave spare copper so one segment can be removed while keeping a detour obstacle"
-        );
-        let rip_block = block_track_ids[0];
-        s.project.board.tracks.retain(|t| t.id != rip_block);
+        s.project.board.tracks.clear();
+        lay_tracks(
+            &mut s,
+            n_block,
+            0.25,
+            &[Point::new(29.0, -20.0), Point::new(31.0, -20.0)],
+        )?;
         s.project.board.vias.retain(|v| {
             stitch_positions
                 .iter()
@@ -2493,12 +2484,12 @@ mod tests {
         let nets_long: BTreeSet<Id> = [n_long].into_iter().collect();
         assert!(
             other_nets_have_routed_copper(&s.project, &nets_long),
-            "one removed block segment must leave foreign copper for the detour"
+            "a foreign block segment must stay on the board as a detour obstacle"
         );
         let open = airwires(&s.project);
         assert!(
             open.len() > 1,
-            "clearing the long net with stitching vias must leave open connections to re-route"
+            "clearing routes with stitching vias must leave open connections to re-route"
         );
         assert!(
             open.iter().any(|w| w.net == n_long) && open.iter().any(|w| w.net == n_block),
