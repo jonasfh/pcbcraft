@@ -16,6 +16,7 @@
 //! # Do not
 //! - Store the stub or drilled layers.
 //! - Treat back-drilled layers as conducting; connectivity reads `Project::via_conducting_layers`.
+//! - Export via lands from the full span; fabrication copper reads `Project::via_conducting_layers`.
 
 use crate::{Id, Layer, Point, Project, Via};
 use serde::{Deserialize, Serialize};
