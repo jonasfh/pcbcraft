@@ -357,12 +357,15 @@ impl App {
     /// - Does nothing unless the active routing layer is the bottom.
     /// - Each engine batch holds at most 128 flips; several batches squash to one undo step.
     /// - A flip the engine refuses is skipped; the rest still run.
+    /// - Restores the selection after flips so a new component stays selected.
+    /// - Reloads the property fields after that restore so X/Y match the component.
     ///
     /// Returns how many undo steps the flips used (0 or 1).
     pub(crate) fn adopt_active_layer(&mut self, known: &std::collections::BTreeSet<Id>) -> usize {
         if !self.route_on_bottom() {
             return 0;
         }
+        let keep = self.selected;
         let fresh: Vec<Id> = self
             .project
             .board
@@ -382,6 +385,10 @@ impl App {
             && let Ok(mut session) = self.session.lock()
         {
             session.squash_last_undo(flip_steps);
+        }
+        if let Some(id) = keep {
+            self.selected = Some(id);
+            self.load_properties();
         }
         usize::from(flip_steps > 0)
     }
