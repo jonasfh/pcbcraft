@@ -1329,6 +1329,188 @@ mod tests {
     }
 
     #[test]
+    fn distributor_key_strings_use_informal_du() {
+        let german = Catalog::english().with_language("de", GERMAN_DE);
+        let steps = german.get("library.dock.source.steps");
+        assert!(
+            steps.contains("erhältst du"),
+            "de.txt library.dock.source.steps should use du: {steps}"
+        );
+        assert!(
+            !steps.contains("erhalten Sie"),
+            "de.txt library.dock.source.steps should not use Sie: {steps}"
+        );
+        let portal = german.get("library.dock.source.portal.tip");
+        assert!(
+            portal.contains("du deinen"),
+            "de.txt library.dock.source.portal.tip should use du/deinen: {portal}"
+        );
+        let need_all = german.get("library.dock.source.need_all");
+        assert!(
+            need_all.starts_with("Fülle"),
+            "de.txt library.dock.source.need_all should use informal Fülle: {need_all}"
+        );
+        let cors = german.get("library.dock.source.server_cors");
+        assert!(
+            cors.starts_with("Dein Server"),
+            "de.txt library.dock.source.server_cors should use Dein Server: {cors}"
+        );
+        assert!(
+            cors.contains("Verwende"),
+            "de.txt library.dock.source.server_cors should use Verwende: {cors}"
+        );
+    }
+
+    #[test]
+    fn de_txt_has_no_formal_reader_address() {
+        const BANNED: [&str; 50] = [
+            "Wählen Sie",
+            "Öffnen Sie",
+            "Geben Sie",
+            "Drücken Sie",
+            "Füllen Sie",
+            "Verwenden Sie",
+            "Speichern Sie",
+            "Klicken Sie",
+            "Legen Sie",
+            "Prüfen Sie",
+            "Beenden Sie",
+            "Benennen Sie",
+            "Entscheiden Sie",
+            "Gehen Sie",
+            "erhalten Sie",
+            "weisen Sie",
+            "laden Sie",
+            "finden Sie",
+            "können Sie",
+            "bis Sie ",
+            "wenn Sie ",
+            "damit Sie ",
+            "nachdem Sie ",
+            "dass Sie ",
+            "bevor Sie ",
+            "Sie aufgehört",
+            "kann Sie mit",
+            "Sie eine wählen",
+            "Sie behalten die Kontrolle",
+            "finden Sie immer",
+            "Sie bereit sind",
+            "Sie Ihren",
+            "Sie ihm in",
+            "Sie in die Platine",
+            "Sie den aus",
+            "Sie gerade erstellen",
+            "Sie können auch",
+            "Sie sehen sie",
+            "Ihre Position",
+            "Ihren Fortschritt",
+            "Ihre Messung",
+            "Ihr Kupfer",
+            "Ihr Server",
+            "Ihre Platine",
+            "Ihrem Profilordner",
+            "Ihrem Cloud-Konto",
+            "Ihren anderen Einstellungen",
+            "Ihre eigenen Einstellungen",
+            "Ihre letzte Sitzung",
+            "Ihrem Computer",
+        ];
+        for (key, value) in parse(GERMAN_DE).0 {
+            for token in BANNED {
+                assert!(
+                    !value.contains(token),
+                    "de.txt key {key} still uses formal reader address ({token})"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn third_person_sie_and_ihr_still_correct() {
+        let german = Catalog::english().with_language("de", GERMAN_DE);
+        assert!(
+            german
+                .get("library.library_editor.delete_graphic.tip")
+                .contains("Sie ändert nur"),
+            "de.txt delete_graphic.tip should keep third-person Sie for the graphic"
+        );
+        assert!(
+            german
+                .get("schematic.pages.remove.tip")
+                .contains("Ihre Bauteile wandern"),
+            "de.txt schematic.pages.remove.tip should keep Ihre for the page parts"
+        );
+        assert!(
+            german
+                .get("settings.project.classes.remove.tip")
+                .contains("Ihre Netze folgen"),
+            "de.txt classes.remove.tip should keep Ihre for class nets"
+        );
+        assert!(
+            german
+                .get("layer.sub.help")
+                .contains("Ihr physikalischer Eintrag"),
+            "de.txt layer.sub.help should keep Ihr for the sub-layer entry"
+        );
+        assert!(
+            german
+                .get("analyze.entry.placement.tip")
+                .contains("Sie haben noch keine eigene Seite"),
+            "de.txt analyze.entry.placement.tip should keep Sie for placement checks"
+        );
+        assert!(
+            german
+                .get("assistant.undo.body")
+                .contains("Sie sind ein Rückgängig-Schritt"),
+            "de.txt assistant.undo.body should keep Sie for the assistant changes"
+        );
+        assert!(
+            german
+                .get("agents.access.allow.hint")
+                .contains("Sie bearbeiten den offenen Entwurf"),
+            "de.txt agents.access.allow.hint should keep Sie for the agents"
+        );
+    }
+
+    #[test]
+    fn verb_forms_match_informal_du() {
+        let german = Catalog::english().with_language("de", GERMAN_DE);
+        assert_eq!(
+            german.get("library.dock.source.steps"),
+            "So erhältst du einen Schlüssel"
+        );
+        assert_eq!(
+            german.get("library.dock.source.need_all"),
+            "Fülle zuerst alle Felder dieser Karte aus."
+        );
+        let portal = german.get("library.dock.source.portal.tip");
+        assert!(
+            portal.contains("erstellst"),
+            "portal.tip should use du verb erstellst: {portal}"
+        );
+    }
+
+    #[test]
+    fn placeholders_name_and_query_unchanged() {
+        let english = Catalog::english();
+        let german = Catalog::english().with_language("de", GERMAN_DE);
+        for key in [
+            "library.dock.source.nothing_stored",
+            "library.dock.source.steps",
+            "library.dock.source.portal.tip",
+            "library.dock.source.server_cors",
+        ] {
+            let base = english.get(key);
+            let translated = german.get(key);
+            assert_eq!(
+                placeholders(&base),
+                placeholders(&translated),
+                "de.txt keeps placeholders for {key}"
+            );
+        }
+    }
+
+    #[test]
     fn loading_german_swaps_menu_labels_and_keeps_placeholders() {
         let english = Catalog::english();
         let german = Catalog::english().with_language("de", GERMAN_DE);
