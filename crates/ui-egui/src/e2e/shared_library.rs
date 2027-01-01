@@ -231,8 +231,21 @@ fn a_newcomer_undoes_a_shared_library_place_after_a_long_edit_history() -> Resul
 
 #[test]
 fn a_newcomer_undoes_a_shared_library_place_on_the_bottom_copper_layer() -> Result<(), String> {
-    let (ctx, mut app) = asked("INA180A1IDBVR")?;
+    let (ctx, mut app) = found()?;
+    app.change_tab(Tab::Pcb);
     app.route_layer = pcbcraft_doc::Layer::Back;
+    app.use_open_source(
+        repository_state("INA180A1IDBVR", "generated", |_| {})?,
+        None,
+    );
+    pick(&ctx, &mut app)?;
+    waits_until(&ctx, &mut app, |app| {
+        app.distributor_place
+            .draft
+            .as_ref()
+            .is_some_and(|d| d.shared.answer.is_some())
+    });
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     tap_id(
         &ctx,
         &mut app,
