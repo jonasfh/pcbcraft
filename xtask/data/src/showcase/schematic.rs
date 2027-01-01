@@ -1058,7 +1058,7 @@ fn pin_number_net(p: &pcbcraft_doc::Project, key: &str) -> Option<String> {
 }
 
 fn debug_bus_on_3v3_rail(text: &str, other: &str) -> bool {
-    wire_label_net(text).is_some_and(|n| parallel_bus_net(n))
+    wire_label_net(text).is_some_and(parallel_bus_net)
         && (other.contains("3V3") || other == "3V3 wire label")
 }
 
@@ -1283,7 +1283,7 @@ pub fn audit(p: &pcbcraft_doc::Project) -> Vec<String> {
                     && wire_label_net(nb)
                         .is_some_and(|n| pin_number_net(p, na).as_deref() == Some(n));
                 let j3_pin_vs_debug_bus = na.starts_with("J3 pin number ")
-                    && wire_label_net(nb).is_some_and(|n| parallel_bus_net(n));
+                    && wire_label_net(nb).is_some_and(parallel_bus_net);
                 if hit(tight, grow(*b, -0.3))
                     && !(numbers && own(na, nb))
                     && !stub_join
@@ -1335,7 +1335,7 @@ pub fn audit(p: &pcbcraft_doc::Project) -> Vec<String> {
                             && (s0.y - s1.y).abs() < 1e-6
                     });
                 let debug_on_3v3 = na.ends_with(" wire label")
-                    && wire_label_net(na).is_some_and(|n| parallel_bus_net(n))
+                    && wire_label_net(na).is_some_and(parallel_bus_net)
                     && net == "3V3";
                 if cuts((*s0, *s1), tight) && !names_wire && !parallel && !debug_on_3v3 {
                     out.push(at(&format!("{na} sits on a wire of {net}")));
