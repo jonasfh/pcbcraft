@@ -87,7 +87,20 @@ fn rows_from_json(array: &[Value]) -> Vec<Row> {
                     Some(_) => t!("sheet.decoupling_table.no_via"),
                     None => t!("sheet.decoupling_table.not_applicable"),
                 },
-                loop_text: mm_text(row.get("loop_mm").and_then(Value::as_f64), &unrouted),
+                loop_text: if unrouted_flag {
+                    unrouted.clone()
+                } else {
+                    match row.get("loop_mm").and_then(Value::as_f64) {
+                        Some(x) if table_mm_is_real(x) => format!("{x:.1} mm"),
+                        Some(_) => t!("sheet.decoupling_table.no_via"),
+                        None => match row.get("ground_return_mm").and_then(Value::as_f64) {
+                            Some(g) if !table_mm_is_real(g) => {
+                                t!("sheet.decoupling_table.no_via")
+                            }
+                            _ => t!("sheet.decoupling_table.not_applicable"),
+                        },
+                    }
+                },
             })
         })
         .collect()

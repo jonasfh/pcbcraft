@@ -229,6 +229,12 @@ fn the_table_puts_the_longest_loop_first() -> Result<(), Error> {
         if row["unrouted"].as_bool() == Some(true) {
             return f64::NEG_INFINITY;
         }
+        if row["ground_return_mm"]
+            .as_f64()
+            .is_some_and(|g| g >= pcbcraft_rules::DECOUPLING_TABLE_NO_RETURN_MM)
+        {
+            return f64::INFINITY;
+        }
         if let Some(v) = row["loop_mm"].as_f64()
             && v.is_finite()
         {
@@ -240,6 +246,43 @@ fn the_table_puts_the_longest_loop_first() -> Result<(), Error> {
         assert!(table_sort_mm(&w[0]) >= table_sort_mm(&w[1]));
     }
     assert!(table_sort_mm(&rows[0]) > 5.0);
+    Ok(())
+}
+
+#[test]
+fn a_routed_capacitor_without_ground_return_sorts_above_a_longer_loop() -> Result<(), Error> {
+    let mut rig = rig()?;
+    let c2 = part(&mut rig.s, "capacitor", "C2", "10u", 25.0)?;
+    wire(&mut rig.s, rig.vcc, (rig.c1, "1"), (c2, "1"))?;
+    wire(&mut rig.s, rig.gnd, (rig.c1, "2"), (c2, "2"))?;
+    rig.s.execute("board.sync", json!({}), None)?;
+    let c1 = rig.c1;
+    route(&mut rig, c1, 2.0)?;
+    let u1_pin = pad(&rig.s, rig.u1, "1")?;
+    put_pad(&mut rig.s, c2, "1", (u1_pin.0, u1_pin.1 - 5.0))?;
+    let a = pad(&rig.s, rig.u1, "1")?;
+    rig.s.execute(
+        "track.add",
+        json!({"net":rig.vcc,"start":{"x":a.0,"y":a.1},"end":{"x":a.0,"y":a.1 - 5.0},"width":0.2}),
+        None,
+    )?;
+    let g2 = pad(&rig.s, c2, "2")?;
+    rig.s.execute(
+        "via.place",
+        json!({"net":rig.gnd,"position":{"x":g2.0,"y":g2.1},"diameter":0.6,"drill":0.3}),
+        None,
+    )?;
+    let rows = table(&mut rig.s)?;
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0]["capacitor_reference"], "C1");
+    assert!(
+        rows[0]["ground_return_mm"]
+            .as_f64()
+            .is_some_and(|g| { g >= pcbcraft_rules::DECOUPLING_TABLE_NO_RETURN_MM })
+    );
+    assert!(rows[0]["loop_mm"].is_null());
+    assert_eq!(rows[1]["capacitor_reference"], "C2");
+    assert!(rows[1]["loop_mm"].as_f64().is_some_and(|v| v.is_finite()));
     Ok(())
 }
 

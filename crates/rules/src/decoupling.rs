@@ -532,7 +532,7 @@ fn is_return_net(project: &Project, net: Id) -> bool {
 /// # Rules
 /// - One row per bypass capacitor on each decoupled power input pin.
 /// - Loop length is the supply copper distance plus the ground return gap when both apply.
-/// - No ground return leaves `loop_mm` empty and sorts with the longest loops.
+/// - No ground return leaves `loop_mm` empty and sorts above finite loops.
 /// - A pin with no copper path to a capacitor stays in the table and sets `unrouted`.
 ///
 /// # Dependencies
@@ -547,9 +547,19 @@ pub fn decoupling_table(project: &Project) -> Vec<DecouplingTableRow> {
     rows
 }
 
+fn table_row_no_ground_return(row: &DecouplingTableRow) -> bool {
+    matches!(
+        row.ground_return_mm,
+        Some(g) if g >= DECOUPLING_TABLE_NO_RETURN_MM
+    )
+}
+
 fn sort_loop_mm(row: &DecouplingTableRow) -> f64 {
     if row.unrouted {
         return f64::NEG_INFINITY;
+    }
+    if table_row_no_ground_return(row) {
+        return f64::INFINITY;
     }
     match row.loop_mm {
         Some(v) if v.is_finite() => v,
