@@ -102,16 +102,26 @@ impl Default for State {
 }
 
 impl State {
-    /// Opens the wizard with the board size and default copper rules from `project`.
+    /// Opens the wizard with board size, default clearance and track width from
+    /// `project`, and Signal class draft width matching track width when no Signal
+    /// net class exists yet.
     pub fn open_for_project(project: &Project) -> Self {
-        Self {
+        let mut state = Self {
             width: project.board.width,
             height: project.board.height,
             default_clearance: project.board.clearance,
             default_width: project.board.track_width,
             open: true,
             ..Self::default()
+        };
+        let has_signal_class = project
+            .net_classes
+            .iter()
+            .any(|class| class.name == "Signal");
+        if !has_signal_class {
+            state.signal_width = project.board.track_width;
         }
+        state
     }
 
     fn preset_name(&self) -> Option<&'static str> {
@@ -253,29 +263,25 @@ impl State {
     }
 }
 
-fn size_field(ui: &mut egui::Ui, label: &str, tip: &str, value: &mut f64) {
+fn size_field(ui: &mut egui::Ui, label: &str, tip: &str, value: &mut f64, project_unit: &str) {
     ui.horizontal(|ui| {
         ui.label(label);
-        ui.add(
-            egui::DragValue::new(value)
-                .speed(0.5)
-                .range(5.0..=1000.0)
-                .suffix(" mm"),
-        )
+        crate::number_entry::length_mm_drag(ui, value, project_unit, 3, |d| {
+            d.speed(pcbcraft_text::length_mm_to_project(0.5, project_unit))
+                .range(pcbcraft_text::length_mm_range(5.0, 1000.0, project_unit))
+        })
         .named(label)
         .on_hover_text(tip);
     });
 }
 
-fn mm_field(ui: &mut egui::Ui, label: &str, tip: &str, value: &mut f64) {
+fn mm_field(ui: &mut egui::Ui, label: &str, tip: &str, value: &mut f64, project_unit: &str) {
     ui.horizontal(|ui| {
         ui.label(label);
-        ui.add(
-            egui::DragValue::new(value)
-                .speed(0.01)
-                .range(0.01..=10.0)
-                .suffix(" mm"),
-        )
+        crate::number_entry::length_mm_drag(ui, value, project_unit, 3, |d| {
+            d.speed(pcbcraft_text::length_mm_to_project(0.01, project_unit))
+                .range(pcbcraft_text::length_mm_range(0.01, 10.0, project_unit))
+        })
         .named(label)
         .on_hover_text(tip);
     });
@@ -288,6 +294,7 @@ impl App {
         }
         let mut open = true;
         let mut w = self.setup_wizard.clone();
+        let unit = self.project.unit.clone();
         egui::Window::new(t!("setup.wizard.title"))
             .open(&mut open)
             .collapsible(false)
@@ -303,12 +310,14 @@ impl App {
                             &t!("setup.wizard.width"),
                             &t!("setup.wizard.width.tip"),
                             &mut w.width,
+                            &unit,
                         );
                         size_field(
                             ui,
                             &t!("setup.wizard.height"),
                             &t!("setup.wizard.height.tip"),
                             &mut w.height,
+                            &unit,
                         );
                     }
                     Step::Layers => {
@@ -365,12 +374,14 @@ impl App {
                             &t!("setup.wizard.clearance"),
                             &t!("setup.wizard.clearance.tip"),
                             &mut w.default_clearance,
+                            &unit,
                         );
                         mm_field(
                             ui,
                             &t!("setup.wizard.track_width"),
                             &t!("setup.wizard.track_width.tip"),
                             &mut w.default_width,
+                            &unit,
                         );
                     }
                     Step::NetClasses => {
@@ -382,12 +393,14 @@ impl App {
                             &t!("setup.wizard.power_clearance"),
                             &t!("setup.wizard.power_clearance.tip"),
                             &mut w.power_clearance,
+                            &unit,
                         );
                         mm_field(
                             ui,
                             &t!("setup.wizard.power_width"),
                             &t!("setup.wizard.power_width.tip"),
                             &mut w.power_width,
+                            &unit,
                         );
                         ui.label(t!("setup.wizard.class_signal"));
                         mm_field(
@@ -395,12 +408,14 @@ impl App {
                             &t!("setup.wizard.signal_clearance"),
                             &t!("setup.wizard.signal_clearance.tip"),
                             &mut w.signal_clearance,
+                            &unit,
                         );
                         mm_field(
                             ui,
                             &t!("setup.wizard.signal_width"),
                             &t!("setup.wizard.signal_width.tip"),
                             &mut w.signal_width,
+                            &unit,
                         );
                     }
                     Step::Summary => {
@@ -550,6 +565,72 @@ mod tests {
         assert!(
             (state.default_width - 0.33).abs() < 1e-12,
             "the wizard should show the board track width"
+        );
+        assert!(
+            (state.signal_width - 0.33).abs() < 1e-12,
+            "signal width should match the board track width when no Signal class exists"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn new_board_signal_width_opens_at_default_track_width() -> Result<(), String> {
+        let project = Project::default();
+        let state = State::open_for_project(&project);
+        assert!(
+            (state.signal_width - project.board.track_width).abs() < 1e-12,
+            "signal width should follow the board default track width"
+        );
+        assert!(
+            (state.signal_width - 0.35).abs() < 1e-12,
+            "a new board default track width is 0.35 mm"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn signal_width_stays_at_wizard_default_when_signal_class_exists() -> Result<(), String> {
+        use pcbcraft_doc::NetClass;
+        let mut project = Project::default();
+        project.board.track_width = 0.5;
+        project.net_classes.push(NetClass {
+            id: 1,
+            name: "Signal".into(),
+            clearance: 0.2,
+            width: 0.18,
+            min_width: None,
+            max_width: None,
+            target_length: None,
+            length_tolerance: None,
+            max_stub: None,
+            via_diameter: None,
+            via_drill: None,
+            pair_width: None,
+            pair_gap: None,
+            nets: vec![],
+            profile: None,
+            impedance_target: None,
+            impedance_tolerance_pct: None,
+            line_structure: None,
+            reference_layers: vec![],
+            current: None,
+            temperature_rise: None,
+            working_voltage: None,
+            insulation: None,
+            return_path_rule: None,
+            backdrill: Default::default(),
+            fast: Default::default(),
+            max_vias: Default::default(),
+            target_impedance: Default::default(),
+            corner_radius: Default::default(),
+            min_radius: Default::default(),
+            rise_time: Default::default(),
+            max_length: Default::default(),
+        });
+        let state = State::open_for_project(&project);
+        assert!(
+            (state.signal_width - 0.25).abs() < 1e-12,
+            "an existing Signal class leaves the wizard signal draft at its built-in default"
         );
         Ok(())
     }
