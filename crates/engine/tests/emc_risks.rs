@@ -14,8 +14,7 @@ fn demo_board() -> Result<Project, String> {
         });
     }
     let at = Point::new(10.0, 10.0);
-    let mut buck = component_template("buck", 10, "U1".into()).ok_or("buck")?;
-    buck.position = at;
+    let mut buck = component_template("buck", 10, "U1".into(), at).ok_or("buck")?;
     if let Some(pn) = buck.pins.iter_mut().find(|p| p.number == "1") {
         pn.net = Some(1);
         pn.electrical_type = "power_in".into();

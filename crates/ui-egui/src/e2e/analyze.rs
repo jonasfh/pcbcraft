@@ -995,8 +995,7 @@ fn emc_story_board() -> Result<pcbcraft_doc::Project, String> {
         });
     }
     let at = Point::new(10.0, 10.0);
-    let mut buck = component_template("buck", 10, "U1".into()).ok_or("buck")?;
-    buck.position = at;
+    let mut buck = component_template("buck", 10, "U1".into(), at).ok_or("buck")?;
     if let Some(pn) = buck.pins.iter_mut().find(|p| p.number == "1") {
         pn.net = Some(1);
         pn.electrical_type = "power_in".into();
@@ -1018,8 +1017,7 @@ fn emc_story_board() -> Result<pcbcraft_doc::Project, String> {
     });
     p.components.push(buck);
     let j_at = Point::new(50.0, 5.0);
-    let mut j = component_template("connector", 20, "J1".into()).ok_or("connector")?;
-    j.position = j_at;
+    let mut j = component_template("connector", 20, "J1".into(), j_at).ok_or("connector")?;
     if let Some(pin) = j.pins.first_mut() {
         pin.net = Some(4);
         pin.electrical_type = "bidirectional".into();
@@ -1109,5 +1107,6 @@ fn emc_story_board() -> Result<pcbcraft_doc::Project, String> {
         arc: None,
         preserved: Default::default(),
     });
-    p.validate().map_err(|e| e.to_string())
+    p.validate().map_err(|e| e.to_string())?;
+    Ok(p)
 }
