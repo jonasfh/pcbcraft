@@ -26,6 +26,46 @@ fn reject_duplicate_symbol_paths(paths: &[&str], list_name: &str) -> Result<(), 
     Ok(())
 }
 
+fn assert_symbol_manifest_and_embed_tables_match(
+    manifest_rows: &[(&str, &str)],
+    embed_rows: &[(&str, &str)],
+) -> Result<(), String> {
+    let manifest_paths: Vec<&str> = manifest_rows.iter().map(|(path, _)| *path).collect();
+    reject_duplicate_symbol_paths(&manifest_paths, "manifest")?;
+    let embed_paths: Vec<&str> = embed_rows.iter().map(|(path, _)| *path).collect();
+    reject_duplicate_symbol_paths(&embed_paths, "embedded table")?;
+    let from_manifest: std::collections::BTreeMap<String, String> = manifest_rows
+        .iter()
+        .map(|(path, sha)| ((*path).to_string(), (*sha).to_string()))
+        .collect();
+    let from_embed: std::collections::BTreeMap<String, String> = embed_rows
+        .iter()
+        .map(|(path, sha)| ((*path).to_string(), (*sha).to_string()))
+        .collect();
+    if from_manifest == from_embed {
+        return Ok(());
+    }
+    for (path, sha) in &from_embed {
+        match from_manifest.get(path) {
+            None => return Err(format!("manifest.toml has no symbol row for {path}")),
+            Some(want) if want != sha => {
+                return Err(format!(
+                    "hash mismatch for {path}: embed table has {sha}, manifest has {want}"
+                ));
+            }
+            _ => {}
+        }
+    }
+    for path in from_manifest.keys() {
+        if !from_embed.contains_key(path) {
+            return Err(format!(
+                "common.rs embed table has no row for manifest path {path}"
+            ));
+        }
+    }
+    Ok(())
+}
+
 fn pin_number_and_names(def: &pcbcraft_library::SymbolDefinition) -> Vec<(String, String)> {
     def.pins
         .iter()
@@ -91,61 +131,28 @@ fn every_common_symbol_loads() -> Result<(), String> {
 #[test]
 fn embedded_symbol_paths_and_hashes_match_the_manifest() -> Result<(), String> {
     let manifest = parse_manifest().map_err(|e| e.to_string())?;
-    let manifest_symbol_rows: Vec<_> = manifest
+    let manifest_symbol_rows: Vec<(&str, &str)> = manifest
         .files
         .iter()
         .filter(|row| row.path.starts_with("symbols/"))
+        .map(|row| (row.path.as_str(), row.sha256.as_str()))
         .collect();
-    let manifest_paths: Vec<&str> = manifest_symbol_rows
-        .iter()
-        .map(|row| row.path.as_str())
-        .collect();
-    reject_duplicate_symbol_paths(&manifest_paths, "manifest")?;
-    let embed_rows = embedded_symbol_manifest_rows();
-    let embed_paths: Vec<&str> = embed_rows.iter().map(|(path, _)| *path).collect();
-    reject_duplicate_symbol_paths(&embed_paths, "embedded table")?;
-    let from_manifest: std::collections::BTreeMap<String, String> = manifest_symbol_rows
-        .iter()
-        .map(|row| (row.path.clone(), row.sha256.clone()))
-        .collect();
-    let from_embed: std::collections::BTreeMap<String, String> = embed_rows
-        .into_iter()
-        .map(|(path, sha)| (path.to_string(), sha.to_string()))
-        .collect();
-    if from_manifest == from_embed {
-        return Ok(());
-    }
-    for (path, sha) in &from_embed {
-        match from_manifest.get(path) {
-            None => return Err(format!("manifest.toml has no symbol row for {path}")),
-            Some(want) if want != sha => {
-                return Err(format!(
-                    "hash mismatch for {path}: embed table has {sha}, manifest has {want}"
-                ));
-            }
-            _ => {}
-        }
-    }
-    for path in from_manifest.keys() {
-        if !from_embed.contains_key(path) {
-            return Err(format!(
-                "common.rs embed table has no row for manifest path {path}"
-            ));
-        }
-    }
-    Ok(())
+    assert_symbol_manifest_and_embed_tables_match(
+        &manifest_symbol_rows,
+        &embedded_symbol_manifest_rows(),
+    )
 }
 
 #[test]
 fn duplicate_embedded_symbol_path_is_rejected_with_list_name() -> Result<(), String> {
-    let paths = [
-        "symbols/Device.kicad_symdir/R.kicad_sym",
-        "symbols/Device.kicad_symdir/R.kicad_sym",
-    ];
-    let err = reject_duplicate_symbol_paths(&paths, "embedded table")
+    let path = "symbols/Device.kicad_symdir/R.kicad_sym";
+    let hash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    let manifest_rows = [(path, hash)];
+    let embed_rows = [(path, hash), (path, hash)];
+    let err = assert_symbol_manifest_and_embed_tables_match(&manifest_rows, &embed_rows)
         .err()
         .ok_or_else(|| "expected duplicate embedded path to fail".to_string())?;
-    if !err.contains(paths[0]) || !err.contains("embedded table") {
+    if !err.contains(path) || !err.contains("embedded table") {
         return Err(format!("unexpected error text: {err}"));
     }
     Ok(())
@@ -153,14 +160,14 @@ fn duplicate_embedded_symbol_path_is_rejected_with_list_name() -> Result<(), Str
 
 #[test]
 fn duplicate_manifest_symbol_path_is_rejected_with_list_name() -> Result<(), String> {
-    let paths = [
-        "symbols/Device.kicad_symdir/C.kicad_sym",
-        "symbols/Device.kicad_symdir/C.kicad_sym",
-    ];
-    let err = reject_duplicate_symbol_paths(&paths, "manifest")
+    let path = "symbols/Device.kicad_symdir/C.kicad_sym";
+    let hash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    let manifest_rows = [(path, hash), (path, hash)];
+    let embed_rows = [(path, hash)];
+    let err = assert_symbol_manifest_and_embed_tables_match(&manifest_rows, &embed_rows)
         .err()
         .ok_or_else(|| "expected duplicate manifest path to fail".to_string())?;
-    if !err.contains(paths[0]) || !err.contains("manifest") {
+    if !err.contains(path) || !err.contains("manifest") {
         return Err(format!("unexpected error text: {err}"));
     }
     Ok(())
