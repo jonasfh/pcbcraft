@@ -1,8 +1,12 @@
 //! Stories for InvenTree in the Library dock and the place dialog (issue #1770).
 //! Answers are the recordings next to the library crate's tests; no story reaches a host.
+//!
+//! A newcomer story places from the dialog and checks the part on the design (issue #3182).
 use super::super::*;
 use super::support::*;
+use crate::distributor_place::SymbolPick;
 use pcbcraft_library::credentials::{KeyStore, MemoryKeyStore};
+use pcbcraft_library::distributor_place::PartShape;
 use pcbcraft_library::http_client::{HttpClient, HttpError, HttpRequest, HttpResponse};
 use pcbcraft_library::server_sources::ServerKind;
 use std::collections::BTreeMap;
@@ -12,6 +16,10 @@ const FIXTURES: &str = "../library/tests/fixtures/sources";
 const EXAMPLE_BASE: &str = "https://parts.example/app";
 const PART_MPN: &str = "R 10k";
 const SOURCE_NAME: &str = "InvenTree";
+const PART_DESCRIPTION: &str = "0603 resistor";
+/// Server part id from `inventree_search.json` for the recorded row.
+const SERVER_PART_NUMBER: &str = "3";
+const PLACE_DIALOG: &str = "distributor-place";
 
 struct Recorded {
     body: Vec<u8>,
@@ -98,7 +106,7 @@ fn row_center(ctx: &egui::Context, app: &mut App, label: &str) -> Result<egui::P
 }
 
 #[test]
-fn inventree_part_appears_in_library_tab() -> Result<(), String> {
+fn a_newcomer_finds_inventree_parts_in_the_library_dock() -> Result<(), String> {
     let http = Arc::new(Recorded::new()?);
     let (ctx, mut app) = dock(http.clone(), inventree_store()?);
     search_dock(&ctx, &mut app)?;
@@ -119,7 +127,7 @@ fn inventree_part_appears_in_library_tab() -> Result<(), String> {
 }
 
 #[test]
-fn inventree_part_appears_in_distributor_placing_dialog() -> Result<(), String> {
+fn a_newcomer_opens_the_place_dialog_from_an_inventree_row() -> Result<(), String> {
     let http = Arc::new(Recorded::new()?);
     let (ctx, mut app) = dock(http, inventree_store()?);
     search_dock(&ctx, &mut app)?;
@@ -133,23 +141,91 @@ fn inventree_part_appears_in_distributor_placing_dialog() -> Result<(), String> 
 }
 
 #[test]
-fn imported_definition_shows_preview_and_source_notice() -> Result<(), String> {
+fn a_newcomer_reads_preview_and_source_in_the_inventree_place_dialog() -> Result<(), String> {
     let http = Arc::new(Recorded::new()?);
     let (ctx, mut app) = dock(http, inventree_store()?);
     search_dock(&ctx, &mut app)?;
     let card = row_center(&ctx, &mut app, PART_MPN)?;
     tap_at(&ctx, &mut app, card)?;
     assert!(
-        waits_for_text(&ctx, &mut app, "0603 resistor")?,
-        "the dialog previews the description from the server"
+        waits_for_text(&ctx, &mut app, &format!("Place {PART_MPN}"))?,
+        "the row opens the place dialog"
+    );
+    let draft = app
+        .distributor_place
+        .draft
+        .as_ref()
+        .ok_or("no place dialog")?;
+    assert_eq!(
+        draft.part.description, PART_DESCRIPTION,
+        "the dialog draft holds the server description"
+    );
+    assert_eq!(draft.part.source, SOURCE_NAME, "the draft names the server");
+    assert_eq!(
+        draft.part.sku, SERVER_PART_NUMBER,
+        "the draft holds the server part number for the facts line"
     );
     assert!(
-        paints_text_tall(&ctx, &mut app, "Import a file")?,
-        "when the server names no drawing, the manual import path is shown"
+        paints_text_in_dialog(&ctx, &mut app, "InvenTree number 3", PLACE_DIALOG)?,
+        "the dialog facts line shows the server name and part number"
     );
     assert!(
-        paints_text_tall(&ctx, &mut app, SOURCE_NAME)?,
-        "the place dialog keeps the source name beside the server id"
+        paints_text_in_dialog(&ctx, &mut app, "Import a file", PLACE_DIALOG)?,
+        "when the server names no drawing, the manual import path is shown in the dialog"
     );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_places_inventree_part_and_checks_design() -> Result<(), String> {
+    let http = Arc::new(Recorded::new()?);
+    let (ctx, mut app) = dock(http.clone(), inventree_store()?);
+    search_dock(&ctx, &mut app)?;
+    let before = app.project.components.len();
+    let card = row_center(&ctx, &mut app, PART_MPN)?;
+    tap_at(&ctx, &mut app, card)?;
+    assert!(
+        waits_for_text(&ctx, &mut app, &format!("Place {PART_MPN}"))?,
+        "the row opens the place dialog"
+    );
+    let draft = app.distributor_place.draft.as_ref().ok_or("no dialog")?;
+    assert_eq!(
+        draft.symbol,
+        SymbolPick::Shape(PartShape::Resistor),
+        "the description picks a resistor symbol"
+    );
+    assert_eq!(
+        draft.part.mpn, PART_MPN,
+        "the dialog keeps the name from the recorded answer"
+    );
+    tap_id(&ctx, &mut app, "button:Place")?;
+    assert_eq!(
+        app.project.components.len(),
+        before + 1,
+        "Place adds one part: {}",
+        app.message
+    );
+    let part = app.project.components.last().ok_or("no placed part")?;
+    assert_eq!(
+        part.sourcing.mpn, PART_MPN,
+        "the design keeps the manufacturer's part number from the server"
+    );
+    assert_eq!(
+        part.sourcing.supplier_number(SOURCE_NAME),
+        Some(SERVER_PART_NUMBER),
+        "the placed part keeps the InvenTree id from the recorded answer"
+    );
+    assert!(
+        app.distributor_place.draft.is_none(),
+        "the dialog closes after a successful place"
+    );
+    let urls = http.urls.lock().map_err(|e| e.to_string())?;
+    let expected = format!("{EXAMPLE_BASE}/api/part/?search=10k&limit=25");
+    assert_eq!(
+        urls.len(),
+        1,
+        "only the recorded search is requested: {urls:?}"
+    );
+    assert_eq!(urls[0], expected, "requests stay on the recorded path");
     Ok(())
 }

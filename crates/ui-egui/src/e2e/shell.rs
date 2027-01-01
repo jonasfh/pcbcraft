@@ -300,6 +300,7 @@ fn library_strings_are_all_catalog_keys() -> Result<(), String> {
 fn rules_strings_are_all_catalog_keys() -> Result<(), String> {
     converted_fns_have_no_literals(&[
         ("analyze/rules.rs", "analyze_rule_sets_center"),
+        ("rule_profiles.rs", "profile_list_ui"),
         ("lib.rs", "param_help"),
         ("lib.rs", "field_help"),
     ])
@@ -1028,10 +1029,10 @@ fn a_newcomer_reads_plain_tool_names_and_closes_and_reopens_a_view() -> Result<(
     app.tool_call("sample_design", json!({}));
     let ctx = egui::Context::default();
     authoring::tests::tap(&ctx, &mut app, "Layout")?;
-    for word in ["Select", "Move", "Route", "Line", "Box", "Circle", "More"] {
+    for word in ["Select", "Move", "Route", "Via", "Zone", "More"] {
         assert!(paints_text(&ctx, &mut app, word)?, "the strip says {word}");
     }
-    // What does not fit the row waits in the More menu, under its plain name.
+    // The tools of other work wait in the More menu, under their plain names.
     authoring::tests::tap(&ctx, &mut app, "More")?;
     for word in ["Outline", "Text"] {
         assert!(paints_text(&ctx, &mut app, word)?, "More lists {word}");
