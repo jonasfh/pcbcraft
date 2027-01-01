@@ -105,6 +105,7 @@ mod motion;
 mod no_connect;
 mod number_entry;
 mod outline_arcs;
+mod pad_info;
 mod pad_tool;
 mod page_part;
 mod page_scope;
@@ -1450,7 +1451,21 @@ impl Camera {
         )
     }
     /// Maps a world point onto the canvas rectangle after pan, zoom, mirror and turns.
+    ///
+    /// # Rules
+    /// - With `up` set, no mirror and no quarter turn, calls
+    ///   `pcbcraft_geom::view::board_view_screen`.
     fn screen(self, p: Point, rect: Rect) -> egui::Pos2 {
+        if self.up && !self.mirror && self.turns.is_multiple_of(4) {
+            let center = rect.center();
+            let s = pcbcraft_geom::view::board_view_screen(
+                p,
+                self.center,
+                f64::from(self.zoom),
+                Point::new(f64::from(center.x), f64::from(center.y)),
+            );
+            return egui::Pos2::new(s.x as f32, s.y as f32);
+        }
         let (x, y) = self.turn(p.x - self.center.x, p.y - self.center.y);
         rect.center() + Vec2::new(x as f32 * self.zoom, y as f32 * self.zoom)
     }
@@ -1525,6 +1540,10 @@ pub struct App {
     edit: editing::EditState,
     view3d: board3d::View3d,
     highlight_net: Option<Id>,
+    /// The pad or pin picked by a click or a pin table row.
+    pin_focus: Option<pad_info::PinFocus>,
+    /// The pad or pin under the pointer.
+    pin_hover: Option<pad_info::PinFocus>,
     selected_unit: u32,
     route_layer: pcbcraft_doc::Layer,
     /// What the drawing tools draw on; the Layers tree, toolbar and status bar share it.
@@ -2535,6 +2554,8 @@ impl App {
             edit: editing::EditState::default(),
             view3d: board3d::View3d::for_config(&config),
             highlight_net: None,
+            pin_focus: None,
+            pin_hover: None,
             selected_unit: 1,
             route_layer: pcbcraft_doc::Layer::Front,
             target: draw_target::Target::Copper(pcbcraft_doc::Layer::Front),
@@ -10891,6 +10912,28 @@ mod tests {
         eprintln!("bench: five frames {painted:?}");
         Ok(())
     }
+    #[test]
+    fn board_layout_camera_screen_matches_board_view_screen() {
+        let cam = Camera {
+            center: Point::new(0.0, 0.0),
+            zoom: 1024.0,
+            mirror: false,
+            turns: 0,
+            up: true,
+        };
+        let rect = Rect::from_center_size(egui::Pos2::new(400.0, 300.0), Vec2::new(800.0, 600.0));
+        let world = Point::new(-0.390625 + 1e-9, 0.0);
+        let from_camera = cam.screen(world, rect);
+        let from_geom = pcbcraft_geom::view::board_view_screen(
+            world,
+            cam.center,
+            f64::from(cam.zoom),
+            Point::new(f64::from(rect.center().x), f64::from(rect.center().y)),
+        );
+        assert_eq!(from_camera.x, from_geom.x as f32);
+        assert_eq!(from_camera.y, from_geom.y as f32);
+    }
+
     #[test]
     fn camera_quarter_turn_runs_counter_clockwise_on_the_board_view() {
         let cam = Camera {

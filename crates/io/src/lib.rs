@@ -434,18 +434,23 @@ pub fn load_text_for_open(text: &str) -> Result<Project, String> {
     Ok(project)
 }
 /// Read a text file at the given path, enforcing the 8 MiB size limit.
+/// # Rules
+/// - Reads raw bytes up to the limit plus one, rejects by byte length, then checks UTF-8.
+///
 /// # Do not
 /// - Call with paths to binary files
 pub fn read_text(path: &Path) -> Result<String, String> {
     let file = std::fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let mut text = String::new();
+    let mut bytes = Vec::new();
     file.take(MAX_FILE_BYTES + 1)
-        .read_to_string(&mut text)
+        .read_to_end(&mut bytes)
         .map_err(|e| e.to_string())?;
-    if text.len() as u64 > MAX_FILE_BYTES {
+    if bytes.len() as u64 > MAX_FILE_BYTES {
         return Err("project exceeds 8 MiB".into());
     }
-    Ok(text)
+    std::str::from_utf8(&bytes)
+        .map(|text| text.to_owned())
+        .map_err(|e| e.to_string())
 }
 /// Read a binary file at the given path, enforcing the 8 MiB size limit.
 pub fn read_bytes(path: &Path) -> Result<Vec<u8>, String> {
@@ -10649,6 +10654,85 @@ mod tests {
     }
 
     #[cfg(not(target_arch = "wasm32"))]
+    fn oversized_non_ascii_temp_path(suffix: &str) -> Result<std::path::PathBuf, String> {
+        let dir = std::env::temp_dir().join(format!(
+            "pcbcraft-io-oversized-{suffix}-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        Ok(dir.join("payload.txt"))
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn write_oversized_file_with_split_multibyte(path: &Path) -> Result<(), String> {
+        let mut bytes = vec![b'a'; MAX_FILE_BYTES as usize - 1];
+        bytes.extend_from_slice(&[0xe2, 0x82, 0xac]);
+        bytes.push(b'z');
+        std::fs::write(path, &bytes).map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn oversized_non_ascii_cut_returns_size_limit_not_utf8() -> Result<(), String> {
+        let path = oversized_non_ascii_temp_path("limit")?;
+        write_oversized_file_with_split_multibyte(&path)?;
+        let err = read_text(&path).err().ok_or("oversized file should fail")?;
+        assert_eq!(
+            err, "project exceeds 8 MiB",
+            "size limit must win over UTF-8 decode: {err}"
+        );
+        let parent = path
+            .parent()
+            .ok_or("temp path should have a parent directory")?;
+        let _ = std::fs::remove_dir_all(parent);
+        Ok(())
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn within_limit_invalid_utf8_still_returns_utf8_error() -> Result<(), String> {
+        let path = oversized_non_ascii_temp_path("utf8")?;
+        std::fs::write(&path, [0xff, 0xfe]).map_err(|e| e.to_string())?;
+        let err = read_text(&path).err().ok_or("invalid UTF-8 should fail")?;
+        assert_ne!(
+            err, "project exceeds 8 MiB",
+            "small invalid UTF-8 is not a size error: {err}"
+        );
+        let parent = path
+            .parent()
+            .ok_or("temp path should have a parent directory")?;
+        let _ = std::fs::remove_dir_all(parent);
+        Ok(())
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn oversized_multi_byte_across_cut_is_regression_covered() -> Result<(), String> {
+        use std::io::Read;
+        let path = oversized_non_ascii_temp_path("split")?;
+        write_oversized_file_with_split_multibyte(&path)?;
+        let file = std::fs::File::open(&path).map_err(|e| e.to_string())?;
+        let mut probe = Vec::new();
+        file.take(MAX_FILE_BYTES + 1)
+            .read_to_end(&mut probe)
+            .map_err(|e| e.to_string())?;
+        assert!(
+            std::str::from_utf8(&probe).is_err(),
+            "the limit-plus-one cut should split a multibyte character"
+        );
+        let err = read_text(&path)
+            .err()
+            .ok_or("oversized split multibyte file should fail")?;
+        assert_eq!(err, "project exceeds 8 MiB", "got: {err}");
+        let parent = path
+            .parent()
+            .ok_or("temp path should have a parent directory")?;
+        let _ = std::fs::remove_dir_all(parent);
+        Ok(())
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn read_bytes_round_trips_binary_data() -> Result<(), String> {
         let dir = std::env::temp_dir().join(format!("pcbcraft-io-bytes-{}", std::process::id()));
@@ -11691,6 +11775,101 @@ mod tests {
         assert!(
             matrix.contains(".Layer inner_gnd GP"),
             "matrix type token must stay one word when the layer name has spaces"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn odb_package_places_back_mounted_surface_pads_on_bottom_copper_only() -> Result<(), String> {
+        let smd_pad = pcbcraft_doc::Pad {
+            number: "1".into(),
+            offset: Point::new(0.0, 0.0),
+            diameter: 1.0,
+            net: None,
+            castellated: None,
+            geometry: Some(pcbcraft_library::FootprintPad {
+                number: "1".into(),
+                pad_type: "smd".into(),
+                shape: "rect".into(),
+                position: Point::new(0.0, 0.0),
+                rotation: 0.0,
+                size: Point::new(1.0, 1.0),
+                layers: vec!["F.Cu".into()],
+                drill: None,
+                roundrect_ratio: None,
+                chamfer: None,
+                polygon: vec![],
+                raw_source: String::new(),
+            }),
+        };
+        let mut project = Project::default();
+        project.components.push(pcbcraft_doc::Component {
+            id: 1,
+            reference: "U1".into(),
+            value: "part".into(),
+            kind: "ic".into(),
+            position: Point::default(),
+            rotation: 0.0,
+            pins: vec![],
+            units: vec![],
+            library_symbol: None,
+            library_footprint: None,
+            fields: vec![],
+            compliance: Default::default(),
+            include_in_bom: true,
+            include_in_placement: true,
+            instance: Default::default(),
+            part: None,
+            prototype: Default::default(),
+            sheet: Default::default(),
+            sourcing: Default::default(),
+        });
+        project.board.footprints.push(pcbcraft_doc::Footprint {
+            id: 2,
+            component: 1,
+            position: Point::new(5.0, 5.0),
+            rotation: 0.0,
+            locked: None,
+            side: Some(pcbcraft_doc::Layer::Back),
+            pads: vec![smd_pad],
+            preserved: Default::default(),
+        });
+        crate::test_support::embed_pad_geometry(&mut project);
+        project.validate()?;
+        let package = odb_package(&project)?;
+        validate_odb_package(&package)?;
+        let names = stored_zip_entry_names(&package)?;
+        let prefix = names[0]
+            .split('/')
+            .next()
+            .filter(|s| !s.is_empty())
+            .ok_or("ODB package has no job folder")?;
+        let top = String::from_utf8(
+            stored_zip_entry(&package, &format!("{prefix}/features/top"))
+                .map_err(|e| e.to_string())?,
+        )
+        .map_err(|_| "top copper features are not UTF-8")?;
+        let bottom = String::from_utf8(
+            stored_zip_entry(&package, &format!("{prefix}/features/bottom"))
+                .map_err(|e| e.to_string())?,
+        )
+        .map_err(|_| "bottom copper features are not UTF-8")?;
+        let comps_bottom = String::from_utf8(
+            stored_zip_entry(&package, &format!("{prefix}/components/bottom"))
+                .map_err(|e| e.to_string())?,
+        )
+        .map_err(|_| "bottom components file is not UTF-8")?;
+        assert!(
+            bottom.contains(".Symbol S1000x1000"),
+            "the back-mounted pad lands in bottom copper features"
+        );
+        assert!(
+            !top.contains(".Symbol S1000x1000"),
+            "top copper must not plot a back-mounted surface pad"
+        );
+        assert!(
+            comps_bottom.contains(".Component \"U1\""),
+            "back-mounted parts list under components/bottom"
         );
         Ok(())
     }

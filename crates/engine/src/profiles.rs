@@ -7,6 +7,7 @@
 //! # Rules
 //! - `profile_apply` mutates the project unless `dry_run` is true; failures roll back.
 //! - Resolution order for an id is project library, user folder, then [`BUILT_INS`].
+//! - `rules.profile_add` TOML is at most [`MAX_EMBEDDED_TOML`] bytes, same as library validation.
 //!
 //! # Dependencies
 //! - crates/engine/profiles/
@@ -17,8 +18,8 @@
 use crate::user_config::UserConfig;
 use pcbcraft_doc::{DiffPair, Id, NetClass, NetPairRule, RuleArea, RuleForbid, RuleRegion};
 use pcbcraft_doc::{
-    INTERFACE_PROFILE_RECORD_KIND, InterfaceProfileDocument, InterfaceProfileEntry, NetClassSpec,
-    Project, collect_unsupported, companion_plan,
+    INTERFACE_PROFILE_RECORD_KIND, InterfaceProfileDocument, InterfaceProfileEntry,
+    MAX_EMBEDDED_TOML, NetClassSpec, Project, collect_unsupported, companion_plan,
 };
 use pcbcraft_io::{
     interface_profile_content_hash, interface_profile_from_toml, interface_profile_to_toml,
@@ -31,7 +32,6 @@ use std::path::{Path, PathBuf};
 
 const MAX_PROFILE_ID: usize = 64;
 const MAX_PATH: usize = 4096;
-const MAX_PROFILE_ADD_TEXT: usize = 1024 * 1024;
 
 /// One compiled-in profile body and its stable id slug.
 pub struct BuiltInProfile {
@@ -670,8 +670,10 @@ pub struct ProfileAddParams {
 pub fn profile_add(p: &mut Project, params: &Value) -> Result<Value, String> {
     let a: ProfileAddParams = serde_json::from_value(params.clone())
         .map_err(|e| format!("profile add parameters: {e}"))?;
-    if a.toml.is_empty() || a.toml.len() > MAX_PROFILE_ADD_TEXT {
-        return Err("profile text must be 1 to 1048576 bytes".into());
+    if a.toml.is_empty() || a.toml.len() > MAX_EMBEDDED_TOML {
+        return Err(format!(
+            "profile text must be 1 to {MAX_EMBEDDED_TOML} bytes"
+        ));
     }
     let doc = interface_profile_from_toml(&a.toml)?;
     let id = doc.profile.id.clone();

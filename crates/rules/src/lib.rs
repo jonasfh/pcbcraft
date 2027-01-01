@@ -882,6 +882,14 @@ fn touching(a: &Copper, b: &Copper) -> bool {
         && !b.hole.as_ref().is_some_and(|hole| hole_contains(hole, a))
 }
 pub(crate) fn gap(a: &Copper, b: &Copper) -> f64 {
+    // A pour with knockouts is measured to its edges, so copper standing in a
+    // knockout is as far away as the knockout keeps it.
+    if let (Some(outline), false) = (&a.outline, a.cutouts.is_empty()) {
+        return pour_gap(outline, a, b);
+    }
+    if let (Some(outline), false) = (&b.outline, b.cutouts.is_empty()) {
+        return pour_gap(outline, b, a);
+    }
     match (&a.outline, &b.outline) {
         (Some(a_points), Some(b_points)) => {
             let mut distance = f64::INFINITY;
@@ -906,6 +914,81 @@ pub(crate) fn gap(a: &Copper, b: &Copper) -> f64 {
         }
         (None, None) => segment_distance(a.start, a.end, b.start, b.end) - a.radius - b.radius,
     }
+}
+/// The edges of a ring, the one from its last point back to its first included.
+fn ring_edges(ring: &[Point]) -> impl Iterator<Item = (Point, Point)> + '_ {
+    ring.iter()
+        .zip(ring.iter().cycle().skip(1))
+        .map(|(a, b)| (*a, *b))
+}
+/// Whether `point` lies inside the closed ring.
+fn in_ring(point: Point, ring: &[Point]) -> bool {
+    ring_edges(ring).fold(false, |within, (a, b)| {
+        let crosses = (a.y > point.y) != (b.y > point.y)
+            && point.x < (b.x - a.x) * (point.y - a.y) / (b.y - a.y) + a.x;
+        within != crosses
+    })
+}
+/// Distance between the copper of a pour piece with knockouts and `other`,
+/// negative or zero when they meet.
+fn pour_gap(outline: &[Point], pour: &Copper, other: &Copper) -> f64 {
+    let on_copper =
+        |p: Point| in_ring(p, outline) && !pour.cutouts.iter().any(|hole| in_ring(p, hole));
+    let rings = || std::iter::once(outline).chain(pour.cutouts.iter().map(Vec::as_slice));
+    // Copper that starts inside a knockout can only meet the pour at the edge of
+    // that knockout, so the other rings need no measuring. Copper that reaches
+    // out of the knockout crosses that same edge.
+    let first = match &other.outline {
+        Some(points) => points.first().copied(),
+        None => Some(other.start),
+    };
+    let around = first
+        .and_then(|p| pour.cutouts.iter().find(|hole| in_ring(p, hole)))
+        .map(Vec::as_slice);
+    let near = || {
+        around
+            .into_iter()
+            .chain(rings().filter(move |_| around.is_none()))
+    };
+    // The smallest distance from any of those edges to the segment `a` to `b`.
+    let nearest = |a: Point, b: Point, best: f64| {
+        near().flat_map(ring_edges).fold(best, |best, (c, d)| {
+            // An edge whose box is already further off than the best cannot win.
+            let apart = (c.x.min(d.x) - a.x.max(b.x))
+                .max(a.x.min(b.x) - c.x.max(d.x))
+                .max(c.y.min(d.y) - a.y.max(b.y))
+                .max(a.y.min(b.y) - c.y.max(d.y));
+            if apart >= best {
+                best
+            } else {
+                best.min(segment_distance(c, d, a, b))
+            }
+        })
+    };
+    let Some(points) = &other.outline else {
+        let middle = Point::new(
+            (other.start.x + other.end.x) / 2.0,
+            (other.start.y + other.end.y) / 2.0,
+        );
+        let met = around.is_none() && [other.start, middle, other.end].into_iter().any(on_copper);
+        let centre = if met {
+            0.0
+        } else {
+            nearest(other.start, other.end, f64::INFINITY)
+        };
+        return centre - other.radius - pour.outline_error;
+    };
+    let errors = pour.outline_error + other.outline_error;
+    let on_other =
+        |p: Point| in_ring(p, points) && !other.cutouts.iter().any(|hole| in_ring(p, hole));
+    if points.iter().any(|p| on_copper(*p)) || near().flatten().any(|p| on_other(*p)) {
+        return -errors;
+    }
+    let others = std::iter::once(points.as_slice()).chain(other.cutouts.iter().map(Vec::as_slice));
+    others
+        .flat_map(ring_edges)
+        .fold(f64::INFINITY, |best, (a, b)| nearest(a, b, best))
+        - errors
 }
 fn inside(point: Point, points: &[Point]) -> bool {
     let mut result = false;
@@ -7729,6 +7812,46 @@ mod pour_tests {
             hole: None,
             cutouts,
         }
+    }
+
+    #[test]
+    fn spacing_to_a_pour_is_measured_around_its_knockouts() {
+        let square = |from: f64, to: f64| {
+            vec![
+                Point::new(from, from),
+                Point::new(to, from),
+                Point::new(to, to),
+                Point::new(from, to),
+            ]
+        };
+        let pour = solid_zone_copper(square(0.0, 20.0), vec![square(8.0, 12.0)]);
+        let dot = |x: f64| Copper {
+            id: 11,
+            net: 2,
+            start: Point::new(x, 10.0),
+            end: Point::new(x, 10.0),
+            radius: 0.5,
+            contact_radius: 0.5,
+            conservative: false,
+            outline: None,
+            outline_error: 0.0,
+            layer: Layer::Front,
+            pad: false,
+            clearance: None,
+            bridge: None,
+            hole: None,
+            cutouts: vec![],
+        };
+        assert!((gap(&pour, &dot(10.0)) - 1.5).abs() < 1e-9, "centred");
+        assert!((gap(&dot(11.4), &pour) - 0.1).abs() < 1e-9, "near an edge");
+        assert!(gap(&pour, &dot(4.0)) < 0.0, "on the copper");
+        let pad = |from: f64, to: f64| Copper {
+            outline: Some(square(from, to)),
+            radius: 0.0,
+            ..dot(10.0)
+        };
+        assert!((gap(&pour, &pad(9.0, 11.0)) - 1.0).abs() < 1e-9, "a pad");
+        assert!(gap(&pour, &pad(7.0, 9.0)) <= 0.0, "a pad over the edge");
     }
 
     #[test]

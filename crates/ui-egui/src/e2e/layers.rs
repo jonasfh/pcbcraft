@@ -389,6 +389,38 @@ fn a_newcomer_types_to_layer_one_from_another_layer_row() -> Result<(), String> 
 }
 
 #[test]
+fn a_newcomer_cycles_tree_rows_when_the_same_letter_is_typed_again() -> Result<(), String> {
+    let (ctx, mut app) = pcb_app();
+    focus_tree_row(&ctx, &mut app, "side:top/copper");
+    type_tree(&ctx, &mut app, "s");
+    let first = app.tree.cursor.clone();
+    assert!(
+        first
+            .as_deref()
+            .is_some_and(|k| k.ends_with("/mask") || k.ends_with("/silk")),
+        "s must jump to a sublayer row that starts with s: {:?}, {}",
+        first,
+        app.message
+    );
+    type_tree(&ctx, &mut app, "s");
+    let second = app.tree.cursor.clone();
+    assert_ne!(
+        first, second,
+        "typing s again must cycle to another row: {:?}, {}",
+        second, app.message
+    );
+    assert!(
+        second
+            .as_deref()
+            .is_some_and(|k| k.ends_with("/mask") || k.ends_with("/silk")),
+        "the second match must still be a sublayer starting with s: {:?}, {}",
+        second,
+        app.message
+    );
+    Ok(())
+}
+
+#[test]
 fn a_newcomer_locks_the_bottom_layer_subrows_and_board_edge_with_l() -> Result<(), String> {
     let (ctx, mut app) = pcb_app();
     for row in ["side:bottom", "side:bottom/copper", "edge"] {

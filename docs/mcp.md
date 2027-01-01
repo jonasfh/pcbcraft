@@ -334,7 +334,7 @@ Probes are stored with the design, and a probe whose net or pin is deleted is dr
 The readings are DC only and follow the limits of `sim.dc`: R, V, I, C and L parts with a
 `sim.model` field (L is a short at DC in the netlist; C is open at DC and is omitted from it), and a net named GND or 0 for ground. A modelled part has pins 1 and 2, or
 names two of its pins in a `sim.pins` field, plus first: `2,1` on a connector makes it a source
-with pin 2 positive. The showcase sample uses this for its connector, regulator and load switch;
+with pin 2 positive. `sim.dc` refuses an inductor with both pins on one net, and parallel inductors or ferrites modelled as `L` as a DC loop. The showcase sample uses this for its connector, regulator and load switch;
 its rail voltages are the values set on those sources, not a model of the regulator.
 
 A probe can also say what it should read, which turns it into a behaviour test. The expected range
