@@ -24,6 +24,7 @@ mod datasheet_annotations;
 mod datasheet_extract;
 pub mod design_document;
 mod dry_run;
+mod eye;
 mod finding_set;
 #[cfg(feature = "plugin-firmware-target")]
 mod firmware_plugin;
@@ -3311,6 +3312,7 @@ pub fn commands() -> Vec<CommandSpec> {
         .chain(tuning::commands())
         .chain(sim::commands())
         .chain(sim_tran::commands())
+        .chain(eye::commands())
         .chain(probe::commands())
         .chain(scope_cmd::commands())
         .chain(scope_probe::commands())
@@ -12799,6 +12801,9 @@ fn run_command(
         || firmware_plugin_handles(command)
     {
         return run_read_only(p, command, params);
+    }
+    if let Some(result) = eye::run(p, next, command, params) {
+        return result;
     }
     if let Some(result) = probe::run(p, next, command, params) {
         return result;
@@ -23702,6 +23707,12 @@ fn run_command_part_18(
             p.board.diff_pairs.retain(|d| d.id != a.id);
             if p.board.diff_pairs.len() == before {
                 return Err(missing());
+            }
+            if p.eye_diagram.diff_pair_id == Some(a.id) {
+                p.eye_diagram.diff_pair_id = None;
+                if p.eye_diagram.is_empty() {
+                    p.eye_diagram = Default::default();
+                }
             }
             Ok(json!({"id": a.id}))
         }
