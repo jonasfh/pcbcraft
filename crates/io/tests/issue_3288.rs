@@ -31,7 +31,7 @@ fn cutout_listed_first_test_body() -> Result<&'static str, String> {
     Ok(&after_fn[..end])
 }
 
-fn comment_lines_immediately_above_paint_order_assertion(body: &str) -> Result<&str, String> {
+fn comment_lines_immediately_above_paint_order_assertion(body: &str) -> Result<String, String> {
     const NEEDLE: &str = "even_odd_host_painted_before_inner_pour(&svg";
     let assert_start = body
         .find(NEEDLE)
