@@ -1924,12 +1924,8 @@ mod mark_tests {
         let prev = ring[(i + n - 1) % n];
         let curr = ring[i];
         let next = ring[(i + 1) % n];
-        let Some((n1x, n1y)) = segment_outward(prev, curr) else {
-            return None;
-        };
-        let Some((n2x, n2y)) = segment_outward(curr, next) else {
-            return None;
-        };
+        let (n1x, n1y) = segment_outward(prev, curr)?;
+        let (n2x, n2y) = segment_outward(curr, next)?;
         let mx = n1x + n2x;
         let my = n1y + n2y;
         let ml = (mx * mx + my * my).sqrt();
@@ -1992,7 +1988,7 @@ mod mark_tests {
     }
 
     #[test]
-    fn scale_divides_by_dot_when_dot_at_least_half() {
+    fn scale_divides_by_dot_when_dot_at_least_half() -> Result<(), String> {
         use pcbcraft_geom::Point;
         let ring = vec![
             Point::new(0.0, 0.0),
@@ -2003,7 +1999,8 @@ mod mark_tests {
         let distance = 1.0;
         let off = offset_vertices_outward(&ring, distance);
         for i in 0..ring.len() {
-            let dot = miter_dot_at_vertex(&ring, i).expect("rectangle corner normals");
+            let dot = miter_dot_at_vertex(&ring, i)
+                .ok_or_else(|| format!("rectangle corner {i} should have normals"))?;
             assert!(
                 dot >= 0.5,
                 "rectangle corner {i} should have dot at least 0.5 for this test"
@@ -2018,6 +2015,7 @@ mod mark_tests {
                 "vertex {i} with dot {dot}: offset length {len} should be {want}"
             );
         }
+        Ok(())
     }
 
     #[test]
