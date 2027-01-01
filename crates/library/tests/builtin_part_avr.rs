@@ -133,9 +133,9 @@ fn tqfp32_pads_run_counterclockwise_on_the_land_pattern() -> Result<(), String> 
 fn atmega168pa_dip28_matches_the_28p3_land_pattern() -> Result<(), String> {
     let part = make("atmega168pa", "dip28")?;
     assert_at(&part, "1", -3.81, -16.51)?;
-    assert_at(&part, "14", 3.81, -16.51)?;
+    assert_at(&part, "14", -3.81, 16.51)?;
     assert_at(&part, "15", 3.81, 16.51)?;
-    assert_at(&part, "28", -3.81, 16.51)?;
+    assert_at(&part, "28", 3.81, -16.51)?;
     assert_pad_size(&part, "1", 1.6, 1.6)?;
     let pad1 = pad(&part, "1")?;
     let drill = pad1.drill.as_ref().ok_or("dip28 pad 1 needs a drill")?;
