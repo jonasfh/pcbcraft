@@ -3,7 +3,7 @@ use super::super::*;
 use super::support::{
     frame, leftmost_painted_text_center_filtered, library_card_shows_text,
     library_card_text_rect_starting_with, painted_text_at_on_library_card, paints_text,
-    paints_while_hovering, scrolled_to,
+    paints_while_hovering, scrolled_to, show_tooltips_immediately,
 };
 use super::workbench::{centre_of, settled};
 use pcbcraft_library::{
@@ -308,4 +308,43 @@ fn a_newcomer_with_a_narrow_library_sees_the_pill_and_the_used_count_on_one_card
 #[test]
 fn a_test_covers_a_source_line_too_long_for_the_pill_to_fit_beside_it() -> Result<(), String> {
     a_part_record_card_with_a_long_source_line_still_shows_its_verified_or_unverified_pill()
+}
+
+#[test]
+fn a_newcomer_hovers_the_verification_pill_without_the_pick_tooltip() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let _part_id = seed_soic8_part_record(&shared, "TEST-SOIC8-PILL", true, "TestMfg")?;
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    app.change_tab(Tab::Library);
+    let ctx = egui::Context::default();
+    show_tooltips_immediately(&ctx);
+    settled(&ctx, &mut app);
+    let mpn = "TEST-SOIC8-PILL";
+    assert!(
+        paints_text(&ctx, &mut app, mpn)?,
+        "the library lists the part record as a card"
+    );
+    let card_tip = t!("part.record.unverified.tip");
+    let pick_tip = t!("library.dock.pick.tip");
+    let pill_at = leftmost_painted_text_center_filtered(&ctx, &mut app, "Unverified", |c| {
+        c.x > 120.0 && c.x < 720.0
+    })?
+    .ok_or("the library card should paint the Unverified pill")?;
+    assert!(
+        paints_while_hovering(&ctx, &mut app, pill_at, &card_tip)?,
+        "hovering the verification pill shows its own tooltip"
+    );
+    assert!(
+        !paints_while_hovering(&ctx, &mut app, pill_at, &pick_tip)?,
+        "hovering the verification pill must not paint the card pick tooltip"
+    );
+    let title_at =
+        leftmost_painted_text_center_filtered(&ctx, &mut app, mpn, |c| c.x > 120.0 && c.x < 720.0)?
+            .ok_or("the library card should paint the part title")?;
+    assert!(
+        paints_while_hovering(&ctx, &mut app, title_at, &pick_tip)?,
+        "hovering elsewhere on the card still shows the pick tooltip"
+    );
+    Ok(())
 }
