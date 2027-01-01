@@ -164,6 +164,7 @@ mod targets;
 pub mod theme;
 mod tool_modifiers;
 mod toolbar;
+mod toolbar_context;
 mod tour;
 mod track_round_ui;
 mod track_runs;
@@ -1580,6 +1581,9 @@ pub struct App {
     via_tool: via_tool::ViaToolOptions,
     art_layer: Option<Id>,
     art_shape: DrawShape,
+    /// The armed tool and shape the tool bar last saw, so a new one can move
+    /// the drawing layer.
+    tool_seen: Option<(std::mem::Discriminant<Tool>, DrawShape)>,
     art_start: Option<Point>,
     sheet_shape_start: Option<Point>,
     sheet_shape_points: Vec<Point>,
@@ -2591,6 +2595,7 @@ impl App {
             via_tool: via_tool::ViaToolOptions::default(),
             art_layer: None,
             art_shape: DrawShape::Line,
+            tool_seen: None,
             art_start: None,
             sheet_shape_start: None,
             sheet_shape_points: Vec::new(),
@@ -6071,15 +6076,22 @@ impl App {
             );
         }
     }
+    /// Widest readable column of text and forms on a full-page panel.
+    const PAGE_COLUMN_MAX: f32 = 720.0;
     /// Room for a full-page panel to breathe: wide side margins and one
     /// readable column, so nothing sits flush against the window edge.
     fn margined<T>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> T) -> T {
+        Self::page_margins(ui, |ui| {
+            ui.set_max_width(ui.available_width().min(Self::PAGE_COLUMN_MAX));
+            add(ui)
+        })
+    }
+    /// The side margins of a full-page panel without the readable column cap,
+    /// for pages that hold a drawing as wide as the window allows.
+    fn page_margins<T>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> T) -> T {
         egui::Frame::NONE
             .inner_margin(egui::Margin::symmetric(28, 20))
-            .show(ui, |ui| {
-                ui.set_max_width(ui.available_width().min(720.0));
-                add(ui)
-            })
+            .show(ui, add)
             .inner
     }
 
@@ -8156,6 +8168,7 @@ impl App {
                                     );
                                 }
                             }
+                            self.tool_search_rows(ui, &query);
                             for (row, spec) in matches.iter().enumerate() {
                                 let row_text = t!(
                                     "board.footer.id_description",
