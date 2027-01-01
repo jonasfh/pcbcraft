@@ -817,6 +817,142 @@ fn a_newcomer_clears_a_class_decoupling_limit_with_use_default() -> Result<(), S
     Ok(())
 }
 
+const DECOUPLING_LIMIT_RANGE_SENTENCE: &str = "Enter a value from 0.100 to 50.000 mm.";
+
+fn supply_class_decoupling_limit_editor() -> Result<(egui::Context, App), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    {
+        let mut s = shared.lock().map_err(|e| e.to_string())?;
+        let class = s
+            .execute(
+                "netclass.add",
+                json!({"name":"Supply","clearance":0.2,"width":0.3}),
+                None,
+            )
+            .map_err(|e| e.to_string())?;
+        let class_id = class["result"]["id"]
+            .as_u64()
+            .ok_or("netclass.add returned no id")?;
+        s.execute(
+            "rules.decoupling_set",
+            json!({"class": class_id, "max_distance_mm": 5.0}),
+            None,
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    let ctx = egui::Context::default();
+    authoring::tests::open_page(&ctx, &mut app, "Rules")?;
+    authoring::tests::tap(&ctx, &mut app, "Net classes")?;
+    authoring::tests::tap(&ctx, &mut app, "Supply")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    Ok((ctx, app))
+}
+
+/// A newcomer retypes the stored class decoupling limit and the range refusal goes away.
+#[test]
+fn a_newcomer_clears_a_decoupling_limit_refusal_by_retyping_the_stored_limit() -> Result<(), String>
+{
+    let (ctx, mut app) = supply_class_decoupling_limit_editor()?;
+    type_into(
+        &ctx,
+        &mut app,
+        "spinbutton:Decoupling distance limit",
+        "0.05",
+    )?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert!(
+        paints_text(&ctx, &mut app, DECOUPLING_LIMIT_RANGE_SENTENCE)?,
+        "the refusal is painted under the field: {}",
+        app.message
+    );
+    type_into(&ctx, &mut app, "spinbutton:Decoupling distance limit", "5")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert!(
+        !paints_text(&ctx, &mut app, DECOUPLING_LIMIT_RANGE_SENTENCE)?,
+        "retyping the stored limit drops the sentence: {}",
+        app.message
+    );
+    Ok(())
+}
+
+/// A newcomer focuses the project-default decoupling limit and leaves without typing.
+#[test]
+fn a_newcomer_leaving_the_project_default_decoupling_field_does_not_set_a_class_limit()
+-> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    {
+        let mut s = shared.lock().map_err(|e| e.to_string())?;
+        s.execute(
+            "netclass.add",
+            json!({"name":"Supply","clearance":0.2,"width":0.3}),
+            None,
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    let ctx = egui::Context::default();
+    authoring::tests::open_page(&ctx, &mut app, "Rules")?;
+    authoring::tests::tap(&ctx, &mut app, "Net classes")?;
+    authoring::tests::tap(&ctx, &mut app, "Supply")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    let class_id = app
+        .project
+        .net_classes
+        .iter()
+        .find(|c| c.name == "Supply")
+        .ok_or("the Supply class is open")?
+        .id;
+    assert!(
+        !app.project.decoupling.class_max_mm.contains_key(&class_id),
+        "the class starts without its own decoupling limit"
+    );
+    let before = app.revision;
+    tap_id(&ctx, &mut app, "spinbutton:Decoupling distance limit")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    tap_id(&ctx, &mut app, "spinbutton:Clearance")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert_eq!(
+        before, app.revision,
+        "focus and leave must not run rules.decoupling_set: {}",
+        app.message
+    );
+    assert!(
+        !app.project.decoupling.class_max_mm.contains_key(&class_id),
+        "the class still follows the project default: {}",
+        app.message
+    );
+    Ok(())
+}
+
+/// A newcomer clicks Use default after a refused decoupling limit and the range sentence goes away.
+#[test]
+fn a_newcomer_clears_a_decoupling_limit_refusal_with_use_default() -> Result<(), String> {
+    let (ctx, mut app) = supply_class_decoupling_limit_editor()?;
+    type_into(
+        &ctx,
+        &mut app,
+        "spinbutton:Decoupling distance limit",
+        "0.05",
+    )?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert!(
+        paints_text(&ctx, &mut app, DECOUPLING_LIMIT_RANGE_SENTENCE)?,
+        "the refusal is painted under the field: {}",
+        app.message
+    );
+    authoring::tests::tap(&ctx, &mut app, "Use default")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert!(
+        !paints_text(&ctx, &mut app, DECOUPLING_LIMIT_RANGE_SENTENCE)?,
+        "Use default drops the sentence: {}",
+        app.message
+    );
+    Ok(())
+}
+
 /// A newcomer turns the practice resistor into a chip that draws power, gives
 /// it a bypass capacitor, then deletes the capacitor and reads the new finding
 /// on the Checks sheet. The finding names the pin and the value to add.
