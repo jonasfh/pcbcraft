@@ -35,17 +35,9 @@ fn press(ctx: &egui::Context, app: &mut App, name: &str) -> Result<(), String> {
 
 fn open_card(ctx: &egui::Context, app: &mut App, card: &str) -> Result<(), String> {
     let chip = format!("button:{}", super::audit::fold_label(PASSIVE_CHIP));
+    let before = app.dock.requests_sent;
     tap_id(ctx, app, &chip)?;
-    let steady = waits_until(ctx, app, |app| {
-        app.dock.requests_sent > 0 && app.dock.applied == app.dock.requests_sent
-    });
-    assert!(steady, "the dock finished reading passive parts");
-    assert!(
-        app.dock.error.is_empty(),
-        "the passive listing must not fail: {}",
-        app.dock.error
-    );
-    settle(ctx, app);
+    wait_listing_without_error(ctx, app, before);
     tap_id(ctx, app, &format!("button:{card}"))?;
     let opened = waits_until(ctx, app, |app| app.dock.timing.open_for_test().is_some());
     assert!(opened, "the timing generator card opened");
@@ -232,9 +224,10 @@ fn a_newcomer_makes_a_sixteen_megahertz_oscillator_from_its_card_and_places_it_o
     Ok(())
 }
 
-fn wait_listing_without_error(ctx: &egui::Context, app: &mut App) {
+/// Wait for the answer to a request sent after `before` were counted, and check it is no error.
+fn wait_listing_without_error(ctx: &egui::Context, app: &mut App, before: u64) {
     let steady = waits_until(ctx, app, |app| {
-        app.dock.requests_sent > 0 && app.dock.applied == app.dock.requests_sent
+        app.dock.requests_sent > before && app.dock.applied == app.dock.requests_sent
     });
     assert!(steady, "the dock finished reading installed parts");
     assert!(
@@ -248,6 +241,9 @@ fn wait_listing_without_error(ctx: &egui::Context, app: &mut App) {
 #[test]
 fn a_newcomer_sees_no_listing_error_when_every_kind_chip_is_on() -> Result<(), String> {
     let (ctx, mut app) = dock();
+    app.dock.roots = Some(Vec::new());
+    // Each tap sends its request in the same frame, so the last request is the four-chip one.
+    app.dock.debounce = 0.0;
     for chip in [
         super::audit::fold_label(PASSIVE_CHIP),
         super::audit::fold_label(IC_CHIP),
@@ -257,8 +253,10 @@ fn a_newcomer_sees_no_listing_error_when_every_kind_chip_is_on() -> Result<(), S
     }
     tap_id(&ctx, &mut app, "button:More filters")?;
     settle(&ctx, &mut app);
+    let before = app.dock.requests_sent;
     tap_named_holding(&ctx, &mut app, "Button Mechanical", egui::Modifiers::NONE)?;
-    wait_listing_without_error(&ctx, &mut app);
+    assert_eq!(app.dock.kinds.len(), 4, "all four kind chips are on");
+    wait_listing_without_error(&ctx, &mut app, before);
     Ok(())
 }
 
