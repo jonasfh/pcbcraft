@@ -178,6 +178,7 @@ The commands the engine accepts. The command line and the assistant server use t
 | `enclosure.remove` | Remove the imported enclosure and the datums it created |  |
 | `enclosure.set_transform` | Set the row-major 4x4 transform applied to the enclosure body in millimetres | `transform` |
 | `enclosure.show` | Read the enclosure reference record and any scan notice from the last import |  |
+| `emc.risks` | Ranked EMC risks from layout estimates and fast-net checks; each entry states whether a measurement is needed; changes nothing |  |
 | `erc.matrix_reset` | Restore the default pin-type connection matrix, clearing every override |  |
 | `erc.matrix_set` | Set one cell of the pin-type connection matrix used by ERC | `level`, `type_a`, `type_b` |
 | `file.attach` | Attach a text file to the project (licence note, datasheet excerpt); attaching an existing name replaces its contents, at most 32 files of 256 KiB each | `data`, `name` |
