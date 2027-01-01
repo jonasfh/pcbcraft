@@ -1522,6 +1522,57 @@ impl Graphic {
         points.push(end);
         points
     }
+
+    /// Short plain label for a tree row or picker, enough to tell shapes apart.
+    pub fn tree_label(&self) -> String {
+        if self.shape == "text" {
+            let word = if self.text.is_empty() {
+                "empty".into()
+            } else {
+                self.text.clone()
+            };
+            return format!("Text “{word}”");
+        }
+        match self.shape.as_str() {
+            "line" if self.points.len() >= 2 => {
+                let a = &self.points[0];
+                let b = &self.points[1];
+                format!("Line {} to {}", Self::tree_point(a), Self::tree_point(b))
+            }
+            "rect" if self.points.len() >= 2 => {
+                let a = &self.points[0];
+                let b = &self.points[1];
+                let (width, height) = ((b.x - a.x).abs(), (b.y - a.y).abs());
+                format!(
+                    "Box at {} · {:.2} × {:.2} mm",
+                    Self::tree_point(a),
+                    width,
+                    height
+                )
+            }
+            "circle" if !self.points.is_empty() => {
+                let c = &self.points[0];
+                format!(
+                    "Circle at {} · {:.2} mm across",
+                    Self::tree_point(c),
+                    self.width * 2.0
+                )
+            }
+            "arc" if self.points.len() >= 3 => {
+                format!(
+                    "Arc {} to {}",
+                    Self::tree_point(&self.points[0]),
+                    Self::tree_point(&self.points[2])
+                )
+            }
+            "polygon" => format!("Outline through {} points", self.points.len()),
+            other => other.to_owned(),
+        }
+    }
+
+    fn tree_point(p: &Point) -> String {
+        format!("{}, {}", p.x.round(), p.y.round())
+    }
 }
 /// Centre and radius of the unique circle through three points, or none when the
 /// points are collinear.

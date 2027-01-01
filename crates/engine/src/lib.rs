@@ -1314,9 +1314,9 @@ pub fn commands() -> Vec<CommandSpec> {
         ),
         (
             "graphic.set",
-            "Change an existing graphic's layer, stroke width or radius, or its text; omitted fields stay as they were",
+            "Change an existing graphic's layer, stroke width or radius, its text or its board fabrication sublayer; omitted fields stay as they were",
             schema(
-                json!({"id":id_schema(),"layer":{"type":"string","enum":["schematic","board"]},"width":{"type":"number","exclusiveMinimum":0,"maximum":1000},"text":{"type":"string","minLength":1,"maxLength":1024}}),
+                json!({"id":id_schema(),"layer":{"type":"string","enum":["schematic","board"]},"width":{"type":"number","exclusiveMinimum":0,"maximum":1000},"text":{"type":"string","minLength":1,"maxLength":1024},"sublayer":{"type":"string","enum":["F.SilkS","B.SilkS","F.Mask","B.Mask"]}}),
                 &["id"],
             ),
         ),
@@ -6261,11 +6261,12 @@ struct GraphicToTrackParams {
     #[serde(default = "front")]
     layer: Layer,
 }
-/// Parameters of `graphic.set`: change layer, stroke size or text on one graphic.
+/// Parameters of `graphic.set`: change layer, stroke size, text or board sublayer on one graphic.
 ///
 /// # Rules
-/// - At least one of layer, width or text must be set; layer is schematic or board only.
+/// - At least one of layer, width, text or sublayer must be set; layer is schematic or board only.
 /// - Text updates apply only to text shapes; width and text length stay within drawing limits.
+/// - Sublayer applies only to board graphics and must be a silk or mask fabrication name.
 ///
 /// # Dependencies
 /// - crates/doc/src/lib.rs
@@ -6279,6 +6280,8 @@ struct GraphicSetParams {
     width: Option<f64>,
     #[serde(default)]
     text: Option<String>,
+    #[serde(default)]
+    sublayer: Option<String>,
 }
 /// Parameters of `graphic.set_point`: move one vertex of a graphic polyline or polygon.
 ///
@@ -19038,9 +19041,9 @@ fn run_command_part_10(
         }
         "graphic.set" => {
             let a: GraphicSetParams = parse(params)?;
-            if a.layer.is_none() && a.width.is_none() && a.text.is_none() {
+            if a.layer.is_none() && a.width.is_none() && a.text.is_none() && a.sublayer.is_none() {
                 return Err(Error::Invalid(
-                    "give a layer, width or text to change".into(),
+                    "give a layer, width, text or sublayer to change".into(),
                 ));
             }
             if a.layer
@@ -19072,6 +19075,19 @@ fn run_command_part_10(
             if a.text.is_some() && graphic.shape != "text" {
                 return Err(Error::Invalid("only text graphics may carry text".into()));
             }
+            if let Some(ref sublayer) = a.sublayer {
+                if graphic.layer != "board" {
+                    return Err(Error::Invalid(
+                        "sublayer applies only to board graphics".into(),
+                    ));
+                }
+                if !pcbcraft_doc::GRAPHIC_SUBLAYERS.contains(&sublayer.as_str()) {
+                    return Err(Error::Invalid(
+                        "sublayer must be F.SilkS, B.SilkS, F.Mask or B.Mask on a board graphic"
+                            .into(),
+                    ));
+                }
+            }
             if let Some(layer) = a.layer {
                 graphic.layer = layer;
             }
@@ -19081,11 +19097,15 @@ fn run_command_part_10(
             if let Some(text) = a.text {
                 graphic.text = text;
             }
+            if let Some(sublayer) = a.sublayer {
+                graphic.sublayer = sublayer;
+            }
             Ok(json!({
                 "id":a.id,
                 "layer":graphic.layer,
                 "width":graphic.width,
                 "text":graphic.text,
+                "sublayer":graphic.sublayer,
             }))
         }
         _ => Err(Error::Invalid(format!("unknown command: {command}"))),
@@ -40742,6 +40762,15 @@ mod tests {
             Some(3.5),
             "the same field is the radius on a circle"
         );
+        s.execute("graphic.set", json!({"id":line,"sublayer":"B.SilkS"}), None)?;
+        assert_eq!(
+            s.project
+                .graphics
+                .iter()
+                .find(|g| g.id == line)
+                .map(|g| g.sublayer.as_str()),
+            Some("B.SilkS")
+        );
         assert!(s.project.validate().is_ok());
         let before = s.inspect();
         for params in [
@@ -40753,6 +40782,8 @@ mod tests {
             json!({"id":note,"text":""}),
             json!({"id":999,"width":0.3}),
             json!({"id":line,"width":0.3,"extra":1}),
+            json!({"id":note,"sublayer":"F.SilkS"}),
+            json!({"id":line,"sublayer":"F.Cu"}),
         ] {
             assert!(s.execute("graphic.set", params, None).is_err());
         }
