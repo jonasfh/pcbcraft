@@ -31,6 +31,11 @@ const SCROLL_MARKER_Y_TOL: f32 = 0.5;
 const SCROLL_SETTLE_STABLE_FRAMES: usize = 4;
 const SCROLL_SETTLE_MAX_FRAMES: usize = 120;
 const ZOOM_CHANGE_TOL: f32 = 0.01;
+/// Height at which the pointer turns the wheel beside the canvas.
+const SCROLL_LANE_Y: f32 = 240.0;
+/// Canvas height that must be on screen before the pointer goes to it.
+const CANVAS_VISIBLE_MIN: f32 = 40.0;
+const CANVAS_REVEAL_MAX_STEPS: usize = 80;
 
 /// Gerber without layer metadata so the viewer shows the filename guess hint.
 const GUESS_HINT_GERBER: &str =
@@ -135,10 +140,39 @@ fn write_wheel_scroll_plot(dir: &std::path::Path) -> Result<(), String> {
     std::fs::write(dir.join("layer.gbr"), WHEEL_SCROLL_GERBER).map_err(|e| e.to_string())
 }
 
-fn plot_scroll_marker(output: &egui::FullOutput) -> Result<f32, String> {
-    text_top(output, "Layers")
-        .or_else(|| text_top(output, "Plot folder or zip"))
-        .ok_or_else(|| "a plot viewer scroll marker should be on screen".to_string())
+/// Top edge of the plot canvas after the last frame. It moves with the page, also while the
+/// canvas is scrolled out of view.
+fn plot_scroll_marker(app: &App) -> Result<f32, String> {
+    app.plot_viewer
+        .test_canvas_rect()
+        .map(|rect| rect.min.y)
+        .ok_or_else(|| "the plot canvas should have a place on the page".to_string())
+}
+
+/// Scroll the page down until a usable part of the plot canvas is on screen, and return that part.
+fn scroll_canvas_into_view(
+    ctx: &egui::Context,
+    app: &mut App,
+    lane_x: f32,
+) -> Result<egui::Rect, String> {
+    let canvas_id = egui::Id::new(("manufacture", "plot-canvas"));
+    for _ in 0..CANVAS_REVEAL_MAX_STEPS {
+        // `interact_rect` is the canvas cut to the visible part of the page.
+        if let Some(visible) = ctx.read_response(canvas_id).map(|r| r.interact_rect)
+            && visible.height() >= CANVAS_VISIBLE_MIN
+        {
+            return Ok(visible);
+        }
+        wheel_at(
+            ctx,
+            app,
+            SCROLL_TEST,
+            egui::pos2(lane_x, SCROLL_LANE_Y),
+            -CANVAS_VISIBLE_MIN,
+        );
+        wait_plot_scroll_settled(ctx, app)?;
+    }
+    Err("scrolling the Manufacture page should bring the plot canvas on screen".to_string())
 }
 
 fn wheel_at(
@@ -178,10 +212,11 @@ fn settled_wheel_plot_scroll_test(ctx: &egui::Context, app: &mut App) -> Result<
 /// Empty frames until the Manufacture scroll marker stops moving (egui smooth scroll).
 fn wait_plot_scroll_settled(ctx: &egui::Context, app: &mut App) -> Result<f32, String> {
     let mut stable = 0_usize;
-    let mut last = plot_scroll_marker(&settled_at(ctx, app, SCROLL_TEST))?;
+    settled_at(ctx, app, SCROLL_TEST);
+    let mut last = plot_scroll_marker(app)?;
     for _ in 0..SCROLL_SETTLE_MAX_FRAMES {
-        let out = frame_at(ctx, app, SCROLL_TEST, vec![], egui::Modifiers::NONE);
-        let next = plot_scroll_marker(&out)?;
+        frame_at(ctx, app, SCROLL_TEST, vec![], egui::Modifiers::NONE);
+        let next = plot_scroll_marker(app)?;
         if (next - last).abs() <= SCROLL_MARKER_Y_TOL {
             stable += 1;
             if stable >= SCROLL_SETTLE_STABLE_FRAMES {
@@ -201,11 +236,17 @@ fn scroll_page_outside_canvas(
     lane_x: f32,
     steps: usize,
 ) -> Result<f32, String> {
-    let mut marker = plot_scroll_marker(&settled_at(ctx, app, SCROLL_TEST))?;
-    let lane_y = 240.0;
+    settled_at(ctx, app, SCROLL_TEST);
+    let mut marker = plot_scroll_marker(app)?;
     for _ in 0..steps {
-        let out = wheel_at(ctx, app, SCROLL_TEST, egui::pos2(lane_x, lane_y), -80.0);
-        let next = plot_scroll_marker(&out)?;
+        wheel_at(
+            ctx,
+            app,
+            SCROLL_TEST,
+            egui::pos2(lane_x, SCROLL_LANE_Y),
+            -80.0,
+        );
+        let next = plot_scroll_marker(app)?;
         if (next - marker).abs() > SCROLL_MARKER_Y_TOL {
             return wait_plot_scroll_settled(ctx, app);
         }
@@ -464,22 +505,21 @@ fn wheel_over_plot_canvas_zooms_without_scrolling_page() -> Result<(), String> {
         .ok_or_else(|| "the plot canvas should have a size".to_string())?;
     let outside_x = (canvas.min.x - 24.0).max(80.0);
     scroll_page_outside_canvas(&ctx, &mut app, outside_x, 80)?;
+    // The canvas starts below the visible page in this short window, so its centre may be off
+    // screen; the pointer has to go to the part that shows.
+    let visible = scroll_canvas_into_view(&ctx, &mut app, outside_x)?;
     let marker = wait_plot_scroll_settled(&ctx, &mut app)?;
-    let canvas = app
-        .plot_viewer
-        .test_canvas_rect()
-        .ok_or_else(|| "the plot canvas should have a size".to_string())?;
     let zoom_before = app.plot_viewer.test_camera_zoom();
-    wheel_at(&ctx, &mut app, SCROLL_TEST, canvas.center(), 72.0);
+    wheel_at(&ctx, &mut app, SCROLL_TEST, visible.center(), 72.0);
     let zoom_after = app.plot_viewer.test_camera_zoom();
     assert!(
         zoom_after > zoom_before + ZOOM_CHANGE_TOL,
-        "the wheel over the canvas should zoom in: {zoom_before} to {zoom_after}"
+        "the wheel over the canvas should zoom in: {zoom_before} to {zoom_after} with the pointer in {visible:?}"
     );
     let marker_after = wait_plot_scroll_settled(&ctx, &mut app)?;
     assert!(
         (marker_after - marker).abs() <= SCROLL_MARKER_Y_TOL,
-        "wheel zoom should not move the page: label at {marker}, then {marker_after}"
+        "wheel zoom should not move the page: canvas top at {marker}, then {marker_after}"
     );
     Ok(())
 }
@@ -494,11 +534,12 @@ fn wheel_outside_plot_canvas_scrolls_page() -> Result<(), String> {
         .test_canvas_rect()
         .ok_or_else(|| "the plot canvas should have a size".to_string())?;
     let outside_x = (canvas.min.x - 24.0).max(80.0);
-    let before = plot_scroll_marker(&settled_at(&ctx, &mut app, SCROLL_TEST))?;
+    settled_at(&ctx, &mut app, SCROLL_TEST);
+    let before = plot_scroll_marker(&app)?;
     let after = scroll_page_outside_canvas(&ctx, &mut app, outside_x, 80)?;
     assert!(
         (after - before).abs() > SCROLL_MARKER_Y_TOL,
-        "wheel outside the canvas should scroll the page: label at {before}, then {after}"
+        "wheel outside the canvas should scroll the page: canvas top at {before}, then {after}"
     );
     Ok(())
 }
