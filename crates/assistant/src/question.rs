@@ -209,7 +209,7 @@ mod tests {
             "holding".into()
         }
         fn send(&self, request: ChatRequest, done: Done<serde_json::Value>) {
-            let watch = request.cancel;
+            let watch = request.cancel.clone();
             if let Ok(mut seen) = self.0.lock() {
                 seen.push(request);
             }

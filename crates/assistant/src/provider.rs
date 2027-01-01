@@ -153,6 +153,7 @@ pub type Done<T> = Box<dyn FnOnce(Result<T, String>) + Send>;
 /// - crates/assistant/src/provider.rs (ThreadTransport)
 /// - apps/pcbcraft-web/src/browser_keys.rs (BrowserTransport, with fetch)
 /// - crates/ui-egui/src/e2e/assistant_browser.rs (a canned fetch, test only)
+/// - crates/assistant/src/question.rs (SlowTransport, test only)
 ///
 /// # Dependencies
 /// - crates/assistant/src/backend.rs (HttpRequest, HttpResponse)
@@ -270,6 +271,8 @@ pub struct ChatRequest {
 ///
 /// # Implementations
 /// - crates/assistant/src/provider.rs (CloudProvider, MemProvider)
+/// - crates/assistant/src/question.rs (HoldingProvider, test only)
+/// - crates/ui-egui/src/part_draft.rs (LateProvider, test only)
 ///
 /// # Dependencies
 /// - crates/assistant/src/provider_backend.rs (the backend that drives it)

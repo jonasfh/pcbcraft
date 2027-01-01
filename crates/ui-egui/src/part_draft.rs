@@ -592,10 +592,8 @@ impl Open {
                 )
                 .clicked();
             });
-            if stop {
-                if let Some(asked) = self.asked.take() {
-                    asked.stop.cancel();
-                }
+            if stop && let Some(asked) = self.asked.take() {
+                asked.stop.cancel();
             }
             return false;
         }
@@ -1406,7 +1404,7 @@ mod read_stop_tests {
     use pcbcraft_library::sources::PartResult;
     use serde_json::Value;
     use std::sync::Arc;
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::Ordering;
     use std::thread;
     use std::time::Duration;
 
