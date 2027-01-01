@@ -349,7 +349,7 @@ fn cable_filter_estimates(project: &Project) -> Vec<EmcRisk> {
                 continue;
             };
             let net_name = project.net_name(net);
-            if is_ground_name(&net_name) {
+            if is_ground_name(net_name) {
                 continue;
             }
             if matches!(

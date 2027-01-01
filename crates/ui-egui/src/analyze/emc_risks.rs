@@ -35,7 +35,7 @@ impl App {
             |_| {},
             |ui| {
                 if risks.is_empty() {
-                    ui.label(fonts::body(t!("analyze.emc.empty")));
+                    ui.label(fonts::text(fonts::Role::Body, t!("analyze.emc.empty")));
                     return;
                 }
                 ui.label(fonts::caption(t!("analyze.emc.formula")).color(tokens.muted));
@@ -54,8 +54,11 @@ impl App {
                         };
                         ui.label(fonts::caption(measurement).color(tokens.muted));
                         ui.add(
-                            egui::Label::new(fonts::body(risk.message.clone()).color(tokens.text))
-                                .truncate(),
+                            egui::Label::new(
+                                fonts::text(fonts::Role::Body, risk.message.clone())
+                                    .color(tokens.text),
+                            )
+                            .truncate(),
                         );
                     });
                     if response.clicked() {
@@ -70,7 +73,7 @@ impl App {
     pub(super) fn analyze_emc_properties(&mut self, ui: &mut egui::Ui) {
         let risks = pcbcraft_rules::emc_risks(&self.project);
         let Some(risk) = risks.get(self.analyze.emc_row) else {
-            ui.label(fonts::body(t!("analyze.emc.empty")));
+            ui.label(fonts::text(fonts::Role::Body, t!("analyze.emc.empty")));
             return;
         };
         draw_risk_properties(ui, risk);
@@ -101,7 +104,7 @@ fn draw_risk_properties(ui: &mut egui::Ui, risk: &EmcRisk) {
             } else {
                 t!("analyze.emc.measurement_no")
             };
-            ui.label(fonts::body(words));
+            ui.label(fonts::text(fonts::Role::Body, words));
         },
     );
     if let Some(note) = &risk.assumption {
@@ -112,7 +115,7 @@ fn draw_risk_properties(ui: &mut egui::Ui, risk: &EmcRisk) {
             None,
             None,
             |ui| {
-                ui.label(fonts::body(note.clone()));
+                ui.label(fonts::text(fonts::Role::Body, note.clone()));
             },
         );
     }
