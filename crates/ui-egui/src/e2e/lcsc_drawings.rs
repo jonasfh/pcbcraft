@@ -57,6 +57,7 @@ fn app_with_lcsc() -> Result<(egui::Context, App), String> {
 
 fn open_lcsc_placing_dialog(ctx: &egui::Context, app: &mut App) -> Result<(), String> {
     app.tool_call("sample_design", json!({}));
+    app.dock.roots = Some(Vec::new());
     for _ in 0..3 {
         frame(ctx, app, vec![], egui::Modifiers::NONE);
     }
@@ -69,26 +70,16 @@ fn open_lcsc_placing_dialog(ctx: &egui::Context, app: &mut App) -> Result<(), St
         "the LCSC answer lists the part: {}",
         app.distributors_state()
     );
-    let card = row(ctx, app, "0402WGF5101TCE")?;
-    tap_at(ctx, app, card)?;
+    const CARD: &str = "0402WGF5101TCE, LCSC";
+    let id = format!("button:{}", super::audit::fold_label(CARD));
+    waits_for_control(ctx, app, &id)?;
+    tap_id_in_left_dock(ctx, app, &id, CARD)?;
     assert!(
-        waits_for_text(ctx, app, "Place 0402WGF5101TCE")?,
+        waits_until(ctx, app, |app| app.distributor_place.draft.is_some()),
         "clicking the LCSC row opens placing: {}",
         app.message
     );
     Ok(())
-}
-
-fn row(ctx: &egui::Context, app: &mut App, label: &str) -> Result<egui::Pos2, String> {
-    let output = frame(ctx, app, vec![], egui::Modifiers::NONE);
-    output
-        .shapes
-        .iter()
-        .find_map(|shape| match &shape.shape {
-            egui::Shape::Text(t) if t.galley.text() == label => Some(t.pos + t.galley.size() / 2.0),
-            _ => None,
-        })
-        .ok_or_else(|| format!("no row called {label} is on screen"))
 }
 
 #[test]
