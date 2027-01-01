@@ -179,6 +179,7 @@ const MANUFACTURE_TABS: [RegionTab; 2] = [
         icon: None,
     },
 ];
+const MANUFACTURE_BOTTOM_TABS: [RegionTab; 2] = [BOTTOM_TABS[0], BOTTOM_TABS[1]];
 
 /// Left bodies shared by the drawing workspaces.
 fn drawing_left(app: &mut App, tab: &str, ui: &mut egui::Ui) {
@@ -326,6 +327,9 @@ impl Workspace for ManufactureWorkspace {
     fn left_tabs(&self) -> &'static [RegionTab] {
         &MANUFACTURE_TABS
     }
+    fn bottom_tabs(&self) -> &'static [RegionTab] {
+        &MANUFACTURE_BOTTOM_TABS
+    }
     fn left_body(&self, app: &mut App, tab: &str, ui: &mut egui::Ui) {
         match tab {
             "outputs" => {
@@ -342,13 +346,23 @@ impl Workspace for ManufactureWorkspace {
     fn center(&self, app: &mut App, ui: &mut egui::Ui) {
         let machines = app.region().left_tab == "machines";
         egui::ScrollArea::vertical().show(ui, |ui| {
-            App::margined(ui, |ui| {
-                if machines && app.machine_view(ui) {
-                    return;
-                }
-                app.drill_table_section(ui);
-                app.artifact_outputs_section(ui);
-                if app.browser {
+            App::page_margins(ui, |ui| {
+                // Tables and text keep the readable column; the plot viewer below them may use
+                // the whole width of the centre.
+                let machine_shown = ui
+                    .scope(|ui| {
+                        ui.set_max_width(ui.available_width().min(App::PAGE_COLUMN_MAX));
+                        if machines && app.machine_view(ui) {
+                            return true;
+                        }
+                        app.drill_table_section(ui);
+                        app.artifact_outputs_section(ui);
+                        app.artifact_text_preview_ui(ui);
+                        app.sync_artifact_plot_preview();
+                        false
+                    })
+                    .inner;
+                if machine_shown || app.browser {
                     return;
                 }
                 ui.add_space(12.0);
@@ -417,6 +431,13 @@ pub(crate) fn migrate_layouts(layouts: &mut std::collections::BTreeMap<String, R
         && !FILES_TABS.iter().any(|t| t.id == layout.left_tab)
     {
         layout.left_tab = FILES_TABS[0].id.to_owned();
+    }
+    if let Some(layout) = layouts.get_mut(MANUFACTURE.id())
+        && !MANUFACTURE_BOTTOM_TABS
+            .iter()
+            .any(|t| t.id == layout.bottom_tab)
+    {
+        layout.bottom_tab = MANUFACTURE.default_layout().bottom_tab;
     }
 }
 
@@ -1065,5 +1086,29 @@ impl App {
         if zoom_out {
             self.view3d.zoom(-120.0);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeMap;
+
+    #[test]
+    fn manufacture_bottom_sheet_lists_findings_and_output_only() {
+        let tabs = Workspace::bottom_tabs(&MANUFACTURE);
+        let ids: Vec<_> = tabs.iter().map(|t| t.id).collect();
+        assert_eq!(ids, vec!["findings", "output"]);
+    }
+
+    #[test]
+    fn manufacture_layout_migration_drops_other_bottom_tabs() {
+        let mut layouts = BTreeMap::new();
+        layouts.insert(
+            "manufacture".into(),
+            RegionLayout::new("outputs", "console"),
+        );
+        migrate_layouts(&mut layouts);
+        assert_eq!(layouts["manufacture"].bottom_tab, "output");
     }
 }
