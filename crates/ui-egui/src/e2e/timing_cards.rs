@@ -257,7 +257,7 @@ fn a_newcomer_sees_no_listing_error_when_every_kind_chip_is_on() -> Result<(), S
     }
     tap_id(&ctx, &mut app, "button:More filters")?;
     settle(&ctx, &mut app);
-    tap_named_holding(&ctx, &mut app, "Mechanical", egui::Modifiers::NONE)?;
+    tap_named_holding(&ctx, &mut app, "Button Mechanical", egui::Modifiers::NONE)?;
     wait_listing_without_error(&ctx, &mut app);
     Ok(())
 }
