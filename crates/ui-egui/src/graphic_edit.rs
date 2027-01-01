@@ -137,17 +137,16 @@ impl App {
                 });
                 let side_label = t!("props.side");
                 let on_mask = graphic.sublayer.ends_with("Mask");
-                let items = if on_mask {
-                    [
-                        Segment::text(&t!("tree.layer.top_mask"), &t!("props.side_top.tip")),
-                        Segment::text(&t!("tree.layer.bottom_mask"), &t!("props.side_bottom.tip")),
-                    ]
+                let (top_tip, bottom_tip) = (t!("props.side_top.tip"), t!("props.side_bottom.tip"));
+                let (top_label, bottom_label) = if on_mask {
+                    (t!("tree.layer.top_mask"), t!("tree.layer.bottom_mask"))
                 } else {
-                    [
-                        Segment::text(&t!("tree.layer.top_silk"), &t!("props.side_top.tip")),
-                        Segment::text(&t!("tree.layer.bottom_silk"), &t!("props.side_bottom.tip")),
-                    ]
+                    (t!("tree.layer.top_silk"), t!("tree.layer.bottom_silk"))
                 };
+                let items = [
+                    Segment::text(&top_label, &top_tip),
+                    Segment::text(&bottom_label, &bottom_tip),
+                ];
                 form_row(ui, FormWidth::Aside, &side_label, None, None, |ui| {
                     segmented_styled(
                         ui,
