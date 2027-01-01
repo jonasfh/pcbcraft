@@ -549,17 +549,12 @@ pub fn decoupling_table(project: &Project) -> Vec<DecouplingTableRow> {
 
 fn sort_loop_mm(row: &DecouplingTableRow) -> f64 {
     if row.unrouted {
-        return f64::INFINITY;
-    }
-    if row
-        .ground_return_mm
-        .is_some_and(|g| g >= DECOUPLING_TABLE_NO_RETURN_MM)
-    {
-        return f64::INFINITY;
+        return f64::NEG_INFINITY;
     }
     match row.loop_mm {
         Some(v) if v.is_finite() => v,
-        _ => f64::INFINITY,
+        None => row.distance_mm.unwrap_or(f64::NEG_INFINITY),
+        _ => f64::NEG_INFINITY,
     }
 }
 

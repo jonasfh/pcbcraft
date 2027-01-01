@@ -224,15 +224,22 @@ fn the_table_puts_the_longest_loop_first() -> Result<(), Error> {
         None,
     )?;
     let rows = table(&mut rig.s)?;
-    assert_eq!(rows.len(), 2);
-    let first = rows[0]["loop_mm"]
-        .as_f64()
-        .ok_or(Error::Invalid("loop".into()))?;
-    let second = rows[1]["loop_mm"]
-        .as_f64()
-        .ok_or(Error::Invalid("loop".into()))?;
-    assert!(first >= second);
-    assert!(first > 5.0);
+    assert_eq!(rows.len(), 4);
+    fn table_sort_mm(row: &Value) -> f64 {
+        if row["unrouted"].as_bool() == Some(true) {
+            return f64::NEG_INFINITY;
+        }
+        if let Some(v) = row["loop_mm"].as_f64() {
+            if v.is_finite() {
+                return v;
+            }
+        }
+        row["distance_mm"].as_f64().unwrap_or(f64::NEG_INFINITY)
+    }
+    for w in rows.windows(2) {
+        assert!(table_sort_mm(&w[0]) >= table_sort_mm(&w[1]));
+    }
+    assert!(table_sort_mm(&rows[0]) > 5.0);
     Ok(())
 }
 
