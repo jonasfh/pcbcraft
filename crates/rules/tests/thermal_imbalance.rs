@@ -64,7 +64,7 @@ fn chip_board(def: FootprintDefinition, reference: &str, at: Point) -> Result<Pr
         });
     }
     let mut component =
-        component_template("resistor", 2, reference.into(), at).ok_or("component template")?;
+        component_template("resistor", 3, reference.into(), at).ok_or("component template")?;
     component.pins[0].net = Some(1);
     component.pins[1].net = Some(2);
     component.library_footprint = Some(LibraryFootprint {
@@ -81,10 +81,11 @@ fn chip_board(def: FootprintDefinition, reference: &str, at: Point) -> Result<Pr
                 .find(|p| p.number == *n)
                 .ok_or("pad missing")?;
             let net = if *n == "1" { 1 } else { 2 };
+            let diameter = g.size.x.min(g.size.y);
             Ok(Pad {
                 number: (*n).into(),
                 offset: g.position,
-                diameter: 1.0,
+                diameter,
                 net: Some(net),
                 castellated: None,
                 geometry: Some(g.clone()),
@@ -93,7 +94,7 @@ fn chip_board(def: FootprintDefinition, reference: &str, at: Point) -> Result<Pr
         .collect::<Result<_, String>>()?;
     p.board.footprints.push(Footprint {
         id: FP,
-        component: 2,
+        component: 3,
         position: at,
         rotation: 0.0,
         locked: None,
