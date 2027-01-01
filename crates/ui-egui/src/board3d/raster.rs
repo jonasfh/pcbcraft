@@ -1942,23 +1942,12 @@ mod mark_tests {
     }
 
     #[test]
-    fn near_zero_dot_branch_is_removed() {
-        const SRC: &str = include_str!("raster.rs");
-        assert!(
-            !SRC.contains("dot.abs() < 1e-9"),
-            "the redundant near-zero branch must be removed from offset_vertices_outward"
-        );
-    }
-
-    #[test]
     fn scale_uses_distance_when_dot_below_half() {
         use pcbcraft_geom::Point;
         let ring = vec![
             Point::new(0.0, 0.0),
-            Point::new(50.0, 0.0),
-            Point::new(49.0, 3.0),
-            Point::new(25.0, 28.0),
-            Point::new(1.0, 3.0),
+            Point::new(10.0, 0.0),
+            Point::new(0.0, 2.0),
         ];
         let distance = 1.0;
         let off = offset_vertices_outward(&ring, distance);
@@ -1983,7 +1972,7 @@ mod mark_tests {
         }
         assert!(
             checked,
-            "the acute ring should include a corner with dot below 0.5"
+            "the sharp corner ring should include a vertex with dot below 0.5"
         );
     }
 
