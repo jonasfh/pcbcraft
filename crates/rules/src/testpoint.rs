@@ -293,8 +293,23 @@ fn nearest_ground_distance_mm(project: &Project, at: Point, ground: &BTreeSet<Id
         .fold(f64::INFINITY, f64::min)
 }
 
+/// True when a placed test point has at least one pad on a net the distance check would measure.
+fn test_point_has_non_ground_signal_pad(
+    project: &Project,
+    refs: &BTreeMap<u64, &Component>,
+    ground: &BTreeSet<Id>,
+) -> bool {
+    project.board.footprints.iter().any(|f| {
+        refs.get(&f.component)
+            .is_some_and(|c| component_is_test_point(c))
+            && f.pads
+                .iter()
+                .any(|pad| pad.net.is_some_and(|n| n != 0 && !ground.contains(&n)))
+    })
+}
+
 /// Findings for test points with no ground pad or via within the project limit.
-/// When the board has test points but no ground net name, reports that the check could not run.
+/// When the board has a routed test point pad but no ground net name, reports that the check could not run.
 pub fn ground_findings(project: &Project) -> Vec<Finding> {
     const CODE: &str = "testpoint_ground";
     if project.rule_disabled(CODE) {
@@ -304,11 +319,7 @@ pub fn ground_findings(project: &Project) -> Vec<Finding> {
     let refs: BTreeMap<u64, &Component> = project.components.iter().map(|c| (c.id, c)).collect();
     let ground = ground_net_ids(project);
     if ground.is_empty() {
-        let has_test_point = project.board.footprints.iter().any(|f| {
-            refs.get(&f.component)
-                .is_some_and(|c| component_is_test_point(c))
-        });
-        if has_test_point {
+        if test_point_has_non_ground_signal_pad(project, &refs, &ground) {
             return vec![Finding {
                 code: CODE,
                 severity,

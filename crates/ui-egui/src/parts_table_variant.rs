@@ -66,10 +66,8 @@ pub(crate) fn variant_picker(
 /// - Returns `Some(new_value)` when the checkbox changed, `None` otherwise.
 ///
 /// # Dependencies
-/// - crates/text/strings/en.json
-/// - `parts_table.dnp.name`
-/// - crates/text/strings/en.json
-/// - `parts_table.dnp.tip`
+/// - crates/text/strings/en.json for parts_table.dnp.name
+/// - crates/text/strings/en.json for parts_table.dnp.tip
 ///
 /// # Do not
 /// - Use this without a variant selected; the DNP set is per-variant.
