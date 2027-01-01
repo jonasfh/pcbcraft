@@ -153,7 +153,7 @@ fn via_plated_connectivity_unchanged_after_cleanup() -> Result<(), String> {
         id: 5,
         net: 1,
         start: Point::new(0.0, 5.0),
-        end: Point::new(4.0, 5.0),
+        end: Point::new(4.6, 5.0),
         width: 0.2,
         layer: Layer::Front,
         arc: None,
