@@ -23,9 +23,7 @@ use pcbcraft_geom::Point;
 /// Longest chip body edge treated as a small part (1206 class), in millimetres.
 const SMALL_CHIP_MAX_MM: f64 = 3.25;
 /// Width ratio between pad connections that raises a warning.
-const CONNECTION_RATIO: f64 = 3.0;
-/// Effective width for a pad that joins a pour solidly, in millimetres.
-const SOLID_POUR_MM: f64 = 2.0;
+const CONNECTION_RATIO: f64 = 5.0;
 
 /// DRC findings for uneven thermal connections on small two-pad footprints.
 pub(crate) fn thermal_imbalance_findings(project: &Project) -> Vec<Finding> {
@@ -183,7 +181,7 @@ fn pour_width(
         match settings.pad_connect {
             ZoneConnect::Solid => {
                 let (w, h) = pad_size_mm(pad);
-                sum += w.max(h).max(SOLID_POUR_MM);
+                sum += w.max(h);
             }
             ZoneConnect::Relief => {
                 sum += f64::from(settings.spokes) * settings.spoke_width;

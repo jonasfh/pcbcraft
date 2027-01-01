@@ -13,7 +13,8 @@
 use super::copper::{W, lay};
 use super::{Gen, Res};
 
-const SIG: f64 = 0.2;
+const SIG: f64 = 0.34;
+const USB: f64 = 0.2;
 const PWR: f64 = 0.4;
 
 /// Run every planned route and report the ones the checks refused.
@@ -90,7 +91,7 @@ pub fn all(g: &mut Gen) -> Res<usize> {
     run(
         g,
         "USB_DN",
-        SIG,
+        USB,
         &[
             W::P("J1", "5"),
             W::X(10.0),
@@ -103,7 +104,7 @@ pub fn all(g: &mut Gen) -> Res<usize> {
     run(
         g,
         "USB_DP",
-        SIG,
+        USB,
         &[
             W::P("J1", "4"),
             W::X(10.0),
