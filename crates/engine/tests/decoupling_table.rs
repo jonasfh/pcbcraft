@@ -189,7 +189,7 @@ fn unrouted_table_lists_every_capacitor_on_the_pin() -> Result<(), Error> {
     rig.s.execute("board.sync", json!({}), None)?;
     put_pad(&mut rig.s, rig.u1, "1", (40.0, 40.0))?;
     put_pad(&mut rig.s, rig.c1, "1", (40.0, 15.0))?;
-    put_pad(&mut rig.s, rig.c2, "1", (40.0, 10.0))?;
+    put_pad(&mut rig.s, c2, "1", (40.0, 10.0))?;
     let rows = table(&mut rig.s)?;
     assert_eq!(rows.len(), 2);
     for row in &rows {
