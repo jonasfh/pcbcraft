@@ -322,7 +322,54 @@ fn size(value: &Value, sent: &[u32]) -> Option<Cited<Span>> {
     })
 }
 
+/// The last index of a `{`…`}` object that starts at `start`, or none when braces do not balance.
+fn balanced_object_end(reply: &str, start: usize) -> Option<usize> {
+    reply.as_bytes().get(start).filter(|b| **b == b'{')?;
+    let mut depth = 0i32;
+    let mut in_string = false;
+    let mut escape = false;
+    for (offset, ch) in reply[start..].char_indices() {
+        if in_string {
+            if escape {
+                escape = false;
+            } else if ch == '\\' {
+                escape = true;
+            } else if ch == '"' {
+                in_string = false;
+            }
+            continue;
+        }
+        match ch {
+            '"' => in_string = true,
+            '{' => depth += 1,
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(start + offset);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// True when `{` at `open_brace` is followed by optional space and a quoted key.
+fn object_opens_like_json(text: &str, open_brace: usize) -> bool {
+    let Some(rest) = text.get(open_brace + 1..) else {
+        return false;
+    };
+    matches!(rest.chars().find(|ch| !ch.is_whitespace()), Some('"'))
+}
+
 /// Parse the first JSON object in `text`, trying each `{` as its start.
+///
+/// A balanced span that does not parse and opens like JSON is one broken form and is skipped whole.
+/// Otherwise only that `{` is skipped. An unclosed `{` that opens like JSON, or that starts the
+/// text, means the answer was cut off.
+///
+/// The closing brace is looked for only in those two cases, so stray braces in prose do not each
+/// cost a scan of the rest of the text.
 fn json_object_in(text: &str) -> Option<Value> {
     let mut from = 0;
     let mut attempts = 0;
@@ -332,11 +379,17 @@ fn json_object_in(text: &str) -> Option<Value> {
         };
         let start = from + rel;
         attempts += 1;
-        let Some(value) = parse_object_at(text, start) else {
-            from = start.saturating_add(1);
-            continue;
-        };
-        return Some(value);
+        if let Some(value) = parse_object_at(text, start) {
+            return Some(value);
+        }
+        let opens_like_json = object_opens_like_json(text, start);
+        from = start + 1;
+        if opens_like_json || start == 0 {
+            let end = balanced_object_end(text, start)?;
+            if opens_like_json {
+                from = end + 1;
+            }
+        }
     }
     None
 }
