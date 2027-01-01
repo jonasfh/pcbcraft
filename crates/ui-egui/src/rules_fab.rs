@@ -799,9 +799,12 @@ mod tests {
                 outcome = paint(ui);
             });
         });
-        let why = outcome
-            .and_then(|r| r.err())
-            .ok_or("typing 60 in the field must refuse, not commit 50 mm")?;
+        let why = match outcome {
+            Some(DecouplingLimitCommit::Refused(why)) => why,
+            _ => {
+                return Err("typing 60 in the field must refuse, not commit 50 mm".into());
+            }
+        };
         assert!(
             why.contains("0.100") && why.contains("50.000"),
             "the refusal names the allowed span: {why}"
