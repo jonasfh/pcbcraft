@@ -3,6 +3,8 @@
 //! # Rules
 //! - Shown only when the selected part is the MCU named in the firmware design.
 //! - Status text is never colour alone; each row has a plain status label.
+//! - The table scrolls sideways. Status and Fix come right after the pin, so long function and
+//!   net names cannot push them out of view.
 //! - Fix calls `pinmap.assignment.relocate` to drop duplicates or move invalid functions.
 //!
 //! # Dependencies
@@ -62,7 +64,7 @@ fn build_rows(app: &App, ctx: &FirmwareContext) -> Result<Vec<DisplayRow>, Strin
         .collect())
 }
 
-/// Pin, function, net and status for the firmware MCU, plus conflict header and fix.
+/// Pin, status, fix, function and net for the firmware MCU, under a conflict count.
 pub(crate) fn mcu_pin_functions_section(app: &mut App, ui: &mut egui::Ui, c: &Component) {
     let ctx = match load_firmware_context(&app.project) {
         Ok(ctx) if ctx.mcu_component.id == c.id => ctx,
@@ -96,23 +98,16 @@ pub(crate) fn mcu_pin_functions_section(app: &mut App, ui: &mut egui::Ui, c: &Co
                         .show(ui, |ui| {
                             for head in [
                                 t!("props.mcu_pins.col_pin"),
-                                t!("props.mcu_pins.col_function"),
-                                t!("props.mcu_pins.col_net"),
                                 t!("props.mcu_pins.col_status"),
                                 t!("props.mcu_pins.col_fix"),
+                                t!("props.mcu_pins.col_function"),
+                                t!("props.mcu_pins.col_net"),
                             ] {
                                 ui.label(fonts::section_caption(head).color(t.muted));
                             }
                             ui.end_row();
                             for row in &rows {
                                 ui.label(fonts::mono(&row.pin).color(t.text));
-                                ui.label(fonts::text(Role::Body, &row.function).color(t.text));
-                                let net = if row.net.is_empty() {
-                                    t!("props.pin_unassigned")
-                                } else {
-                                    row.net.clone()
-                                };
-                                ui.label(fonts::text(Role::Body, &net).color(t.text));
                                 let (kind, status, tip) = match row.state {
                                     PinRowState::Ok => (
                                         BadgeKind::Success,
@@ -160,6 +155,13 @@ pub(crate) fn mcu_pin_functions_section(app: &mut App, ui: &mut egui::Ui, c: &Co
                                         json!({"pin": row.pin, "function": row.function}),
                                     );
                                 }
+                                ui.label(fonts::text(Role::Body, &row.function).color(t.text));
+                                let net = if row.net.is_empty() {
+                                    t!("props.pin_unassigned")
+                                } else {
+                                    row.net.clone()
+                                };
+                                ui.label(fonts::text(Role::Body, &net).color(t.text));
                                 ui.end_row();
                             }
                         });
