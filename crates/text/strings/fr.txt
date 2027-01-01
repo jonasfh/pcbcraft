@@ -1235,6 +1235,7 @@ check.silk_text_height = Hauteur de texte sérigraphié
 check.single_pin_net = Réseau à une seule broche
 check.stacked_microvia = Microvia empilé
 check.thermal_starved = Liaison thermique insuffisante
+check.thermal_imbalance = Déséquilibre thermique
 check.track_length = Longueur de piste
 check.parallel_crosstalk = Estimation de diaphonie en parallèle
 check.net_electrically_long = Estimation de réseau électriquement long
