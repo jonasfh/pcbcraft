@@ -1943,7 +1943,7 @@ mod mark_tests {
     }
 
     #[test]
-    fn a_sixty_degree_corner_reaches_near_twice_the_offset_distance() {
+    fn a_sixty_degree_corner_reaches_near_twice_the_offset_distance() -> Result<(), String> {
         use pcbcraft_geom::Point;
         // Equilateral triangle, counter-clockwise: each interior angle is 60 degrees.
         let ring = vec![
@@ -1959,7 +1959,7 @@ mod mark_tests {
         let limit_idx = (0..ring.len()).find(|&i| {
             miter_corner_bisector_dot(&ring, i).is_some_and(|dot| dot + 1e-12 >= limit_dot)
         });
-        let i = limit_idx.expect("a corner with dot at or above 0.5");
+        let i = limit_idx.ok_or("a corner with dot at or above 0.5")?;
         let curr = &ring[i];
         let pt = &off[i];
         let dx = pt[0] - curr.x;
@@ -1980,6 +1980,7 @@ mod mark_tests {
                 "vertex {j}: offset {len} exceeds {max_scale} times the distance"
             );
         }
+        Ok(())
     }
 
     #[test]
