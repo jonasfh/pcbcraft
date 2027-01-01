@@ -161,7 +161,7 @@ fn pad_ring(fp: &pcbcraft_doc::Footprint, pad: &pcbcraft_doc::Pad) -> Ring {
     closed_ring(
         pad.outline_points()
             .into_iter()
-            .map(|v| fp.position.offset(v.rotate(-fp.rotation)))
+            .map(|v| fp.place(v))
             .collect(),
     )
 }
@@ -338,7 +338,7 @@ fn drills(p: &Project, rivet: Option<&Rivet<'_>>) -> Vec<Drill> {
         });
     }
     for fp in &p.board.footprints {
-        let at = |local: Point| fp.position.offset(local.rotate(-fp.rotation));
+        let at = |local: Point| fp.place(local);
         for pad in &fp.pads {
             if let Some(d) = pad.drill_capsule() {
                 out.push(Drill {
