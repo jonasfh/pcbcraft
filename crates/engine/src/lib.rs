@@ -18059,12 +18059,9 @@ fn run_command_part_9(
                 .ok_or_else(missing)?;
             if graphic.shape == "text" {
                 let degrees = steps * 90.0;
-                if let Some(pivot) = a.around {
-                    if let Some(anchor) = graphic.points.first_mut() {
-                        let offset =
-                            Point::new(anchor.x - pivot.x, anchor.y - pivot.y).rotate(degrees);
-                        *anchor = pivot.offset(offset);
-                    }
+                if let (Some(pivot), Some(anchor)) = (a.around, graphic.points.first_mut()) {
+                    let offset = Point::new(anchor.x - pivot.x, anchor.y - pivot.y).rotate(degrees);
+                    *anchor = pivot.offset(offset);
                 }
                 graphic.rotation += degrees;
                 if !graphic.rotation.is_finite() || graphic.rotation.abs() > 360_000.0 {
