@@ -244,8 +244,8 @@ fn cp2102n_gqfn24_land_matches_figure_7_2_on_page_39() -> Result<(), String> {
     let pad1 = pad_named(&part, "1")?;
     if (pad1.position.x - (-off)).abs() > TOL || (pad1.position.y - along0).abs() > TOL {
         return Err(format!(
-            "pad 1 at {:?}, expected ({-off}, {along0})",
-            pad1.position
+            "pad 1 at {:?}, expected ({}, {})",
+            pad1.position, -off, along0
         ));
     }
     if (pad1.size.x - 0.85).abs() > TOL || (pad1.size.y - 0.30).abs() > TOL {
