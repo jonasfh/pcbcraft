@@ -787,9 +787,6 @@ pub(super) fn longest_run(path: &[Point]) -> Option<(Point, Point)> {
 /// # Rules
 /// - One interior run when the path bends away from both pins.
 /// - Otherwise the longest single segment.
-///
-/// # Dependencies
-/// - `longest_run`
 fn longest_segment(segments: &[(Point, Point)]) -> Option<(Point, Point)> {
     let len = |a: Point, b: Point| a.distance(b);
     let horizontal = |a: Point, b: Point| (a.y - b.y).abs() < 1e-6;

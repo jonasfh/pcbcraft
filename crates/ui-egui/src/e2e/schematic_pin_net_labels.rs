@@ -111,7 +111,12 @@ fn a_newcomer_reads_pin_numbers_beside_debug_net_names() -> Result<(), String> {
             .find(|c| c.reference == "U3")
             .map(|c| c.id)
             .ok_or("the MCU is on the showcase")?;
-        app.tool_call("component.rotate", json!({"id": id, "degrees": rotation}))?;
+        if !app.tool_call("component.rotate", json!({"id": id, "degrees": rotation})) {
+            return Err(format!(
+                "component.rotate at {rotation} deg failed: {}",
+                app.message
+            ));
+        }
         app.schematic.zoom = 10.0;
         let texts = schematic_text_boxes(&app);
         for (net, net_box) in texts
