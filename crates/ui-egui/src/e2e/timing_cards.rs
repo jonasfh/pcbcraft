@@ -70,6 +70,13 @@ fn assert_crystal_pin_map_visible(
     app: &mut App,
     pinout: CrystalPinout,
 ) -> Result<(), String> {
+    let x1_pad = pinout
+        .pad_for_logical("X1")
+        .ok_or_else(|| "unknown logical pin X1".to_owned())?;
+    assert!(
+        scrolled_to_left(ctx, app, &pin_map_line("X1", x1_pad))?,
+        "the crystal pin map scrolls into view"
+    );
     for logical in ["X1", "X2", "CASE1", "CASE2"] {
         let pad = pinout
             .pad_for_logical(logical)
