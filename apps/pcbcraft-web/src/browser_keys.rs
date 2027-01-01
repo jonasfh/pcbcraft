@@ -18,7 +18,9 @@
 //!
 //! # Do not
 //! - Log a key or a request header, or follow a redirect to another host with the key.
-use pcbcraft_assistant::{Done, HttpRequest, HttpResponse, KeptIn, Key, ModelKeyStore, Transport};
+use pcbcraft_assistant::{
+    Done, HttpRequest, HttpResponse, KeptIn, Key, ModelKeyStore, Transport, USER_CANCELLED,
+};
 use pcbcraft_library::credentials::{CredentialError, KeyStore};
 use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::JsFuture;
@@ -123,6 +125,9 @@ impl Transport for BrowserTransport {
 }
 
 async fn fetch(request: HttpRequest) -> Result<HttpResponse, String> {
+    if request.user_cancelled() {
+        return Err(USER_CANCELLED.into());
+    }
     let failed = |_: JsValue| "The request could not be sent from this page.".to_string();
     let window = web_sys::window().ok_or("The browser window is not available.")?;
     let headers = web_sys::Headers::new().map_err(failed)?;
@@ -159,6 +164,9 @@ async fn fetch(request: HttpRequest) -> Result<HttpResponse, String> {
     let status = response.status();
     let buffer = response.array_buffer().map_err(failed)?;
     let buffer = JsFuture::from(buffer).await.map_err(failed)?;
+    if request.user_cancelled() {
+        return Err(USER_CANCELLED.into());
+    }
     let body = js_sys::Uint8Array::new(&buffer).to_vec();
     if body.len() > MAX_REPLY {
         return Err("The reply is larger than the limit.".into());

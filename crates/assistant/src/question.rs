@@ -6,6 +6,7 @@
 //! # Rules
 //! - No tools are ever offered, so text inside the question cannot make the model act.
 //! - An answer that was cut off or held back is an error, not half a result.
+//! - [`Question::cancel`] stops the in-flight request and drops a late answer.
 //!
 //! # Dependencies
 //! - crates/assistant/src/provider.rs (ModelProvider)
@@ -14,26 +15,58 @@
 //! # Do not
 //! - Add the reply to a chat transcript.
 use crate::api::{reply, stop_note, user_message};
-use crate::backend::PromptPart;
+use crate::backend::{PromptPart, USER_CANCELLED};
 use crate::provider::{ChatRequest, Done, ModelProvider};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// Handle to one [`ask`] in flight; cancel stops the provider or transport.
+#[derive(Clone, Debug)]
+pub struct Question {
+    stop: Arc<AtomicBool>,
+}
+
+impl Question {
+    /// Stop the model request; a late answer is not reported to `done`.
+    pub fn cancel(&self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
+
+    #[cfg(test)]
+    fn stopped(&self) -> bool {
+        self.stop.load(Ordering::Relaxed)
+    }
+}
 
 /// Ask `provider` one question; the answer's text goes to `done`, once.
 ///
 /// # Rules
 /// - Never blocks. `done` may run on another thread.
+/// - Call [`Question::cancel`] to stop; the transport sees the same flag.
 ///
 /// # Dependencies
 /// - crates/assistant/src/provider.rs
-pub fn ask(provider: &dyn ModelProvider, system: &str, parts: &[PromptPart], done: Done<String>) {
+pub fn ask(
+    provider: &dyn ModelProvider,
+    system: &str,
+    parts: &[PromptPart],
+    done: Done<String>,
+) -> Question {
+    let stop = Arc::new(AtomicBool::new(false));
     let wire = provider.wire();
     let request = ChatRequest {
         system: system.to_owned(),
         messages: vec![user_message(wire, parts)],
         tools: Vec::new(),
+        cancel: Some(stop.clone()),
     };
+    let dropped = stop.clone();
     provider.send(
         request,
         Box::new(move |result| {
+            if dropped.load(Ordering::Relaxed) {
+                return;
+            }
             done(result.and_then(|body| {
                 let answer = reply(wire, &body);
                 if let Some(note) = answer.stop.as_deref().and_then(stop_note) {
@@ -52,15 +85,20 @@ pub fn ask(provider: &dyn ModelProvider, system: &str, parts: &[PromptPart], don
             }));
         }),
     );
+    Question { stop }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::api::Protocol;
-    use crate::provider::MemProvider;
+    use crate::backend::{HttpRequest, HttpResponse};
+    use crate::provider::{CloudProvider, MemKeys, MemProvider, Transport};
     use serde_json::json;
     use std::sync::mpsc::channel;
+    use std::sync::{Arc, Mutex};
+    use std::thread;
+    use std::time::Duration;
 
     fn answer(body: serde_json::Value) -> Option<Result<String, String>> {
         let provider = MemProvider::new(Protocol::OpenAi, vec![Ok(body)]);
@@ -89,5 +127,93 @@ mod tests {
         let cut = json!({"choices": [{"message": {"content": "{\"pins\": ["}, "finish_reason": "length"}]});
         assert!(matches!(answer(cut), Some(Err(_))));
         assert!(matches!(answer(MemProvider::text_reply(" ")), Some(Err(_))));
+    }
+
+    struct SlowTransport(Arc<Mutex<Option<Arc<AtomicBool>>>>);
+
+    /// Contract: crates/assistant/src/provider.rs
+    impl Transport for SlowTransport {
+        fn send(&self, request: HttpRequest, done: crate::provider::Done<HttpResponse>) {
+            if let Ok(mut slot) = self.0.lock() {
+                *slot = request.cancel.clone();
+            }
+            let watch = request.cancel;
+            thread::spawn(move || {
+                loop {
+                    if watch
+                        .as_ref()
+                        .is_some_and(|flag| flag.load(Ordering::Relaxed))
+                    {
+                        done(Err(USER_CANCELLED.into()));
+                        return;
+                    }
+                    thread::sleep(Duration::from_millis(5));
+                }
+            });
+        }
+    }
+
+    #[test]
+    fn pressing_stop_reaches_the_transport_cancel_flag() -> Result<(), String> {
+        let keys = Arc::new(MemKeys::default());
+        keys.set("k", "test-key").map_err(|e| e.to_string())?;
+        let watch: Arc<Mutex<Option<Arc<AtomicBool>>>> = Arc::default();
+        let transport = Arc::new(SlowTransport(watch.clone()));
+        let provider = CloudProvider::new(
+            Protocol::OpenAi,
+            "https://example.test/v1",
+            "m",
+            Some("k".into()),
+            keys,
+            transport,
+        );
+        let (tx, rx) = channel();
+        let question = ask(
+            &provider,
+            "s",
+            &[PromptPart::Text("page".into())],
+            Box::new(move |r| {
+                let _ = tx.send(r);
+            }),
+        );
+        let flag = watch
+            .lock()
+            .map_err(|e| e.to_string())?
+            .clone()
+            .ok_or("no cancel flag on the transport")?;
+        question.cancel();
+        assert!(question.stopped());
+        assert!(flag.load(Ordering::Relaxed));
+        for _ in 0..200 {
+            if let Ok(v) = rx.try_recv() {
+                assert_eq!(v.err().as_deref(), Some(USER_CANCELLED));
+                return Ok(());
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+        Err("the transport never reported cancel".into())
+    }
+
+    #[test]
+    fn pressing_stop_sends_no_follow_on_answer_after_cancel() {
+        let provider = MemProvider::new(
+            Protocol::OpenAi,
+            vec![
+                Ok(MemProvider::text_reply("first")),
+                Ok(MemProvider::text_reply("second")),
+            ],
+        );
+        let (tx, rx) = channel();
+        let question = ask(
+            &provider,
+            "s",
+            &[PromptPart::Text("one".into())],
+            Box::new(move |r| {
+                let _ = tx.send(r);
+            }),
+        );
+        question.cancel();
+        assert_eq!(rx.try_recv(), Ok(None));
+        assert_eq!(provider.requests(), 1);
     }
 }

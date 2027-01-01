@@ -6,7 +6,9 @@
 //! replies are read up to [`MAX_REPLY`] bytes; error text never includes request headers.
 //! Do not: log a request, a header or a key.
 
-use pcbcraft_assistant::{HttpFn, HttpRequest, HttpResponse, KeptIn, Key, ModelKeyStore, Pixels};
+use pcbcraft_assistant::{
+    HttpFn, HttpRequest, HttpResponse, KeptIn, Key, ModelKeyStore, Pixels, USER_CANCELLED,
+};
 use pcbcraft_ui_egui::Copied;
 use std::io::Read;
 use std::sync::Arc;
@@ -58,6 +60,9 @@ fn http() -> HttpFn {
 }
 
 fn send(agent: &ureq::Agent, request: &HttpRequest) -> Result<HttpResponse, String> {
+    if request.user_cancelled() {
+        return Err(USER_CANCELLED.into());
+    }
     let method = Method::from_bytes(request.method.as_bytes())
         .map_err(|_| "That HTTP method is not supported.".to_string())?;
     let mut builder = Request::builder().method(method).uri(&request.url);
@@ -82,6 +87,9 @@ fn send(agent: &ureq::Agent, request: &HttpRequest) -> Result<HttpResponse, Stri
         let mut reader = body.with_config().limit(MAX_REPLY).reader().take(MAX_REPLY);
         let mut buf = [0u8; 8192];
         loop {
+            if request.user_cancelled() {
+                return Err(USER_CANCELLED.into());
+            }
             match reader.read(&mut buf) {
                 Ok(0) => break,
                 Ok(n) => {
@@ -105,6 +113,9 @@ fn send(agent: &ureq::Agent, request: &HttpRequest) -> Result<HttpResponse, Stri
     }
     let mut body = Vec::new();
     let (_, mut reply_body) = response.into_parts();
+    if request.user_cancelled() {
+        return Err(USER_CANCELLED.into());
+    }
     reply_body
         .with_config()
         .limit(MAX_REPLY)

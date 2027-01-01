@@ -43,8 +43,8 @@ pub use attach::{
 };
 pub use backend::{
     AuthKind, AuthMethod, ChatBackend, Event, HttpFn, HttpRequest, HttpResponse, HttpStreamPart,
-    ModelInfo, PermissionOption, PromptPart, SourceLink, StartContext, ToolStatus, base64,
-    content_blocks, deliver_streamed_body,
+    ModelInfo, PermissionOption, PromptPart, SourceLink, StartContext, ToolStatus, USER_CANCELLED,
+    base64, content_blocks, deliver_streamed_body,
 };
 pub use connections::{Connection, PRESETS, Preset, config_for, key_id, new_id, normalize_url};
 pub use context::{Context, MAX_NOTE, MAX_PICTURE_BYTES, Selection, Sent, note, picture};
@@ -61,7 +61,7 @@ pub use provider::{
     ModelProvider, ProviderKind, ThreadTransport, Transport,
 };
 pub use provider_backend::ProviderBackend;
-pub use question::ask;
+pub use question::{Question, ask};
 pub use retrieval::{
     MODEL_TOOL_NAME, RETRIEVAL_KEY_ID, Retrieval, RetrievalConfig, SearchOutcome, activity_title,
     append_model_tool, pick_search_tool, register_tool_name, system_note_offered, test_retrieval,

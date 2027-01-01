@@ -26,6 +26,7 @@ use crate::ui_kit::dialog::{self, Dialog, Outcome};
 use crate::ui_kit::select::select;
 use crate::ui_kit::tab_bar::TabItem;
 use egui::{Color32, Rect, Sense, TextureHandle, TextureOptions};
+use pcbcraft_assistant::Question;
 use pcbcraft_assistant::{ModelProvider, PromptPart};
 use pcbcraft_datasheet::Document;
 use pcbcraft_library::part_draft::{
@@ -84,6 +85,7 @@ struct Asked {
     topic: Topic,
     pages: Vec<u32>,
     answer: Receiver<Result<String, String>>,
+    stop: Question,
 }
 
 /// The window while it is open.
@@ -481,6 +483,7 @@ impl Open {
     ///
     /// # Rules
     /// - Only page text and page pictures of the open datasheet go out, never the design.
+    /// - While the question is in flight, [`Asked::stop`] can cancel the model request.
     fn ask_model(
         &mut self,
         ctx: &egui::Context,
@@ -512,13 +515,8 @@ impl Open {
         }
         let (tx, answer) = channel();
         self.draft.reader = provider.label();
-        self.asked = Some(Asked {
-            topic,
-            pages: question.pages,
-            answer,
-        });
         let ctx = ctx.clone();
-        pcbcraft_assistant::ask(
+        let stop = pcbcraft_assistant::ask(
             provider,
             &question.system,
             &parts,
@@ -527,6 +525,12 @@ impl Open {
                 ctx.request_repaint();
             }),
         );
+        self.asked = Some(Asked {
+            topic,
+            pages: question.pages,
+            answer,
+            stop,
+        });
     }
 
     /// Put an answer that has arrived into the values; the topic to ask about next, if any.
@@ -587,7 +591,9 @@ impl Open {
                 .clicked();
             });
             if stop {
-                self.asked = None;
+                if let Some(asked) = self.asked.take() {
+                    asked.stop.cancel();
+                }
             }
             return false;
         }
@@ -1380,5 +1386,160 @@ impl Open {
     /// The datasheet page on screen, counted from 1.
     pub(crate) fn shown_page(&self) -> Option<usize> {
         self.sheet.as_ref().map(|s| s.page + 1)
+    }
+
+    /// Press Stop on the read row; same as the person clicking it.
+    pub(crate) fn stop_reading(&mut self) {
+        if let Some(asked) = self.asked.take() {
+            asked.stop.cancel();
+        }
+    }
+}
+
+#[cfg(test)]
+mod read_stop_tests {
+    use super::*;
+    use pcbcraft_assistant::{ChatRequest, Done, MemProvider, ModelProvider, Protocol};
+    use pcbcraft_library::part_draft::Topic;
+    use pcbcraft_library::sources::PartResult;
+    use serde_json::Value;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::thread;
+    use std::time::Duration;
+
+    fn sample_part() -> PartResult {
+        PartResult {
+            source: "test".into(),
+            mpn: "T".into(),
+            manufacturer: "M".into(),
+            description: String::new(),
+            kind: String::new(),
+            distributor: String::new(),
+            sku: String::new(),
+            stock: 0,
+            price_breaks: Vec::new(),
+            lifecycle: String::new(),
+            datasheet_url: String::new(),
+            product_url: String::new(),
+            retrieved_at: 0,
+            package: String::new(),
+        }
+    }
+
+    fn ready_open() -> Result<Open, String> {
+        let mut open = Open::new(&sample_part());
+        let pages = vec!["Pin Functions\n1 IN+".to_string()];
+        let bytes = pcbcraft_datasheet::fixtures::text_pages(&pages);
+        open.take_sheet("t.pdf", bytes);
+        if !open.text_ready() {
+            return Err("the test sheet did not finish reading".into());
+        }
+        Ok(open)
+    }
+
+    struct LateProvider;
+
+    /// Contract: crates/assistant/src/provider.rs
+    impl ModelProvider for LateProvider {
+        fn kind(&self) -> pcbcraft_assistant::ProviderKind {
+            pcbcraft_assistant::ProviderKind::Cloud
+        }
+        fn wire(&self) -> pcbcraft_assistant::Protocol {
+            Protocol::OpenAi
+        }
+        fn label(&self) -> String {
+            "late".into()
+        }
+        fn send(&self, request: ChatRequest, done: Done<Value>) {
+            let watch = request.cancel;
+            thread::spawn(move || {
+                thread::sleep(Duration::from_millis(80));
+                if watch
+                    .as_ref()
+                    .is_some_and(|flag| flag.load(Ordering::Relaxed))
+                {
+                    return;
+                }
+                done(Ok(MemProvider::text_reply(r#"{"pins": []}"#)));
+            });
+        }
+    }
+
+    #[test]
+    fn pressing_stop_leaves_draft_values_unchanged() -> Result<(), String> {
+        let mut open = ready_open()?;
+        let before = open.draft.clone();
+        let ctx = egui::Context::default();
+        let provider = Arc::new(LateProvider);
+        open.ask_model(&ctx, Topic::Pins, provider.as_ref(), false);
+        assert!(open.asked.is_some());
+        open.stop_reading();
+        thread::sleep(Duration::from_millis(120));
+        assert_eq!(open.draft, before);
+        assert!(open.take_answer().is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn pressing_stop_sends_no_follow_on_question() -> Result<(), String> {
+        let mut open = ready_open()?;
+        let provider = Arc::new(MemProvider::new(
+            Protocol::OpenAi,
+            vec![
+                Ok(MemProvider::text_reply(r#"{"pins": []}"#)),
+                Ok(MemProvider::text_reply("{}")),
+                Ok(MemProvider::text_reply("{}")),
+            ],
+        ));
+        let ctx = egui::Context::default();
+        open.may_send = true;
+        open.ask_model(&ctx, Topic::Pins, provider.as_ref(), false);
+        open.stop_reading();
+        for _ in 0..20 {
+            let _ = open.take_answer();
+            thread::sleep(Duration::from_millis(2));
+        }
+        assert_eq!(provider.requests(), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn new_read_after_stop_works_and_late_stopped_reply_does_not_apply() -> Result<(), String> {
+        let mut open = ready_open()?;
+        let ctx = egui::Context::default();
+        let late = Arc::new(LateProvider);
+        open.ask_model(&ctx, Topic::Pins, late.as_ref(), false);
+        open.stop_reading();
+        thread::sleep(Duration::from_millis(120));
+        let pins_before_retry = open.draft.pins.len();
+        let ok = r#"{"package": "SOT-23-5", "pins": [{"number": "1", "name": "OUT", "kind": "output", "unit": 1, "page": 1}]}"#;
+        let provider = Arc::new(MemProvider::new(
+            Protocol::OpenAi,
+            vec![Ok(MemProvider::text_reply(ok))],
+        ));
+        open.ask_model(&ctx, Topic::Pins, provider.as_ref(), false);
+        for _ in 0..50 {
+            if open.take_answer().is_some() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(2));
+        }
+        assert_eq!(provider.requests(), 1);
+        assert_eq!(open.draft.pins.len(), 1);
+        assert_ne!(open.draft.pins.len(), pins_before_retry);
+        Ok(())
+    }
+
+    #[test]
+    fn pressing_stop_cancels_the_cancellable_model_path() -> Result<(), String> {
+        let mut open = ready_open()?;
+        let ctx = egui::Context::default();
+        let provider = Arc::new(LateProvider);
+        open.ask_model(&ctx, Topic::Pins, provider.as_ref(), false);
+        open.stop_reading();
+        thread::sleep(Duration::from_millis(120));
+        assert!(open.asked.is_none());
+        Ok(())
     }
 }

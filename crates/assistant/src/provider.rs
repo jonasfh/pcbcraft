@@ -12,7 +12,7 @@ use crate::api::{
     ANTHROPIC_MAX_TOKENS, ANTHROPIC_VERSION, Protocol, REQUEST_TIMEOUT_S, endpoint, http_error,
     key_safe_for, redact,
 };
-use crate::backend::{HttpFn, HttpRequest, HttpResponse};
+use crate::backend::{HttpFn, HttpRequest, HttpResponse, USER_CANCELLED};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex};
@@ -179,12 +179,21 @@ pub struct ThreadTransport(pub HttpFn);
 /// Contract: crates/assistant/src/provider.rs
 impl Transport for ThreadTransport {
     fn send(&self, request: HttpRequest, done: Done<HttpResponse>) {
+        if request.user_cancelled() {
+            return done(Err(USER_CANCELLED.into()));
+        }
         let http = self.0.clone();
         let slot = Arc::new(Mutex::new(Some(done)));
         let held = slot.clone();
         let started = std::thread::Builder::new()
             .name("assistant-send".into())
             .spawn(move || {
+                if request.user_cancelled() {
+                    if let Some(done) = take(&held) {
+                        done(Err(USER_CANCELLED.into()));
+                    }
+                    return;
+                }
                 if let Some(done) = take(&held) {
                     done(http(&request));
                 }
@@ -247,6 +256,8 @@ pub struct ChatRequest {
     pub messages: Vec<Value>,
     /// The tools the model may call.
     pub tools: Vec<Value>,
+    /// When set, a true value cancels the request before its answer is reported.
+    pub cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
 }
 
 /// Answers one chat request.
@@ -383,6 +394,7 @@ impl ModelProvider for CloudProvider {
             body: Some(self.body(&request).to_string().into_bytes()),
             timeout_s: REQUEST_TIMEOUT_S,
             stream_out: None,
+            cancel: request.cancel.clone(),
         };
         let secret = key.map(|k| k.expose().to_string());
         self.transport.send(
@@ -457,6 +469,13 @@ impl ModelProvider for MemProvider {
         if let Ok(mut s) = self.seen.lock() {
             s.push(request);
         }
+        if request
+            .cancel
+            .as_ref()
+            .is_some_and(|watch| watch.load(std::sync::atomic::Ordering::Relaxed))
+        {
+            return done(Err(USER_CANCELLED.into()));
+        }
         let next = self.replies.lock().ok().and_then(|mut q| q.pop_front());
         done(next.unwrap_or_else(|| Err("No canned reply left.".into())));
     }
@@ -504,6 +523,7 @@ mod tests {
                 system: "s".into(),
                 messages: vec![json!({"role": "user", "content": "hi"})],
                 tools: vec![],
+                cancel: None,
             },
             Box::new(move |r| {
                 if let Ok(mut g) = sink.lock() {
@@ -557,6 +577,7 @@ mod tests {
             system: String::new(),
             messages: vec![],
             tools: vec![],
+            cancel: None,
         };
         let got = Arc::new(Mutex::new(Vec::new()));
         for _ in 0..2 {
