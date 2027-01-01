@@ -572,7 +572,7 @@ fn sort_loop_mm(row: &DecouplingTableRow) -> f64 {
     }
     match row.loop_mm {
         Some(v) if v.is_finite() => v,
-        None => table_row_distance_mm(row),
+        None => f64::INFINITY,
         _ => f64::NEG_INFINITY,
     }
 }

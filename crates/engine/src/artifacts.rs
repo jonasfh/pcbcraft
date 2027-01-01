@@ -49,6 +49,7 @@ pub fn command_is_read_only(id: &str) -> bool {
             | "layout.place_suggest"
             | "bring_up.preview"
             | "rules.decoupling_table"
+            | "emc.risks"
             | "assumption.list"
     )
 }

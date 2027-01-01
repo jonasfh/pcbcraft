@@ -240,7 +240,10 @@ fn the_table_puts_the_longest_loop_first() -> Result<(), Error> {
         {
             return v;
         }
-        row["distance_mm"].as_f64().unwrap_or(f64::NEG_INFINITY)
+        if row["loop_mm"].is_null() {
+            return f64::INFINITY;
+        }
+        f64::NEG_INFINITY
     }
     for w in rows.windows(2) {
         assert!(table_sort_mm(&w[0]) >= table_sort_mm(&w[1]));
