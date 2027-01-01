@@ -91,6 +91,36 @@ pub(crate) fn spice_comment_fragment(text: &str) -> String {
         .collect()
 }
 
+/// Maps a component reference to a SPICE element name that stays on one netlist line.
+///
+/// # Rules
+/// - Each control character becomes `_u` plus four lowercase hex digits plus `_`.
+pub(crate) fn spice_element_name(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if c.is_control() {
+            out.push_str(&format!("_u{:04x}_", u32::from(c)));
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// Refuses a netlist when two references would share a name after control-character mapping.
+pub(crate) fn check_spice_element_names(net: &Netlist) -> Result<(), String> {
+    let mut seen = std::collections::BTreeSet::new();
+    for element in net.elements() {
+        let safe = spice_element_name(element.name());
+        if !seen.insert(safe.clone()) {
+            return Err(format!(
+                "two elements would share the SPICE name {safe:?} after replacing control characters in references"
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// Writes a number with no scale letters and a signed exponent of at least two digits.
 ///
 /// # Rules
@@ -174,6 +204,7 @@ fn write_wave(wave: &SourceWave, tran_stop: Option<f64>) -> Result<String, Strin
 /// # Rules
 /// - `node_names[k]` is the net name of node `k`; its length is the node count.
 /// - The title and net names in comments have control characters replaced before write.
+/// - Element names use [`spice_element_name`] so a reference cannot start a new line.
 /// - Header, comments, elements in netlist order, the card when given, then `.END`.
 pub fn write_spice_netlist(
     title: &str,
@@ -198,9 +229,11 @@ pub fn write_spice_netlist(
         let name = spice_comment_fragment(name);
         out.push_str(&format!("* net {name} is SPICE node {index}\n"));
     }
+    check_spice_element_names(net)?;
     for element in net.elements() {
         let line = match element {
             Element::Resistor { name, a, b, ohms } => {
+                let name = spice_element_name(name);
                 format!("{name} {a} {b} {}\n", spice_number(*ohms))
             }
             Element::VoltageSource {
@@ -209,11 +242,12 @@ pub fn write_spice_netlist(
                 minus,
                 volts,
             } => {
+                let spice_name = spice_element_name(name);
                 let tail = match net.wave(name) {
                     Some(wave) => write_wave(wave, tran_stop)?,
                     None => spice_number(*volts),
                 };
-                format!("{name} {plus} {minus} {tail}\n")
+                format!("{spice_name} {plus} {minus} {tail}\n")
             }
             Element::CurrentSource {
                 name,
@@ -221,13 +255,15 @@ pub fn write_spice_netlist(
                 to,
                 amps,
             } => {
+                let spice_name = spice_element_name(name);
                 let tail = match net.wave(name) {
                     Some(wave) => write_wave(wave, tran_stop)?,
                     None => spice_number(*amps),
                 };
-                format!("{name} {from} {to} {tail}\n")
+                format!("{spice_name} {from} {to} {tail}\n")
             }
             Element::Capacitor { name, a, b, farads } => {
+                let name = spice_element_name(name);
                 format!("{name} {a} {b} {}\n", spice_number(*farads))
             }
             Element::Inductor {
@@ -235,7 +271,10 @@ pub fn write_spice_netlist(
                 a,
                 b,
                 henries,
-            } => format!("{name} {a} {b} {}\n", spice_number(*henries)),
+            } => {
+                let name = spice_element_name(name);
+                format!("{name} {a} {b} {}\n", spice_number(*henries))
+            }
         };
         out.push_str(&line);
     }
