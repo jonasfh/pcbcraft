@@ -229,10 +229,10 @@ fn the_table_puts_the_longest_loop_first() -> Result<(), Error> {
         if row["unrouted"].as_bool() == Some(true) {
             return f64::NEG_INFINITY;
         }
-        if let Some(v) = row["loop_mm"].as_f64() {
-            if v.is_finite() {
-                return v;
-            }
+        if let Some(v) = row["loop_mm"].as_f64()
+            && v.is_finite()
+        {
+            return v;
         }
         row["distance_mm"].as_f64().unwrap_or(f64::NEG_INFINITY)
     }
