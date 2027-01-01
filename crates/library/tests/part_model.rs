@@ -387,6 +387,41 @@ fn one_row_that_lists_the_same_pin_number_twice_adds_the_same_note() -> Result<(
 }
 
 #[test]
+fn repeated_pin_notes_stop_after_limit_with_summary_line() -> Result<(), Boxed> {
+    let mut rows = String::from(
+        r#"<TerminalMap><TerminalName>A</TerminalName><TerminalNumber>1</TerminalNumber></TerminalMap>"#,
+    );
+    for i in 0..40 {
+        rows.push_str(&format!(
+            r#"<TerminalMap><TerminalName>T{i}</TerminalName><TerminalNumber>1</TerminalNumber></TerminalMap>"#
+        ));
+    }
+    let part = read_part_model(&minimal_pin_table(&rows))?;
+    let notes = repeat_pin_notes(&part.missing);
+    assert_eq!(notes.len(), 32);
+    assert!(
+        part.missing
+            .iter()
+            .any(|m| m.contains("further repeated pin numbers that are not listed"))
+    );
+    Ok(())
+}
+
+#[test]
+fn repeated_pin_note_shortens_a_long_terminal_name() -> Result<(), Boxed> {
+    let long = "x".repeat(200);
+    let xml = minimal_pin_table(&format!(
+        r#"<TerminalMap><TerminalName>A</TerminalName><TerminalNumber>1</TerminalNumber></TerminalMap>
+        <TerminalMap><TerminalName>{long}</TerminalName><TerminalNumber>1</TerminalNumber></TerminalMap>"#
+    ));
+    let part = read_part_model(&xml)?;
+    let note = repeat_pin_note(&part.missing).ok_or("no repeat pin note")?;
+    assert!(note.contains("..."));
+    assert!(!note.contains(&long));
+    Ok(())
+}
+
+#[test]
 fn table_without_repeated_pin_numbers_adds_no_duplicate_pin_note() -> Result<(), Boxed> {
     let part = read_part_model(CURRENT)?;
     assert!(
