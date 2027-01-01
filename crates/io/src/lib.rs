@@ -3505,7 +3505,12 @@ pub fn kicad_board(p: &Project) -> Result<String, String> {
                 }
             }
             for graphic in &library.definition.graphics {
-                s.push_str(&kicad_graphic(graphic, f.rotation)?);
+                let written = if f.board_side() == pcbcraft_doc::Layer::Back {
+                    pcbcraft_doc::top_authored_graphic_from_bottom_board(graphic.clone())
+                } else {
+                    graphic.clone()
+                };
+                s.push_str(&kicad_graphic(&written, f.rotation)?);
             }
         } else {
             s.push_str(" (fp_rect (start -3.4 -1.4) (end 3.4 1.4) (stroke (width 0.12) (type solid)) (fill none) (layer \"F.SilkS\"))\n");
