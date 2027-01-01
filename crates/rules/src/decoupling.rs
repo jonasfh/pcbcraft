@@ -27,17 +27,29 @@ use std::collections::{BTreeMap, BTreeSet};
 /// - `unrouted` is true when no copper connects the pin to the capacitor.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct DecouplingTableRow {
+    /// Id of the integrated circuit.
     pub part_id: Id,
+    /// Reference designator of the integrated circuit.
     pub part_reference: String,
+    /// Pin number on the integrated circuit.
     pub pin_number: String,
+    /// Pin name on the integrated circuit.
     pub pin_name: String,
+    /// Net name on the power pin.
     pub net_name: String,
+    /// Id of the nearest bypass capacitor on that net.
     pub capacitor_id: Id,
+    /// Reference designator of the capacitor.
     pub capacitor_reference: String,
+    /// Copper path from the power pad to the capacitor supply pad, in millimetres.
     pub distance_mm: Option<f64>,
+    /// Maximum allowed distance for this pin from project decoupling rules.
     pub limit_mm: f64,
+    /// Gap from the capacitor ground pad to return copper, in millimetres.
     pub ground_return_mm: Option<f64>,
+    /// Supply distance plus ground return gap when both are known.
     pub loop_mm: Option<f64>,
+    /// True when no copper connects the pin to the capacitor.
     pub unrouted: bool,
 }
 
@@ -498,21 +510,6 @@ fn is_return_net(project: &Project, net: Id) -> bool {
         })
 }
 
-/// Findings for a capacitor too far from its power pin in copper, and for a
-/// capacitor ground pad with no return copper beside it.
-///
-/// # Rules
-/// - `decoupling_distance` names the part and the capacitor.
-/// - `decoupling_ground_via` names the capacitor. Both default to `warning`.
-/// - `drc` runs this on placed copper and applies exclusions and regions.
-/// - A pin with no copper path to its capacitor is left to `unrouted`.
-///
-/// # Dependencies
-/// - crates/doc/src/lib.rs `DecouplingRule::limit_for` gives the limit.
-/// - crates/rules/src/lib.rs `copper`, `touching` and `Grid` give the path.
-///
-/// # Do not
-/// - Measure a straight line. Parts with no copper between them are unconnected.
 /// Lists every decoupling capacitor row for IC power pins, longest loop first.
 ///
 /// # Rules
@@ -521,7 +518,8 @@ fn is_return_net(project: &Project, net: Id) -> bool {
 /// - A pin with no copper path to its capacitor stays in the table and sets `unrouted`.
 ///
 /// # Dependencies
-/// - Same copper path helpers as `decoupling_path_findings`.
+/// - crates/doc/src/lib.rs `DecouplingRule::limit_for` gives the limit.
+/// - crates/rules/src/lib.rs `copper`, `touching` and `Grid` give the path.
 ///
 /// # Do not
 /// - Drop a pin because copper is missing; that is what `unrouted` records.
@@ -624,6 +622,21 @@ fn decoupling_table_rows(project: &Project) -> Vec<DecouplingTableRow> {
     result
 }
 
+/// Findings for a capacitor too far from its power pin in copper, and for a
+/// capacitor ground pad with no return copper beside it.
+///
+/// # Rules
+/// - `decoupling_distance` names the part and the capacitor.
+/// - `decoupling_ground_via` names the capacitor. Both default to `warning`.
+/// - `drc` runs this on placed copper and applies exclusions and regions.
+/// - A pin with no copper path to its capacitor is left to `unrouted`.
+///
+/// # Dependencies
+/// - crates/doc/src/lib.rs `DecouplingRule::limit_for` gives the limit.
+/// - crates/rules/src/lib.rs `copper`, `touching` and `Grid` give the path.
+///
+/// # Do not
+/// - Measure a straight line. Parts with no copper between them are unconnected.
 pub(crate) fn decoupling_path_findings(project: &Project) -> Vec<Finding> {
     let rule = &project.decoupling;
     if project.board.footprints.is_empty() {
