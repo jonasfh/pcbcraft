@@ -658,12 +658,13 @@ impl Keepout {
     }
 }
 
-/// Ids of the pads' footprints, vias, holes, tracks and zones the pour has to
-/// consider on one copper layer, in board order.
+/// Ids of the pads' footprints, vias, mechanical holes, tracks and zones that
+/// still carry copper on one layer, in board order.
 ///
 /// # Rules
-/// - Same list `zone_fill` and `keepout_hits` walk, so a test of this list is a
-///   test of both.
+/// - Matches the via and pad lands `zone_fill` uses for relief and same-net
+///   join; back-drill routing keep-outs stay out of this list.
+/// - `keepout_hits` walks `items` directly, including back-drill holes.
 ///
 /// # Dependencies
 /// - `crates/doc/src/fill.rs` (`items`) builds the list.
@@ -673,7 +674,21 @@ impl Keepout {
 /// # Do not
 /// - Use this to edit the board; it reports, it never changes the document.
 pub fn layer_obstacles(project: &Project, layer: Layer) -> Result<Vec<Id>, String> {
-    Ok(items(project, layer)?.iter().map(|item| item.id).collect())
+    Ok(items(project, layer)?
+        .iter()
+        .filter(|item| {
+            if item.kind != Kind::Hole {
+                return true;
+            }
+            let Some(via) = project.board.vias.iter().find(|via| via.id == item.id) else {
+                return true;
+            };
+            project
+                .via_backdrill_hole_radius_on_layer(via, layer)
+                .is_none()
+        })
+        .map(|item| item.id)
+        .collect())
 }
 
 /// Copper shapes on one layer, each with the net and rotation the pour needs.

@@ -101,8 +101,8 @@ fn pour_keeps_clearance_from_back_drill_diameter_on_back_drilled_layer() -> T {
         "pour may fill past the back-drill radius plus clearance"
     );
     assert!(
-        layer_obstacles(&p, drilled)?.contains(&10),
-        "back-drilled layer lists the via as an obstacle"
+        !layer_obstacles(&p, drilled)?.contains(&10),
+        "back-drilled layer omits the via land; the pour still clears the hole in fill"
     );
     Ok(())
 }
@@ -175,8 +175,8 @@ fn pour_uses_net_class_clearance_around_back_drill_hole() -> T {
         "pour may fill just outside the class clearance band"
     );
     assert!(
-        layer_obstacles(&p, drilled)?.contains(&13),
-        "drilled layer still lists the back-drill hole"
+        !layer_obstacles(&p, drilled)?.contains(&13),
+        "drilled layer omits the via land; clearance still comes from fill knockouts"
     );
     Ok(())
 }
