@@ -9,6 +9,8 @@ use std::path::{Path, PathBuf};
 
 const COMMON_ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../library/common");
 
+const MMBT3904_PIN_ORACLE: &[(&str, &str)] = &[("1", "B"), ("2", "E"), ("3", "C")];
+
 type PinOracle<'a> = &'a [(&'a str, &'a str)];
 type SymbolPinCase<'a> = (&'a str, &'a str, PinOracle<'a>);
 
@@ -185,11 +187,7 @@ fn walk_files(
 fn transistor_opamp_and_timer_pins_match_the_source() -> Result<(), String> {
     let source = common_symbols_source();
     let cases: &[SymbolPinCase<'_>] = &[
-        (
-            "Transistor_BJT",
-            "MMBT3904",
-            &[("1", "B"), ("2", "E"), ("3", "C")],
-        ),
+        ("Transistor_BJT", "MMBT3904", MMBT3904_PIN_ORACLE),
         (
             "Transistor_FET",
             "2N7002",
@@ -245,8 +243,7 @@ fn swapping_two_pin_names_on_a_listed_symbol_fails_the_oracle() -> Result<(), St
     let first = def.pins[0].name.clone();
     def.pins[0].name = def.pins[1].name.clone();
     def.pins[1].name = first;
-    let oracle = [("1", "B"), ("2", "E"), ("3", "C")];
-    if assert_pin_oracle("Transistor_BJT", "MMBT3904", &def, &oracle).is_ok() {
+    if assert_pin_oracle("Transistor_BJT", "MMBT3904", &def, MMBT3904_PIN_ORACLE).is_ok() {
         return Err("swapped pin names should not match the oracle".into());
     }
     Ok(())
