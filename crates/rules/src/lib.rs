@@ -24,7 +24,9 @@ mod companion;
 pub mod compliance;
 mod courtyard;
 mod decoupling;
-pub use decoupling::{DecouplingTableRow, decoupling_table, is_ground_name};
+pub use decoupling::{
+    DECOUPLING_TABLE_NO_RETURN_MM, DecouplingTableRow, decoupling_table, is_ground_name,
+};
 mod diffpair_impedance;
 mod drill;
 mod extremes;

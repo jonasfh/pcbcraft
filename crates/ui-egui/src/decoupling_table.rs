@@ -42,9 +42,13 @@ struct Cache {
     rows: Vec<Row>,
 }
 
+fn table_mm_is_real(value: f64) -> bool {
+    value.is_finite() && value < pcbcraft_rules::DECOUPLING_TABLE_NO_RETURN_MM
+}
+
 fn mm_text(v: Option<f64>, unrouted_label: &str) -> String {
     match v {
-        Some(x) if x.is_finite() => format!("{x:.1} mm"),
+        Some(x) if table_mm_is_real(x) => format!("{x:.1} mm"),
         Some(_) => t!("sheet.decoupling_table.no_via"),
         None => unrouted_label.into(),
     }
@@ -79,7 +83,7 @@ fn rows_from_json(array: &[Value]) -> Vec<Row> {
                 distance_text,
                 limit_text: mm_text(row.get("limit_mm").and_then(Value::as_f64), &unrouted),
                 return_text: match row.get("ground_return_mm").and_then(Value::as_f64) {
-                    Some(x) if x.is_finite() => format!("{x:.1} mm"),
+                    Some(x) if table_mm_is_real(x) => format!("{x:.1} mm"),
                     Some(_) => t!("sheet.decoupling_table.no_via"),
                     None => t!("sheet.decoupling_table.not_applicable"),
                 },

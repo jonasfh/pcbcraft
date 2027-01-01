@@ -22,7 +22,8 @@ use std::collections::{BTreeMap, BTreeSet};
 ///
 /// # Rules
 /// - `distance_mm` is the copper path from the pin pad to the capacitor supply pad.
-/// - `ground_return_mm` is absent when the return check does not apply to the ground pad.
+/// - `ground_return_mm` is absent when the return check does not apply to the ground pad,
+///   and `DECOUPLING_TABLE_NO_RETURN_MM` when the net has no via or pour in reach.
 /// - `loop_mm` is supply distance plus ground return gap when both are known.
 /// - `unrouted` is true when no copper connects the pin to the capacitor.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -172,6 +173,10 @@ fn finding(project: &Project, message: String, objects: Vec<Id>) -> Finding {
 
 /// Millimetres a capacitor ground pad must stay within of return copper.
 const GROUND_RETURN_MM: f64 = 1.0;
+
+/// Table and command JSON value when the ground pad has no via or pour in reach.
+/// Real gaps are board-scale; this sentinel survives JSON number encoding.
+pub const DECOUPLING_TABLE_NO_RETURN_MM: f64 = 1_000_000.0;
 
 /// The capacitor on a power net nearest by copper path, with the pad the path
 /// ends on and the path length in millimetres.
@@ -542,12 +547,21 @@ fn round_table_mm(v: f64) -> f64 {
     (v * 10_000.0).round() / 10_000.0
 }
 
+fn table_ground_return_mm(gap_mm: f64) -> f64 {
+    if gap_mm.is_finite() {
+        round_table_mm(gap_mm)
+    } else {
+        DECOUPLING_TABLE_NO_RETURN_MM
+    }
+}
+
 fn loop_mm_from(distance_mm: Option<f64>, ground_return_mm: Option<f64>) -> Option<f64> {
     let distance = distance_mm?;
     match ground_return_mm {
+        None => Some(round_table_mm(distance)),
+        Some(g) if g >= DECOUPLING_TABLE_NO_RETURN_MM => Some(round_table_mm(distance)),
         Some(g) if g.is_finite() => Some(round_table_mm(distance + g)),
         Some(_) => None,
-        None => Some(round_table_mm(distance)),
     }
 }
 
@@ -592,7 +606,7 @@ fn decoupling_table_rows(project: &Project) -> Vec<DecouplingTableRow> {
                 .map(|k| k.id);
             let (cap_part, distance_mm, unrouted, ground_return_mm) = match cap_path {
                 Some(cap) => {
-                    let gap = ground_return_gap(project, items, &cap).map(round_table_mm);
+                    let gap = ground_return_gap(project, items, &cap).map(table_ground_return_mm);
                     (cap.part, Some(round_table_mm(cap.mm)), false, gap)
                 }
                 None => {
