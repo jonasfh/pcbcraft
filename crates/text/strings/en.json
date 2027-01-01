@@ -6137,7 +6137,7 @@
   "libws.sources.row.online.location": "Fetched when you search",
   "libws.sources.row.online.contents": "Fetched on search",
   "libws.sources.row.celestial.contents": "About 7,900 symbols, 2,200 footprints",
-  "libws.sources.row.celestial.tip": "Search the Celestial library by Mark Harris. The list of names is read once a day and each part is fetched when you open it. Free to use in any design. The files may not be sold, and the source must be credited.",
+  "libws.sources.row.celestial.tip": "Search the Celestial library by Mark Harris and fetch only the parts shown. Free to use in any design, but the files may not be sold and the source must be credited.",
   "libws.sources.row.online.tip": "Show parts from the open online library in the library list. Results appear after you type a part number.",
   "libws.sources.row.distributor.tip": "Search {name} for parts with your stored key.",
   "libws.sources.row.distributor.contents": "Stock and price",
