@@ -26,8 +26,12 @@ fn assistant_rule_change_shows_old_and_new_values_before_apply() -> Result<(), S
 fn assistant_net_class_change_requires_approval_before_apply() -> Result<(), String> {
     let mut session = Session::sample().map_err(|e| e.to_string())?;
     let class = session
-        .execute("netclass.add", json!({"name": "APR1339"}), None)
-        .map_err(|e| e.to_string())?["result"]["class"]
+        .execute(
+            "netclass.add",
+            json!({"name": "APR1339", "clearance": 0.2, "width": 0.25}),
+            None,
+        )
+        .map_err(|e| e.to_string())?["result"]["id"]
         .as_u64()
         .ok_or("class id")?;
     let args = json!({
