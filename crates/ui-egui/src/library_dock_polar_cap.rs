@@ -7,6 +7,7 @@
 //! # Rules
 //! - Ratings are only what the person enters; invalid input is refused in plain text.
 //! - Pinout names are fixed choices; the pin map shows pin to pad before Place.
+//! - Electrolytic cards show the land body size the generator will use before Place.
 //!
 //! # Dependencies
 //! - crates/library/src/polarized_capacitor_generator.rs
@@ -23,7 +24,7 @@ use pcbcraft_library::passive_series::{ESeries, PassiveKind};
 use pcbcraft_library::polarized_capacitor_generator::offered_pinouts;
 use pcbcraft_library::{
     ELECTROLYTIC_PITCHES, GeneratedPolarCap, POLAR_CAP_PINOUTS, PolarCapKind, PolarCapPinout,
-    TANTALUM_CASES, generate_electrolytic, generate_tantalum,
+    TANTALUM_CASES, electrolytic_land_dims, generate_electrolytic, generate_tantalum,
 };
 use serde_json::json;
 
@@ -102,6 +103,15 @@ fn pinout_label(pinout: &PolarCapPinout) -> String {
         t!("library.dock.polar_cap.pinout.positive_pad_1")
     } else {
         t!("library.dock.polar_cap.pinout.positive_pad_2")
+    }
+}
+
+fn format_electrolytic_body_mm(mm: f64) -> String {
+    let rounded = (mm * 10.0).round() / 10.0;
+    if (rounded.fract()).abs() < 1e-6 {
+        format!("{rounded:.0}")
+    } else {
+        format!("{rounded:.1}")
     }
 }
 
@@ -321,6 +331,22 @@ impl App {
                     )
                     .truncate(),
                 );
+                if kind == PolarCapKind::Electrolytic
+                    && let Ok((_, body_l, body_w)) = electrolytic_land_dims(
+                        self.dock.polar_cap.value,
+                        self.dock.polar_cap.voltage,
+                        self.dock.polar_cap.pitch,
+                    )
+                {
+                    let length = format_electrolytic_body_mm(body_l);
+                    let width = format_electrolytic_body_mm(body_w);
+                    ui.label(fonts::caption(t!(
+                        "library.dock.polar_cap.body_size",
+                        length = length,
+                        width = width
+                    )))
+                    .on_hover_text(t!("library.dock.polar_cap.body_size.tip"));
+                }
             }
             Err(said) => {
                 ui.label(fonts::caption(said.clone()).color(crate::theme::tokens(ui.ctx()).red));
