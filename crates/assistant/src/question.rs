@@ -16,7 +16,7 @@
 //! # Do not
 //! - Add the reply to a chat transcript.
 use crate::api::{reply, stop_note, user_message};
-use crate::backend::PromptPart;
+use crate::backend::{PromptPart, USER_CANCELLED};
 use crate::provider::{ChatRequest, Done, ModelProvider};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -66,6 +66,9 @@ pub fn ask(
         request,
         Box::new(move |result| {
             if dropped.load(Ordering::Relaxed) {
+                if matches!(&result, Err(why) if why == USER_CANCELLED) {
+                    done(Err(USER_CANCELLED.into()));
+                }
                 return;
             }
             done(result.and_then(|body| {
