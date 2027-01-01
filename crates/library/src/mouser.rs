@@ -357,6 +357,18 @@ fn url_encode(s: &str) -> String {
 mod tests {
     use super::*;
 
+    fn parts_from_json(body: &str) -> Result<Vec<PartResult>, String> {
+        let parsed: SearchResponse =
+            serde_json::from_str(body).map_err(|e| format!("parse failed: {e}"))?;
+        Ok(parsed
+            .search_results
+            .unwrap_or_default()
+            .Parts
+            .into_iter()
+            .filter_map(|p| part_from_part(p, 0))
+            .collect())
+    }
+
     #[test]
     fn null_text_fields_parse_as_empty() -> Result<(), String> {
         let body = r#"{
