@@ -24,9 +24,15 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// Most XML nodes read from one file.
 const MAX_NODES: u32 = 2_000_000;
+/// Most open element tags nested at once in the raw XML text.
+const MAX_ELEMENT_DEPTH: usize = 64;
 /// Most packages, pins or pads taken from one file.
 const MAX_PACKAGES: usize = 32;
 const MAX_PINS: usize = 4096;
+/// Repeated-pin notes taken from one pin table. Further repeats get one summary line.
+const MAX_REPEAT_PIN_NOTES: usize = 32;
+/// Terminal names longer than this are shortened in a repeated-pin note.
+const MAX_TERMINAL_NAME_NOTE_CHARS: usize = 128;
 const MAX_PADS: usize = 20_000;
 /// The schematic grid, in millimetres.
 const GRID: f64 = 2.54;
@@ -54,6 +60,121 @@ pub fn is_part_model(text: &str) -> bool {
 
 fn bad(text: impl Into<String>) -> Error {
     Error::Invalid(text.into())
+}
+
+/// Whether the tag that ends at `gt` closes itself with `/`.
+fn tag_is_self_closing(bytes: &[u8], gt: usize) -> bool {
+    let mut i = gt;
+    while i > 0 && bytes[i - 1].is_ascii_whitespace() {
+        i -= 1;
+    }
+    i > 0 && bytes[i - 1] == b'/'
+}
+
+/// Byte index past the `?>` that ends the processing instruction that starts at `<?`.
+fn pi_end(bytes: &[u8], start: usize) -> usize {
+    let mut i = start + 2;
+    while i + 1 < bytes.len() {
+        if bytes[i..].starts_with(b"?>") {
+            return i + 2;
+        }
+        i += 1;
+    }
+    bytes.len()
+}
+
+/// Byte index of the `>` that ends the tag that starts at `<`.
+fn tag_end_gt(bytes: &[u8], start: usize) -> usize {
+    let mut quote = None;
+    let mut i = start + 1;
+    while i < bytes.len() {
+        let b = bytes[i];
+        match quote {
+            Some(q) => {
+                if b == q {
+                    quote = None;
+                }
+                i += 1;
+            }
+            None if b == b'"' || b == b'\'' => {
+                quote = Some(b);
+                i += 1;
+            }
+            None if b == b'>' => return i,
+            None => i += 1,
+        }
+    }
+    bytes.len()
+}
+
+/// Refuse XML whose element tags nest deeper than [`MAX_ELEMENT_DEPTH`].
+///
+/// # Rules
+/// - Scans the text without building a tree, so this check does not use the call stack.
+/// - Comments, CDATA, processing instructions and declarations do not change the depth.
+///
+/// # Dependencies
+/// - crates/library/src/sexpr.rs (`Error::Limit`)
+///
+/// # Do not
+/// - Treat this as full XML validation; the parser still runs afterward.
+fn refuse_excessive_element_depth(xml: &str) -> Result<(), Error> {
+    let bytes = xml.as_bytes();
+    let mut i = 0;
+    let mut depth = 0usize;
+    while i < bytes.len() {
+        if bytes[i] != b'<' {
+            i += 1;
+            continue;
+        }
+        if bytes[i..].starts_with(b"<!--") {
+            i += 4;
+            while i + 2 < bytes.len() {
+                if bytes[i..].starts_with(b"-->") {
+                    i += 3;
+                    break;
+                }
+                i += 1;
+            }
+            continue;
+        }
+        if bytes[i..].starts_with(b"<![CDATA[") {
+            i += 9;
+            while i + 2 < bytes.len() {
+                if bytes[i..].starts_with(b"]]>") {
+                    i += 3;
+                    break;
+                }
+                i += 1;
+            }
+            continue;
+        }
+        if bytes[i..].starts_with(b"</") {
+            depth = depth.saturating_sub(1);
+            i = tag_end_gt(bytes, i) + 1;
+            continue;
+        }
+        if bytes[i..].starts_with(b"<?") {
+            i = pi_end(bytes, i);
+            continue;
+        }
+        if bytes[i..].starts_with(b"<!") {
+            i = tag_end_gt(bytes, i) + 1;
+            continue;
+        }
+        depth += 1;
+        if depth > MAX_ELEMENT_DEPTH {
+            return Err(Error::Limit("element nesting depth"));
+        }
+        let gt = tag_end_gt(bytes, i);
+        if !tag_is_self_closing(bytes, gt) {
+            i = gt + 1;
+            continue;
+        }
+        depth -= 1;
+        i = gt + 1;
+    }
+    Ok(())
 }
 
 /// The first child element with this local name.
@@ -92,6 +213,7 @@ struct Terminal {
 /// Read a PartModel file.
 ///
 /// # Rules
+/// - Element nesting depth and node count are capped before parsing.
 /// - An unreadable file is an error; a readable one without pin or land data gives empty lists
 ///   and says why in `missing`.
 ///
@@ -101,6 +223,7 @@ struct Terminal {
 /// # Do not
 /// - Fetch the schema a file names; nothing here reads the network.
 pub fn read_part_model(xml: &str) -> Result<PartModel, Error> {
+    refuse_excessive_element_depth(xml)?;
     let options = ParsingOptions {
         allow_dtd: false,
         nodes_limit: MAX_NODES,
@@ -145,12 +268,15 @@ pub fn read_part_model(xml: &str) -> Result<PartModel, Error> {
             code => code,
         };
         match land_pattern(*package, code) {
-            Ok(mut footprint) => {
+            Ok((mut footprint, body_note)) => {
                 footprint.name = unused_name(&footprint.name, &mut footprint_names);
                 // A package without an id cannot be told apart by a pin table.
                 let id = text(*package, "ID");
                 if !id.is_empty() || packages.len() == 1 {
                     footprint_of.insert(id, footprint.name.clone());
+                }
+                if let Some(note) = body_note {
+                    missing.insert(note);
                 }
                 out.footprints.push(footprint);
             }
@@ -331,11 +457,38 @@ fn pin_kind(stated: &[Node<'_, '_>]) -> Option<&'static str> {
     }
 }
 
+/// Terminal name as it appears in a repeated-pin note.
+fn terminal_in_repeat_pin_note(name: &str) -> String {
+    let mut chars = name.chars();
+    let mut short: String = chars.by_ref().take(MAX_TERMINAL_NAME_NOTE_CHARS).collect();
+    if chars.next().is_some() {
+        short.push_str("...");
+    }
+    short
+}
+
+/// One note for an ignored reuse of a pin number in the same table.
+fn repeat_pin_note(package_id: &str, pin: &str, terminal: &str) -> String {
+    let terminal = terminal_in_repeat_pin_note(terminal);
+    if package_id.is_empty() {
+        format!(
+            "The pin table repeats pin number {} at terminal {}; that use is ignored.",
+            pin, terminal
+        )
+    } else {
+        format!(
+            "The pin table for package {} repeats pin number {} at terminal {}; that use is ignored.",
+            package_id, pin, terminal
+        )
+    }
+}
+
 /// The pin tables, each with the id of its package (empty when the file has one for all).
 ///
 /// # Rules
-/// - A pin number that already appeared in the same table is dropped; the number is named in
-///   `missing` so the import is not silent.
+/// - A pin number that already appeared in the same table is not used again; each ignored use is
+///   named in `missing` with its terminal and package id when the file gives one, up to
+///   [`MAX_REPEAT_PIN_NOTES`] distinct notes per table.
 fn pin_tables<'a, 'i>(
     root: Node<'a, 'i>,
     kinds: &PinKinds<'a, 'i>,
@@ -343,15 +496,18 @@ fn pin_tables<'a, 'i>(
 ) -> Result<Vec<(&'a str, Vec<Terminal>)>, Error> {
     let mut out: Vec<(&str, Vec<Terminal>)> = Vec::new();
     for holder in all(root, "PackageTerminalMap").chain(all(root, "TerminalMap-Array")) {
+        let package_id = text(holder, "PackageID");
         let mut table: Vec<Terminal> = Vec::new();
         let mut seen: BTreeSet<&str> = BTreeSet::new();
-        let mut repeated: BTreeSet<String> = BTreeSet::new();
+        let mut repeat_pin_notes_listed = 0usize;
+        let mut repeat_pin_notes_omitted = 0usize;
         for map in children(holder, "TerminalMap") {
             let kind = kinds.of(map);
             // Older files wrap each pair in a Map element.
             let nested: Vec<Node> = children(map, "Map").collect();
             let rows = if nested.is_empty() { vec![map] } else { nested };
             for row in rows {
+                let terminal = text(row, "TerminalName").to_owned();
                 let mut numbers: Vec<String> = Vec::new();
                 for n in children(row, "TerminalNumber") {
                     let Some(raw) = n.text() else {
@@ -364,29 +520,34 @@ fn pin_tables<'a, 'i>(
                     if seen.insert(pin) {
                         numbers.push(pin.to_owned());
                     } else {
-                        repeated.insert(pin.to_owned());
+                        let note = repeat_pin_note(package_id, pin, &terminal);
+                        if missing.contains(&note) {
+                            continue;
+                        }
+                        if repeat_pin_notes_listed < MAX_REPEAT_PIN_NOTES {
+                            missing.insert(note);
+                            repeat_pin_notes_listed += 1;
+                        } else {
+                            repeat_pin_notes_omitted += 1;
+                        }
                     }
                 }
                 if !numbers.is_empty() {
                     table.push(Terminal {
-                        name: text(row, "TerminalName").to_owned(),
+                        name: terminal,
                         numbers,
                         kind,
                     });
                 }
             }
         }
-        if !repeated.is_empty() {
-            let list: Vec<String> = repeated.into_iter().collect();
-            let note = if list.len() == 1 {
-                format!(
-                    "The pin table repeats pin number {}; a later row is dropped.",
-                    list[0]
-                )
+        if repeat_pin_notes_omitted > 0 {
+            let note = if package_id.is_empty() {
+                "The pin table has further repeated pin numbers that are not listed.".into()
             } else {
                 format!(
-                    "The pin table repeats pin numbers {}; a later row is dropped for each.",
-                    list.join(", ")
+                    "The pin table for package {} has further repeated pin numbers that are not listed.",
+                    package_id
                 )
             };
             missing.insert(note);
@@ -602,7 +763,11 @@ fn unit_scale(package: Node<'_, '_>) -> Result<f64, String> {
 }
 
 /// The footprint of a package from its recommended pads. An error says what is missing.
-fn land_pattern(package: Node<'_, '_>, code: &str) -> Result<FootprintDefinition, String> {
+/// When pads are complete but no box body is taken, the second value is a note for [`PartModel::missing`].
+fn land_pattern(
+    package: Node<'_, '_>,
+    code: &str,
+) -> Result<(FootprintDefinition, Option<String>), String> {
     let groups: Vec<Node> = child(package, "TerminalGroups")
         .into_iter()
         .flat_map(|g| all(g, "TerminalGroup"))
@@ -647,7 +812,7 @@ fn land_pattern(package: Node<'_, '_>, code: &str) -> Result<FootprintDefinition
         unsupported: Vec::new(),
         retained: Vec::new(),
     };
-    if let Some(body) = body(package, mm) {
+    let body_note = if let Some(body) = box_body(package, mm) {
         let corner = Point::new(body.width / 2.0, body.depth / 2.0);
         footprint.graphics.push(Graphic::Rectangle {
             start: Point::new(-corner.x, -corner.y),
@@ -657,33 +822,84 @@ fn land_pattern(package: Node<'_, '_>, code: &str) -> Result<FootprintDefinition
             layer: "F.Fab".into(),
         });
         footprint.box_body = Some(body);
-    }
+        None
+    } else {
+        box_body_omission(package, mm).map(|reason| box_body_left_out_note(code, reason))
+    };
     footprint.validate().map_err(|e| format!("{e}."))?;
-    Ok(footprint)
+    Ok((footprint, body_note))
+}
+
+/// Largest usable size from a package dimension child.
+fn largest_dimension(n: Node<'_, '_>, name: &str) -> Option<f64> {
+    let d = child(n, name)?;
+    number(d, "Maximum")
+        .or_else(|| number(d, "Nominal"))
+        .filter(|v| *v > 0.0)
+}
+
+/// Why a footprint from this package has no box body.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum BoxBodyOmission {
+    MissingHeight,
+    TurnedOutline,
+    OffCentreOutline,
+}
+
+/// Plain sentence on the footprint when no box body is taken from the file.
+fn box_body_left_out_note(code: &str, reason: BoxBodyOmission) -> String {
+    let detail = match reason {
+        BoxBodyOmission::MissingHeight => "the package height is missing",
+        BoxBodyOmission::TurnedOutline => "the package outline is turned",
+        BoxBodyOmission::OffCentreOutline => "the package outline is not centred on the origin",
+    };
+    format!("Package {code}: the 3D body was left out because {detail}.")
+}
+
+/// Says why no box body is produced, when the land pattern is still complete.
+fn box_body_omission(package: Node<'_, '_>, mm: f64) -> Option<BoxBodyOmission> {
+    if box_body(package, mm).is_some() {
+        return None;
+    }
+    let Some(shape) = child(package, "PackageShape") else {
+        return Some(BoxBodyOmission::MissingHeight);
+    };
+    let Some(outline) = child(shape, "Rectangle") else {
+        return Some(BoxBodyOmission::MissingHeight);
+    };
+    if number(outline, "Angle").unwrap_or(0.0) != 0.0 {
+        return Some(BoxBodyOmission::TurnedOutline);
+    }
+    if let Some(center) = child(shape, "ShapeCenter")
+        && point(center).is_some_and(|c| c != Point::new(0.0, 0.0))
+    {
+        return Some(BoxBodyOmission::OffCentreOutline);
+    }
+    if largest_dimension(outline, "Dimension1").is_none()
+        || largest_dimension(outline, "Dimension2").is_none()
+        || largest_dimension(package, "PartHeight").is_none()
+    {
+        return Some(BoxBodyOmission::MissingHeight);
+    }
+    None
 }
 
 /// The largest body the file allows, when it is a rectangle about the origin and has a height.
-fn body(package: Node<'_, '_>, mm: f64) -> Option<FootprintBoxBody> {
-    let largest = |n: Node<'_, '_>, name: &str| {
-        let d = child(n, name)?;
-        number(d, "Maximum")
-            .or_else(|| number(d, "Nominal"))
-            .filter(|v| *v > 0.0)
-    };
+fn box_body(package: Node<'_, '_>, mm: f64) -> Option<FootprintBoxBody> {
     let shape = child(package, "PackageShape")?;
     let outline = child(shape, "Rectangle")?;
     if number(outline, "Angle").unwrap_or(0.0) != 0.0 {
         return None;
     }
     if let Some(center) = child(shape, "ShapeCenter")
-        && point(center)? != Point::new(0.0, 0.0)
+        && point(center).is_some_and(|c| c != Point::new(0.0, 0.0))
     {
         return None;
     }
     Some(FootprintBoxBody {
-        width: tidy(largest(outline, "Dimension1")? * mm),
-        depth: tidy(largest(outline, "Dimension2")? * mm),
-        height: tidy(largest(package, "PartHeight")? * mm),
+        width: tidy(largest_dimension(outline, "Dimension1")? * mm),
+        depth: tidy(largest_dimension(outline, "Dimension2")? * mm),
+        height: tidy(largest_dimension(package, "PartHeight")? * mm),
     })
 }
 
@@ -802,12 +1018,49 @@ fn pad_places(land: Node<'_, '_>) -> Result<Vec<Point>, String> {
         })
         .collect();
     for status in children(place, "Pad-or-HoleStatus") {
+        if !pad_marked_absent(status)? {
+            continue;
+        }
         let gone = child(status, "Center")
             .and_then(point)
             .ok_or("left out pads are named by index, which is not read yet.")?;
         out.retain(|p| p.distance(gone) > 1e-6);
     }
     Ok(out)
+}
+
+/// Whether a `Pad-or-HoleStatus` row marks its pad as left out of the land pattern.
+fn pad_marked_absent(status: Node<'_, '_>) -> Result<bool, String> {
+    const ABSENT: &[&str] = &["Missing", "Deleted"];
+    const PRESENT: &[&str] = &["Excluded", "Associated"];
+    const LOCATION: &[&str] = &[
+        "Center",
+        "Index",
+        "RowTerminalIndex",
+        "ColumnTerminalIndex",
+        "PolarTerminalIndex",
+    ];
+    let mut absent = None;
+    for row in status.children().filter(Node::is_element) {
+        let name = row.tag_name().name();
+        if LOCATION.contains(&name) {
+            continue;
+        }
+        if ABSENT.contains(&name) {
+            if absent == Some(false) {
+                return Err("a pad has conflicting status.".into());
+            }
+            absent = Some(true);
+        } else if PRESENT.contains(&name) {
+            if absent == Some(true) {
+                return Err("a pad has conflicting status.".into());
+            }
+            absent = Some(false);
+        } else {
+            return Err(format!("the pad status {name} is not read yet."));
+        }
+    }
+    Ok(absent.unwrap_or(false))
 }
 
 /// Give each pad the number of the terminal that stands on it.
@@ -850,4 +1103,54 @@ fn number_pads(package: Node<'_, '_>, pads: &mut [FootprintPad], mm: f64) -> Res
         );
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod pad_places_tests {
+    use super::*;
+    use roxmltree::Document;
+
+    fn pad_places_from_land(xml: &str) -> Result<Vec<Point>, String> {
+        let doc = Document::parse(xml).map_err(|e| e.to_string())?;
+        pad_places(doc.root_element())
+    }
+
+    fn standard_land(status: &str) -> String {
+        format!(
+            "<RecommendedPadOrHoleShape><Location><StandardArray>\
+             <nx>3</nx><ny>1</ny><dx>950</dx><dy></dy><Angle>0</Angle>\
+             <LandGroupLowerLeftPad-or-HoleCenter><x>-950</x><y>-1300</y></LandGroupLowerLeftPad-or-HoleCenter>\
+             </StandardArray>{status}</Location></RecommendedPadOrHoleShape>"
+        )
+    }
+
+    #[test]
+    fn absent_pad_status_omits_centre_pad_from_pad_places() -> Result<(), String> {
+        let status = "<Pad-or-HoleStatus><Center><x>0</x><y>-1300</y></Center><Deleted/></Pad-or-HoleStatus>";
+        let places = pad_places_from_land(&standard_land(status))?;
+        assert_eq!(places.len(), 2);
+        assert!(places.iter().all(|p| p.x.abs() > 1e-6));
+        Ok(())
+    }
+
+    #[test]
+    fn non_absent_pad_status_keeps_centre_pad_in_pad_places() -> Result<(), String> {
+        let status = "<Pad-or-HoleStatus><Center><x>0</x><y>-1300</y></Center><Excluded/></Pad-or-HoleStatus>";
+        let places = pad_places_from_land(&standard_land(status))?;
+        assert_eq!(places.len(), 3);
+        assert!(
+            places
+                .iter()
+                .any(|p| p.x.abs() < 1e-6 && (p.y + 1300.0).abs() < 1e-6)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn pad_or_hole_status_with_only_a_center_keeps_that_pad() -> Result<(), String> {
+        let status = "<Pad-or-HoleStatus><Center><x>0</x><y>-1300</y></Center></Pad-or-HoleStatus>";
+        let places = pad_places_from_land(&standard_land(status))?;
+        assert_eq!(places.len(), 3);
+        Ok(())
+    }
 }

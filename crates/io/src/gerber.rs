@@ -12,7 +12,7 @@
 use crate::board_mesh::{graphic_layer, map_ring, pad_sides, thin_polyline};
 use crate::gerber_fidelity::{attach_gerber_md5_in_header, smd_aperture_function};
 use crate::silk_font;
-use pcbcraft_doc::fill::{PlatedConnectKind, pad_exports_on_layer, plated_item_connected_on_layer};
+use pcbcraft_doc::fill::{pad_exports_on_layer, plated_item_connected_on_layer};
 use pcbcraft_doc::{Footprint, Layer, Pad, Project};
 use pcbcraft_geom::Point;
 use pcbcraft_library::PadShape;
@@ -274,16 +274,12 @@ pub fn gerber_copper(p: &Project, layer: Layer) -> Result<String, String> {
         if !p.via_span_layers(v).contains(&layer) {
             continue;
         }
+        if !p.via_conducting_layers(v).contains(&layer) {
+            continue;
+        }
         if p.remove_unused_inner_pads_enabled()
             && !p.copper_layer_is_end(layer)
-            && !plated_item_connected_on_layer(
-                p,
-                v.net,
-                v.position,
-                v.diameter / 2.0,
-                layer,
-                PlatedConnectKind::Via,
-            )
+            && !plated_item_connected_on_layer(p, v.net, v.position, v.diameter / 2.0, layer)
         {
             continue;
         }
@@ -944,7 +940,9 @@ pub(crate) fn gerber_mask_for_stack_row_at(
     for f in &p.board.footprints {
         let margin = footprint_margin(p, f, true).unwrap_or(default_margin);
         for pad in &f.pads {
-            if !f.pad_on_copper(pad, layer) {
+            // `layer` is a stackup index, so a bottom part must be matched by
+            // the board's real bottom layer, not by `Layer::Back`.
+            if !p.pad_on_copper(f, pad, layer) {
                 continue;
             }
             let at = f.pad_world_position(pad);

@@ -13,7 +13,7 @@ pub mod pseudo;
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 /// The English base catalog, embedded so the desktop and browser builds both
 /// carry it.
@@ -26,6 +26,8 @@ const SPANISH_ES: &str = include_str!("../strings/es.txt");
 const GERMAN_DE: &str = include_str!("../strings/de.txt");
 /// The French catalog, shipped in every build.
 const FRENCH_FR: &str = include_str!("../strings/fr.txt");
+/// The Japanese catalog, shipped in every build.
+const JAPANESE_JA: &str = include_str!("../strings/ja.txt");
 /// The Brazilian Portuguese catalog, shipped in every build.
 const PORTUGUESE_PT_BR: &str = include_str!("../strings/pt-BR.txt");
 #[cfg(feature = "fixture")]
@@ -197,11 +199,24 @@ pub struct Language {
 /// - `crates/text/strings/es.txt`
 /// - `crates/text/strings/de.txt`
 /// - `crates/text/strings/fr.txt`
+/// - `crates/text/strings/ja.txt`
 /// - `crates/text/strings/pt-BR.txt`
 /// # Do not
 /// - Do not gate a real translation behind a feature; only the test
 ///   fixtures are optional.
 pub fn shipped_languages() -> Vec<Language> {
+    shipped().to_vec()
+}
+
+/// The list behind [`shipped_languages`], read from the embedded files once.
+/// The Language page and the browser build ask for it on every frame, and each
+/// file holds thousands of lines.
+fn shipped() -> &'static [Language] {
+    static SHIPPED: OnceLock<Vec<Language>> = OnceLock::new();
+    SHIPPED.get_or_init(read_shipped_languages)
+}
+
+fn read_shipped_languages() -> Vec<Language> {
     let mut list = vec![
         Language {
             tag: "en".into(),
@@ -218,6 +233,10 @@ pub fn shipped_languages() -> Vec<Language> {
         Language {
             tag: "fr".into(),
             name: language_name(FRENCH_FR),
+        },
+        Language {
+            tag: "ja".into(),
+            name: language_name(JAPANESE_JA),
         },
         Language {
             tag: "pt-BR".into(),
@@ -306,6 +325,7 @@ fn language_text(tag: &str) -> Option<&'static str> {
         "es" => Some(SPANISH_ES),
         "de" => Some(GERMAN_DE),
         "fr" => Some(FRENCH_FR),
+        "ja" => Some(JAPANESE_JA),
         "pt-BR" => Some(PORTUGUESE_PT_BR),
         #[cfg(feature = "fixture")]
         FIXTURE_FR_TAG => Some(FIXTURE_FR),
@@ -345,6 +365,11 @@ impl Category {
             Category::Many => "many",
             Category::Other => "other",
         }
+    }
+
+    /// True when `suffix` is a CLDR plural key segment (`one`, `other`, ...).
+    pub fn is_suffix(suffix: &str) -> bool {
+        Self::ALL.iter().any(|c| c.suffix() == suffix)
     }
 
     const ALL: [Category; 6] = [
@@ -467,30 +492,59 @@ pub fn plural_categories(tag: &str) -> Vec<Category> {
         .collect()
 }
 
+/// True when a locale file may leave out `key` because it is a CLDR plural
+/// suffix English defines as part of a `{base}.other` family and `tag` does
+/// not use that category. Keys such as `assistant.run.one` stay required
+/// when English has no `{base}.other` form.
+///
+/// # Dependencies
+/// - crates/text/src/lib.rs#plural_categories
+pub fn locale_may_omit_plural_key(tag: &str, key: &str, english: &[(String, String)]) -> bool {
+    let Some((base, suffix)) = key.rsplit_once('.') else {
+        return false;
+    };
+    if !Category::is_suffix(suffix) {
+        return false;
+    }
+    let other = format!("{base}.other");
+    if !english.iter().any(|(k, _)| k == &other) {
+        return false;
+    }
+    !plural_categories(tag).iter().any(|c| c.suffix() == suffix)
+}
+
 /// Problems with the plural keys of a language file, one line each: a base
 /// without `.other`, or a category the language does not use. Keys are the
-/// parsed `(key, value)` pairs.
+/// parsed `(key, value)` pairs. Only `{base}.other` families English defines
+/// are checked; dotted keys such as `assistant.run.one` are ignored.
 ///
 /// # Rules
 /// A translator adds exactly the categories the language needs.
 ///
 /// # Dependencies
-/// [`plural_categories`].
+/// - crates/text/src/lib.rs#plural_categories
+/// - crates/text/src/lib.rs#ENGLISH
+/// - crates/text/src/lib.rs#parse_json
 ///
 /// # Do not
 /// Demand `.few` from every language.
 pub fn plural_problems(tag: &str, entries: &[(String, String)]) -> Vec<String> {
+    let english = parse_json(ENGLISH).0;
     let used = plural_categories(tag);
     let mut bases: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
     for (key, _) in entries {
         if let Some((base, suffix)) = key.rsplit_once('.')
-            && Category::ALL.iter().any(|c| c.suffix() == suffix)
+            && Category::is_suffix(suffix)
         {
             bases.entry(base).or_default().push(suffix);
         }
     }
     let mut out = Vec::new();
     for (base, suffixes) in bases {
+        let other_key = format!("{base}.other");
+        if !english.iter().any(|(k, _)| k == &other_key) {
+            continue;
+        }
         if !suffixes.contains(&"other") {
             out.push(format!("{base}: no `.other` form"));
         }
@@ -930,6 +984,66 @@ pub fn format_length_mm(value_mm: f64, unit: &str) -> String {
     })
 }
 
+/// Factor from millimetres to the project length unit for numeric fields.
+fn length_mm_to_unit_scale(unit: &str) -> f64 {
+    match unit {
+        "mil" => 1.0 / 0.0254,
+        "inch" => 1.0 / 25.4,
+        _ => 1.0,
+    }
+}
+
+/// Catalog key for the short label of a project length unit.
+fn length_unit_label_key(unit: &str) -> &'static str {
+    match unit {
+        "mil" => "unit.mil",
+        "inch" => "unit.inch",
+        _ => "unit.mm",
+    }
+}
+
+/// Convert a length stored in millimetres to the project unit for a drag box.
+///
+/// # Rules
+/// `unit` is the project setting `mm`, `mil` or `inch`. Anything else reads as mm.
+///
+/// # Dependencies
+/// [`length_mm_to_unit_scale`].
+///
+/// # Do not
+/// Round before converting; the stored value is always millimetres.
+pub fn length_mm_to_project(value_mm: f64, unit: &str) -> f64 {
+    value_mm * length_mm_to_unit_scale(unit)
+}
+
+/// Convert a length someone entered in the project unit back to millimetres.
+///
+/// # Rules
+/// Same units as [`length_mm_to_project`].
+pub fn length_project_to_mm(value: f64, unit: &str) -> f64 {
+    value / length_mm_to_unit_scale(unit)
+}
+
+/// Leading-space suffix (` mm`, ` mil`) for a drag box in the active catalog.
+pub fn length_unit_suffix(unit: &str) -> String {
+    format!(" {}", lookup(length_unit_label_key(unit), &[]))
+}
+
+/// Suffix for a length-per-pixel scale (` mm/px`, ` mil/px`).
+pub fn length_per_px_suffix(unit: &str) -> String {
+    if unit == "mm" {
+        format!(" {}", lookup("unit.mm_per_px", &[]))
+    } else {
+        format!(" {}/px", lookup(length_unit_label_key(unit), &[]))
+    }
+}
+
+/// Inclusive drag range in the project unit when limits are stored in millimetres.
+pub fn length_mm_range(min_mm: f64, max_mm: f64, unit: &str) -> std::ops::RangeInclusive<f64> {
+    let scale = length_mm_to_unit_scale(unit);
+    (min_mm * scale)..=(max_mm * scale)
+}
+
 /// Like [`lookup`], but `None` for a key English does not define, and
 /// without reporting it. For keys that are optional by design.
 pub fn lookup_known(key: &str) -> Option<String> {
@@ -1030,6 +1144,38 @@ mod tests {
                 value
             );
         }
+    }
+
+    #[test]
+    fn spanish_space_drag_label_says_to_hold_space_while_dragging() {
+        let value = Catalog::english()
+            .with_language("es", SPANISH_ES)
+            .get("shortcut.keys.space_drag");
+        assert!(
+            value.contains("manteniendo") && value.contains("Espacio"),
+            "the Spanish space-drag label should say Space is held, got {value:?}"
+        );
+    }
+
+    #[test]
+    fn shortcut_keys_space_drag_spanish_string_still_matches_catalog_or_golden() {
+        let from_file = parse(SPANISH_ES)
+            .0
+            .into_iter()
+            .find(|(key, _)| key == "shortcut.keys.space_drag")
+            .map(|(_, value)| value);
+        let from_catalog = Catalog::english()
+            .with_language("es", SPANISH_ES)
+            .get("shortcut.keys.space_drag");
+        assert_eq!(
+            from_catalog,
+            from_file.as_deref().unwrap_or_default(),
+            "loaded catalog and es.txt should agree on shortcut.keys.space_drag"
+        );
+        assert_eq!(
+            from_catalog, "Arrastre manteniendo Espacio",
+            "shortcut.keys.space_drag should keep the expected Spanish wording"
+        );
     }
 
     #[test]
@@ -1183,6 +1329,188 @@ mod tests {
     }
 
     #[test]
+    fn distributor_key_strings_use_informal_du() {
+        let german = Catalog::english().with_language("de", GERMAN_DE);
+        let steps = german.get("library.dock.source.steps");
+        assert!(
+            steps.contains("erhältst du"),
+            "de.txt library.dock.source.steps should use du: {steps}"
+        );
+        assert!(
+            !steps.contains("erhalten Sie"),
+            "de.txt library.dock.source.steps should not use Sie: {steps}"
+        );
+        let portal = german.get("library.dock.source.portal.tip");
+        assert!(
+            portal.contains("du deinen"),
+            "de.txt library.dock.source.portal.tip should use du/deinen: {portal}"
+        );
+        let need_all = german.get("library.dock.source.need_all");
+        assert!(
+            need_all.starts_with("Fülle"),
+            "de.txt library.dock.source.need_all should use informal Fülle: {need_all}"
+        );
+        let cors = german.get("library.dock.source.server_cors");
+        assert!(
+            cors.starts_with("Dein Server"),
+            "de.txt library.dock.source.server_cors should use Dein Server: {cors}"
+        );
+        assert!(
+            cors.contains("Verwende"),
+            "de.txt library.dock.source.server_cors should use Verwende: {cors}"
+        );
+    }
+
+    #[test]
+    fn de_txt_has_no_formal_reader_address() {
+        const BANNED: [&str; 50] = [
+            "Wählen Sie",
+            "Öffnen Sie",
+            "Geben Sie",
+            "Drücken Sie",
+            "Füllen Sie",
+            "Verwenden Sie",
+            "Speichern Sie",
+            "Klicken Sie",
+            "Legen Sie",
+            "Prüfen Sie",
+            "Beenden Sie",
+            "Benennen Sie",
+            "Entscheiden Sie",
+            "Gehen Sie",
+            "erhalten Sie",
+            "weisen Sie",
+            "laden Sie",
+            "finden Sie",
+            "können Sie",
+            "bis Sie ",
+            "wenn Sie ",
+            "damit Sie ",
+            "nachdem Sie ",
+            "dass Sie ",
+            "bevor Sie ",
+            "Sie aufgehört",
+            "kann Sie mit",
+            "Sie eine wählen",
+            "Sie behalten die Kontrolle",
+            "finden Sie immer",
+            "Sie bereit sind",
+            "Sie Ihren",
+            "Sie ihm in",
+            "Sie in die Platine",
+            "Sie den aus",
+            "Sie gerade erstellen",
+            "Sie können auch",
+            "Sie sehen sie",
+            "Ihre Position",
+            "Ihren Fortschritt",
+            "Ihre Messung",
+            "Ihr Kupfer",
+            "Ihr Server",
+            "Ihre Platine",
+            "Ihrem Profilordner",
+            "Ihrem Cloud-Konto",
+            "Ihren anderen Einstellungen",
+            "Ihre eigenen Einstellungen",
+            "Ihre letzte Sitzung",
+            "Ihrem Computer",
+        ];
+        for (key, value) in parse(GERMAN_DE).0 {
+            for token in BANNED {
+                assert!(
+                    !value.contains(token),
+                    "de.txt key {key} still uses formal reader address ({token})"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn third_person_sie_and_ihr_still_correct() {
+        let german = Catalog::english().with_language("de", GERMAN_DE);
+        assert!(
+            german
+                .get("library.library_editor.delete_graphic.tip")
+                .contains("Sie ändert nur"),
+            "de.txt delete_graphic.tip should keep third-person Sie for the graphic"
+        );
+        assert!(
+            german
+                .get("schematic.pages.remove.tip")
+                .contains("Ihre Bauteile wandern"),
+            "de.txt schematic.pages.remove.tip should keep Ihre for the page parts"
+        );
+        assert!(
+            german
+                .get("settings.project.classes.remove.tip")
+                .contains("Ihre Netze folgen"),
+            "de.txt classes.remove.tip should keep Ihre for class nets"
+        );
+        assert!(
+            german
+                .get("layer.sub.help")
+                .contains("Ihr physikalischer Eintrag"),
+            "de.txt layer.sub.help should keep Ihr for the sub-layer entry"
+        );
+        assert!(
+            german
+                .get("analyze.entry.placement.tip")
+                .contains("Sie haben noch keine eigene Seite"),
+            "de.txt analyze.entry.placement.tip should keep Sie for placement checks"
+        );
+        assert!(
+            german
+                .get("assistant.undo.body")
+                .contains("Sie sind ein Rückgängig-Schritt"),
+            "de.txt assistant.undo.body should keep Sie for the assistant changes"
+        );
+        assert!(
+            german
+                .get("agents.access.allow.hint")
+                .contains("Sie bearbeiten den offenen Entwurf"),
+            "de.txt agents.access.allow.hint should keep Sie for the agents"
+        );
+    }
+
+    #[test]
+    fn verb_forms_match_informal_du() {
+        let german = Catalog::english().with_language("de", GERMAN_DE);
+        assert_eq!(
+            german.get("library.dock.source.steps"),
+            "So erhältst du einen Schlüssel"
+        );
+        assert_eq!(
+            german.get("library.dock.source.need_all"),
+            "Fülle zuerst alle Felder dieser Karte aus."
+        );
+        let portal = german.get("library.dock.source.portal.tip");
+        assert!(
+            portal.contains("erstellst"),
+            "portal.tip should use du verb erstellst: {portal}"
+        );
+    }
+
+    #[test]
+    fn placeholders_name_and_query_unchanged() {
+        let english = Catalog::english();
+        let german = Catalog::english().with_language("de", GERMAN_DE);
+        for key in [
+            "library.dock.source.nothing_stored",
+            "library.dock.source.steps",
+            "library.dock.source.portal.tip",
+            "library.dock.source.server_cors",
+        ] {
+            let base = english.get(key);
+            let translated = german.get(key);
+            assert_eq!(
+                placeholders(&base),
+                placeholders(&translated),
+                "de.txt keeps placeholders for {key}"
+            );
+        }
+    }
+
+    #[test]
     fn loading_german_swaps_menu_labels_and_keeps_placeholders() {
         let english = Catalog::english();
         let german = Catalog::english().with_language("de", GERMAN_DE);
@@ -1258,6 +1586,44 @@ mod tests {
     }
 
     #[test]
+    fn all_four_locale_files_define_decoupling_limit_range() {
+        const KEY: &str = "rules.fab.decoupling_limit.range";
+        for (name, blob) in [
+            ("de.txt", GERMAN_DE),
+            ("es.txt", SPANISH_ES),
+            ("fr.txt", FRENCH_FR),
+            ("pt-BR.txt", PORTUGUESE_PT_BR),
+        ] {
+            let defined = parse(blob).0.iter().any(|(k, _)| k == KEY);
+            assert!(defined, "{name} should define {KEY}");
+        }
+    }
+
+    #[test]
+    fn each_translation_keeps_low_and_high_placeholders() {
+        const KEY: &str = "rules.fab.decoupling_limit.range";
+        for (name, blob) in [
+            ("de.txt", GERMAN_DE),
+            ("es.txt", SPANISH_ES),
+            ("fr.txt", FRENCH_FR),
+            ("pt-BR.txt", PORTUGUESE_PT_BR),
+        ] {
+            let value = parse(blob)
+                .0
+                .into_iter()
+                .find(|(k, _)| k == KEY)
+                .map(|(_, v)| v);
+            assert!(
+                value
+                    .as_ref()
+                    .is_some_and(|v| v.contains("{low}") && v.contains("{high}")),
+                "{name} should define {KEY} with {{low}} and {{high}}: {:?}",
+                value
+            );
+        }
+    }
+
+    #[test]
     fn french_place_by_rule_none_uses_negation_ne() {
         let french = Catalog::english().with_language("fr", FRENCH_FR);
         let none = french.get("board.inspector.place_by_rule.none");
@@ -1290,6 +1656,46 @@ mod tests {
                 "fr.txt keeps the placeholders of {key}"
             );
         }
+    }
+
+    #[test]
+    fn loading_japanese_swaps_menu_labels_and_keeps_placeholders() {
+        let english = Catalog::english();
+        let japanese = Catalog::english().with_language("ja", JAPANESE_JA);
+        assert_eq!(english.get("menu.file"), "File");
+        assert_ne!(japanese.get("menu.file"), english.get("menu.file"));
+        assert_eq!(japanese.get("language.name"), "日本語");
+        assert_eq!(match_locale("ja_JP.UTF-8"), "ja");
+        for (key, value) in parse(JAPANESE_JA).0 {
+            let base = english.get(&key);
+            assert_eq!(
+                placeholders(&base),
+                placeholders(&value),
+                "ja.txt keeps the placeholders of {key}"
+            );
+        }
+        assert_eq!(plural_category("ja", 1), Category::Other);
+        assert_eq!(japanese.plural("cmp.count", 1), "1 部品");
+        assert_eq!(japanese.plural("cmp.count", 7), "7 部品");
+    }
+
+    #[test]
+    fn dotted_suffix_keys_stay_required_without_an_english_other_form() {
+        let english = parse_json(ENGLISH).0;
+        assert!(!locale_may_omit_plural_key(
+            "ja",
+            "assistant.run.one",
+            &english
+        ));
+        assert!(locale_may_omit_plural_key("ja", "cmp.count.one", &english));
+    }
+
+    #[test]
+    fn japanese_plural_keys_use_only_other() {
+        let entries = parse(JAPANESE_JA).0;
+        assert!(plural_problems("ja", &entries).is_empty());
+        assert!(entries.iter().any(|(k, _)| k == "cmp.count.other"));
+        assert!(!entries.iter().any(|(k, _)| k == "cmp.count.one"));
     }
 
     #[test]
@@ -1341,6 +1747,8 @@ mod tests {
             "almofadas",
             "buraco",
             "buracos",
+            "solucionador",
+            "solucionadores",
         ];
         for (key, value) in parse(PORTUGUESE_PT_BR).0 {
             // A letter pair after a hyphen is a Portuguese pronoun, as in `conectá-los`.
@@ -1351,6 +1759,54 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn unnatural_wording_and_bad_terms_are_fixed_in_pt_br_txt() {
+        let portuguese = Catalog::english().with_language("pt-BR", PORTUGUESE_PT_BR);
+        assert_eq!(
+            portuguese.get("mixed_line.net_sentence"),
+            "A rede {name} se conecta aqui"
+        );
+        let board = portuguese.get("empty.board");
+        assert!(
+            board.contains("peças na placa"),
+            "empty.board should describe parts on the board: {board}"
+        );
+        assert!(
+            !board.contains("encapsulamentos na placa"),
+            "empty.board should not say encapsulamentos on the board: {board}"
+        );
+        for key in ["analyze.pdn.curve.message", "analyze.pdn.step.message"] {
+            let value = portuguese.get(key);
+            assert!(
+                value.contains("solver"),
+                "pt-BR.txt key {key} should keep the solver loanword: {value}"
+            );
+        }
+        assert_eq!(
+            portuguese.get("settings.settings_tab.drill_map"),
+            "Mapa de furação"
+        );
+    }
+
+    #[test]
+    fn brazilian_portuguese_decoupling_limit_strings_use_domain_terms() {
+        let portuguese = Catalog::english().with_language("pt-BR", PORTUGUESE_PT_BR);
+        assert_eq!(
+            portuguese.get("rules.fab.decoupling_limit"),
+            "Limite de distância de desacoplamento"
+        );
+        let tip = portuguese.get("rules.fab.decoupling_limit.tip");
+        assert!(
+            tip.contains("alimentação") && tip.contains("capacitor"),
+            "pt-BR.txt decoupling_limit.tip should name power pin and capacitor: {tip}"
+        );
+        let clear_tip = portuguese.get("rules.fab.decoupling_limit.clear.tip");
+        assert!(
+            clear_tip.contains("desacoplamento"),
+            "pt-BR.txt decoupling_limit.clear.tip should name decoupling: {clear_tip}"
+        );
     }
 
     #[test]
@@ -1592,6 +2048,15 @@ mod tests {
         assert_eq!(de.plural("cmp.count", 1), "1 part");
         let ru = Catalog::english().with_language("ru", text);
         assert_eq!(ru.plural("cmp.count", 5), "5 Teile");
+    }
+
+    #[test]
+    fn length_fields_convert_between_mm_and_mils() {
+        let ten_mil = length_mm_to_project(0.254, "mil");
+        assert!((ten_mil - 10.0).abs() < 1e-9);
+        assert!((length_project_to_mm(ten_mil, "mil") - 0.254).abs() < 1e-9);
+        let suffix = length_unit_suffix("mil");
+        assert!(suffix.ends_with("mil"));
     }
 
     #[test]
@@ -1852,17 +2317,261 @@ pub mod scan {
         "ComboBox::from_label(",
     ];
 
-    fn update_bracket_nesting(line: &str, brace: &mut i32, paren: &mut i32, bracket: &mut i32) {
-        for c in line.chars() {
-            match c {
-                '{' => *brace += 1,
-                '}' => *brace -= 1,
-                '(' => *paren += 1,
-                ')' => *paren -= 1,
-                '[' => *bracket += 1,
-                ']' => *bracket -= 1,
+    enum OpenString {
+        Normal,
+        Raw { hashes: usize },
+    }
+
+    struct BracketNestScan {
+        in_block_comment: bool,
+        open_string: Option<OpenString>,
+    }
+
+    fn utf8_char_len(bytes: &[u8], at: usize) -> Option<usize> {
+        let tail = bytes.get(at..)?;
+        let text = std::str::from_utf8(tail).ok()?;
+        let ch = text.chars().next()?;
+        Some(ch.len_utf8())
+    }
+
+    fn skip_char_literal_escape(bytes: &[u8], i: &mut usize) {
+        *i += 1;
+        if *i >= bytes.len() {
+            return;
+        }
+        match bytes[*i] {
+            b'x' => {
+                *i += 1;
+                for _ in 0..2 {
+                    if *i < bytes.len() && bytes[*i].is_ascii_hexdigit() {
+                        *i += 1;
+                    }
+                }
+            }
+            b'u' => {
+                *i += 1;
+                if *i < bytes.len() && bytes[*i] == b'{' {
+                    *i += 1;
+                    while *i < bytes.len() && bytes[*i] != b'}' {
+                        if bytes[*i].is_ascii_hexdigit() || bytes[*i] == b'_' {
+                            *i += 1;
+                        } else {
+                            break;
+                        }
+                    }
+                    if *i < bytes.len() && bytes[*i] == b'}' {
+                        *i += 1;
+                    }
+                }
+            }
+            _ => {
+                *i += 1;
+            }
+        }
+    }
+
+    fn skip_char_literal_or_lifetime(bytes: &[u8], i: &mut usize) {
+        *i += 1;
+        if *i >= bytes.len() {
+            return;
+        }
+        if bytes[*i] == b'\\' {
+            skip_char_literal_escape(bytes, i);
+            if *i < bytes.len() && bytes[*i] == b'\'' {
+                *i += 1;
+            }
+            return;
+        }
+        let start = *i;
+        if let Some(len) = utf8_char_len(bytes, start) {
+            *i += len;
+            if *i < bytes.len() && bytes[*i] == b'\'' {
+                *i += 1;
+                return;
+            }
+        }
+        *i = start;
+        while *i < bytes.len() && (bytes[*i].is_ascii_alphanumeric() || bytes[*i] == b'_') {
+            *i += 1;
+        }
+    }
+
+    /// Advance inside a normal or byte string; return true when the closing
+    /// quote was consumed.
+    fn advance_normal_string(bytes: &[u8], i: &mut usize) -> bool {
+        while *i < bytes.len() {
+            if bytes[*i] == b'\\' {
+                if *i + 1 < bytes.len() && bytes[*i + 1] == b'\n' {
+                    *i += 2;
+                    continue;
+                }
+                if *i + 1 < bytes.len() {
+                    *i += 2;
+                    continue;
+                }
+                *i += 1;
+                continue;
+            }
+            if bytes[*i] == b'"' {
+                *i += 1;
+                return true;
+            }
+            *i += 1;
+        }
+        false
+    }
+
+    /// Advance inside a raw string body; return true when the closing `"#…`
+    /// delimiter was consumed.
+    fn advance_raw_string(bytes: &[u8], i: &mut usize, hashes: usize) -> bool {
+        while *i < bytes.len() {
+            if bytes[*i] == b'"' {
+                let mut j = *i + 1;
+                let mut seen = 0usize;
+                while j < bytes.len() && bytes[j] == b'#' && seen < hashes {
+                    seen += 1;
+                    j += 1;
+                }
+                if seen == hashes {
+                    *i = j;
+                    return true;
+                }
+            }
+            *i += 1;
+        }
+        false
+    }
+
+    fn raw_string_hashes_after_r(bytes: &[u8], i: &mut usize) -> Option<usize> {
+        let start = *i;
+        let mut hashes = 0usize;
+        while *i < bytes.len() && bytes[*i] == b'#' {
+            hashes += 1;
+            *i += 1;
+        }
+        if *i >= bytes.len() || bytes[*i] != b'"' {
+            *i = start;
+            return None;
+        }
+        *i += 1;
+        Some(hashes)
+    }
+
+    fn try_skip_literal(bytes: &[u8], i: &mut usize, scan: &mut BracketNestScan) -> bool {
+        let at = *i;
+        if bytes[at] == b'b' && at + 1 < bytes.len() {
+            let mut j = at + 1;
+            if bytes[j] == b'"' {
+                *i = j + 1;
+                if !advance_normal_string(bytes, i) {
+                    scan.open_string = Some(OpenString::Normal);
+                }
+                return true;
+            }
+            if bytes[j] == b'\'' {
+                *i = j;
+                skip_char_literal_or_lifetime(bytes, i);
+                return true;
+            }
+            if bytes[j] == b'r' {
+                j += 1;
+                let mut k = j;
+                if let Some(hashes) = raw_string_hashes_after_r(bytes, &mut k) {
+                    *i = k;
+                    if !advance_raw_string(bytes, i, hashes) {
+                        scan.open_string = Some(OpenString::Raw { hashes });
+                    }
+                    return true;
+                }
+            }
+        }
+        if bytes[at] == b'r' {
+            let mut j = at + 1;
+            if let Some(hashes) = raw_string_hashes_after_r(bytes, &mut j) {
+                *i = j;
+                if !advance_raw_string(bytes, i, hashes) {
+                    scan.open_string = Some(OpenString::Raw { hashes });
+                }
+                return true;
+            }
+        }
+        if bytes[at] == b'"' {
+            *i = at + 1;
+            if !advance_normal_string(bytes, i) {
+                scan.open_string = Some(OpenString::Normal);
+            }
+            return true;
+        }
+        if bytes[at] == b'\'' {
+            skip_char_literal_or_lifetime(bytes, i);
+            return true;
+        }
+        false
+    }
+
+    /// Update nesting counters on `line`, skipping literals and comments.
+    fn update_bracket_nesting(
+        line: &str,
+        scan: &mut BracketNestScan,
+        brace: &mut i32,
+        paren: &mut i32,
+        bracket: &mut i32,
+    ) {
+        let bytes = line.as_bytes();
+        let mut i = 0usize;
+        while i < bytes.len() {
+            if let Some(ref mode) = scan.open_string {
+                let closed = match mode {
+                    OpenString::Normal => advance_normal_string(bytes, &mut i),
+                    OpenString::Raw { hashes } => advance_raw_string(bytes, &mut i, *hashes),
+                };
+                if closed {
+                    scan.open_string = None;
+                } else {
+                    break;
+                }
+                continue;
+            }
+            if scan.in_block_comment {
+                if bytes[i] == b'*' && i + 1 < bytes.len() && bytes[i + 1] == b'/' {
+                    scan.in_block_comment = false;
+                    i += 2;
+                } else {
+                    i += 1;
+                }
+                continue;
+            }
+            if bytes[i] == b'/' && i + 1 < bytes.len() && bytes[i + 1] == b'/' {
+                break;
+            }
+            if bytes[i] == b'/' && i + 1 < bytes.len() && bytes[i + 1] == b'*' {
+                i += 2;
+                loop {
+                    if i >= bytes.len() {
+                        scan.in_block_comment = true;
+                        break;
+                    }
+                    if bytes[i] == b'*' && i + 1 < bytes.len() && bytes[i + 1] == b'/' {
+                        i += 2;
+                        break;
+                    }
+                    i += 1;
+                }
+                continue;
+            }
+            if try_skip_literal(bytes, &mut i, scan) {
+                continue;
+            }
+            match bytes[i] {
+                b'{' => *brace += 1,
+                b'}' => *brace -= 1,
+                b'(' => *paren += 1,
+                b')' => *paren -= 1,
+                b'[' => *bracket += 1,
+                b']' => *bracket -= 1,
                 _ => {}
             }
+            i += 1;
         }
     }
 
@@ -1907,7 +2616,11 @@ pub mod scan {
         paren: i32,
         bracket: i32,
         comma_ok: bool,
+        nest_scan: &BracketNestScan,
     ) -> bool {
+        if nest_scan.open_string.is_some() || nest_scan.in_block_comment {
+            return false;
+        }
         if !nesting_balanced(brace, paren, bracket) {
             return false;
         }
@@ -1927,6 +2640,10 @@ pub mod scan {
         let mut bracket = 0i32;
         let mut comma_ok = false;
         let mut awaiting_field_kind = false;
+        let mut nest_scan = BracketNestScan {
+            in_block_comment: false,
+            open_string: None,
+        };
         for line in source.lines() {
             let trimmed = line.trim();
             if trimmed == "#[cfg(test)]" {
@@ -1936,6 +2653,10 @@ pub mod scan {
                 bracket = 0;
                 comma_ok = false;
                 awaiting_field_kind = true;
+                nest_scan = BracketNestScan {
+                    in_block_comment: false,
+                    open_string: None,
+                };
                 continue;
             }
             if trimmed.starts_with("#[cfg(test)] ") {
@@ -1943,11 +2664,13 @@ pub mod scan {
                 brace = 0;
                 paren = 0;
                 bracket = 0;
+                nest_scan.in_block_comment = false;
+                nest_scan.open_string = None;
                 let rest = trimmed["#[cfg(test)]".len()..].trim_start();
                 comma_ok = cfg_test_item_may_end_on_comma(rest);
                 awaiting_field_kind = false;
-                update_bracket_nesting(rest, &mut brace, &mut paren, &mut bracket);
-                if cfg_test_skip_may_end(rest, brace, paren, bracket, comma_ok) {
+                update_bracket_nesting(rest, &mut nest_scan, &mut brace, &mut paren, &mut bracket);
+                if cfg_test_skip_may_end(rest, brace, paren, bracket, comma_ok, &nest_scan) {
                     skip = false;
                     comma_ok = false;
                 }
@@ -1961,11 +2684,13 @@ pub mod scan {
                 if trimmed == "where" || trimmed.starts_with("where ") {
                     comma_ok = false;
                 }
-                update_bracket_nesting(line, &mut brace, &mut paren, &mut bracket);
-                if cfg_test_skip_may_end(trimmed, brace, paren, bracket, comma_ok) {
+                update_bracket_nesting(line, &mut nest_scan, &mut brace, &mut paren, &mut bracket);
+                if cfg_test_skip_may_end(trimmed, brace, paren, bracket, comma_ok, &nest_scan) {
                     skip = false;
                     comma_ok = false;
                     awaiting_field_kind = false;
+                    nest_scan.in_block_comment = false;
+                    nest_scan.open_string = None;
                 }
                 continue;
             }
@@ -1975,7 +2700,17 @@ pub mod scan {
         out
     }
 
+    fn helper_call_name_starts_at(code: &str, name_start: usize) -> bool {
+        if name_start == 0 {
+            return true;
+        }
+        let prev = code.as_bytes()[name_start - 1];
+        !(prev.is_ascii_alphanumeric() || prev == b'_')
+    }
+
     /// Count `{name}(` in production `source`, not the helper's own `fn` line.
+    ///
+    /// Only whole names count: a longer identifier whose suffix equals `name` is ignored.
     pub fn plural_message_helper_calls(source: &str, name: &str) -> usize {
         let code = without_cfg_test_items(source);
         let needle = format!("{name}(");
@@ -1992,7 +2727,7 @@ pub mod scan {
             let rel = abs - line_start;
             let before_name = line[..rel].trim_end();
             let is_def = before_name.ends_with("fn") || before_name.ends_with("pub fn");
-            if !is_def {
+            if !is_def && helper_call_name_starts_at(&code, abs) {
                 count += 1;
             }
             from = abs + needle.len();
@@ -2455,6 +3190,29 @@ mod area_tests {
     }
 
     #[test]
+    fn impedance_and_reference_panels_take_units_and_status_from_the_catalog() -> Result<(), String>
+    {
+        let ui_src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../ui-egui/src");
+        let imp = std::fs::read_to_string(ui_src.join("impedance_panel.rs"))
+            .map_err(|e| e.to_string())?;
+        for needle in [".suffix(\" ohm\")", "track.tune_length · committed"] {
+            if imp.contains(needle) {
+                return Err(format!("impedance_panel.rs still contains `{needle}`"));
+            }
+        }
+        let reference = std::fs::read_to_string(ui_src.join("reference_panel.rs"))
+            .map_err(|e| e.to_string())?;
+        if reference.contains(".suffix(\" mm/px\")") {
+            return Err("reference_panel.rs still contains `.suffix(\" mm/px\")`".into());
+        }
+        let english = Catalog::english();
+        for key in ["unit.ohm", "unit.mm_per_px"] {
+            assert!(english.defines(key), "en.json must define {key}");
+        }
+        Ok(())
+    }
+
+    #[test]
     fn the_guard_fails_on_a_string_that_builds_a_plural_with_an_inline_s() {
         let bad = r#"format!("{} item{}", n, if n == 1 { "" } else { "s" })"#;
         assert_eq!(scan::plural_s_violations(bad).len(), 1);
@@ -2571,6 +3329,44 @@ mod plural_tests {
     }
 
     #[test]
+    fn letter_digit_or_underscore_before_name_is_not_counted() {
+        let sample = r#"
+fn demo() {
+    let _ = xhelper(1);
+    let _ = _helper(2);
+    let _ = helper(3);
+}
+"#;
+        assert_eq!(scan::plural_message_helper_calls(sample, "helper"), 1);
+    }
+
+    #[test]
+    fn bare_path_and_method_helper_calls_still_counted() {
+        let sample = r#"
+fn demo() {
+    let _ = helper(1);
+    let _ = msg::helper(2);
+    let _ = ctx.helper(3);
+}
+"#;
+        assert_eq!(scan::plural_message_helper_calls(sample, "helper"), 3);
+    }
+
+    #[test]
+    fn longer_name_ending_in_helper_name_is_not_counted() {
+        let sample = r#"
+fn demo() {
+    let _ = not_loaded_layers_message(c);
+    let _ = loaded_layers_message(c, 1, "x");
+}
+"#;
+        assert_eq!(
+            scan::plural_message_helper_calls(sample, "loaded_layers_message"),
+            1
+        );
+    }
+
+    #[test]
     fn without_cfg_test_items_keeps_ui_after_an_early_test_mod() {
         let sample = r#"
 #[cfg(test)]
@@ -2611,6 +3407,263 @@ fn demo(ui: &u8) {
         assert!(stripped.contains("title"));
         assert!(stripped.contains("Still scanned"));
         assert!(!stripped.contains("fixture"));
+    }
+
+    #[test]
+    fn unmatched_open_paren_in_string_keeps_following_production_line() {
+        let sample = r#"
+#[cfg(test)]
+fn fixture() {
+    let _ = "still open (";
+}
+fn prod(ui: &u8) {
+    ui.label("production literal");
+}
+"#;
+        let stripped = scan::without_cfg_test_items(sample);
+        assert!(stripped.contains("production literal"));
+        assert!(!stripped.contains("still open"));
+    }
+
+    #[test]
+    fn unmatched_open_bracket_in_string_keeps_following_production_line() {
+        let sample = r#"
+#[cfg(test)]
+fn fixture() {
+    let _ = "still open [";
+}
+fn prod(ui: &u8) {
+    ui.label("production literal");
+}
+"#;
+        let stripped = scan::without_cfg_test_items(sample);
+        assert!(stripped.contains("production literal"));
+    }
+
+    #[test]
+    fn unmatched_open_brace_in_string_keeps_following_production_line() {
+        let sample = r#"
+#[cfg(test)]
+fn fixture() {
+    let _ = "still open {";
+}
+fn prod(ui: &u8) {
+    ui.label("production literal");
+}
+"#;
+        let stripped = scan::without_cfg_test_items(sample);
+        assert!(stripped.contains("production literal"));
+    }
+
+    #[test]
+    fn unmatched_open_in_character_literal_keeps_following_production_line() {
+        let sample = r#"
+#[cfg(test)]
+fn fixture() {
+    let _ = '(';
+}
+fn prod(ui: &u8) {
+    ui.label("production literal");
+}
+"#;
+        let stripped = scan::without_cfg_test_items(sample);
+        assert!(stripped.contains("production literal"));
+    }
+
+    #[test]
+    fn unmatched_open_in_line_comment_keeps_following_production_line() {
+        let sample = r#"
+#[cfg(test)]
+fn fixture() {
+    // still open (
+    let _ = 1;
+}
+fn prod(ui: &u8) {
+    ui.label("production literal");
+}
+"#;
+        let stripped = scan::without_cfg_test_items(sample);
+        assert!(stripped.contains("production literal"));
+    }
+
+    #[test]
+    fn unmatched_open_in_block_comment_keeps_following_production_line() {
+        let sample = r#"
+#[cfg(test)]
+fn fixture() {
+    /* still open ( */
+    let _ = 1;
+}
+fn prod(ui: &u8) {
+    ui.label("production literal");
+}
+"#;
+        let stripped = scan::without_cfg_test_items(sample);
+        assert!(stripped.contains("production literal"));
+    }
+
+    #[test]
+    fn unmatched_closing_in_string_does_not_end_skip_early() {
+        let sample = r#"
+#[cfg(test)]
+fn fixture() {
+    let _ = "}";
+    ui.label("test only literal");
+}
+fn prod(ui: &u8) {
+    ui.label("production literal");
+}
+"#;
+        let stripped = scan::without_cfg_test_items(sample);
+        assert!(stripped.contains("production literal"));
+        assert!(!stripped.contains("test only literal"));
+    }
+
+    #[test]
+    fn unmatched_closing_in_comment_does_not_end_skip_early() {
+        let sample = r#"
+#[cfg(test)]
+fn fixture() {
+    // fake }
+    ui.label("test only literal");
+}
+fn prod(ui: &u8) {
+    ui.label("production literal");
+}
+"#;
+        let stripped = scan::without_cfg_test_items(sample);
+        assert!(stripped.contains("production literal"));
+        assert!(!stripped.contains("test only literal"));
+    }
+
+    #[test]
+    fn lifetime_is_not_treated_as_character_literal() {
+        let sample = r#"
+#[cfg(test)]
+fn fixture<'a>(value: &'a str) {
+    ui.label("test only literal");
+}
+fn prod(ui: &u8) {
+    ui.label("production literal");
+}
+"#;
+        let stripped = scan::without_cfg_test_items(sample);
+        assert!(stripped.contains("production literal"));
+        assert!(!stripped.contains("test only literal"));
+    }
+
+    #[test]
+    fn raw_string_brackets_do_not_change_nesting() {
+        let sample = r##"
+#[cfg(test)]
+fn fixture() {
+    let _ = r#"contains [ ( { not code"#;
+}
+fn prod(ui: &u8) {
+    ui.label("production literal");
+}
+"##;
+        let stripped = scan::without_cfg_test_items(sample);
+        assert!(stripped.contains("production literal"));
+        assert!(!stripped.contains("contains"));
+    }
+
+    #[test]
+    fn backslash_continued_string_in_cfg_test_keeps_following_production_line() {
+        let sample = r#"
+#[cfg(test)]
+fn fixture() {
+    assert!(ok, "first part \
+        second part");
+}
+fn prod(ui: &u8) {
+    ui.label("production literal");
+}
+"#;
+        let stripped = scan::without_cfg_test_items(sample);
+        assert!(stripped.contains("production literal"));
+        assert!(!stripped.contains("second part"));
+    }
+
+    #[test]
+    fn multiline_raw_string_in_cfg_test_keeps_following_production_line() {
+        let sample = r##"
+#[cfg(test)]
+fn fixture() {
+    let _ = r#"line one
+still open ("#;
+}
+fn prod(ui: &u8) {
+    ui.label("production literal");
+}
+"##;
+        let stripped = scan::without_cfg_test_items(sample);
+        assert!(stripped.contains("production literal"));
+        assert!(!stripped.contains("still open"));
+    }
+
+    #[test]
+    fn cfg_test_const_with_multiline_raw_string_does_not_end_skip_on_string_line() {
+        let sample = r##"
+#[cfg(test)]
+const SAMPLE: &str = r#"fn demo(ui: &u8) {
+    ui.label("first");
+    ui.label("test only literal");
+}"#;
+fn prod() {}
+"##;
+        let stripped = scan::without_cfg_test_items(sample);
+        assert!(stripped.contains("fn prod"));
+        assert!(!stripped.contains("test only literal"));
+        assert!(!stripped.contains("first"));
+    }
+
+    #[test]
+    fn non_ascii_char_literal_in_cfg_test_keeps_following_production_line() {
+        let sample = r#"
+#[cfg(test)]
+fn fixture() {
+    assert_eq!(c, '→');
+}
+fn prod(ui: &u8) {
+    ui.label("production literal");
+}
+"#;
+        let stripped = scan::without_cfg_test_items(sample);
+        assert!(stripped.contains("production literal"));
+        assert!(!stripped.contains("assert_eq"));
+    }
+
+    #[test]
+    fn unicode_escape_char_literal_in_cfg_test_keeps_following_production_line() {
+        let sample = r#"
+#[cfg(test)]
+fn fixture() {
+    f('\u{2014}');
+}
+fn prod(ui: &u8) {
+    ui.label("production literal");
+}
+"#;
+        let stripped = scan::without_cfg_test_items(sample);
+        assert!(stripped.contains("production literal"));
+        assert!(!stripped.contains("\\u{2014}"));
+    }
+
+    #[test]
+    fn hex_escape_char_literal_in_cfg_test_keeps_following_production_line() {
+        let sample = r#"
+#[cfg(test)]
+fn fixture() {
+    f('\x7f');
+}
+fn prod(ui: &u8) {
+    ui.label("production literal");
+}
+"#;
+        let stripped = scan::without_cfg_test_items(sample);
+        assert!(stripped.contains("production literal"));
+        assert!(!stripped.contains("\\x7f"));
     }
 
     #[test]
@@ -2755,6 +3808,11 @@ fn inspector(ui: &mut egui::Ui) {
     }
 
     #[test]
+    fn every_key_used_by_library_header_generator_exists() -> Result<(), String> {
+        keys_exist(&[("library_dock_header.rs", "dock_header_panel")])
+    }
+
+    #[test]
     fn about_close_tip_french_uses_infinitive() {
         let french = Catalog::english().with_language("fr", FRENCH_FR);
         assert_eq!(
@@ -2816,6 +3874,165 @@ fn inspector(ui: &mut egui::Ui) {
                     locale.tag
                 ));
             }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn english_reset_tip_mentions_disconnected_assistants_stay_disconnected() -> Result<(), String>
+    {
+        let tip = lookup("prefs.reset.tip", &[]);
+        if !tip.to_ascii_lowercase().contains("disconnected") {
+            return Err(format!(
+                "prefs.reset.tip should say disconnected assistants stay disconnected: {tip}"
+            ));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn english_reset_tip_mentions_ai_apps_checkbox_keeps_value() -> Result<(), String> {
+        let tip = lookup("prefs.reset.tip", &[]);
+        let lower = tip.to_ascii_lowercase();
+        if !lower.contains("checkbox") || !lower.contains("ai apps") {
+            return Err(format!(
+                "prefs.reset.tip should name the AI apps connection checkbox: {tip}"
+            ));
+        }
+        if !lower.contains("keep") {
+            return Err(format!(
+                "prefs.reset.tip should say the AI apps checkbox keeps its value: {tip}"
+            ));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn english_reset_tip_still_mentions_tab_reset_and_kept_connections_and_keys()
+    -> Result<(), String> {
+        let tip = lookup("prefs.reset.tip", &[]);
+        let lower = tip.to_ascii_lowercase();
+        if !lower.contains("first starts") {
+            return Err(format!(
+                "prefs.reset.tip should describe resetting the tab to first start: {tip}"
+            ));
+        }
+        if !lower.contains("connections") || !lower.contains("keys") {
+            return Err(format!(
+                "prefs.reset.tip should say saved assistant connections and keys stay: {tip}"
+            ));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn german_reset_tip_matches_english_meaning() -> Result<(), String> {
+        let tip = Catalog::english()
+            .with_language("de", GERMAN_DE)
+            .get("prefs.reset.tip");
+        if !tip.contains("getrennt") {
+            return Err(format!(
+                "prefs.reset.tip in de should say disconnected assistants stay disconnected: {tip}"
+            ));
+        }
+        if !tip.contains("Kontrollkästchen") || !tip.contains("KI-Apps") {
+            return Err(format!(
+                "prefs.reset.tip in de should name the AI apps connection checkbox: {tip}"
+            ));
+        }
+        if !tip.contains("Ausgangszustand") {
+            return Err(format!(
+                "prefs.reset.tip in de should describe tab reset to first start: {tip}"
+            ));
+        }
+        if !tip.contains("Verbindungen") || !tip.contains("Schlüssel") {
+            return Err(format!(
+                "prefs.reset.tip in de should say saved connections and keys stay: {tip}"
+            ));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn spanish_reset_tip_matches_english_meaning() -> Result<(), String> {
+        let tip = Catalog::english()
+            .with_language("es", SPANISH_ES)
+            .get("prefs.reset.tip");
+        if !tip.contains("desconectados") {
+            return Err(format!(
+                "prefs.reset.tip in es should say disconnected assistants stay disconnected: {tip}"
+            ));
+        }
+        if !tip.contains("casilla") || !tip.contains("IA") {
+            return Err(format!(
+                "prefs.reset.tip in es should name the AI apps connection checkbox: {tip}"
+            ));
+        }
+        if !tip.contains("arranca") {
+            return Err(format!(
+                "prefs.reset.tip in es should describe tab reset to first start: {tip}"
+            ));
+        }
+        if !tip.contains("conexiones") || !tip.contains("claves") {
+            return Err(format!(
+                "prefs.reset.tip in es should say saved connections and keys stay: {tip}"
+            ));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn french_reset_tip_matches_english_meaning() -> Result<(), String> {
+        let tip = Catalog::english()
+            .with_language("fr", FRENCH_FR)
+            .get("prefs.reset.tip");
+        if !tip.contains("déconnectés") {
+            return Err(format!(
+                "prefs.reset.tip in fr should say disconnected assistants stay disconnected: {tip}"
+            ));
+        }
+        if !tip.contains("case") || !tip.contains("IA") {
+            return Err(format!(
+                "prefs.reset.tip in fr should name the AI apps connection checkbox: {tip}"
+            ));
+        }
+        if !tip.contains("premier lancement") {
+            return Err(format!(
+                "prefs.reset.tip in fr should describe tab reset to first start: {tip}"
+            ));
+        }
+        if !tip.contains("connexions") || !tip.contains("clés") {
+            return Err(format!(
+                "prefs.reset.tip in fr should say saved connections and keys stay: {tip}"
+            ));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn brazilian_portuguese_reset_tip_matches_english_meaning() -> Result<(), String> {
+        let tip = Catalog::english()
+            .with_language("pt-BR", PORTUGUESE_PT_BR)
+            .get("prefs.reset.tip");
+        if !tip.contains("desconectados") {
+            return Err(format!(
+                "prefs.reset.tip in pt-BR should say disconnected assistants stay disconnected: {tip}"
+            ));
+        }
+        if !tip.contains("caixa") || !tip.contains("IA") {
+            return Err(format!(
+                "prefs.reset.tip in pt-BR should name the AI apps connection checkbox: {tip}"
+            ));
+        }
+        if !tip.contains("primeira execução") {
+            return Err(format!(
+                "prefs.reset.tip in pt-BR should describe tab reset to first start: {tip}"
+            ));
+        }
+        if !tip.contains("Conexões") || !tip.contains("chaves") {
+            return Err(format!(
+                "prefs.reset.tip in pt-BR should say saved connections and keys stay: {tip}"
+            ));
         }
         Ok(())
     }

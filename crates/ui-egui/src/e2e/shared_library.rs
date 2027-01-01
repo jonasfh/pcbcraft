@@ -4,7 +4,8 @@ use super::super::*;
 use super::part_draft::{found, ina180, pick};
 use super::support::*;
 use crate::distributor_place::{FootPick, SymbolPick};
-use pcbcraft_library::open_library::{FetchError, Fetcher};
+use pcbcraft_library::open_library::{FetchError, Fetcher, LISTING_TTL_SECS};
+use pcbcraft_library::shared_parts::{INDEX_FILE, Repository};
 use pcbcraft_mcp::MemHost;
 use std::collections::BTreeMap;
 
@@ -26,15 +27,34 @@ impl Fetcher for OnePart {
     }
 }
 
+/// A host with no files, as when nothing can be reached.
+struct Gone;
+
+/// Contract: crates/library/src/open_library.rs
+impl Fetcher for Gone {
+    fn get(&self, _url: &str) -> Result<Vec<u8>, FetchError> {
+        Err(FetchError::Offline("no connection".into()))
+    }
+}
+
 /// The repository, holding the part under `number`, with its record changed by `edit`.
 fn repository(number: &str, edit: impl FnOnce(&mut Value)) -> Result<Box<OnePart>, String> {
+    repository_state(number, "generated", edit)
+}
+
+fn repository_state(
+    number: &str,
+    state: &str,
+    edit: impl FnOnce(&mut Value),
+) -> Result<Box<OnePart>, String> {
     let mut record: Value = serde_json::from_str(RECORD).map_err(|e| e.to_string())?;
     record["part_number"] = number.into();
+    record["state"] = state.into();
     edit(&mut record);
     let folder = "parts/texas-instruments/one";
     let index = json!({"version": 1, "parts": [{
         "manufacturer": "Texas Instruments", "part_number": number,
-        "packages": ["SOT-23-5"], "state": "generated", "path": folder,
+        "packages": ["SOT-23-5"], "state": state, "path": folder,
         "symbol": "one.kicad_sym", "footprint": "one.kicad_mod", "sha256": "1",
     }]});
     Ok(Box::new(OnePart(BTreeMap::from([
@@ -51,14 +71,67 @@ fn repository(number: &str, edit: impl FnOnce(&mut Value)) -> Result<Box<OnePart
     ]))))
 }
 
+/// Makes the saved shared index older than [`LISTING_TTL_SECS`] so a lookup asks the fetcher again.
+fn age_shared_index_listing(dir: &std::path::Path) -> Result<(), String> {
+    let repo = Repository::parse("https://github.com/wdunn001/pcbcraft-parts")
+        .ok_or("the default shared library address does not parse")?;
+    let cache_key = repo
+        .address()
+        .trim_start_matches("https://")
+        .replace('/', "-");
+    let mut path = dir.join("listings").join("shared-parts");
+    for piece in format!("{cache_key}/{INDEX_FILE}").split('/') {
+        path.push(piece);
+    }
+    let text = std::fs::read_to_string(&path).map_err(|e| format!("no cached index: {e}"))?;
+    let (_, body) = text
+        .split_once('\n')
+        .ok_or("the cached index has no timestamp line")?;
+    let old = pcbcraft_clock::unix_secs().saturating_sub(LISTING_TTL_SECS + 1);
+    std::fs::write(&path, format!("{old}\n{body}"))
+        .map_err(|e| format!("could not age the cached index: {e}"))?;
+    Ok(())
+}
+
 /// The place dialog for the INA180 with the shared library's answer in.
 fn asked(number: &str) -> Result<(egui::Context, App), String> {
     asked_with(number, |_| {})
 }
 
 fn asked_with(number: &str, edit: impl FnOnce(&mut Value)) -> Result<(egui::Context, App), String> {
+    asked_with_state(number, "generated", edit)
+}
+
+fn same_package_dialog(state: &str) -> Result<(egui::Context, App), String> {
+    let (ctx, mut app) = asked_with_state("SOMETHING-ELSE", state, |_| {})?;
+    let lookup = app.shared_ask(
+        &ctx,
+        "Texas Instruments",
+        "INA180A1IDBVR",
+        "SOT-23-5".into(),
+    );
+    app.distributor_place
+        .draft
+        .as_mut()
+        .ok_or("no dialog")?
+        .shared = lookup;
+    waits_until(&ctx, &mut app, |app| {
+        app.distributor_place
+            .draft
+            .as_ref()
+            .is_some_and(|d| d.shared.answer.is_some())
+    });
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    Ok((ctx, app))
+}
+
+fn asked_with_state(
+    number: &str,
+    state: &str,
+    edit: impl FnOnce(&mut Value),
+) -> Result<(egui::Context, App), String> {
     let (ctx, mut app) = found()?;
-    app.use_open_source(repository(number, edit)?, None);
+    app.use_open_source(repository_state(number, state, edit)?, None);
     pick(&ctx, &mut app)?;
     waits_until(&ctx, &mut app, |app| {
         app.distributor_place
@@ -164,31 +237,74 @@ fn a_newcomer_places_an_amplifier_with_a_shunt_sized_for_their_current() -> Resu
 
 #[test]
 fn a_part_in_the_same_package_only_offers_its_footprint() -> Result<(), String> {
-    let (ctx, mut app) = asked("SOMETHING-ELSE")?;
-    // The recorded row names no package, so the question is asked again with one.
-    let lookup = app.shared_ask(
-        &ctx,
-        "Texas Instruments",
-        "INA180A1IDBVR",
-        "SOT-23-5".into(),
-    );
-    app.distributor_place
-        .draft
-        .as_mut()
-        .ok_or("no dialog")?
-        .shared = lookup;
-    waits_until(&ctx, &mut app, |app| {
-        app.distributor_place
-            .draft
-            .as_ref()
-            .is_some_and(|d| d.shared.answer.is_some())
-    });
+    same_package_footprint_is_never_auto_picked()
+}
+
+#[test]
+fn same_package_footprint_is_never_auto_picked() -> Result<(), String> {
+    let (_, app) = same_package_dialog("generated")?;
     let draft = app.distributor_place.draft.as_ref().ok_or("no dialog")?;
     let answer = draft.shared.answer.as_ref().ok_or("no answer")?;
     assert!(answer.part.is_none());
     assert!(answer.same_package.is_some());
     assert_ne!(draft.footprint, FootPick::Shared, "it is never picked");
     assert!(draft.drafted.is_none());
+    Ok(())
+}
+
+#[test]
+fn library_without_part_offers_same_package_footprint_from_another_part() -> Result<(), String> {
+    let (ctx, mut app) = same_package_dialog("generated")?;
+    for text in [
+        "wdunn001/pcbcraft-parts does not have this part",
+        "SOMETHING-ELSE",
+    ] {
+        assert!(
+            waits_for_text(&ctx, &mut app, text)?,
+            "the dialog says {text}"
+        );
+    }
+    let draft = app.distributor_place.draft.as_ref().ok_or("no dialog")?;
+    let answer = draft.shared.answer.as_ref().ok_or("no answer")?;
+    assert!(answer.same_package.is_some());
+    Ok(())
+}
+
+#[test]
+fn same_package_footprint_shows_generated_or_checked_label() -> Result<(), String> {
+    let (ctx, mut app) = same_package_dialog("checked")?;
+    assert!(
+        waits_for_text(
+            &ctx,
+            &mut app,
+            "A person has checked that footprint against the datasheet"
+        )?,
+        "the dialog names a checked footprint"
+    );
+    let (ctx, mut app) = same_package_dialog("generated")?;
+    assert!(
+        waits_for_text(
+            &ctx,
+            &mut app,
+            "That footprint was made by a tool from the datasheet"
+        )?,
+        "the dialog names a generated footprint"
+    );
+    Ok(())
+}
+
+#[test]
+fn generated_record_story_shows_expected_dialog_text() -> Result<(), String> {
+    let (ctx, mut app) = same_package_dialog("generated")?;
+    for text in [
+        "wdunn001/pcbcraft-parts does not have this part",
+        "That footprint was made by a tool from the datasheet and nobody has checked it yet",
+    ] {
+        assert!(
+            waits_for_text(&ctx, &mut app, text)?,
+            "the dialog says {text}"
+        );
+    }
     Ok(())
 }
 
@@ -230,6 +346,48 @@ fn a_newcomer_keeps_an_imported_archive_when_a_shared_part_arrives_later() -> Re
         matches!(draft.footprint, FootPick::Project(_)),
         "the imported footprint stays picked, not {:?}",
         draft.footprint
+    );
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_without_a_connection_still_finds_parts_read_before() -> Result<(), String> {
+    let dir = std::env::temp_dir().join(format!("pcbcraft-shared-offline-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let (ctx, mut app) = found()?;
+    app.use_open_source(repository("INA180A1IDBVR", |_| {})?, Some(dir.clone()));
+    pick(&ctx, &mut app)?;
+    let warmed = waits_until(&ctx, &mut app, |app| {
+        app.distributor_place
+            .draft
+            .as_ref()
+            .is_some_and(|d| d.shared.answer.is_some())
+    });
+    assert!(warmed, "the shared library answers while online");
+    let part = app
+        .distributor_place
+        .draft
+        .as_ref()
+        .ok_or("no dialog")?
+        .part
+        .clone();
+    tap_id(&ctx, &mut app, "button:Cancel")?;
+    assert!(
+        app.distributor_place.draft.is_none(),
+        "the place dialog is closed before going offline"
+    );
+    age_shared_index_listing(&dir)?;
+    app.use_open_source(Box::new(Gone), Some(dir));
+    app.distributor_place_open(&ctx, part, "schematic", app.schematic.center, None);
+    let answered = waits_until(&ctx, &mut app, |app| {
+        app.distributor_place
+            .draft
+            .as_ref()
+            .is_some_and(|d| d.shared.answer.as_ref().is_some_and(|a| a.part.is_some()))
+    });
+    assert!(
+        answered,
+        "offline, the last index and parts read before still answer"
     );
     Ok(())
 }
@@ -277,6 +435,8 @@ fn a_newcomer_writes_a_part_of_their_own_for_a_shared_library() -> Result<(), St
     .made;
     (made.symbol, made.footprint) = (symbol, footprint);
     made.part.manufacturer = draft.manufacturer.clone();
+    let symbol_file = format!("{}.kicad_sym", draft.mpn.to_ascii_lowercase());
+    let footprint_file = format!("{}.kicad_mod", made.footprint.name.to_ascii_lowercase());
     app.part_draft
         .keep(crate::part_draft::Saved { draft, made });
     pick(&ctx, &mut app)?;
@@ -291,8 +451,14 @@ fn a_newcomer_writes_a_part_of_their_own_for_a_shared_library() -> Result<(), St
     let part = folder.join("parts/texas-instruments/ina180a1idbvr");
     let files = std::fs::read_dir(&part).map_err(|e| e.to_string())?.count();
     let message = app.message.clone();
+    let record = std::fs::read_to_string(part.join("part.json")).map_err(|e| e.to_string())?;
+    let symbol = std::fs::read_to_string(part.join(symbol_file)).map_err(|e| e.to_string())?;
+    let footprint =
+        std::fs::read_to_string(part.join(footprint_file)).map_err(|e| e.to_string())?;
+    let read = pcbcraft_library::shared_parts::SharedPart::read(&record, &symbol, &footprint)?;
     std::fs::remove_dir_all(&folder).map_err(|e| e.to_string())?;
     assert_eq!(files, 3, "record, symbol and footprint");
+    assert_eq!(read.made.part.mpn, "INA180A1IDBVR");
     assert!(message.contains("Nothing was sent"), "{message}");
     Ok(())
 }

@@ -512,34 +512,55 @@ fn footprint_hc49_can(name: &str) -> Result<FootprintDefinition, String> {
 
 const GRID: f64 = 2.54;
 const HALF_WIDTH: f64 = 6.35;
+/// Horizontal position of the vertical crystal plate lines (millimetres, y-down).
+const CRYSTAL_PLATE_X: f64 = GRID;
+/// Top of the crystal plate lines in the four-pad symbol (millimetres, y-down).
+const CRYSTAL_PLATE_Y: f64 = 2.032;
+/// Case pin connection y on the four-pad crystal symbol (on the 2.54 mm grid).
+const CASE_PIN_Y: f64 = 2.0 * GRID;
+/// Case pin stem length from the connection point to the plate line.
+const CASE_PIN_STEM_LENGTH: f64 = CASE_PIN_Y - CRYSTAL_PLATE_Y;
 
 fn crystal_symbol_for(
     footprint: &FootprintDefinition,
     pinout: CrystalPinout,
 ) -> Result<SymbolDefinition, String> {
-    let pin = |logical: &str, x: f64, y: f64, angle: f64| -> Result<SymbolPin, String> {
-        let number = pinout
-            .pad_for_logical(logical)
-            .ok_or_else(|| format!("unknown logical pin {logical}"))?
-            .to_owned();
-        Ok(SymbolPin {
-            number,
-            name: logical.to_owned(),
-            position: Point::new(x, y),
-            angle,
-            length: GRID,
-            electrical_type: "passive".into(),
-            unit: 1,
-            body_style: 1,
-            graphical_style: "line".into(),
-            visible: true,
-        })
-    };
+    let pin =
+        |logical: &str, x: f64, y: f64, angle: f64, length: f64| -> Result<SymbolPin, String> {
+            let number = pinout
+                .pad_for_logical(logical)
+                .ok_or_else(|| format!("unknown logical pin {logical}"))?
+                .to_owned();
+            Ok(SymbolPin {
+                number,
+                name: logical.to_owned(),
+                position: Point::new(x, y),
+                angle,
+                length,
+                electrical_type: "passive".into(),
+                unit: 1,
+                body_style: 1,
+                graphical_style: "line".into(),
+                visible: true,
+            })
+        };
     let pins = vec![
-        pin("X1", -5.08, 0.0, 0.0)?,
-        pin("X2", 5.08, 0.0, 180.0)?,
-        pin("CASE1", -2.54, 5.08, 90.0)?,
-        pin("CASE2", 2.54, 5.08, 90.0)?,
+        pin("X1", -5.08, 0.0, 0.0, GRID)?,
+        pin("X2", 5.08, 0.0, 180.0, GRID)?,
+        pin(
+            "CASE1",
+            -CRYSTAL_PLATE_X,
+            CASE_PIN_Y,
+            90.0,
+            CASE_PIN_STEM_LENGTH,
+        )?,
+        pin(
+            "CASE2",
+            CRYSTAL_PLATE_X,
+            CASE_PIN_Y,
+            90.0,
+            CASE_PIN_STEM_LENGTH,
+        )?,
     ];
     crystal_symbol_body(footprint, pins)
 }
@@ -594,8 +615,8 @@ fn crystal_symbol_body(
             unit: 1,
             body_style: 1,
             primitive: Graphic::Line {
-                start: Point::new(-2.54, -2.032),
-                end: Point::new(-2.54, 2.032),
+                start: Point::new(-CRYSTAL_PLATE_X, -CRYSTAL_PLATE_Y),
+                end: Point::new(-CRYSTAL_PLATE_X, CRYSTAL_PLATE_Y),
                 width: 0.254,
                 layer: String::new(),
             },
@@ -604,8 +625,8 @@ fn crystal_symbol_body(
             unit: 1,
             body_style: 1,
             primitive: Graphic::Line {
-                start: Point::new(2.54, -2.032),
-                end: Point::new(2.54, 2.032),
+                start: Point::new(CRYSTAL_PLATE_X, -CRYSTAL_PLATE_Y),
+                end: Point::new(CRYSTAL_PLATE_X, CRYSTAL_PLATE_Y),
                 width: 0.254,
                 layer: String::new(),
             },
@@ -746,6 +767,7 @@ pub fn pad_role_lines(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::check_symbol;
 
     fn chip_four_pad_layout(package: TimingPackage) -> (f64, f64, f64, f64) {
         match package {
@@ -763,6 +785,74 @@ mod tests {
             .find(|p| p.number == number)
             .map(|p| p.position)
             .ok_or_else(|| format!("pad {number} missing"))
+    }
+
+    /// Vertical crystal plate segments from symbol graphics as `(x, y_min, y_max)`, sorted by x.
+    fn crystal_plate_vertical_lines(
+        symbol: &SymbolDefinition,
+    ) -> Result<Vec<(f64, f64, f64)>, String> {
+        let mut lines = Vec::new();
+        for ug in &symbol.graphics {
+            let Graphic::Line { start, end, .. } = &ug.primitive else {
+                continue;
+            };
+            if (start.x - end.x).abs() >= 1e-9 {
+                continue;
+            }
+            if (start.y.abs() - CRYSTAL_PLATE_Y).abs() >= 1e-6
+                || (end.y.abs() - CRYSTAL_PLATE_Y).abs() >= 1e-6
+            {
+                continue;
+            }
+            let y_min = start.y.min(end.y);
+            let y_max = start.y.max(end.y);
+            lines.push((start.x, y_min, y_max));
+        }
+        lines.sort_by(|a, b| a.0.total_cmp(&b.0));
+        if lines.len() != 2 {
+            return Err(format!(
+                "expected two crystal plate lines, found {}",
+                lines.len()
+            ));
+        }
+        Ok(lines)
+    }
+
+    fn assert_hc49_pin_stems_touch_plate_graphics(symbol: &SymbolDefinition) -> Result<(), String> {
+        let plates = crystal_plate_vertical_lines(symbol)?;
+        let (left_x, left_y_min, left_y_max) = plates[0];
+        let (right_x, right_y_min, right_y_max) = plates[1];
+        for pin in &symbol.pins {
+            let (plate_x, y_min, y_max) = match pin.name.as_str() {
+                "X1" => (left_x, left_y_min, left_y_max),
+                "X2" => (right_x, right_y_min, right_y_max),
+                other => return Err(format!("unexpected HC-49 symbol pin {other}")),
+            };
+            let stem = pin.stem_end();
+            if (stem.x - plate_x).abs() >= 1e-6 {
+                return Err(format!("pin {} stem must end at the plate", pin.name));
+            }
+            if stem.y < y_min - 1e-6 || stem.y > y_max + 1e-6 {
+                return Err(format!(
+                    "pin {} stem end y {} must lie on the plate between y {} and y {}",
+                    pin.name, stem.y, y_min, y_max
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    fn sample_hc49_crystal_symbol() -> Result<SymbolDefinition, String> {
+        Ok(generate_timing_part(
+            TimingKind::Crystal,
+            8e6,
+            TimingPackage::Hc49Can,
+            "20 pF",
+            "",
+            CrystalPinout::CaseOn24,
+            OscillatorPinout::VddOnPin4,
+        )?
+        .symbol)
     }
 
     fn assert_pins_match_pads(
@@ -1225,29 +1315,89 @@ mod tests {
     }
 
     #[test]
+    fn plate_x_is_not_duplicated_between_symbol_and_test() -> Result<(), String> {
+        let symbol = sample_hc49_crystal_symbol()?;
+        for (x, _, _) in crystal_plate_vertical_lines(&symbol)? {
+            assert!(
+                (x.abs() - CRYSTAL_PLATE_X).abs() < 1e-9,
+                "plate line x {x} must match CRYSTAL_PLATE_X"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn moving_plates_without_moving_pin_stems_fails() -> Result<(), String> {
+        let mut shifted = sample_hc49_crystal_symbol()?;
+        for ug in &mut shifted.graphics {
+            let Graphic::Line { start, end, .. } = &mut ug.primitive else {
+                continue;
+            };
+            if (start.x - end.x).abs() >= 1e-9 {
+                continue;
+            }
+            if (start.y.abs() - CRYSTAL_PLATE_Y).abs() >= 1e-6 {
+                continue;
+            }
+            start.x += 0.1;
+            end.x += 0.1;
+        }
+        if assert_hc49_pin_stems_touch_plate_graphics(&shifted).is_ok() {
+            return Err("offset plates should break pin alignment".into());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn hc49_symbol_pins_touch_the_crystal_plates_passes_with_current_symbol() -> Result<(), String>
+    {
+        assert_hc49_pin_stems_touch_plate_graphics(&sample_hc49_crystal_symbol()?)
+    }
+
+    #[test]
     fn hc49_symbol_pins_touch_the_crystal_plates() -> Result<(), String> {
+        hc49_symbol_pins_touch_the_crystal_plates_passes_with_current_symbol()
+    }
+
+    #[test]
+    fn four_pad_crystal_case_pins_touch_the_plates() -> Result<(), String> {
         let part = generate_timing_part(
             TimingKind::Crystal,
-            8e6,
-            TimingPackage::Hc49Can,
+            16e6,
+            TimingPackage::Chip3225,
             "20 pF",
             "",
             CrystalPinout::CaseOn24,
             OscillatorPinout::VddOnPin4,
         )?;
-        const PLATE_X_MM: f64 = 2.54;
         for pin in &part.symbol.pins {
-            let plate_x = match pin.name.as_str() {
-                "X1" => -PLATE_X_MM,
-                "X2" => PLATE_X_MM,
-                other => return Err(format!("unexpected HC-49 symbol pin {other}")),
-            };
+            if pin.name != "CASE1" && pin.name != "CASE2" {
+                continue;
+            }
             assert!(
-                (pin.stem_end().x - plate_x).abs() < 1e-6,
-                "pin {} stem must end at the plate",
+                (pin.position.y - CASE_PIN_Y).abs() < 1e-6,
+                "case pin {} connection must stay on the schematic grid",
+                pin.name
+            );
+            let stem = pin.stem_end();
+            assert!(
+                (stem.x - pin.position.x).abs() < 1e-6,
+                "case pin {} stem must stay on the plate x",
+                pin.name
+            );
+            assert!(
+                (stem.y - CRYSTAL_PLATE_Y).abs() < 1e-6,
+                "case pin {} stem must touch the plate top",
                 pin.name
             );
         }
+        let off_grid = check_symbol(&part.symbol)
+            .iter()
+            .any(|f| f.code == "lib_pin_off_grid");
+        assert!(
+            !off_grid,
+            "four-pad crystal symbol must not report lib_pin_off_grid"
+        );
         Ok(())
     }
 

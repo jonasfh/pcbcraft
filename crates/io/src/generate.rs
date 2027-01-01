@@ -43,7 +43,8 @@ use crate::{
 /// - `Files` keys are relative names; the map order is the hash order.
 ///
 /// # Dependencies
-/// - `crates/engine/src/artifacts.rs` encodes it for `artifact.generate`.
+/// - crates/engine/src/artifacts.rs
+/// - `artifact.generate`
 ///
 /// # Do not
 /// - Put absolute paths or `..` segments in `Files` keys.
@@ -72,6 +73,7 @@ pub enum GeneratedOutput {
 /// # Dependencies
 /// - `crates/doc/src/lib.rs` for `Project::migrate_output_jobs_to_artifacts`
 /// - `crates/doc/src/lib.rs` for `Project::migrate_legacy_pdf_fab_drawing_artifacts`
+/// - `crates/doc/src/lib.rs` for `Project::prune_variant_component_refs`
 ///
 /// # Do not
 /// - Call it after validation; `load` runs it before `validate`.
@@ -86,6 +88,7 @@ pub fn migrate_loaded_project(project: &mut Project) -> Result<(), String> {
     // each part the kind its symbol and footprint imply.
     project.migrate_component_kinds();
     project.migrate_layer_connection_from_machines();
+    project.prune_variant_component_refs();
     Ok(())
 }
 
@@ -476,7 +479,15 @@ fn drill_gcode_artifact(p: &Project, artifact: &Artifact) -> Result<GeneratedOut
     Ok(GeneratedOutput::Files(map))
 }
 
-fn legacy_outline_gcode_artifact(p: &Project) -> Result<String, String> {
+/// Writes outline G-code when the artifact names no machine profile.
+/// Uses a fixed GRBL work area and default feeds instead of a stored mill profile.
+/// Reads `tabs` from `settings` with the same 0 to 16 rules as profiled outline artifacts.
+/// Missing or null `tabs` keeps four tabs with 5 mm width and 0.4 mm leave height.
+fn legacy_outline_gcode_artifact(
+    p: &Project,
+    settings: &serde_json::Value,
+) -> Result<String, String> {
+    let tabs = legacy_outline_tabs(settings, p.board.thickness)?;
     let tool = DrillMillTool {
         number: 1,
         diameter_mm: 3.0,
@@ -487,11 +498,7 @@ fn legacy_outline_gcode_artifact(p: &Project) -> Result<String, String> {
     let options = OutlineOptions {
         tool,
         pass_depth_mm: 0.6,
-        tabs: Tabs {
-            count: 4,
-            width_mm: 5.0,
-            height_mm: 0.4,
-        },
+        tabs,
         compensation: OutlineCompensation::Outside,
         cutouts: false,
     };
@@ -524,7 +531,7 @@ fn outline_pass_depth(settings: &serde_json::Value, thickness: f64) -> Result<f6
     Ok(pass)
 }
 
-fn outline_tabs(settings: &serde_json::Value, thickness: f64) -> Result<Tabs, String> {
+fn outline_tab_count(settings: &serde_json::Value) -> Result<u8, String> {
     let count = match settings.get("tabs") {
         None | Some(serde_json::Value::Null) => 4,
         Some(value) => value
@@ -534,9 +541,24 @@ fn outline_tabs(settings: &serde_json::Value, thickness: f64) -> Result<Tabs, St
     if count > 16 {
         return Err("tabs must be 0 to 16".into());
     }
-    let count = count as u8;
+    Ok(count as u8)
+}
+
+fn legacy_outline_tabs(settings: &serde_json::Value, thickness: f64) -> Result<Tabs, String> {
     let tabs = Tabs {
-        count,
+        count: outline_tab_count(settings)?,
+        width_mm: 5.0,
+        height_mm: 0.4,
+    };
+    if !tabs.valid_for_thickness(thickness) {
+        return Err("outline tab settings are out of range".into());
+    }
+    Ok(tabs)
+}
+
+fn outline_tabs(settings: &serde_json::Value, thickness: f64) -> Result<Tabs, String> {
+    let tabs = Tabs {
+        count: outline_tab_count(settings)?,
         width_mm: 3.0,
         height_mm: 0.6_f64.min(thickness),
     };
@@ -553,7 +575,7 @@ fn outline_gcode_artifact(p: &Project, artifact: &Artifact) -> Result<GeneratedO
             .settings
             .get("tool_id")
             .and_then(serde_json::Value::as_str)
-            .or_else(|| profile.mill.tool.first().map(|t| t.id.as_str()))
+            .filter(|id| !id.is_empty())
             .ok_or_else(|| "outline settings must name tool_id".to_string())?;
         let quick = artifact_quick_swap(&artifact.settings);
         let snap = if profile.output.dialect == "snapmaker" {
@@ -588,7 +610,7 @@ fn outline_gcode_artifact(p: &Project, artifact: &Artifact) -> Result<GeneratedO
             None => plain,
         }
     } else {
-        legacy_outline_gcode_artifact(p)?
+        legacy_outline_gcode_artifact(p, &artifact.settings)?
     };
     Ok(GeneratedOutput::Text(text))
 }
@@ -1055,15 +1077,19 @@ mod generate_tests {
             generated_hash: None,
             job: None,
         };
-        let out = generate(&project, &artifact)?;
+        // The mask, paste, silk and drill map files are stamped from the clock, so
+        // pin it: the two exports must not straddle a second. The pinned time is
+        // not the package date, so a job, copper or outline file stamped from the
+        // clock instead of the package date still fails here.
+        let (out, expected) = crate::with_fixed_clock(1_800_000_000, || {
+            let out = generate(&project, &artifact)?;
+            let expected = crate::gerber_files_at(&project, PACKAGE_CREATION_DATE)?;
+            Ok::<_, String>((out, expected))
+        })?;
         let GeneratedOutput::Files(map) = out else {
             return Err("expected a file map".into());
         };
-        // A package is dated with the fixed package date so its hash is stable.
-        assert_eq!(
-            map,
-            crate::gerber_files_at(&project, PACKAGE_CREATION_DATE)?
-        );
+        assert_eq!(map, expected);
         Ok(())
     }
 
@@ -1768,6 +1794,49 @@ mod generate_tests {
 
     const SNAPMAKER_A350T: &str = "snapmaker-2-a350t-200w-cnc";
 
+    /// Isolation `check_bounds` names a coordinate pair; finalize uses axis and line number instead.
+    const ISOLATION_OUTSIDE_WORK_AREA: &str = "is outside the machine work area";
+    /// Outline writer refuses before Snapmaker finalize runs on the text.
+    const OUTLINE_EXCEEDS_WORK_AREA: &str = "outline exceeds the machine work area";
+
+    fn snapmaker_isolation_work_area_refusal(err: &str) -> bool {
+        err.contains("coordinate") && err.contains(ISOLATION_OUTSIDE_WORK_AREA)
+    }
+
+    fn snapmaker_outline_work_area_refusal(err: &str) -> bool {
+        err.contains(OUTLINE_EXCEEDS_WORK_AREA)
+    }
+
+    fn snapmaker_drill_work_area_refusal(err: &str) -> bool {
+        err.contains("on line") && err.contains("work area of profile")
+    }
+
+    fn outline_without_profile_artifact(settings: serde_json::Value) -> Artifact {
+        Artifact {
+            id: 1,
+            name: "outline".into(),
+            kind: "outline_gcode".into(),
+            layers: vec![],
+            settings,
+            machine: None,
+            path: "outline.nc".into(),
+            generated_at_revision: None,
+            generated_hash: None,
+            job: None,
+        }
+    }
+
+    fn legacy_tab_depth_hits_in_final_pass(gcode: &str, thickness: f64) -> Result<usize, String> {
+        let tab_depth_mm = thickness - 0.4;
+        let needle = format!("Z-{tab_depth_mm:.3}");
+        let final_pass = gcode
+            .match_indices("(pass ")
+            .last()
+            .map(|(i, _)| &gcode[i..])
+            .ok_or("missing pass")?;
+        Ok(final_pass.matches(&needle).count())
+    }
+
     fn assert_snapmaker_body(text: &str) -> Result<(), String> {
         assert!(
             text.starts_with(";Header Start\n"),
@@ -1901,6 +1970,57 @@ mod generate_tests {
     }
 
     #[test]
+    fn snapmaker_drill_artifact_without_tool_ids_uses_drill_bits_only() -> Result<(), String> {
+        let mut project = Project::default();
+        project.board.width = 40.0;
+        project.board.height = 30.0;
+        project.board.thickness = 1.6;
+        project.board.holes.push(pcbcraft_doc::Hole {
+            id: 1,
+            position: pcbcraft_geom::Point::new(10.0, 10.0),
+            diameter: 0.8,
+            end: None,
+            screw_head_diameter: None,
+            washer_diameter: None,
+            standoff_diameter: None,
+        });
+        project.board.holes.push(pcbcraft_doc::Hole {
+            id: 2,
+            position: pcbcraft_geom::Point::new(20.0, 15.0),
+            diameter: 0.2,
+            end: None,
+            screw_head_diameter: None,
+            washer_diameter: None,
+            standoff_diameter: None,
+        });
+        project
+            .machine_profiles
+            .push(crate::machine_profile::builtin_machine_profile(
+                SNAPMAKER_A350T,
+            )?);
+        let artifact = Artifact {
+            id: 1,
+            name: "drill".into(),
+            kind: "drill_gcode".into(),
+            layers: vec![],
+            settings: serde_json::json!({}),
+            machine: Some(SNAPMAKER_A350T.into()),
+            path: "cam/".into(),
+            generated_at_revision: None,
+            generated_hash: None,
+            job: None,
+        };
+        let out = generate(&project, &artifact)?;
+        let GeneratedOutput::Files(map) = out else {
+            return Err("expected files".into());
+        };
+        assert_eq!(map.len(), 1);
+        let body = map.values().next().ok_or("missing drill file")?;
+        assert_snapmaker_body(body)?;
+        Ok(())
+    }
+
+    #[test]
     fn snapmaker_drill_artifact_yields_one_file_per_profile_tool_with_header() -> Result<(), String>
     {
         let project = snapmaker_drill_project()?;
@@ -1930,6 +2050,90 @@ mod generate_tests {
     }
 
     #[test]
+    fn outline_without_profile_respects_tabs_setting() -> Result<(), String> {
+        let mut project = Project::default();
+        project.board.thickness = 1.6;
+        let two = generate(
+            &project,
+            &outline_without_profile_artifact(serde_json::json!({ "tabs": 2 })),
+        )?;
+        let eight = generate(
+            &project,
+            &outline_without_profile_artifact(serde_json::json!({ "tabs": 8 })),
+        )?;
+        let GeneratedOutput::Text(two_body) = two else {
+            return Err("expected text".into());
+        };
+        let GeneratedOutput::Text(eight_body) = eight else {
+            return Err("expected text".into());
+        };
+        let two_hits = legacy_tab_depth_hits_in_final_pass(&two_body, project.board.thickness)?;
+        let eight_hits = legacy_tab_depth_hits_in_final_pass(&eight_body, project.board.thickness)?;
+        assert!(
+            two_hits > 0,
+            "two tabs should lift to tab depth on the final pass"
+        );
+        assert!(
+            eight_hits > two_hits,
+            "eight tabs should cut more tab depth than two"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn outline_without_profile_rejects_invalid_tabs() -> Result<(), String> {
+        let mut project = Project::default();
+        project.board.thickness = 1.6;
+        for tabs in [
+            serde_json::json!(4.5),
+            serde_json::json!(-1),
+            serde_json::json!(17),
+        ] {
+            let artifact = outline_without_profile_artifact(serde_json::json!({ "tabs": tabs }));
+            let err = generate(&project, &artifact)
+                .err()
+                .ok_or("expected refusal")?;
+            assert!(err.contains("tabs must be 0 to 16"), "tabs {tabs}: {err}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn outline_without_profile_missing_tabs_matches_legacy_four_tabs() -> Result<(), String> {
+        let mut project = Project::default();
+        project.board.thickness = 1.6;
+        let default_out = generate(
+            &project,
+            &outline_without_profile_artifact(serde_json::json!({})),
+        )?;
+        let explicit_out = generate(
+            &project,
+            &outline_without_profile_artifact(serde_json::json!({ "tabs": 4 })),
+        )?;
+        let null_out = generate(
+            &project,
+            &outline_without_profile_artifact(serde_json::json!({ "tabs": null })),
+        )?;
+        let GeneratedOutput::Text(default_body) = default_out else {
+            return Err("expected text".into());
+        };
+        let GeneratedOutput::Text(explicit_body) = explicit_out else {
+            return Err("expected text".into());
+        };
+        let GeneratedOutput::Text(null_body) = null_out else {
+            return Err("expected text".into());
+        };
+        assert_eq!(default_body, explicit_body);
+        assert_eq!(default_body, null_body);
+        let hits = legacy_tab_depth_hits_in_final_pass(&default_body, project.board.thickness)?;
+        assert!(
+            hits > 0,
+            "four default tabs should lift to tab depth on the final pass"
+        );
+        Ok(())
+    }
+
+    #[test]
     fn snapmaker_outline_artifact_uses_machine_profile_header() -> Result<(), String> {
         let mut project = Project::default();
         project.board.width = 40.0;
@@ -1955,6 +2159,33 @@ mod generate_tests {
             return Err("expected text".into());
         };
         assert_snapmaker_body(&body)?;
+        Ok(())
+    }
+
+    #[test]
+    fn outline_without_a_tool_id_is_refused() -> Result<(), String> {
+        let mut project = Project::default();
+        project.board.width = 40.0;
+        project.board.height = 30.0;
+        project.board.thickness = 1.6;
+        let artifact = Artifact {
+            id: 1,
+            name: "outline".into(),
+            kind: "outline_gcode".into(),
+            layers: vec![],
+            settings: serde_json::json!({
+                "pass_depth_mm":0.5
+            }),
+            machine: Some(SNAPMAKER_A350T.into()),
+            path: "outline.nc".into(),
+            generated_at_revision: None,
+            generated_hash: None,
+            job: None,
+        };
+        let err = generate(&project, &artifact)
+            .err()
+            .ok_or("expected refusal")?;
+        assert!(err.contains("tool_id"), "{err}");
         Ok(())
     }
 
@@ -2018,8 +2249,7 @@ mod generate_tests {
         Ok(())
     }
 
-    #[test]
-    fn snapmaker_outline_artifact_refuses_board_larger_than_work_area() -> Result<(), String> {
+    fn snapmaker_outline_board_larger_than_work_area_err() -> Result<String, String> {
         let mut project = Project::default();
         project.board.width = 100.0;
         project.board.height = 340.0;
@@ -2039,13 +2269,15 @@ mod generate_tests {
             generated_hash: None,
             job: None,
         };
-        let err = generate(&project, &artifact)
+        generate(&project, &artifact)
             .err()
-            .ok_or("expected refusal")?;
-        assert!(
-            err.contains("work area") || err.contains("outside"),
-            "{err}"
-        );
+            .ok_or("expected refusal".into())
+    }
+
+    #[test]
+    fn snapmaker_outline_artifact_refuses_board_larger_than_work_area() -> Result<(), String> {
+        let err = snapmaker_outline_board_larger_than_work_area_err()?;
+        assert!(snapmaker_outline_work_area_refusal(&err), "{err}");
         Ok(())
     }
 
@@ -2136,8 +2368,7 @@ mod generate_tests {
         Ok(())
     }
 
-    #[test]
-    fn snapmaker_isolation_artifact_refuses_path_outside_work_area() -> Result<(), String> {
+    fn snapmaker_isolation_path_outside_work_area_err() -> Result<String, String> {
         let mut project = track_project_for_isolation();
         project.board.width = 350.0;
         project.board.tracks[0].start = pcbcraft_geom::Point::new(300.0, 10.0);
@@ -2157,18 +2388,19 @@ mod generate_tests {
             generated_hash: None,
             job: None,
         };
-        let err = generate(&project, &artifact)
+        generate(&project, &artifact)
             .err()
-            .ok_or("expected refusal")?;
-        assert!(
-            err.contains("work area") || err.contains("outside"),
-            "{err}"
-        );
-        Ok(())
+            .ok_or("expected refusal".into())
     }
 
     #[test]
-    fn snapmaker_drill_artifact_refuses_hole_outside_work_area() -> Result<(), String> {
+    fn snapmaker_isolation_artifact_refuses_path_outside_work_area() -> Result<(), String> {
+        let err = snapmaker_isolation_path_outside_work_area_err()?;
+        assert!(snapmaker_isolation_work_area_refusal(&err), "{err}");
+        Ok(())
+    }
+
+    fn snapmaker_drill_hole_outside_work_area_err() -> Result<String, String> {
         let mut project = snapmaker_drill_project()?;
         // Mounting holes need larger bits than the single tool in settings; only the via is past reach.
         project.board.holes.clear();
@@ -2187,13 +2419,79 @@ mod generate_tests {
             generated_hash: None,
             job: None,
         };
-        let err = generate(&project, &artifact)
+        generate(&project, &artifact)
             .err()
-            .ok_or("expected refusal")?;
-        assert!(
-            err.contains("work area") || err.contains("outside"),
-            "{err}"
+            .ok_or("expected refusal".into())
+    }
+
+    #[test]
+    fn snapmaker_drill_artifact_refuses_hole_outside_work_area() -> Result<(), String> {
+        let err = snapmaker_drill_hole_outside_work_area_err()?;
+        assert!(snapmaker_drill_work_area_refusal(&err), "{err}");
+        Ok(())
+    }
+
+    #[test]
+    fn each_snapmaker_refusal_test_uses_unique_expected_wording() -> Result<(), String> {
+        let needles = [
+            ("isolation", ISOLATION_OUTSIDE_WORK_AREA),
+            ("outline", OUTLINE_EXCEEDS_WORK_AREA),
+            ("drill finalize", "work area of profile"),
+        ];
+        for (i, (name_a, needle_a)) in needles.iter().enumerate() {
+            for (name_b, needle_b) in needles.iter().skip(i + 1) {
+                if needle_a == needle_b {
+                    return Err(format!("{name_a} and {name_b} share the same needle"));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn no_snapmaker_work_area_test_accepts_work_area_or_outside_alone() -> Result<(), String> {
+        let src = include_str!("generate.rs");
+        let loose = [r#"err.contains("work area")"#, r#"err.contains("outside")"#].join(" || ");
+        if src.contains(&loose) {
+            return Err("work area tests still use a loose OR assertion".into());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn isolation_refusal_test_fails_when_drill_or_finish_check_refused() -> Result<(), String> {
+        let drill_finalize = format!(
+            "X 350 mm on line 42 is outside the 0 to 320 mm work area of profile {SNAPMAKER_A350T}"
         );
+        if snapmaker_isolation_work_area_refusal(&drill_finalize) {
+            return Err("drill finalize text must not pass the isolation needle".into());
+        }
+        if snapmaker_isolation_work_area_refusal(OUTLINE_EXCEEDS_WORK_AREA) {
+            return Err("outline text must not pass the isolation needle".into());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn drill_refusal_test_fails_when_isolation_or_finish_check_refused() -> Result<(), String> {
+        let isolation = "coordinate (330.000, 10.000) is outside the machine work area";
+        if snapmaker_drill_work_area_refusal(isolation) {
+            return Err("isolation text must not pass the drill needle".into());
+        }
+        if snapmaker_drill_work_area_refusal(OUTLINE_EXCEEDS_WORK_AREA) {
+            return Err("outline text must not pass the drill needle".into());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn snapmaker_work_area_refusal_tests_pass_in_generate_rs() -> Result<(), String> {
+        let iso = snapmaker_isolation_path_outside_work_area_err()?;
+        assert!(snapmaker_isolation_work_area_refusal(&iso), "{iso}");
+        let drill = snapmaker_drill_hole_outside_work_area_err()?;
+        assert!(snapmaker_drill_work_area_refusal(&drill), "{drill}");
+        let outline = snapmaker_outline_board_larger_than_work_area_err()?;
+        assert!(snapmaker_outline_work_area_refusal(&outline), "{outline}");
         Ok(())
     }
 

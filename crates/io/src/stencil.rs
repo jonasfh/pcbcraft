@@ -24,7 +24,8 @@ pub struct StencilOptions {
     pub thickness_mm: f64,
     #[serde(default = "default_true")]
     pub cut_file: bool,
-    /// Relative name for each cut SVG; `{side}` is `top` or `bottom`.
+    /// Relative name for each cut SVG; `{side}` is `top` or `bottom`. No path
+    /// separators, no outer spaces, and not `.` or `..`.
     #[serde(default = "default_cut_file_name")]
     pub cut_file_name: String,
 }
@@ -69,12 +70,50 @@ pub fn stencil_options_from_settings(
     Ok(opts)
 }
 
-/// Refuse kerf values the laser and stencil cut exports both accept.
+const STENCIL_KERF_RANGE_MSG: &str = "stencil kerf must be 0 to 0.5 mm";
+
+fn stencil_kerf_acceptable(kerf_mm: f64) -> bool {
+    (0.0..=0.5).contains(&kerf_mm) && kerf_mm.is_finite()
+}
+
+/// Refuse kerf values the standalone stencil cut export accepts.
 pub fn validate_stencil_kerf_mm(kerf_mm: f64) -> Result<(), String> {
-    if !(0.0..=0.5).contains(&kerf_mm) || !kerf_mm.is_finite() {
-        return Err("stencil kerf must be 0 to 0.5 mm".into());
+    if stencil_kerf_acceptable(kerf_mm) {
+        Ok(())
+    } else {
+        Err(STENCIL_KERF_RANGE_MSG.into())
     }
-    Ok(())
+}
+
+/// Refuse kerf on a machine profile laser operation row; names the profile and row.
+pub(crate) fn validate_stencil_kerf_on_profile_row(
+    profile_name: &str,
+    row_name: &str,
+    kerf_mm: f64,
+) -> Result<(), String> {
+    if stencil_kerf_acceptable(kerf_mm) {
+        Ok(())
+    } else {
+        Err(format!(
+            "\"{profile_name}\", row {row_name}: {STENCIL_KERF_RANGE_MSG}"
+        ))
+    }
+}
+
+fn validated_stencil_cut_file_name(raw: &str) -> Result<&str, String> {
+    if raw != raw.trim() {
+        return Err("stencil cut file name must not have leading or trailing spaces".into());
+    }
+    if raw.is_empty() {
+        return Err("stencil cut file name must not be empty".into());
+    }
+    if raw == "." || raw == ".." {
+        return Err("stencil cut file name must not be . or ..".into());
+    }
+    if raw.contains('/') || raw.contains('\\') {
+        return Err("stencil cut file name must be a single file name".into());
+    }
+    Ok(raw)
 }
 
 pub fn validate_stencil_options(o: &StencilOptions) -> Result<(), String> {
@@ -85,13 +124,7 @@ pub fn validate_stencil_options(o: &StencilOptions) -> Result<(), String> {
     if !(0.02..=0.5).contains(&o.thickness_mm) || !o.thickness_mm.is_finite() {
         return Err("stencil thickness must be 0.02 to 0.5 mm".into());
     }
-    let name = o.cut_file_name.trim();
-    if name.is_empty() {
-        return Err("stencil cut file name must not be empty".into());
-    }
-    if name.contains('/') || name.contains('\\') {
-        return Err("stencil cut file name must be a single file name".into());
-    }
+    let name = validated_stencil_cut_file_name(&o.cut_file_name)?;
     for layer in [Layer::Front, Layer::Back] {
         let resolved = stencil_cut_relative_name(name, layer);
         if stencil_cut_resolved_name_collides_with_package_file(&resolved) {
@@ -190,7 +223,7 @@ pub(crate) fn opening_rings(
     let mut outline: Ring = pad
         .outline_points()
         .into_iter()
-        .map(|v| fp.position.offset(v.rotate(-fp.rotation)))
+        .map(|v| fp.place(v))
         .collect();
     if outline.first() != outline.last()
         && let Some(first) = outline.first().copied()
@@ -392,12 +425,13 @@ pub fn stencil_cut_svg(
     Ok(format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
          <svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}mm\" height=\"{h}mm\" viewBox=\"{min_x} {min_y} {w} {h}\">\n\
+         <g transform=\"scale(1,-1)\">\n\
          {body}\
-         </svg>\n",
+         </g>\n</svg>\n",
         w = mm_num(width),
         h = mm_num(height),
         min_x = mm_num(min.x),
-        min_y = mm_num(min.y),
+        min_y = mm_num(-max.y),
         body = body
     ))
 }
@@ -463,7 +497,8 @@ pub fn stencil_cut_files(
         if rings.is_empty() {
             continue;
         }
-        let name = stencil_cut_relative_name(&options.cut_file_name, layer);
+        let pattern = validated_stencil_cut_file_name(&options.cut_file_name)?;
+        let name = stencil_cut_relative_name(pattern, layer);
         if out.iter().any(|f| f.name == name) {
             return Err(format!(
                 "stencil cut file name {name} is shared by more than one side; put {{side}} in the name"
@@ -591,13 +626,14 @@ mod stencil_tests {
         fp.side = None;
         fp.rotation = 90.0;
         let svg = stencil_cut_svg(&p, Layer::Front, &StencilOptions::default())?;
-        assert!(svg.contains("viewBox=\"29.6 17.4 0.8 1.2\""), "{svg}");
+        assert!(svg.contains("scale(1,-1)"), "{svg}");
+        assert!(svg.contains("viewBox=\"29.6 -22.6 0.8 1.2\""), "{svg}");
         let kerfed = StencilOptions {
             kerf_mm: 0.2,
             ..StencilOptions::default()
         };
         let svg = stencil_cut_svg(&p, Layer::Front, &kerfed)?;
-        assert!(svg.contains("viewBox=\"29.7 17.5 0.6 1\""), "{svg}");
+        assert!(svg.contains("viewBox=\"29.7 -22.5 0.6 1\""), "{svg}");
         Ok(())
     }
 
@@ -628,7 +664,7 @@ mod stencil_tests {
         p.board.footprints[0].position = Point::new(10.0, 20.0);
         let svg = stencil_cut_svg(&p, Layer::Back, &StencilOptions::default())?;
         assert!(
-            svg.contains("viewBox=\"49.4 19.6 1.2 0.8\""),
+            svg.contains("viewBox=\"49.4 -20.4 1.2 0.8\""),
             "bottom pad appears mirrored in cut view: {svg}"
         );
         Ok(())
@@ -730,12 +766,12 @@ mod stencil_tests {
         assert_eq!(paste_opening_path_count(&top.text)?, 1);
         assert_eq!(paste_opening_path_count(&bottom.text)?, 1);
         assert!(
-            top.text.contains("viewBox=\"9.4 19.6 1.2 0.8\""),
+            top.text.contains("viewBox=\"9.4 -20.4 1.2 0.8\""),
             "top drawing keeps top coordinates: {}",
             top.text
         );
         assert!(
-            bottom.text.contains("viewBox=\"49.4 19.6 1.2 0.8\""),
+            bottom.text.contains("viewBox=\"49.4 -20.4 1.2 0.8\""),
             "bottom drawing mirrors the back pad: {}",
             bottom.text
         );
@@ -774,6 +810,24 @@ mod stencil_tests {
             .ok_or("bottom side cut")?;
         assert_eq!(top.name, "stencil-cut-top.svg");
         assert_eq!(bottom.name, "stencil-cut-bottom.svg");
+        Ok(())
+    }
+
+    #[test]
+    fn stencil_cut_file_name_refuses_parent_segment_and_outer_spaces() -> Result<(), String> {
+        let base = StencilOptions::default();
+        for bad in ["..", ".", " stencil.svg", "stencil.svg "] {
+            let opts = StencilOptions {
+                cut_file_name: bad.into(),
+                ..base.clone()
+            };
+            let refused = validate_stencil_options(&opts);
+            if !refused.is_err() {
+                return Err(format!(
+                    "cut_file_name {bad:?} must be refused, got {refused:?}"
+                ));
+            }
+        }
         Ok(())
     }
 

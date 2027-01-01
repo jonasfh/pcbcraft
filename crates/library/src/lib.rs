@@ -39,6 +39,7 @@ pub mod http_client;
 pub mod ipc7351;
 pub mod jlcpcb;
 pub mod lcsc;
+pub mod lcsc_drawings;
 pub mod listing;
 pub mod listing_adapters;
 pub mod listing_compare;
@@ -75,6 +76,7 @@ pub mod schlib;
 pub mod server_sources;
 mod sexpr;
 pub mod shared_parts;
+pub mod snapmagic;
 pub mod source_errors;
 pub mod source_hosts;
 pub mod source_log;
@@ -121,8 +123,9 @@ pub mod vendor_fields;
 pub use builtin_part::{
     BuiltinPartListing, CitedHole, CitedPad, GeneratedBuiltinPart, LandBasis, LandPattern,
     LandStyle, PackagePin, PackageVariant, PartFile, builtin_ids, builtin_part_pin_pad_valid,
-    catalog_listings, generate_builtin_part, library_listings, listing_for, load_builtin,
-    parse_part_file, validate_part_file,
+    catalog_listings, generate_builtin_catalog_part, generate_builtin_from_listing,
+    generate_builtin_part, library_listings, listing_for, load_builtin, parse_part_file,
+    validate_part_file,
 };
 pub use connector_parametric::{
     ConnectorParametricSpec, PARAMETRIC_MODEL_PATH, body_fits_courtyard, housing_length_mm,
@@ -1099,7 +1102,7 @@ pub use led_tvs_generator::{
 pub use passive_generator::{GeneratedPassive, generate_passive};
 pub use polarized_capacitor_generator::{
     ELECTROLYTIC_PITCHES, GeneratedPolarCap, POLAR_CAP_PINOUTS, PolarCapKind, PolarCapPinout,
-    TANTALUM_CASES, generate_electrolytic, generate_tantalum,
+    TANTALUM_CASES, electrolytic_land_dims, generate_electrolytic, generate_tantalum,
 };
 pub use resistor_network_generator::{
     GeneratedResistorNetwork, NetworkPinoutChoice, NetworkRatings, generate_bussed_network,

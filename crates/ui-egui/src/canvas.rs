@@ -371,6 +371,67 @@ fn on_page(p: &Project, page: Id, object: Id) -> bool {
     crate::page_scope::object_in_view(p, page, object)
 }
 
+/// Paints net names on wires, clear of every pin number on the page.
+struct WireNames<'a> {
+    painter: &'a egui::Painter,
+    rect: Rect,
+    camera: Camera,
+    ink: Color32,
+    /// Screen boxes of the pin numbers a name may not cover.
+    numbers: Vec<Rect>,
+}
+
+impl<'a> WireNames<'a> {
+    /// Measure the pin numbers of `page` as `symbol_labels` places them.
+    fn new(
+        painter: &'a egui::Painter,
+        rect: Rect,
+        camera: Camera,
+        ink: Color32,
+        p: &Project,
+        page: Id,
+    ) -> Self {
+        let named = !p.wires.is_empty() || !p.drawn_wires.is_empty();
+        let numbers = p
+            .components
+            .iter()
+            .filter(|_| named)
+            .flat_map(|c| c.schematic_views())
+            .filter(|c| crate::page_scope::in_view(p, page, c.sheet))
+            .flat_map(|c| symbol_labels(&c, camera, rect, p))
+            .filter(|label| label.role == TextRole::PinNumber && !label.text.is_empty())
+            .map(|label| {
+                let font = role_font(label.role, camera.zoom);
+                let size = painter.layout_no_wrap(label.text, font, ink).size();
+                label.anchor.anchor_size(label.at, size)
+            })
+            .collect();
+        Self {
+            painter,
+            rect,
+            camera,
+            ink,
+            numbers,
+        }
+    }
+
+    /// Paint `name` on `path`, or nothing when no run has room for it.
+    fn paint(&self, path: &[Point], name: &str, fraction: f32) {
+        let font = role_font(TextRole::NetName, self.camera.zoom);
+        let galley = self.painter.layout_no_wrap(name.to_owned(), font, self.ink);
+        if let Some(at) = sheet::wire_name_box(
+            path,
+            self.camera,
+            self.rect,
+            galley.size(),
+            fraction,
+            &self.numbers,
+        ) {
+            self.painter.galley(at.min, galley, self.ink);
+        }
+    }
+}
+
 /// Target of a right-click context menu on the canvas.
 ///
 /// Identifies what object the user clicked so the menu can offer
@@ -1203,6 +1264,7 @@ impl App {
         let cursor = response.hover_pos().map(|p| camera.world(p, rect));
         self.cursor = cursor;
         self.gesture_frame(ui, held, response.hovered(), cursor, camera.zoom);
+        self.hover_pin(ui, &response, cursor.map(|at| (at, camera.zoom)));
         if let Some(icon) = space_pan_cursor {
             ui.ctx().set_cursor_icon(icon);
         }
@@ -1269,6 +1331,8 @@ impl App {
         self.paint_edit_overlay(&painter, rect, camera);
         self.sync_si_focus_from_findings();
         self.paint_si_finding_overlay(&painter, rect, camera);
+        self.refresh_artifact_preview();
+        self.paint_artifact_preview_overlay(ui.ctx(), &painter, rect, camera);
         if matches!(self.tab, Tab::Schematic | Tab::Pcb) {
             self.probe_badges(ui, rect, camera);
         }
@@ -1525,6 +1589,7 @@ impl App {
                 _ => {}
             }
         }
+        self.paint_lit_pins(&painter, rect, camera);
         self.paint_route_drag(ui, &painter, rect, camera, cursor);
         self.paint_canvas_refusal(&painter, rect, camera, cursor);
         self.paint_layer_shapes(&painter, rect, camera, &self.project);
@@ -1637,6 +1702,9 @@ impl App {
             self.canvas_menu = None;
             if let Some(pos) = cursor {
                 self.click_dispatch(pos, camera.zoom, held);
+                if ui.input(|i| i.modifiers.is_none()) {
+                    self.focus_pin_at(pos, camera.zoom);
+                }
             }
         }
         if response.double_clicked()
@@ -2660,6 +2728,7 @@ impl App {
         underlay::paint(painter, rect, camera, p, "schematic");
         let kinds = sheet::power_nets(p);
         let wire = Stroke::new(2.5, sc.wire);
+        let names = WireNames::new(painter, rect, camera, sc.wire, p, page);
         for w in p
             .wires
             .iter()
@@ -2679,28 +2748,21 @@ impl App {
                     .collect(),
                 wire,
             ));
-            let Some(run) = sheet::longest_run(&path) else {
-                continue;
-            };
             let fraction = if kinds.contains_key(&w.net) {
                 0.72
             } else {
                 0.5
             };
-            let at = camera.screen(sheet::run_point(run, fraction), rect);
-            let vertical = (run.0.x - run.1.x).abs() < 1e-6;
-            let (anchor, offset) = if vertical {
-                (Align2::LEFT_CENTER, Vec2::new(7.0, 0.0))
-            } else {
-                (Align2::CENTER_BOTTOM, Vec2::new(0.0, -6.0))
-            };
-            painter.text(
-                at + offset,
-                anchor,
-                p.net_name(w.net),
-                role_font(TextRole::NetName, camera.zoom),
-                sc.wire,
-            );
+            if sheet::schematic_wire_paints_net_name(
+                p,
+                page,
+                w.net,
+                &path,
+                false,
+                kinds.contains_key(&w.net),
+            ) {
+                names.paint(&path, p.net_name(w.net), fraction);
+            }
         }
         if row_shown("power") {
             sheet::paint_power(painter, rect, camera, p, &kinds, &sc, shown("Wires"), page);
@@ -2718,6 +2780,23 @@ impl App {
                     .collect(),
                 wire,
             ));
+            let Some(net) = w.net else {
+                continue;
+            };
+            if kinds.get(&net) == Some(&sheet::PowerKind::Ground) {
+                continue;
+            }
+            let fraction = if kinds.contains_key(&net) { 0.72 } else { 0.5 };
+            if sheet::schematic_wire_paints_net_name(
+                p,
+                page,
+                net,
+                &w.points,
+                true,
+                kinds.contains_key(&net),
+            ) {
+                names.paint(&w.points, p.net_name(net), fraction);
+            }
         }
         for g in p
             .graphics
@@ -2768,16 +2847,11 @@ impl App {
                     sc.wire,
                 );
             } else {
-                let text = match l.kind.as_str() {
-                    "global" => format!("{{{}}}", p.net_name(l.net)),
-                    "hierarchical" => format!("/{}", p.net_name(l.net)),
-                    "bus" => l.text.clone(),
-                    _ => p.net_name(l.net).to_string(),
-                };
+                let spot = sheet::label_spot(p, l, camera);
                 painter.text(
-                    at,
-                    Align2::CENTER_BOTTOM,
-                    text,
+                    camera.screen(spot.at, rect),
+                    spot.anchor,
+                    sheet::label_text(p, l),
                     role_font(TextRole::NetName, camera.zoom),
                     sc.wire,
                 );
@@ -3041,7 +3115,13 @@ impl App {
             sheet::paint_selection(painter, outline, &sc);
         }
     }
-    fn paint_board(&self, painter: &egui::Painter, rect: Rect, camera: Camera, p: &Project) {
+    pub(crate) fn paint_board(
+        &self,
+        painter: &egui::Painter,
+        rect: Rect,
+        camera: Camera,
+        p: &Project,
+    ) {
         let art = self.art();
         let sub_on = |layer: pcbcraft_doc::Layer, sub: crate::layer_visibility::SubLayer| {
             self.board_sub_effective_on_layer(layer, sub)
@@ -3194,6 +3274,7 @@ impl App {
             }
         }
         let mut net_cues: Vec<(Pos2, String, f32)> = Vec::new();
+        let mut pad_labels: Vec<pad_info::PadLabel> = Vec::new();
         for ((layer, net, width), segs) in &groups {
             let colour = self
                 .copper(Some(*net), self.copper_layer_base(*layer))
@@ -3442,28 +3523,28 @@ impl App {
             }
             for pad in f.pads.iter().filter(|_| self.part_pads_shown(f)) {
                 {
-                    let pos = f.pad_world_position(pad);
-                    let center = camera.screen(pos, rect);
                     let mechanical = is_mechanical_pad(pad);
+                    let outline: Vec<Pos2> = pad
+                        .outline_points()
+                        .into_iter()
+                        .map(|p| camera.screen(f.place(p), rect))
+                        .collect();
                     if !mechanical {
-                        let outline: Vec<Pos2> = pad
-                            .outline_points()
-                            .into_iter()
-                            .map(|p| camera.screen(f.place(p), rect))
-                            .collect();
                         painter.add(pad_shape(
-                            outline,
+                            outline.clone(),
                             pad.outline_is_convex(),
                             self.copper(pad.net, self.copper_layer_base(mount))
                                 .linear_multiply(pad_alpha * lit),
                         ));
                     }
-                    let hole = pad.drill_outline_points();
-                    if !hole.is_empty() {
+                    let hole_outline: Vec<Pos2> = pad
+                        .drill_outline_points()
+                        .into_iter()
+                        .map(|p| camera.screen(f.place(p), rect))
+                        .collect();
+                    if !hole_outline.is_empty() {
                         painter.add(egui::Shape::convex_polygon(
-                            hole.into_iter()
-                                .map(|p| camera.screen(f.place(p), rect))
-                                .collect(),
+                            hole_outline.clone(),
                             art.bg,
                             if mechanical {
                                 Stroke::new(1.0, color)
@@ -3472,47 +3553,18 @@ impl App {
                             },
                         ));
                     }
-                    if self.preferences.pad_labels != PadLabels::Off {
-                        let label = match self.preferences.pad_labels {
-                            PadLabels::Net => p.net_name(pad.net.unwrap_or_default()).to_string(),
-                            _ => pad.number.clone(),
-                        };
-                        if !label.is_empty() {
-                            if pad.geometry.as_ref().is_some_and(|g| g.drill.is_some()) {
-                                // The drill hole fills the middle, so the
-                                // number sits beside the pad.
-                                // outline_points carries the pad offset, so
-                                // its own x extent measures from the part
-                                // origin rather than from this pad. Reading it
-                                // as a half width put every label a whole part
-                                // width away from the pad it names. The pad
-                                // offset comes back off here, and the part
-                                // rotation goes on, so the reach is the pad's
-                                // half width along the screen x axis.
-                                let reach = pad.outline_points().iter().fold(0.0f64, |m, q| {
-                                    m.max(
-                                        f.turn(Point::new(q.x - pad.offset.x, q.y - pad.offset.y))
-                                            .x
-                                            .abs(),
-                                    )
-                                }) as f32
-                                    * camera.zoom;
-                                painter.text(
-                                    center + Vec2::new(reach + 4.0, 0.0),
-                                    Align2::LEFT_CENTER,
-                                    label,
-                                    role_font(TextRole::PadLabel, camera.zoom),
-                                    art.silk,
-                                );
-                            } else {
-                                painter.text(
-                                    center,
-                                    Align2::CENTER_CENTER,
-                                    label,
-                                    role_font(TextRole::PadLabel, camera.zoom),
-                                    art.on_copper,
-                                );
-                            }
+                    if self.preferences.pad_labels != PadLabels::Off && !pad.number.is_empty() {
+                        // A drilled pad carries its label over the hole.
+                        let drilled = !hole_outline.is_empty();
+                        let room = if drilled { &hole_outline } else { &outline };
+                        let info = pad_info::pin_info(p, f.component, &pad.number, pad.net);
+                        if let Some(room) = pad_info::PadBox::of(room) {
+                            pad_labels.push(pad_info::PadLabel {
+                                room,
+                                parts: self.pad_label_parts(&info),
+                                color: if drilled { art.silk } else { art.on_copper },
+                                near: (f.board_side() == Layer::Front) != camera.mirror,
+                            });
                         }
                     }
                 }
@@ -3572,6 +3624,7 @@ impl App {
                 art.text.linear_multiply(silk_fade * lit),
             );
         }
+        pad_info::paint_pad_labels(painter, pad_labels, camera.zoom);
         for t in p.board.texts.iter().filter(|t| {
             sub_on(t.layer, crate::layer_visibility::SubLayer::Text)
                 && sub_on(t.layer, crate::layer_visibility::SubLayer::Silk)
@@ -3940,8 +3993,8 @@ mod library_render_tests {
             "pad numbers show in number mode: {numbers:?}"
         );
         assert!(
-            !numbers.iter().any(|t| t == "SPOT"),
-            "nets stay hidden in number mode"
+            numbers.iter().any(|t| t == "SPOT"),
+            "a pad with room in number mode also names its net: {numbers:?}"
         );
         app.preferences.pad_labels = PadLabels::Net;
         let nets = labels(&app);

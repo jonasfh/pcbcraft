@@ -25,6 +25,8 @@ const RATCHET_FILE: &str = "xtask/doc-ratchet.toml";
 const SHOT_CATALOG: &str = "docs/shots/catalog.toml";
 const ENGLISH: &str = "crates/text/strings/en.json";
 const MAX_WORDS: usize = 20;
+/// Longest number read as a list marker, so a four-digit year at a line start stays a word.
+const MAX_LIST_DIGITS: usize = 3;
 const COVERAGE_KEY: &str = "unmentioned";
 
 const SECTIONS: [&str; 4] = ["start", "howto", "reference", "concepts"];
@@ -280,10 +282,9 @@ fn sentence_length_errors(body: &str, rel: &str) -> Vec<String> {
         if t.is_empty() || t.starts_with('#') || t.starts_with('!') || t.starts_with('|') {
             continue;
         }
-        for sentence in split_sentences(t) {
-            let words = strip_list_marker(sentence.trim())
-                .split_whitespace()
-                .count();
+        let content = strip_line_prefix(t);
+        for sentence in split_sentences(content) {
+            let words = sentence.split_whitespace().count();
             if words > MAX_WORDS {
                 errors.push(format!(
                     "{rel}: sentence has {words} words (limit {MAX_WORDS}): {sentence}"
@@ -294,8 +295,8 @@ fn sentence_length_errors(body: &str, rel: &str) -> Vec<String> {
     errors
 }
 
-/// Drops leading markdown list, blockquote, and task-box markers so word counts cover prose only.
-fn strip_list_marker(text: &str) -> &str {
+/// Drops line-start markdown list, blockquote, and task-box markers before sentence splitting.
+fn strip_line_prefix(text: &str) -> &str {
     let mut t = text.trim_start();
     loop {
         let mut stripped = false;
@@ -303,15 +304,18 @@ fn strip_list_marker(text: &str) -> &str {
             t = rest.trim_start();
             stripped = true;
         }
+        let mut list_marker = false;
         if !stripped && let Some(rest) = strip_ordered_list_marker(t) {
             t = rest;
             stripped = true;
+            list_marker = true;
         }
         if !stripped {
-            for prefix in ["- ", "* ", "+ ", "[ ] ", "[x] ", "[X] "] {
+            for prefix in ["- ", "* ", "+ "] {
                 if let Some(rest) = t.strip_prefix(prefix) {
                     t = rest;
                     stripped = true;
+                    list_marker = true;
                     break;
                 }
             }
@@ -319,17 +323,26 @@ fn strip_list_marker(text: &str) -> &str {
         if !stripped {
             break;
         }
+        if list_marker {
+            for prefix in ["[ ] ", "[x] ", "[X] "] {
+                if let Some(rest) = t.strip_prefix(prefix) {
+                    t = rest;
+                    break;
+                }
+            }
+        }
     }
     t
 }
 
+/// Drops a leading `1.` style marker; a longer number such as a year is prose and stays.
 fn strip_ordered_list_marker(text: &str) -> Option<&str> {
     let digit_end = text
         .char_indices()
         .find(|(_, c)| !c.is_ascii_digit())
         .map(|(i, _)| i)
         .unwrap_or(text.len());
-    if digit_end == 0 {
+    if digit_end == 0 || digit_end > MAX_LIST_DIGITS {
         return None;
     }
     let rest = &text[digit_end..];
@@ -1075,6 +1088,29 @@ mod tests {
     }
 
     #[test]
+    fn a_twenty_word_plain_blockquote_line_passes() {
+        let words = sample_words(20);
+        let line = format!("> {words}.");
+        assert!(sentence_length_errors(&format!("{line}\n"), "x.md").is_empty());
+    }
+
+    #[test]
+    fn second_sentence_on_quoted_line_counts_gt() {
+        let words = sample_words(20);
+        let line = format!("> Ok. > {words}.");
+        let errors = sentence_length_errors(&format!("{line}\n"), "x.md");
+        assert!(errors.iter().any(|m| m.contains("sentence has")));
+    }
+
+    #[test]
+    fn task_box_without_list_marker_is_counted() {
+        let words = sample_words(20);
+        let line = format!("[ ] {words}.");
+        let errors = sentence_length_errors(&format!("{line}\n"), "x.md");
+        assert!(errors.iter().any(|m| m.contains("sentence has")));
+    }
+
+    #[test]
     fn an_open_task_box_line_with_twenty_one_words_fails() {
         let words = sample_words(21);
         let line = format!("- [ ] {words}.");
@@ -1114,6 +1150,45 @@ mod tests {
         let over = format!("- {long}.");
         let errors = sentence_length_errors(&format!("{over}\n"), "x.md");
         assert!(errors.iter().any(|m| m.contains("sentence has")));
+    }
+
+    #[test]
+    fn wrapped_line_starting_with_year_counts_the_number_as_a_word() {
+        let tail: String = (0..20)
+            .map(|n| format!("w{n}"))
+            .collect::<Vec<_>>()
+            .join(" ");
+        let line = format!("2024. {tail}.");
+        let errors = sentence_length_errors(&format!("{line}\n"), "x.md");
+        assert!(
+            errors.iter().any(|m| m.contains("sentence has 21 words")),
+            "{errors:?}"
+        );
+    }
+
+    #[test]
+    fn later_sentence_starting_with_a_bullet_keeps_the_marker_in_the_count() {
+        let tail: String = (0..20)
+            .map(|n| format!("w{n}"))
+            .collect::<Vec<_>>()
+            .join(" ");
+        let line = format!("Done. - {tail}.");
+        let errors = sentence_length_errors(&format!("{line}\n"), "x.md");
+        assert!(
+            errors.iter().any(|m| m.contains("sentence has 21 words")),
+            "{errors:?}"
+        );
+    }
+
+    #[test]
+    fn real_numbered_list_item_still_strips_its_marker_from_the_count() {
+        let words: String = (0..20)
+            .map(|n| format!("w{n}"))
+            .collect::<Vec<_>>()
+            .join(" ");
+        let line = format!("2. {words}.");
+        let errors = sentence_length_errors(&format!("{line}\n"), "x.md");
+        assert!(errors.is_empty(), "{errors:?}");
     }
 
     #[test]

@@ -294,6 +294,7 @@ A PartModel file (`.xml`) from the JEP30 part data standard may be imported the 
 - The pin table becomes a symbol. Pin types come from the stated direction and ground marks. Power pins stay unspecified when the file does not settle them. A drawn symbol in the file sets the side and order of the pins.
 - The recommended land pattern becomes a footprint when the file gives every pad its place, shape and number.
 - Nothing is worked out from package dimensions. The message after the import says what the file does not state.
+- When a footprint or symbol name is already taken by different geometry, the import keeps both and the notes name the new library entry. A repeat import of the same file changes nothing.
 - The reader was written from the first edition of the schemas and one file of version 5.0.0. Newer schema downloads need a standards-body account and have not been checked here.
 
 ## Shared part libraries
@@ -344,6 +345,8 @@ You download the archive there with your own account, then import the ZIP:
 drop it on the Library tab, or use File, Import.
 One import adds the symbol, the footprint and the 3D model, and one undo takes them back.
 The app keeps a note of the source with the project library.
+If you clicked a service's link before the import, the note names that service and the part number you searched for.
+The click counts for one import only; opening another project or closing the placing dialog also forgets it.
 
 | Service | What works | Why |
 | --- | --- | --- |
