@@ -535,6 +535,13 @@ impl Open {
         });
     }
 
+    /// Press Stop on the read row; same as the person clicking it.
+    pub(crate) fn press_stop_read(&mut self) {
+        if let Some(asked) = self.asked.take() {
+            asked.stop.cancel();
+        }
+    }
+
     /// Put an answer that has arrived into the values; the topic to ask about next, if any.
     fn take_answer(&mut self) -> Option<Topic> {
         let asked = self.asked.as_ref()?;
@@ -592,8 +599,8 @@ impl Open {
                 )
                 .clicked();
             });
-            if stop && let Some(asked) = self.asked.take() {
-                asked.stop.cancel();
+            if stop {
+                self.press_stop_read();
             }
             return false;
         }
@@ -1387,26 +1394,22 @@ impl Open {
     pub(crate) fn shown_page(&self) -> Option<usize> {
         self.sheet.as_ref().map(|s| s.page + 1)
     }
-
-    /// Press Stop on the read row; same as the person clicking it.
-    pub(crate) fn stop_reading(&mut self) {
-        if let Some(asked) = self.asked.take() {
-            asked.stop.cancel();
-        }
-    }
 }
 
 #[cfg(test)]
 mod read_stop_tests {
     use super::*;
-    use pcbcraft_assistant::{ChatRequest, Done, MemProvider, ModelProvider, Protocol};
+    use pcbcraft_assistant::{
+        ChatRequest, Done, MemProvider, ModelProvider, Protocol, USER_CANCELLED,
+    };
     use pcbcraft_library::part_draft::Topic;
     use pcbcraft_library::sources::PartResult;
     use serde_json::Value;
     use std::sync::Arc;
-    use std::sync::atomic::Ordering;
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::thread;
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     fn sample_part() -> PartResult {
         PartResult {
@@ -1436,6 +1439,38 @@ mod read_stop_tests {
             return Err("the test sheet did not finish reading".into());
         }
         Ok(open)
+    }
+
+    struct UntilCancel(Mutex<Option<Arc<AtomicBool>>>);
+
+    /// Contract: crates/assistant/src/provider.rs
+    impl ModelProvider for UntilCancel {
+        fn kind(&self) -> pcbcraft_assistant::ProviderKind {
+            pcbcraft_assistant::ProviderKind::Cloud
+        }
+        fn wire(&self) -> pcbcraft_assistant::Protocol {
+            Protocol::OpenAi
+        }
+        fn label(&self) -> String {
+            "until-cancel".into()
+        }
+        fn send(&self, request: ChatRequest, done: Done<Value>) {
+            let Some(watch) = request.cancel else {
+                return done(Err("no cancel flag".into()));
+            };
+            if let Ok(mut slot) = self.0.lock() {
+                *slot = Some(watch.clone());
+            }
+            thread::spawn(move || {
+                loop {
+                    if watch.load(Ordering::Relaxed) {
+                        done(Err(USER_CANCELLED.into()));
+                        return;
+                    }
+                    thread::sleep(Duration::from_millis(5));
+                }
+            });
+        }
     }
 
     struct LateProvider;
@@ -1474,7 +1509,7 @@ mod read_stop_tests {
         let provider = Arc::new(LateProvider);
         open.ask_model(&ctx, Topic::Pins, provider.as_ref(), false);
         assert!(open.asked.is_some());
-        open.stop_reading();
+        open.press_stop_read();
         thread::sleep(Duration::from_millis(120));
         assert_eq!(open.draft, before);
         assert!(open.take_answer().is_none());
@@ -1495,7 +1530,7 @@ mod read_stop_tests {
         let ctx = egui::Context::default();
         open.may_send = true;
         open.ask_model(&ctx, Topic::Pins, provider.as_ref(), false);
-        open.stop_reading();
+        open.press_stop_read();
         assert!(open.take_answer().is_none());
         assert_eq!(provider.requests(), 1);
         Ok(())
@@ -1507,7 +1542,7 @@ mod read_stop_tests {
         let ctx = egui::Context::default();
         let late = Arc::new(LateProvider);
         open.ask_model(&ctx, Topic::Pins, late.as_ref(), false);
-        open.stop_reading();
+        open.press_stop_read();
         thread::sleep(Duration::from_millis(120));
         let pins_before_retry = open.draft.pins.len();
         let ok = r#"{"package": "SOT-23-5", "pins": [{"number": "1", "name": "OUT", "kind": "output", "unit": 1, "page": 1}]}"#;
@@ -1529,14 +1564,27 @@ mod read_stop_tests {
     }
 
     #[test]
-    fn pressing_stop_cancels_the_cancellable_model_path() -> Result<(), String> {
+    fn pressing_stop_read_must_cancel_the_in_flight_question() -> Result<(), String> {
         let mut open = ready_open()?;
         let ctx = egui::Context::default();
-        let provider = Arc::new(LateProvider);
+        let provider = Arc::new(UntilCancel(Mutex::new(None)));
         open.ask_model(&ctx, Topic::Pins, provider.as_ref(), false);
-        open.stop_reading();
-        thread::sleep(Duration::from_millis(120));
-        assert!(open.asked.is_none());
+        let flag = loop {
+            if let Ok(guard) = provider.0.lock() {
+                if let Some(flag) = guard.clone() {
+                    break flag;
+                }
+            }
+            thread::sleep(Duration::from_millis(2));
+        };
+        open.press_stop_read();
+        let started = Instant::now();
+        while !flag.load(Ordering::Relaxed) {
+            if started.elapsed() > Duration::from_secs(1) {
+                return Err("Stop did not cancel the question".into());
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
         Ok(())
     }
 }

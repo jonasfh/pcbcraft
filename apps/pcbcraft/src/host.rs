@@ -50,13 +50,62 @@ fn copied() -> Copied {
     Copied { files, picture }
 }
 
-fn http() -> HttpFn {
-    let agent = ureq::Agent::config_builder()
+fn new_agent() -> ureq::Agent {
+    ureq::Agent::config_builder()
         .max_redirects(0)
         .http_status_as_error(false)
         .build()
-        .into();
-    Arc::new(move |request: &HttpRequest| send(&agent, request))
+        .into()
+}
+
+fn http() -> HttpFn {
+    let shared = new_agent();
+    Arc::new(move |request: &HttpRequest| {
+        if request.cancel.is_some() {
+            send_cancellable(request)
+        } else {
+            send(&shared, request)
+        }
+    })
+}
+
+fn send_cancellable(request: &HttpRequest) -> Result<HttpResponse, String> {
+    if request.user_cancelled() {
+        return Err(USER_CANCELLED.into());
+    }
+    let agent = new_agent();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let work = request.clone();
+    let worker_agent = agent.clone();
+    let handle = std::thread::spawn(move || {
+        let _ = tx.send(send(&worker_agent, &work));
+    });
+    loop {
+        if request.user_cancelled() {
+            agent.shutdown();
+            let _ = handle.join();
+            return Err(USER_CANCELLED.into());
+        }
+        match rx.try_recv() {
+            Ok(result) => return finish_or_cancel(request, result),
+            Err(std::sync::mpsc::TryRecvError::Empty) => {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                return finish_or_cancel(request, Err("The request ended early.".into()));
+            }
+        }
+    }
+}
+
+fn finish_or_cancel(
+    request: &HttpRequest,
+    result: Result<HttpResponse, String>,
+) -> Result<HttpResponse, String> {
+    if request.user_cancelled() {
+        return Err(USER_CANCELLED.into());
+    }
+    result
 }
 
 fn send(agent: &ureq::Agent, request: &HttpRequest) -> Result<HttpResponse, String> {
@@ -80,7 +129,7 @@ fn send(agent: &ureq::Agent, request: &HttpRequest) -> Result<HttpResponse, Stri
                 .timeout_global(Some(timeout))
                 .build(),
         )
-        .map_err(|e| transport_error(&e))?;
+        .map_err(|e| transport_error(request, &e))?;
     let status = response.status().as_u16();
     if let Some(out) = &request.stream_out {
         let (_, mut body) = response.into_parts();
@@ -113,16 +162,22 @@ fn send(agent: &ureq::Agent, request: &HttpRequest) -> Result<HttpResponse, Stri
     }
     let mut body = Vec::new();
     let (_, mut reply_body) = response.into_parts();
-    if request.user_cancelled() {
-        return Err(USER_CANCELLED.into());
-    }
-    reply_body
+    let mut reader = reply_body
         .with_config()
         .limit(MAX_REPLY)
         .reader()
-        .take(MAX_REPLY)
-        .read_to_end(&mut body)
-        .map_err(|e| e.to_string())?;
+        .take(MAX_REPLY);
+    let mut buf = [0u8; 8192];
+    loop {
+        if request.user_cancelled() {
+            return Err(USER_CANCELLED.into());
+        }
+        match reader.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => body.extend_from_slice(&buf[..n]),
+            Err(e) => return Err(e.to_string()),
+        }
+    }
     Ok(HttpResponse {
         status,
         headers,
@@ -131,7 +186,10 @@ fn send(agent: &ureq::Agent, request: &HttpRequest) -> Result<HttpResponse, Stri
 }
 
 /// A short sentence for a failure to reach the server.
-fn transport_error(e: &ureq::Error) -> String {
+fn transport_error(request: &HttpRequest, e: &ureq::Error) -> String {
+    if request.user_cancelled() {
+        return USER_CANCELLED.into();
+    }
     match e {
         ureq::Error::HostNotFound => "The address could not be found.".into(),
         ureq::Error::ConnectionFailed => "The server did not answer.".into(),
@@ -175,5 +233,64 @@ impl ModelKeyStore for Keychain {
 
     fn kept_in(&self) -> KeptIn {
         KeptIn::SystemKeychain
+    }
+}
+
+#[cfg(test)]
+mod cancel_tests {
+    use super::*;
+    use std::net::TcpListener;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::mpsc::channel;
+    use std::thread;
+    use std::time::Instant;
+
+    /// A server that accepts a connection and sends nothing back.
+    fn silent_url() -> Result<String, String> {
+        let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
+        let url = format!("http://{}/", listener.local_addr().map_err(|e| e.to_string())?);
+        thread::spawn(move || {
+            if let Ok((_, _)) = listener.accept() {
+                thread::park();
+            }
+        });
+        Ok(url)
+    }
+
+    #[test]
+    fn cancel_ends_a_silent_request_before_the_server_answers() -> Result<(), String> {
+        let url = silent_url()?;
+        let stop = Arc::new(AtomicBool::new(false));
+        let request = HttpRequest {
+            method: "GET",
+            url,
+            headers: Vec::new(),
+            body: None,
+            timeout_s: 120,
+            stream_out: None,
+            cancel: Some(stop.clone()),
+        };
+        let http = http();
+        let (tx, rx) = channel();
+        thread::spawn(move || {
+            let _ = tx.send(http(&request));
+        });
+        thread::sleep(Duration::from_millis(30));
+        stop.store(true, Ordering::Relaxed);
+        let started = Instant::now();
+        let got = rx
+            .recv_timeout(Duration::from_secs(2))
+            .map_err(|_| "the host did not return".to_string())?;
+        assert_eq!(
+            got.err().as_deref(),
+            Some(USER_CANCELLED),
+            "got {got:?}"
+        );
+        assert!(
+            started.elapsed() < Duration::from_secs(1),
+            "took {:?}",
+            started.elapsed()
+        );
+        Ok(())
     }
 }

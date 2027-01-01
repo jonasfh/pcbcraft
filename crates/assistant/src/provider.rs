@@ -487,6 +487,10 @@ impl ModelProvider for MemProvider {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::mpsc::channel;
+    use std::thread;
+    use std::time::{Duration, Instant};
 
     struct Canned(Mutex<Vec<HttpRequest>>, u16, &'static str);
 
@@ -596,5 +600,41 @@ mod tests {
         }
         assert_eq!(got.lock().map_or(0, |g| g.len()), 2);
         assert_eq!(p.requests(), 2);
+    }
+
+    #[test]
+    fn thread_transport_ends_a_waiting_request_when_cancelled() -> Result<(), String> {
+        let stop = Arc::new(AtomicBool::new(false));
+        let http: HttpFn = Arc::new(|request: &HttpRequest| loop {
+            if request.user_cancelled() {
+                return Err(USER_CANCELLED.into());
+            }
+            thread::sleep(Duration::from_millis(5));
+        });
+        let transport = ThreadTransport(http);
+        let (tx, rx) = channel();
+        transport.send(
+            HttpRequest {
+                method: "GET",
+                url: "http://127.0.0.1/".into(),
+                headers: Vec::new(),
+                body: None,
+                timeout_s: 60,
+                stream_out: None,
+                cancel: Some(stop.clone()),
+            },
+            Box::new(move |r| {
+                let _ = tx.send(r);
+            }),
+        );
+        thread::sleep(Duration::from_millis(20));
+        stop.store(true, Ordering::Relaxed);
+        let started = Instant::now();
+        let got = rx
+            .recv_timeout(Duration::from_secs(1))
+            .map_err(|_| "the transport never answered".to_string())?;
+        assert_eq!(got.err().as_deref(), Some(USER_CANCELLED));
+        assert!(started.elapsed() < Duration::from_millis(500));
+        Ok(())
     }
 }

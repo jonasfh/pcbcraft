@@ -22,6 +22,8 @@ use pcbcraft_assistant::{
     Done, HttpRequest, HttpResponse, KeptIn, Key, ModelKeyStore, Transport, USER_CANCELLED,
 };
 use pcbcraft_library::credentials::{CredentialError, KeyStore};
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::JsFuture;
 
@@ -124,6 +126,26 @@ impl Transport for BrowserTransport {
     }
 }
 
+fn watch_cancel(watch: Arc<std::sync::atomic::AtomicBool>, controller: web_sys::AbortController) {
+    wasm_bindgen_futures::spawn_local(async move {
+        loop {
+            if watch.load(Ordering::Relaxed) {
+                controller.abort();
+                return;
+            }
+            let promise = js_sys::Promise::new(&mut |resolve, _| {
+                let Some(window) = web_sys::window() else {
+                    return;
+                };
+                let _ = window.set_timeout_with_callback_and_timeout_and_arguments_0(&resolve, 10);
+            });
+            if JsFuture::from(promise).await.is_err() {
+                return;
+            }
+        }
+    });
+}
+
 async fn fetch(request: HttpRequest) -> Result<HttpResponse, String> {
     if request.user_cancelled() {
         return Err(USER_CANCELLED.into());
@@ -151,19 +173,34 @@ async fn fetch(request: HttpRequest) -> Result<HttpResponse, String> {
     if let Some(body) = &request.body {
         init.set_body(&js_sys::Uint8Array::from(body.as_slice()));
     }
+    let controller = web_sys::AbortController::new().map_err(failed)?;
+    let signal = controller.signal();
+    init.set_signal(Some(&signal));
+    if let Some(watch) = request.cancel.clone() {
+        watch_cancel(watch, controller);
+    }
+    let body_err = |_: JsValue| -> String {
+        if request.user_cancelled() || signal.aborted() {
+            USER_CANCELLED.into()
+        } else {
+            "The request could not be sent from this page.".into()
+        }
+    };
     let reply = JsFuture::from(window.fetch_with_str_and_init(&request.url, &init))
         .await
         .map_err(|_| {
-            if window.navigator().on_line() {
+            if request.user_cancelled() || signal.aborted() {
+                USER_CANCELLED.into()
+            } else if window.navigator().on_line() {
                 "The model server did not answer. It may refuse requests from web pages, or the address is wrong.".to_string()
             } else {
                 "The browser has no connection.".to_string()
             }
         })?;
-    let response: web_sys::Response = reply.dyn_into().map_err(failed)?;
+    let response: web_sys::Response = reply.dyn_into().map_err(body_err)?;
     let status = response.status();
-    let buffer = response.array_buffer().map_err(failed)?;
-    let buffer = JsFuture::from(buffer).await.map_err(failed)?;
+    let buffer = response.array_buffer().map_err(body_err)?;
+    let buffer = JsFuture::from(buffer).await.map_err(body_err)?;
     if request.user_cancelled() {
         return Err(USER_CANCELLED.into());
     }

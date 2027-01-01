@@ -222,6 +222,7 @@ mod tests {
                     .as_ref()
                     .is_some_and(|flag| flag.load(Ordering::Relaxed))
                 {
+                    done(Err(USER_CANCELLED.into()));
                     return;
                 }
                 done(Ok(MemProvider::text_reply("late")));
@@ -230,7 +231,7 @@ mod tests {
     }
 
     #[test]
-    fn pressing_stop_sends_no_follow_on_answer_after_cancel() {
+    fn pressing_stop_sends_no_follow_on_answer_after_cancel() -> Result<(), String> {
         let provider = HoldingProvider(Mutex::new(Vec::new()));
         let (tx, rx) = channel();
         let question = ask(
@@ -242,7 +243,14 @@ mod tests {
             }),
         );
         question.cancel();
-        assert_eq!(rx.try_recv().ok(), None);
-        assert_eq!(provider.0.lock().map_or(0, |s| s.len()), 1);
+        for _ in 0..200 {
+            if let Ok(v) = rx.try_recv() {
+                assert_eq!(v.err().as_deref(), Some(USER_CANCELLED));
+                assert_eq!(provider.0.lock().map_or(0, |s| s.len()), 1);
+                return Ok(());
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+        Err("no cancel answer arrived".into())
     }
 }
