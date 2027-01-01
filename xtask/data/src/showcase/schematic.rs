@@ -288,21 +288,6 @@ impl Pen<'_> {
         self.flag(net, end)
     }
 
-    /// A plain wire between two pins with the net name above its middle.
-    fn run(&mut self, net: &str, a: (&str, &str), b: (&str, &str)) -> Res<()> {
-        let (pa, pb) = (self.at(a.0, a.1)?, self.at(b.0, b.1)?);
-        self.wire(net, &[pa, pb])?;
-        let mid = Point::new(pa.x + (pb.x - pa.x) * 0.65, pa.y + (pb.y - pa.y) * 0.65);
-        if (pa.y - pb.y).abs() < 1e-6 {
-            self.tag(net, Point::new(mid.x, pa.y - 24.0 / PX))?;
-        } else if (pa.x - pb.x).abs() < 1e-6 {
-            self.tag(net, Point::new(pa.x - 24.0 / PX, mid.y))?;
-        } else {
-            self.tag(net, mid)?;
-        }
-        Ok(())
-    }
-
     /// Stub plus a supply symbol: a stub of zero length puts the symbol on the pin.
     fn rail(&mut self, net: &str, reference: &str, number: &str, len: f64) -> Res<()> {
         let end = if len > 0.0 {
