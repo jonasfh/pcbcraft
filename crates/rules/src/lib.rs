@@ -24,7 +24,9 @@ mod companion;
 pub mod compliance;
 mod courtyard;
 mod decoupling;
-pub use decoupling::is_ground_name;
+pub use decoupling::{
+    DECOUPLING_TABLE_NO_RETURN_MM, DecouplingTableRow, decoupling_table, is_ground_name,
+};
 pub use edit_preview::{is_rules_edit_command, preview_lines, preview_text};
 mod diffpair_impedance;
 mod drill;
