@@ -98,6 +98,7 @@ fn a_newcomer_records_how_the_board_is_recovered() -> Result<(), String> {
     let mut app = App::create(shared.clone(), Preferences::default(), None, None);
     install_project(&mut app, &shared, firmware_project_with_programming_pins()?)?;
     let ctx = egui::Context::default();
+    let _tall = TallScope::enter();
     select_firmware_mcu(&mut app, &shared)?;
     for _ in 0..4 {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
@@ -141,6 +142,7 @@ fn a_newcomer_stores_a_recovery_note_when_the_value_field_takes_focus() -> Resul
     let mut app = App::create(shared.clone(), Preferences::default(), None, None);
     install_project(&mut app, &shared, firmware_project_with_programming_pins()?)?;
     let ctx = egui::Context::default();
+    let _tall = TallScope::enter();
     select_firmware_mcu(&mut app, &shared)?;
     for _ in 0..4 {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
