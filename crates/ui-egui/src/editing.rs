@@ -194,7 +194,10 @@ impl App {
                 .labels
                 .iter()
                 .find(|l| l.id == id)
-                .map(|l| around(l.position, 1.5))
+                .map(|l| {
+                    let at = canvas::sheet::schematic_label_anchor(p, l).0;
+                    around(at, 1.5)
+                })
                 .or_else(|| {
                     p.ports
                         .iter()

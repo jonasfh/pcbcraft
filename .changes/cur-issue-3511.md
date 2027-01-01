@@ -4,5 +4,5 @@ area: ui
 issues: [3511]
 user_visible: true
 docs: n/a: schematic label placement change only, behaviour described on the issue
-summary: Schematic wire and drawn-wire net names paint on the long run away from pin numbers; pin-centred labels nudge outward. Showcase audit matches canvas net-name placement and clears power-page overlaps.
+summary: Schematic net names on wires skip short stubs and supply or port stubs on drawn wires; pin-centred labels nudge outward and pick at the painted spot. Showcase audit matches canvas placement and flags pin-number overlap again.
 ---

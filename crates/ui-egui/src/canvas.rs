@@ -2719,15 +2719,24 @@ impl App {
             } else {
                 0.5
             };
-            paint_schematic_wire_net_name(
-                painter,
-                rect,
-                camera,
-                &sc,
+            if sheet::schematic_wire_paints_net_name(
+                p,
+                page,
+                w.net,
                 &path,
-                p.net_name(w.net),
-                fraction,
-            );
+                false,
+                kinds.contains_key(&w.net),
+            ) {
+                paint_schematic_wire_net_name(
+                    painter,
+                    rect,
+                    camera,
+                    &sc,
+                    &path,
+                    p.net_name(w.net),
+                    fraction,
+                );
+            }
         }
         if row_shown("power") {
             sheet::paint_power(painter, rect, camera, p, &kinds, &sc, shown("Wires"), page);
@@ -2752,15 +2761,24 @@ impl App {
                 continue;
             }
             let fraction = if kinds.contains_key(&net) { 0.72 } else { 0.5 };
-            paint_schematic_wire_net_name(
-                painter,
-                rect,
-                camera,
-                &sc,
+            if sheet::schematic_wire_paints_net_name(
+                p,
+                page,
+                net,
                 &w.points,
-                p.net_name(net),
-                fraction,
-            );
+                true,
+                kinds.contains_key(&net),
+            ) {
+                paint_schematic_wire_net_name(
+                    painter,
+                    rect,
+                    camera,
+                    &sc,
+                    &w.points,
+                    p.net_name(net),
+                    fraction,
+                );
+            }
         }
         for g in p
             .graphics

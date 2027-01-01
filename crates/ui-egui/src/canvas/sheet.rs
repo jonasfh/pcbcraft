@@ -798,6 +798,10 @@ fn longest_segment(segments: &[(Point, Point)]) -> Option<(Point, Point)> {
 const MIN_RUN_MM: f64 = 1e-6;
 /// Orthogonal paths leave pins through a short stub about this long.
 const PIN_STUB_MM: f64 = 3.0;
+/// One schematic grid step in millimetres.
+const SCHEMATIC_GRID_MM: f64 = 2.54;
+/// Two-point wires up to this length paint no net name (matches showcase audit).
+const SHORT_WIRE_NO_NAME_MM: f64 = 7.0 * SCHEMATIC_GRID_MM;
 
 fn segment_len(a: Point, b: Point) -> f64 {
     a.distance(b)
@@ -846,18 +850,51 @@ pub(crate) fn net_label_run(path: &[Point]) -> Option<(Point, Point)> {
     longest_segment(&pick_from).or_else(|| longest_segment(&meaningful))
 }
 
+/// Whether the canvas paints a net name on this wire, matching showcase audit.
+///
+/// # Rules
+/// - Skips short two-point stubs, nets that already have a placed label, and
+///   drawn supply or port continuation stubs.
+pub(crate) fn schematic_wire_paints_net_name(
+    p: &Project,
+    page: Id,
+    net: u64,
+    path: &[Point],
+    drawn: bool,
+    supply_net: bool,
+) -> bool {
+    if path.len() < 2 {
+        return false;
+    }
+    if path.len() == 2 && segment_len(path[0], path[1]) <= SHORT_WIRE_NO_NAME_MM {
+        return false;
+    }
+    if p.labels.iter().any(|l| {
+        l.kind == "label" && l.net == net && crate::page_scope::object_in_view(p, page, l.id)
+    }) {
+        return false;
+    }
+    if drawn && supply_net {
+        return false;
+    }
+    if drawn && p.ports.iter().any(|q| q.sheet == page && q.net == net) {
+        return false;
+    }
+    true
+}
+
 /// Label and pin share a spot within this many millimetres.
 const LABEL_ON_PIN_MM: f64 = 0.05;
-/// How far along the wire a pin-centred label moves before it is painted.
-const LABEL_OFF_PIN_MM: f64 = 10.0;
+/// How far outward from the pin a pin-centred label is painted.
+const LABEL_OFF_PIN_MM: f64 = 6.0;
 
 /// World anchor for a schematic net label before screen offset.
-pub(super) fn schematic_label_anchor(
+pub(crate) fn schematic_label_anchor(
     p: &Project,
     l: &pcbcraft_doc::Label,
 ) -> (Point, Align2, egui::Vec2) {
     use pcbcraft_doc::PinRef;
-    if l.kind != "label" {
+    if !matches!(l.kind.as_str(), "label" | "global" | "hierarchical") {
         return (l.position, Align2::CENTER_BOTTOM, egui::Vec2::ZERO);
     }
     for c in &p.components {
@@ -1145,9 +1182,14 @@ pub(super) fn hit_outlines(
             HitKind::NetLabel
         };
         let half = if kind == HitKind::Junction { 6.0 } else { 14.0 };
+        let at = if kind == HitKind::NetLabel {
+            schematic_label_anchor(p, l).0
+        } else {
+            l.position
+        };
         out.push(HitOutline {
             kind,
-            bounds: dot(l.position, half),
+            bounds: dot(at, half),
         });
     }
     out

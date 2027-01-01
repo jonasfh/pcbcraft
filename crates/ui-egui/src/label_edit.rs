@@ -73,7 +73,8 @@ impl App {
     /// body picks the port up. Other labels count their anchor.
     pub(crate) fn label_distance(sheet: &Project, label: &Label, pos: Point) -> f64 {
         if label.kind != "power" {
-            return label.position.distance(pos);
+            let anchor = canvas::sheet::schematic_label_anchor(sheet, label).0;
+            return anchor.distance(pos);
         }
         let ground = match label.style.as_str() {
             "ground" => true,
