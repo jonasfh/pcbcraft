@@ -42,6 +42,7 @@ pub struct McuLoadingInterface {
     /// Label shown in the UI when set.
     #[serde(default)]
     pub label: String,
+    /// Package pin names used by this interface, such as `SWDIO`.
     #[serde(default)]
     pub pins: Vec<String>,
 }
@@ -75,6 +76,7 @@ pub struct McuRecord {
     pub pins: Vec<McuPin>,
     #[serde(default)]
     pub instances: Vec<McuInstance>,
+    /// Ways to load firmware onto the chip and the pins each one needs.
     #[serde(default)]
     pub loading: Vec<McuLoadingInterface>,
 }

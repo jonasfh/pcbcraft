@@ -74,8 +74,11 @@ fn net_label(project: &Project, net: Option<Id>) -> String {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BootPinLine {
+    /// Pin name in the MCU package table.
     pub pin: String,
+    /// Level the strap must hold at reset, such as `high` or `low`.
     pub level: String,
+    /// Net name on the schematic, or `no net` when the pin is open.
     pub net: String,
 }
 
@@ -83,9 +86,13 @@ pub struct BootPinLine {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LoadingInterfaceLine {
+    /// Short id from the MCU record, such as `swd`.
     pub id: String,
+    /// Label from the MCU record when set.
     pub label: String,
+    /// Pins that belong to this interface and their nets.
     pub pins: Vec<LoadingPinLine>,
+    /// True when a connector or test point reaches at least one loading pin net.
     pub reachable: bool,
 }
 
@@ -93,7 +100,9 @@ pub struct LoadingInterfaceLine {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LoadingPinLine {
+    /// Pin name in the MCU package table.
     pub pin: String,
+    /// Net name on the schematic, or `no net` when the pin is open.
     pub net: String,
 }
 
@@ -101,7 +110,9 @@ pub struct LoadingPinLine {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProgrammingRecoveryNote {
+    /// Microcontroller that owns this recovery text.
     pub component: Id,
+    /// Plain recovery steps after a failed firmware update.
     pub note: String,
 }
 
@@ -127,14 +138,21 @@ impl ProgrammingRecoveryNote {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProgrammingDetail {
+    /// Firmware MCU component id.
     pub component: Id,
+    /// Reference designator of the firmware MCU.
     pub reference: String,
+    /// Boot and strap pins that need a fixed level at reset.
     pub boot_pins: Vec<BootPinLine>,
+    /// Loading interfaces from the MCU record with schematic nets.
     pub loading: Vec<LoadingInterfaceLine>,
+    /// True when every required interface reaches the board edge or a test point.
     pub loading_reachable: bool,
+    /// Stored recovery note for this MCU, empty when none is set.
     pub recovery_note: String,
 }
 
+/// List boot and strap pins for the firmware MCU with schematic nets.
 pub fn boot_pin_lines(project: &Project, ctx: &FirmwareContext) -> Vec<BootPinLine> {
     let id = ctx.mcu_component.id;
     ctx.mcu
@@ -176,6 +194,7 @@ fn loading_interface_line(
     }
 }
 
+/// List firmware loading interfaces with pin nets and reachability.
 pub fn loading_interface_lines(
     project: &Project,
     ctx: &FirmwareContext,
@@ -287,6 +306,7 @@ impl Project {
         Ok(())
     }
 
+    /// Check recovery notes for bounds, duplicates and microcontroller targets.
     pub fn validate_programming_recovery(&self) -> Result<(), String> {
         if self.programming_recovery.len() > MAX_PROGRAMMING_RECOVERY_NOTES {
             return Err(format!(
@@ -303,6 +323,7 @@ impl Project {
         Ok(())
     }
 
+    /// Drop recovery notes on parts that are gone or not microcontrollers.
     pub fn prune_programming_recovery(&mut self) {
         if self.programming_recovery.is_empty() {
             return;
@@ -323,7 +344,7 @@ impl Project {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{EmbeddedFile, Net, Pin};
+    use crate::{Component, EmbeddedFile, Net, Pin};
     use pcbcraft_geom::Point;
 
     fn firmware_fixture() -> Result<Project, String> {

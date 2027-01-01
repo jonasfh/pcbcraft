@@ -455,6 +455,9 @@ The commands the engine accepts. The command line and the assistant server use t
 | `project.set_auto_sync` | Turn automatic schematic-to-board reconciliation on or off; when off, run board.sync to apply pending schematic changes | `auto_sync` |
 | `project.set_meta` | Record a project metadata entry such as title, revision, company or notes, keyed by 1 to 32 lowercase alphanumeric bytes; recording the same value again is refused | `key`, `value` |
 | `project.set_unit` | Record the unit this design is read in: millimetres, mils or inches. Stored coordinates stay millimetres; inch drill and gerber fabrication output converts to inches, and the recorded unit is reported in the board statistics | `unit` |
+| `programming.detail` | List boot pins, loading interfaces and the recovery note for the firmware microcontroller | `component` |
+| `programming.recovery.clear` | Clear the recovery note on a microcontroller | `component` |
+| `programming.recovery.set` | Record how to recover the microcontroller after a failed firmware update | `component`, `note` |
 | `publication.scan` | Run privacy, licence, datasheet and bundle file-type checks on a publication upload payload without changing the open project; hard fails block upload and list a remove-and-retry action | `author_emails` (optional), `compliance` (optional), `datasheets` (optional), `design_licence`, `files` (optional), `parts` (optional) |
 | `reference_image.add` | Show an attached PNG under the schematic or the board for tracing. Position is the top-left corner in millimetres, scale is millimetres per pixel. Reference pictures are editor-only and never reach any export | `file`, `opacity` (optional), `scale` (optional), `view`, `x` (optional), `y` (optional) |
 | `reference_image.remove` | Remove a reference picture; the attached file stays | `id` |
