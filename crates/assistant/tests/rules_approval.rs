@@ -1,0 +1,73 @@
+//! Assistant approval for design rules, net classes and check severity (issue #1339).
+
+use pcbcraft_assistant::{Mode, RULES_EDIT_REASON, Verdict, request, tool_rules_edit_detail};
+use pcbcraft_engine::Session;
+use serde_json::json;
+
+#[test]
+fn assistant_rule_change_shows_old_and_new_values_before_apply() -> Result<(), String> {
+    let session = Session::sample().map_err(|e| e.to_string())?;
+    let args = json!({
+        "command": "board.clearance.set",
+        "params": {"clearance": session.project.board.clearance + 0.05},
+    });
+    assert_eq!(
+        request("execute", &args, Mode::Edits, 0, &[]),
+        Verdict::Ask(RULES_EDIT_REASON.into())
+    );
+    let detail =
+        tool_rules_edit_detail("execute", &args, &session).ok_or("rules detail missing")?;
+    assert!(detail.contains("clearance"));
+    assert!(detail.contains("->"));
+    Ok(())
+}
+
+#[test]
+fn assistant_net_class_change_requires_approval_before_apply() -> Result<(), String> {
+    let mut session = Session::sample().map_err(|e| e.to_string())?;
+    let class = session
+        .execute("netclass.add", json!({"name": "APR1339"}), None)
+        .map_err(|e| e.to_string())?["result"]["class"]
+        .as_u64()
+        .ok_or("class id")?;
+    let args = json!({
+        "command": "netclass.set",
+        "params": {"class": class, "width": 0.5},
+    });
+    assert!(matches!(
+        request("execute", &args, Mode::Edits, 0, &[]),
+        Verdict::Ask(_)
+    ));
+    let before = session.project.clone();
+    let detail = tool_rules_edit_detail("execute", &args, &session).unwrap_or_default();
+    assert!(detail.contains("width"));
+    assert_eq!(session.project, before, "reject leaves the board unchanged");
+    session
+        .execute("netclass.set", json!({"class": class, "width": 0.5}), None)
+        .map_err(|e| e.to_string())?;
+    let width = session
+        .project
+        .net_classes
+        .iter()
+        .find(|c| c.id == class)
+        .ok_or("class")?
+        .width;
+    assert!((width - 0.5).abs() < 1e-9);
+    Ok(())
+}
+
+#[test]
+fn assistant_finding_severity_change_requires_approval_before_apply() -> Result<(), String> {
+    let session = Session::sample().map_err(|e| e.to_string())?;
+    let args = json!({
+        "command": "rules.severity",
+        "params": {"code": "track_width", "severity": "info"},
+    });
+    assert_eq!(
+        request("execute", &args, Mode::Ask, 0, &[]),
+        Verdict::Ask(RULES_EDIT_REASON.into())
+    );
+    let detail = tool_rules_edit_detail("execute", &args, &session).ok_or("rules detail")?;
+    assert!(detail.contains("track_width severity"));
+    Ok(())
+}
