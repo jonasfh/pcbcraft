@@ -15,6 +15,8 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
+use crate::coverage::block_end;
+
 const CI_DOC: &str = "docs/ci.md";
 const STATUS_DATA_HEADING: &str = "## Status data (`cargo xtask status-data`)";
 const STATUS_DATA_RS: &str = "xtask/src/status_data.rs";
@@ -87,13 +89,17 @@ fn status_data_section(ci: &str) -> Option<&str> {
     Some(&rest[..end])
 }
 
-/// True when `status_data.rs` still references every path the doc must list.
+/// Reports when `fetch_snapshot` no longer references a path the doc must list.
 pub fn fetch_snapshot_covers_documented_paths(status_data_rs: &str) -> Vec<String> {
+    let body = match fetch_snapshot_body_for_path_check(status_data_rs) {
+        Ok(b) => b,
+        Err(msg) => return vec![msg],
+    };
     let mut out = Vec::new();
     for needle in REFRESH_PATH_NEEDLES {
-        if !status_data_rs.contains(needle) {
+        if !body.contains(needle) {
             out.push(format!(
-                "{STATUS_DATA_RS} no longer references `{needle}`; update {CI_DOC} and this check"
+                "{STATUS_DATA_RS} no longer references `{needle}` in `fetch_snapshot`; update {CI_DOC} and this check"
             ));
         }
     }
@@ -102,13 +108,11 @@ pub fn fetch_snapshot_covers_documented_paths(status_data_rs: &str) -> Vec<Strin
 
 /// Fails when `fetch_snapshot` introduces a GitHub path with no `REFRESH_PATH_NEEDLES` entry.
 pub fn fetch_snapshot_requests_are_documented(status_data_rs: &str) -> Vec<String> {
-    let body = match fetch_snapshot_body(status_data_rs) {
-        Some(b) => b,
-        None => {
-            return vec![format!("{STATUS_DATA_RS} missing `fn fetch_snapshot`")];
-        }
+    let body = match fetch_snapshot_body_for_path_check(status_data_rs) {
+        Ok(b) => b,
+        Err(msg) => return vec![msg],
     };
-    let kinds = request_kinds_in_fetch_snapshot(body);
+    let kinds = request_kinds_in_fetch_snapshot(&body);
     let mut out = Vec::new();
     for kind in kinds {
         if !REFRESH_PATH_NEEDLES
@@ -132,43 +136,6 @@ fn is_same_request(path: &str, needle: &str) -> bool {
         .is_some_and(|rest| rest.is_empty() || rest.starts_with(separator))
 }
 
-/// The `fetch_snapshot` function body, including its outer braces.
-fn fetch_snapshot_body(src: &str) -> Option<&str> {
-    let start = src.find("fn fetch_snapshot")?;
-    let open = src[start..].find('{')? + start;
-    let mut i = open;
-    let mut depth = 0;
-    while i < src.len() {
-        let b = src.as_bytes()[i];
-        if b == b'"' {
-            i += 1;
-            while i < src.len() {
-                let c = src.as_bytes()[i];
-                if c == b'\\' {
-                    i = i.saturating_add(2);
-                    continue;
-                }
-                if c == b'"' {
-                    i += 1;
-                    break;
-                }
-                i += 1;
-            }
-            continue;
-        }
-        if b == b'{' {
-            depth += 1;
-        } else if b == b'}' {
-            depth -= 1;
-            if depth == 0 {
-                return Some(&src[open..=i]);
-            }
-        }
-        i += 1;
-    }
-    None
-}
-
 /// Distinct path templates after `repos/{repo}/` inside `fetch_snapshot`, placeholders included.
 fn request_kinds_in_fetch_snapshot(body: &str) -> BTreeSet<&str> {
     const PREFIX: &str = "repos/{repo}/";
@@ -181,6 +148,127 @@ fn request_kinds_in_fetch_snapshot(body: &str) -> BTreeSet<&str> {
         search = &tail[end..];
     }
     kinds
+}
+
+const FETCH_SNAPSHOT_FN: &str = "fn fetch_snapshot";
+
+fn fetch_snapshot_body_for_path_check(status_data_rs: &str) -> Result<String, String> {
+    let fn_byte = status_data_rs
+        .find(FETCH_SNAPSHOT_FN)
+        .ok_or_else(|| format!("{STATUS_DATA_RS}: missing `{FETCH_SNAPSHOT_FN}`"))?;
+    let fn_line = status_data_rs[..fn_byte].matches('\n').count();
+    let lines: Vec<&str> = status_data_rs.lines().collect();
+    let brace_line = (fn_line..lines.len())
+        .find(|&i| lines[i].contains('{'))
+        .ok_or_else(|| format!("{STATUS_DATA_RS}: `{FETCH_SNAPSHOT_FN}` has no body"))?;
+    let end_line = block_end(&lines, brace_line)
+        .ok_or_else(|| format!("{STATUS_DATA_RS}: unclosed `{FETCH_SNAPSHOT_FN}` body"))?;
+    let body = lines[brace_line..=end_line].join("\n");
+    Ok(strip_comments(&body))
+}
+
+/// Returns the index just past the block comment that opens at `start`.
+///
+/// Block comments nest in Rust. An unclosed one runs to the end of the text.
+fn block_comment_end(chars: &[char], start: usize) -> usize {
+    let mut depth = 0usize;
+    let mut i = start;
+    while i < chars.len() {
+        match (chars[i], chars.get(i + 1)) {
+            ('/', Some('*')) => {
+                depth += 1;
+                i += 2;
+            }
+            ('*', Some('/')) => {
+                depth = depth.saturating_sub(1);
+                i += 2;
+                if depth == 0 {
+                    return i;
+                }
+            }
+            _ => i += 1,
+        }
+    }
+    chars.len()
+}
+
+/// Drops line and block comments outside string and character literals.
+///
+/// A block comment becomes one space, so the code on either side stays apart.
+fn strip_comments(text: &str) -> String {
+    let mut out = String::new();
+    let chars: Vec<char> = text.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        if chars[i] == '/' && chars.get(i + 1) == Some(&'/') {
+            while i < chars.len() && chars[i] != '\n' {
+                i += 1;
+            }
+            continue;
+        }
+        if chars[i] == '/' && chars.get(i + 1) == Some(&'*') {
+            out.push(' ');
+            i = block_comment_end(&chars, i);
+            continue;
+        }
+        if chars[i] == '"' {
+            let hashes = chars[..i].iter().rev().take_while(|h| **h == '#').count();
+            let raw = i > hashes && chars[i - hashes - 1] == 'r';
+            out.push(chars[i]);
+            i += 1;
+            if raw {
+                while i < chars.len() {
+                    out.push(chars[i]);
+                    if chars[i] == '"' && (1..=hashes).all(|h| chars.get(i + h) == Some(&'#')) {
+                        for h in 0..hashes {
+                            out.push(chars[i + h]);
+                        }
+                        i += hashes + 1;
+                        break;
+                    }
+                    i += 1;
+                }
+            } else {
+                let mut escape = false;
+                while i < chars.len() {
+                    out.push(chars[i]);
+                    if escape {
+                        escape = false;
+                    } else if chars[i] == '\\' {
+                        escape = true;
+                    } else if chars[i] == '"' {
+                        i += 1;
+                        break;
+                    }
+                    i += 1;
+                }
+            }
+            continue;
+        }
+        if chars[i] == '\'' {
+            out.push(chars[i]);
+            i += 1;
+            if chars.get(i) == Some(&'\\') {
+                for _ in 0..2 {
+                    if i < chars.len() {
+                        out.push(chars[i]);
+                        i += 1;
+                    }
+                }
+            } else if let Some(c) = chars.get(i) {
+                out.push(*c);
+                i += 1;
+            }
+            if chars.get(i) == Some(&'\'') {
+                out.push(chars[i]);
+                i += 1;
+            }
+            continue;
+        }
+        out.push(chars[i]);
+        i += 1;
+    }
+    out
 }
 
 #[cfg(test)]
@@ -281,11 +369,112 @@ fn fetch_snapshot(
     }
 
     #[test]
+    fn an_unlisted_path_only_in_a_comment_is_not_a_request() {
+        for comment in [
+            "// repos/{repo}/milestones",
+            "/* repos/{repo}/milestones */",
+        ] {
+            let src = minimal_fetch_snapshot_fixture(comment, "");
+            let problems = fetch_snapshot_requests_are_documented(&src);
+            assert!(problems.is_empty(), "{comment}: {problems:?}");
+        }
+    }
+
+    #[test]
     fn current_status_data_and_ci_md_pass_the_refresh_doc_check() -> Result<(), String> {
         let xtask = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
         let repo = xtask
             .parent()
             .ok_or_else(|| "xtask manifest has no parent".to_string())?;
         run(repo)
+    }
+
+    fn minimal_fetch_snapshot_fixture(extra_inside: &str, extra_outside: &str) -> String {
+        format!(
+            r#"
+fn other_helper() {{
+    {extra_outside}
+}}
+
+{FETCH_SNAPSHOT_FN}(
+    _client: &mut dyn ApiClient,
+    repo: &str,
+    _fetched_at: &str,
+    _root: &Path,
+) -> Result<(), String> {{
+    let _ = format!("repos/{{repo}}/issues?state=all");
+    let _ = format!("repos/{{repo}}/pulls?state=closed");
+    let _ = format!("repos/{{repo}}/actions/workflows/ci.yml/runs");
+    let _ = format!("repos/{{repo}}/releases?per_page=30");
+    let _ = format!("repos/{{repo}}/branches/main");
+    {extra_inside}
+    Ok(())
+}}
+"#
+        )
+    }
+
+    #[test]
+    fn documented_path_in_fetch_snapshot_body_passes() {
+        let src = minimal_fetch_snapshot_fixture("", "");
+        let problems = fetch_snapshot_covers_documented_paths(&src);
+        assert!(problems.is_empty(), "{problems:?}");
+    }
+
+    #[test]
+    fn documented_path_only_in_comment_fails_check() {
+        let src = minimal_fetch_snapshot_fixture("", "");
+        let src = src.replace(
+            r#"let _ = format!("repos/{repo}/issues?state=all");"#,
+            "// issues?state=all",
+        );
+        let problems = fetch_snapshot_covers_documented_paths(&src);
+        assert!(
+            problems.iter().any(|p| p.contains("issues?state=all")),
+            "{problems:?}"
+        );
+    }
+
+    #[test]
+    fn documented_path_only_in_block_comment_fails_check() {
+        let comments = [
+            "/* issues?state=all */",
+            "/* first line\n    issues?state=all\n    last line */",
+            "/* outer /* inner */ issues?state=all */",
+        ];
+        for comment in comments {
+            let src = minimal_fetch_snapshot_fixture("", "").replace(
+                r#"let _ = format!("repos/{repo}/issues?state=all");"#,
+                comment,
+            );
+            let problems = fetch_snapshot_covers_documented_paths(&src);
+            // Exactly one problem: the code after the comment must still count.
+            assert_eq!(problems.len(), 1, "{comment}: {problems:?}");
+            assert!(
+                problems[0].contains("issues?state=all"),
+                "{comment}: {problems:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn block_comment_opener_in_a_string_does_not_hide_later_paths() {
+        let src = minimal_fetch_snapshot_fixture("", "").replace(
+            r#"let _ = format!("repos/{repo}/issues?state=all");"#,
+            r#"let _ = ("/*", "issues?state=all");"#,
+        );
+        let problems = fetch_snapshot_covers_documented_paths(&src);
+        assert!(problems.is_empty(), "{problems:?}");
+    }
+
+    #[test]
+    fn documented_path_only_outside_fetch_snapshot_fails_check() {
+        let src = minimal_fetch_snapshot_fixture("", r#"let _ = "issues?state=all";"#);
+        let src = src.replace(r#"let _ = format!("repos/{repo}/issues?state=all");"#, "");
+        let problems = fetch_snapshot_covers_documented_paths(&src);
+        assert!(
+            problems.iter().any(|p| p.contains("issues?state=all")),
+            "{problems:?}"
+        );
     }
 }
