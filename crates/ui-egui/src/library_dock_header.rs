@@ -9,9 +9,10 @@
 //! - Pinout, row count or positions per row changes clear a custom pin to pad map; pads may be edited before place.
 //!
 //! # Dependencies
-//! - crates/library/src/header_generator.rs (`generate_header`, `header_input_uses_custom_map`, `header_physical_pad_labels`, `pin_pad_preview_rows`, `swap_pin_pad_on_strip`)
+//! - crates/library/src/header_generator.rs (`generate_header`, `HeaderPinout`, `header_input_uses_custom_map`, `header_physical_pad_labels`, `pin_pad_preview_rows`, `swap_pin_pad_on_strip`)
 //! - crates/ui-egui/src/a11y.rs (`Named`)
-//! - crates/engine/src/authoring.rs for `part.place`
+//! - crates/engine/src/authoring.rs
+//! - `part.place`
 //! - crates/ui-egui/src/library_dock.rs (`kind_allows`, `dock_sheet`, `with_sheet`)
 //!
 //! # Do not
