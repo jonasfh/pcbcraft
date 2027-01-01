@@ -188,6 +188,42 @@ fn a_newcomer_draws_a_copper_line_from_more_without_leaving_copper() -> Result<(
 }
 
 #[test]
+fn a_newcomer_pours_copper_with_the_zone_tool() -> Result<(), String> {
+    let (ctx, mut app) = pcb_app();
+    let net = app
+        .project
+        .nets
+        .first()
+        .map(|n| n.id)
+        .ok_or("the practice board has a net")?;
+    app.highlight_net = Some(net);
+    let before = app.project.board.zones.len();
+    tap_strip(&ctx, &mut app, "icon:tool-zone")?;
+    for (x, y) in [(4.0, 4.0), (20.0, 4.0), (20.0, 14.0), (4.0, 14.0)] {
+        app.canvas_click(Point::new(x, y), 10.0);
+    }
+    key(&ctx, &mut app, egui::Key::Enter);
+    assert_eq!(
+        app.project.board.zones.len(),
+        before + 1,
+        "Enter closes the corners into one pour: {}",
+        app.message
+    );
+    let zone = app
+        .project
+        .board
+        .zones
+        .last()
+        .ok_or("the pour is on the board")?;
+    assert_eq!(zone.net, net, "the pour joins the net picked in the tree");
+    assert_eq!(
+        zone.layer, app.route_layer,
+        "the pour is on the copper layer being worked on"
+    );
+    Ok(())
+}
+
+#[test]
 fn a_newcomer_presses_a_tool_key_on_another_layer_and_the_bar_follows() {
     let (ctx, mut app) = pcb_app();
     app.set_target(Target::Silk(Side::Top));
