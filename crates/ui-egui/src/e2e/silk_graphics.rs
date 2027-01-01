@@ -2,6 +2,8 @@
 
 use super::super::*;
 use super::support::*;
+use crate::selection::Selection;
+use pcbcraft_geom::Point;
 
 fn add_graphic(params: serde_json::Value) -> (&'static str, serde_json::Value) {
     ("graphic.add", params)
@@ -110,6 +112,23 @@ fn a_newcomer_edits_a_silkscreen_shape_from_the_tree_and_properties() -> Result<
     assert!(
         (rot_after - rot_before - 90.0).abs() < 1e-9,
         "R turns a text graphic about its anchor"
+    );
+    app.select(None);
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    app.canvas_click(Point::new(14.0, 22.0), 10.0);
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert_ne!(
+        app.subject,
+        Selection::Object(text),
+        "a turned word is not picked where the old horizontal box was"
+    );
+    app.canvas_click(Point::new(12.6, 20.0), 10.0);
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert_eq!(
+        app.subject,
+        Selection::Object(text),
+        "a turned word is picked on its body away from the anchor: {}",
+        app.message
     );
     let before = app
         .project

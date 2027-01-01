@@ -433,7 +433,8 @@ fn graphic_under(g: &pcbcraft_doc::Graphic, pos: Point, zoom: f32) -> bool {
             return false;
         };
         let width = g.width * 0.6 * g.text.chars().count().max(1) as f64;
-        return (at.x - 0.5..=at.x + width).contains(&pos.x) && (pos.y - at.y).abs() <= g.width;
+        let local = Point::new(pos.x - at.x, pos.y - at.y).rotate(g.rotation);
+        return (0.0..=width).contains(&local.x) && (0.0..=g.width).contains(&local.y);
     };
     if g.shape != "line" && g.shape != "arc" {
         outline.extend(outline.first().copied());

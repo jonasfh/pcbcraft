@@ -18058,7 +18058,15 @@ fn run_command_part_9(
                 .find(|g| g.id == a.id)
                 .ok_or_else(missing)?;
             if graphic.shape == "text" {
-                graphic.rotation += steps * 90.0;
+                let degrees = steps * 90.0;
+                if let Some(pivot) = a.around {
+                    if let Some(anchor) = graphic.points.first_mut() {
+                        let offset =
+                            Point::new(anchor.x - pivot.x, anchor.y - pivot.y).rotate(degrees);
+                        *anchor = pivot.offset(offset);
+                    }
+                }
+                graphic.rotation += degrees;
                 if !graphic.rotation.is_finite() || graphic.rotation.abs() > 360_000.0 {
                     return Err(Error::Invalid("invalid graphic rotation".into()));
                 }
@@ -29567,6 +29575,28 @@ mod tests {
                 .map(|g| g.rotation),
             Some(90.0),
             "text graphics turn about the anchor instead of sliding a single point"
+        );
+        let pivot_text = s.execute(
+            "graphic.add",
+            json!({"layer":"board","shape":"text","points":[{"x":3.0,"y":4.0}],"width":1.0,"text":"p","sublayer":"F.SilkS"}),
+            None,
+        )?["result"]["id"]
+            .as_u64()
+            .ok_or_else(missing)?;
+        s.execute(
+            "graphic.rotate",
+            json!({"id":pivot_text,"degrees":90.0,"around":{"x":0.0,"y":0.0}}),
+            None,
+        )?;
+        assert!(same(&s, pivot_text, &[(-4.0, 3.0)]));
+        assert_eq!(
+            s.project
+                .graphics
+                .iter()
+                .find(|g| g.id == pivot_text)
+                .map(|g| g.rotation),
+            Some(90.0),
+            "a pivot turn moves the text anchor as well as the angle"
         );
         assert!(s.project.validate().is_ok());
         for params in [
