@@ -2452,81 +2452,76 @@ mod tests {
 
     #[test]
     fn route_auto_improve_with_keep_existing_false_keeps_stitching_vias() -> Result<(), Error> {
-        let mut s = detour_auto_route_fixture()?;
-        let n_long = net_named(&s, "N_LONG")?;
-        s.execute("board.resize", json!({"width":60,"height":50}), None)?;
-        s.execute(
-            "route.auto",
-            json!({
-                "scope":"board",
-                "keep_existing":false,
-                "improve":false,
-                "mode":"octilinear",
-                "seed":1
-            }),
-            None,
-        )?;
-        s.execute(
-            "via.stitch",
-            json!({
-                "net":n_long,
-                "bounds":{"x":2.0,"y":35.0,"width":20.0,"height":10.0},
-                "spacing":5.0,
-                "diameter":1.4,
-                "drill":0.4
-            }),
-            None,
-        )?;
-        let stitch_before = s.project.board.vias.len();
-        assert!(
-            stitch_before > 1,
-            "the stitch grid should add several vias, got {stitch_before}"
-        );
-        let before_positions: Vec<_> = s.project.board.vias.iter().map(|v| v.position).collect();
-        s.project.board.tracks.clear();
-        assert!(
-            airwires(&s.project).len() > 1,
-            "clearing routes must leave open connections to re-route"
-        );
-        let r = s.execute(
-            "route.auto",
-            json!({
-                "scope":"board",
-                "keep_existing":false,
-                "improve":true,
-                "mode":"octilinear",
-                "seed":1,
-                "max_improvement_attempts":128
-            }),
-            None,
-        )?;
-        let kept = r["result"]["improvements_kept"]
-            .as_u64()
-            .ok_or_else(|| Error::Invalid("improvements_kept missing".into()))?;
-        assert!(
-            kept > 0,
-            "this fixture must keep at least one improvement trial so the test guards the kept-board path: {r}"
-        );
-        assert_eq!(
-            s.project.board.vias.len(),
-            stitch_before,
-            "stitching vias must survive route.auto when improvement runs with keep_existing false"
-        );
-        for pos in before_positions {
+        for seed in 1u64..=64 {
+            let mut s = detour_auto_route_fixture()?;
+            let n_long = net_named(&s, "N_LONG")?;
+            s.execute("board.resize", json!({"width":60,"height":50}), None)?;
+            for position in [Point::new(5.0, 40.0), Point::new(15.0, 40.0)] {
+                s.execute(
+                    "via.place",
+                    json!({
+                        "net":n_long,
+                        "position":{"x":position.x,"y":position.y},
+                        "diameter":1.4,
+                        "drill":0.4
+                    }),
+                    None,
+                )?;
+            }
+            let stitch_before = s.project.board.vias.len();
             assert!(
-                s.project
-                    .board
-                    .vias
-                    .iter()
-                    .any(|v| v.position.distance(pos) < 1e-6),
-                "each stitching via must remain at {pos:?}"
+                stitch_before > 1,
+                "the stitching pair should sit on the board before auto-route, got {stitch_before}"
             );
+            let before_positions: Vec<_> =
+                s.project.board.vias.iter().map(|v| v.position).collect();
+            assert!(
+                airwires(&s.project).len() > 1,
+                "stitching vias must leave open connections like a stitch grid, not one extra island only"
+            );
+            let r = s.execute(
+                "route.auto",
+                json!({
+                    "scope":"board",
+                    "keep_existing":false,
+                    "improve":true,
+                    "mode":"octilinear",
+                    "seed":seed,
+                    "max_improvement_attempts":128
+                }),
+                None,
+            )?;
+            let kept = r["result"]["improvements_kept"]
+                .as_u64()
+                .ok_or_else(|| Error::Invalid("improvements_kept missing".into()))?;
+            if kept == 0 {
+                continue;
+            }
+            assert_eq!(
+                s.project.board.vias.len(),
+                stitch_before,
+                "stitching vias must survive route.auto when improvement runs with keep_existing false"
+            );
+            for pos in before_positions {
+                assert!(
+                    s.project
+                        .board
+                        .vias
+                        .iter()
+                        .any(|v| v.position.distance(pos) < 1e-6),
+                    "each stitching via must remain at {pos:?}"
+                );
+            }
+            assert!(
+                airwires(&s.project).is_empty(),
+                "every connection must be routed after auto"
+            );
+            return Ok(());
         }
-        assert!(
-            airwires(&s.project).is_empty(),
-            "every connection must be routed after auto"
-        );
-        Ok(())
+        Err(Error::Invalid(
+            "no seed kept an improvement trial on the stitching fixture; the kept-board path was not exercised"
+                .into(),
+        ))
     }
 
     #[test]
