@@ -901,6 +901,89 @@ fn a_newcomer_reaches_the_last_analyze_toolbar_button_at_three_twenty_points() -
 }
 
 #[test]
+fn eye_board_with_usb_pair() -> Result<App, String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    app.run("project.set_auto_sync", json!({"auto_sync": false}));
+    app.run(
+        "component.add",
+        json!({"kind":"resistor","reference":"R1","value":"1 k","position":{"x":10.0,"y":20.0}}),
+    );
+    app.run(
+        "component.add",
+        json!({"kind":"resistor","reference":"R2","value":"1 k","position":{"x":50.0,"y":20.0}}),
+    );
+    for pin in ["1", "2"] {
+        app.run(
+            "wire.connect",
+            json!({"from":{"component":1,"pin":pin},"to":{"component":2,"pin":pin}}),
+        );
+    }
+    let nets: Vec<pcbcraft_doc::Id> = app
+        .project
+        .components
+        .first()
+        .ok_or("the first part exists")?
+        .pins
+        .iter()
+        .filter_map(|p| p.net)
+        .collect();
+    let net_p = *nets.first().ok_or("pin 1 has a net")?;
+    let net_n = *nets.get(1).ok_or("pin 2 has a net")?;
+    app.run(
+        "board.set_diffpair",
+        json!({"name":"USB","net_p":net_p,"net_n":net_n,"gap":0.3}),
+    );
+    app.run("board.sync", json!({}));
+    let len = 30.0;
+    let width = 0.35;
+    for (net, y) in [(net_p, 20.15), (net_n, 19.85)] {
+        app.run(
+            "track.add",
+            json!({
+                "net": net,
+                "start": {"x": 10.0, "y": y},
+                "end": {"x": 10.0 + len, "y": y},
+                "width": width,
+            }),
+        );
+    }
+    app.refresh();
+    Ok(app)
+}
+
+#[test]
+fn a_newcomer_eye_diagram_starts_from_the_usb_differential_pair() -> Result<(), String> {
+    let _tall = TallScope::enter();
+    let mut app = eye_board_with_usb_pair()?;
+    app.change_tab(Tab::Analyze);
+    let ctx = egui::Context::default();
+    press(&ctx, &mut app, "Eye diagram")?;
+    for _ in 0..4 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    assert!(
+        paints_text(&ctx, &mut app, "From differential pair USB")?,
+        "the eye page should name the USB pair: {}",
+        painted(&ctx, &mut app)
+    );
+    assert!(
+        app.project.eye_diagram.diff_pair_id.is_some(),
+        "the chosen pair should be stored on the project"
+    );
+    assert!(
+        app.project.eye_diagram.bit_rate_hz.is_some(),
+        "the bit rate should be stored on the project"
+    );
+    assert!(
+        (app.analyze.eye.channel_length_mm - 30.0).abs() < 2.0,
+        "channel length should come from the routed pair, not the 80 mm default"
+    );
+    Ok(())
+}
+
+#[test]
 fn a_newcomer_sees_the_usb_eye_against_its_mask() -> Result<(), String> {
     let _tall = TallScope::enter();
     let (ctx, mut app) = analyze_open();

@@ -1,13 +1,14 @@
 //! Eye diagram page of the Analyze tab.
 //!
-//! Context: issue #414. PRBS rate and channel length feed a lossy-line estimate
-//! from `pcbcraft-rules`; the plot folds samples and draws a teaching mask.
+//! Context: issue #414 and #3492. PRBS rate and channel length feed a lossy-line
+//! estimate from `pcbcraft-rules`; routed differential pairs seed the channel.
 //!
 //! Local rules: every control has a tooltip; pass or fail is always spelled out in
 //! words; method and uncertainty sentences sit beside the measurements.
 //!
 //! # Dependencies
-//! - crates/rules/src/eye_diagram.rs (`eye_estimate`, `EyeEstimateInput`)
+//! - crates/rules/src/eye_diagram.rs (`eye_estimate`, `eye_design_channel`)
+//! - crates/engine/src/eye.rs (`eye.set_settings`)
 //! - crates/ui-egui/src/analyze/mod.rs (`App`, `State`)
 //! - crates/ui-egui/src/ui_kit/card.rs (`card`)
 //! - crates/ui-egui/src/ui_kit/form_row.rs (`form_row`)
@@ -26,11 +27,14 @@ use crate::ui_kit::{
     number_field::{self, NumberSpec},
     select::select,
 };
+use pcbcraft_doc::EYE_DIAGRAM_MAX_BIT_RATE_HZ;
 use pcbcraft_rules::{
     EYE_PANEL_DEFAULT_BIT_RATE_HZ, EYE_PANEL_DEFAULT_CHANNEL_LENGTH_MM,
     EYE_PANEL_DEFAULT_DIELECTRIC_MM, EYE_PANEL_DEFAULT_PRBS_ORDER,
-    EYE_PANEL_DEFAULT_TRACE_WIDTH_MM, EyeEstimateOutput, eye_estimate, eye_input_from_controls,
+    EYE_PANEL_DEFAULT_TRACE_WIDTH_MM, EyeEstimateOutput, eye_design_channel, eye_estimate,
+    eye_input_from_controls,
 };
+use serde_json::json;
 
 /// PRBS orders offered in the pattern list.
 const PRBS_ORDERS: [u8; 4] = [7, 15, 23, 31];
@@ -52,6 +56,10 @@ pub(crate) struct EyeState {
     pub last: Option<EyeEstimateOutput>,
     /// Refusal from the last estimate attempt.
     pub error: Option<String>,
+    /// Differential pair name when channel fields came from the design.
+    pub source_pair_name: Option<String>,
+    /// Project revision this state last matched.
+    pub synced_revision: Option<u64>,
 }
 
 impl Default for EyeState {
@@ -67,6 +75,8 @@ impl Default for EyeState {
             dielectric_mm: EYE_PANEL_DEFAULT_DIELECTRIC_MM,
             last: None,
             error: None,
+            source_pair_name: None,
+            synced_revision: None,
         }
     }
 }
@@ -109,7 +119,45 @@ fn prbs_labels() -> [String; 4] {
 }
 
 impl App {
+    fn eye_persist_settings(&mut self, diff_pair_id: Option<pcbcraft_doc::Id>, bit_rate_hz: f64) {
+        let mut params = json!({"bit_rate_hz": bit_rate_hz});
+        if let Some(id) = diff_pair_id {
+            params["diff_pair_id"] = json!(id);
+        }
+        self.run("eye.set_settings", params);
+    }
+
+    /// Pull stored bit rate and routed pair dimensions from the open project.
+    pub(super) fn ensure_eye_synced(&mut self) {
+        if self.analyze.eye.synced_revision == Some(self.revision) {
+            return;
+        }
+        let stored = &self.project.eye_diagram;
+        let bit_rate_hz = stored.bit_rate_hz.unwrap_or(EYE_PANEL_DEFAULT_BIT_RATE_HZ);
+        self.analyze.eye.bit_rate_mbps = bit_rate_hz / 1.0e6;
+        if let Some(channel) = eye_design_channel(&self.project, stored.diff_pair_id) {
+            self.analyze.eye.channel_length_mm = channel.channel_length_mm;
+            self.analyze.eye.trace_width_mm = channel.trace_width_mm;
+            self.analyze.eye.dielectric_mm = channel.dielectric_mm;
+            self.analyze.eye.source_pair_name = Some(channel.pair_name);
+            let need_pair = stored.diff_pair_id != Some(channel.pair_id);
+            let need_rate = stored.bit_rate_hz.is_none();
+            if need_pair || need_rate {
+                self.eye_persist_settings(Some(channel.pair_id), bit_rate_hz);
+            }
+        } else {
+            self.analyze.eye.source_pair_name = None;
+            if stored.bit_rate_hz.is_none() {
+                self.eye_persist_settings(None, bit_rate_hz);
+            }
+        }
+        self.analyze.eye.last = None;
+        self.analyze.eye.error = None;
+        self.analyze.eye.synced_revision = Some(self.revision);
+    }
+
     fn eye_refresh_if_needed(&mut self) {
+        self.ensure_eye_synced();
         if self.analyze.eye.last.is_none() && self.analyze.eye.error.is_none() {
             self.analyze.eye.refresh();
         }
@@ -127,6 +175,13 @@ impl App {
             Some(&t!("analyze.eye.controls.caption")),
             |_| {},
             |ui| {
+                if let Some(name) = &self.analyze.eye.source_pair_name {
+                    let line = t!("analyze.eye.from_pair", name = name.as_str());
+                    let tip = t!("analyze.eye.from_pair.tip");
+                    ui.label(fonts::caption(&line).color(tokens.muted))
+                        .on_hover_text(tip);
+                    ui.add_space(6.0);
+                }
                 let labels = prbs_labels();
                 let options: Vec<&str> = labels.iter().map(String::as_str).collect();
                 form_row(
@@ -177,6 +232,16 @@ impl App {
                         .changed()
                         {
                             changed = true;
+                            let hz = self.analyze.eye.bit_rate_mbps * 1.0e6;
+                            if hz.is_finite()
+                                && hz >= pcbcraft_doc::EYE_DIAGRAM_MIN_BIT_RATE_HZ
+                                && hz <= EYE_DIAGRAM_MAX_BIT_RATE_HZ
+                            {
+                                self.eye_persist_settings(
+                                    self.project.eye_diagram.diff_pair_id,
+                                    hz,
+                                );
+                            }
                         }
                     },
                 );
