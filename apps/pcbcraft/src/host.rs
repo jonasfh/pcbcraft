@@ -83,14 +83,13 @@ fn send_cancellable(request: &HttpRequest) -> Result<HttpResponse, String> {
     loop {
         if request.user_cancelled() {
             agent.clone().shutdown();
-            match rx.recv_timeout(Duration::from_secs(5)) {
+            match rx.recv_timeout(Duration::from_millis(500)) {
                 Ok(result) => {
                     let _ = handle.join();
                     return finish_or_cancel(request, result);
                 }
-                Err(std::sync::mpsc::RecvTimeoutError::Timeout)
-                | Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
-                    let _ = handle.join();
+                Err(_) => {
+                    drop(handle);
                     return Err(USER_CANCELLED.into());
                 }
             }
@@ -256,7 +255,7 @@ mod cancel_tests {
     use std::thread;
     use std::time::Duration;
 
-    /// A server that accepts one connection and sends nothing back.
+    /// A server that accepts one connection, reads the request, and sends nothing back.
     fn silent_url() -> Result<(String, std::sync::mpsc::Receiver<TcpStream>), String> {
         let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
         let url = format!(
@@ -265,8 +264,13 @@ mod cancel_tests {
         );
         let (tx, rx) = channel();
         thread::spawn(move || {
-            if let Ok((stream, _)) = listener.accept() {
-                let _ = tx.send(stream);
+            if let Ok((mut stream, _)) = listener.accept() {
+                let mut buf = [0u8; 256];
+                // Hand the stream to the test only after the client has sent its request,
+                // so Stop is not pressed before ureq is blocked waiting for a reply.
+                if stream.read(&mut buf).is_ok() {
+                    let _ = tx.send(stream);
+                }
             }
         });
         Ok((url, rx))
@@ -292,8 +296,16 @@ mod cancel_tests {
         });
         let mut server = server_conn
             .recv_timeout(Duration::from_secs(2))
-            .map_err(|_| "the client never connected".to_string())?;
-        thread::sleep(Duration::from_millis(20));
+            .map_err(|_| "the client never sent a request".to_string())?;
+        match rx.try_recv() {
+            Ok(early) => {
+                return Err(format!("the host returned before Stop: {early:?}"));
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {}
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                return Err("the host dropped the result channel".into());
+            }
+        }
         stop.store(true, Ordering::Relaxed);
         let started = pcbcraft_clock::instant_now();
         let got = rx
