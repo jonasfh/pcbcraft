@@ -787,8 +787,11 @@ mod tests {
             .ok_or_else(|| format!("pad {number} missing"))
     }
 
-    fn crystal_plate_line_x_positions(symbol: &SymbolDefinition) -> Result<Vec<f64>, String> {
-        let mut xs = Vec::new();
+    /// Vertical crystal plate segments from symbol graphics as `(x, y_min, y_max)`, sorted by x.
+    fn crystal_plate_vertical_lines(
+        symbol: &SymbolDefinition,
+    ) -> Result<Vec<(f64, f64, f64)>, String> {
+        let mut lines = Vec::new();
         for ug in &symbol.graphics {
             let Graphic::Line { start, end, .. } = &ug.primitive else {
                 continue;
@@ -801,30 +804,39 @@ mod tests {
             {
                 continue;
             }
-            xs.push(start.x);
+            let y_min = start.y.min(end.y);
+            let y_max = start.y.max(end.y);
+            lines.push((start.x, y_min, y_max));
         }
-        xs.sort_by(|a, b| a.total_cmp(b));
-        if xs.len() != 2 {
+        lines.sort_by(|a, b| a.0.total_cmp(&b.0));
+        if lines.len() != 2 {
             return Err(format!(
                 "expected two crystal plate lines, found {}",
-                xs.len()
+                lines.len()
             ));
         }
-        Ok(xs)
+        Ok(lines)
     }
 
     fn assert_hc49_pin_stems_touch_plate_graphics(symbol: &SymbolDefinition) -> Result<(), String> {
-        let plate_xs = crystal_plate_line_x_positions(symbol)?;
-        let left = plate_xs[0];
-        let right = plate_xs[1];
+        let plates = crystal_plate_vertical_lines(symbol)?;
+        let (left_x, left_y_min, left_y_max) = plates[0];
+        let (right_x, right_y_min, right_y_max) = plates[1];
         for pin in &symbol.pins {
-            let expected_x = match pin.name.as_str() {
-                "X1" => left,
-                "X2" => right,
+            let (plate_x, y_min, y_max) = match pin.name.as_str() {
+                "X1" => (left_x, left_y_min, left_y_max),
+                "X2" => (right_x, right_y_min, right_y_max),
                 other => return Err(format!("unexpected HC-49 symbol pin {other}")),
             };
-            if (pin.stem_end().x - expected_x).abs() >= 1e-6 {
+            let stem = pin.stem_end();
+            if (stem.x - plate_x).abs() >= 1e-6 {
                 return Err(format!("pin {} stem must end at the plate", pin.name));
+            }
+            if stem.y < y_min - 1e-6 || stem.y > y_max + 1e-6 {
+                return Err(format!(
+                    "pin {} stem end y {} must lie on the plate between y {} and y {}",
+                    pin.name, stem.y, y_min, y_max
+                ));
             }
         }
         Ok(())
@@ -1305,7 +1317,7 @@ mod tests {
     #[test]
     fn plate_x_is_not_duplicated_between_symbol_and_test() -> Result<(), String> {
         let symbol = sample_hc49_crystal_symbol()?;
-        for x in crystal_plate_line_x_positions(&symbol)? {
+        for (x, _, _) in crystal_plate_vertical_lines(&symbol)? {
             assert!(
                 (x.abs() - CRYSTAL_PLATE_X).abs() < 1e-9,
                 "plate line x {x} must match CRYSTAL_PLATE_X"
