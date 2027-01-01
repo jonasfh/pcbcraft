@@ -169,7 +169,7 @@ impl SegmentGrid {
 }
 
 fn segment_span(segment: &ToolpathSegmentRef) -> ([f64; 2], [f64; 2]) {
-    [
+    (
         [
             segment.from[0].min(segment.to[0]),
             segment.from[1].min(segment.to[1]),
@@ -178,7 +178,7 @@ fn segment_span(segment: &ToolpathSegmentRef) -> ([f64; 2], [f64; 2]) {
             segment.from[0].max(segment.to[0]),
             segment.from[1].max(segment.to[1]),
         ],
-    ]
+    )
 }
 
 /// How many segment pairs the spatial index hands to the exact gap test.
