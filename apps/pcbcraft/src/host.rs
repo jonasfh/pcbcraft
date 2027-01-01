@@ -283,7 +283,11 @@ mod cancel_tests {
         let got = rx
             .recv_timeout(Duration::from_secs(2))
             .map_err(|_| "the host did not return".to_string())?;
-        assert_eq!(got.err().as_deref(), Some(USER_CANCELLED), "got {got:?}");
+        assert_eq!(
+            got.as_ref().err().map(|s| s.as_str()),
+            Some(USER_CANCELLED),
+            "got {got:?}"
+        );
         assert!(
             started.elapsed() < Duration::from_secs(1),
             "took {:?}",
