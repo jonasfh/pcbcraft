@@ -2469,16 +2469,36 @@ mod tests {
                 None,
             )?;
         }
-        s.project.board.tracks.clear();
+        s.project.board.tracks.retain(|t| t.net != n_long);
+        let mut block_track_ids: Vec<Id> = s
+            .project
+            .board
+            .tracks
+            .iter()
+            .filter(|t| t.net == n_block)
+            .map(|t| t.id)
+            .collect();
+        block_track_ids.sort();
+        assert!(
+            block_track_ids.len() >= 2,
+            "the block net must leave spare copper so one segment can be removed while keeping a detour obstacle"
+        );
+        let rip_block = block_track_ids[0];
+        s.project.board.tracks.retain(|t| t.id != rip_block);
         s.project.board.vias.retain(|v| {
             stitch_positions
                 .iter()
                 .any(|p| v.position.distance(*p) < 1e-6)
         });
+        let nets_long: BTreeSet<Id> = [n_long].into_iter().collect();
+        assert!(
+            other_nets_have_routed_copper(&s.project, &nets_long),
+            "one removed block segment must leave foreign copper for the detour"
+        );
         let open = airwires(&s.project);
         assert!(
             open.len() > 1,
-            "clearing routes with stitching vias must leave open connections to re-route"
+            "clearing the long net with stitching vias must leave open connections to re-route"
         );
         assert!(
             open.iter().any(|w| w.net == n_long) && open.iter().any(|w| w.net == n_block),
