@@ -260,6 +260,8 @@ mod tests {
   issues and pulls on a cold cache (issues and pulls are paged separately, so each list
   needs at least one request), plus one request each for workflow runs, releases and the
   `main` branch.
+- On non-push events deploy queries completed CI workflow runs; that query is outside
+  `cargo xtask status-data --refresh`.
 "#;
 
     #[test]
