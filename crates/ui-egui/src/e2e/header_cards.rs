@@ -179,8 +179,9 @@ fn a_newcomer_editing_header_pin_map_sees_custom_summary_not_preset_pinout() -> 
     let (ctx, mut app) = dock();
     open_card(&ctx, &mut app, "Pin header generator")?;
     press_named(&ctx, &mut app, "Button 4")?;
+    // Pressing a chip resets the dock scroll, so the summary can sit below the usual fold.
     assert!(
-        paints_text(
+        paints_text_tall(
             &ctx,
             &mut app,
             "Makes GEN-HDR-254-1x4-linear, pinout Linear 1 to N"
