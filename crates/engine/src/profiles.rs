@@ -1829,18 +1829,18 @@ pub fn profile_apply_approval_lines(
             }
         }
     }
-    if let Some(areas) = preview.get("areas").and_then(Value::as_array) {
-        if !areas.is_empty() {
-            let names: Vec<String> = areas
-                .iter()
-                .filter_map(|a| a.get("name").and_then(Value::as_str).map(str::to_string))
-                .collect();
-            let old_count = p.board.rule_areas.len();
-            out.push(format!(
-                "profile areas: {old_count} on board -> {}",
-                names.join(", ")
-            ));
-        }
+    if let Some(areas) = preview.get("areas").and_then(Value::as_array)
+        && !areas.is_empty()
+    {
+        let names: Vec<String> = areas
+            .iter()
+            .filter_map(|a| a.get("name").and_then(Value::as_str).map(str::to_string))
+            .collect();
+        let old_count = p.board.rule_areas.len();
+        out.push(format!(
+            "profile areas: {old_count} on board -> {}",
+            names.join(", ")
+        ));
     }
     Ok(out)
 }
