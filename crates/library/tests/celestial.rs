@@ -272,6 +272,21 @@ fn an_unchanged_library_costs_one_request_the_next_day() -> Result<(), Boxed> {
 }
 
 #[test]
+fn a_cleared_library_asks_for_its_list_and_files_again() -> Result<(), Boxed> {
+    let (repo, s) = fresh()?;
+    let wanted = CadRef::new(CadKind::Symbol, "Logic", "MAKER IC-16")?;
+    s.fetch(&wanted)?;
+    let first = repo.asked();
+    s.fetch(&wanted)?;
+    assert_eq!(repo.asked().len(), first.len(), "the kept file is used");
+    s.clear()?;
+    s.fetch(&wanted)?;
+    let again = repo.asked().split_off(first.len());
+    assert_eq!(again, first, "the list and the file are asked for again");
+    Ok(())
+}
+
+#[test]
 fn a_file_that_does_not_match_the_list_is_refused() -> Result<(), Boxed> {
     let (repo, s) = fresh()?;
     let url = format!("{FILES}/{COMMIT}/symbols/Logic/SCH%20-%20LOGIC%20-%20MAKER%20IC-16.SchLib");

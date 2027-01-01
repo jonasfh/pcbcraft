@@ -647,7 +647,13 @@ impl App {
                 .on_hover_text(t!("library.dock.clear_cache.tip"))
                 .clicked()
         {
-            self.message = match source.cache().purge() {
+            // Without a cache folder each library keeps its own copy in memory.
+            let celestial = self.part_sources.celestial.clone();
+            let cleared = source
+                .cache()
+                .purge()
+                .and_then(|()| celestial.map_or(Ok(()), |c| c.clear()));
+            self.message = match cleared {
                 Ok(()) => t!("library.dock.cache_cleared"),
                 Err(e) => e.to_string(),
             };

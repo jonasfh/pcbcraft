@@ -191,6 +191,14 @@ impl CelestialSource {
         self
     }
 
+    /// Forget the file lists and every cached file, so the next use asks the library again.
+    pub fn clear(&self) -> Result<(), SourceError> {
+        if let Ok(mut lists) = self.lists.lock() {
+            *lists = [None, None];
+        }
+        self.cache.purge()
+    }
+
     fn ask<T: for<'de> Deserialize<'de>>(&self, url: &str) -> Result<T, SourceError> {
         let bytes = self
             .fetcher

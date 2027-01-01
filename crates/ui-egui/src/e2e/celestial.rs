@@ -141,6 +141,57 @@ fn a_newcomer_imports_a_celestial_part_without_placing_it() -> Result<(), String
     Ok(())
 }
 
+#[test]
+fn a_newcomer_clears_the_online_cache_and_the_celestial_library_is_read_again() -> Result<(), String>
+{
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared, Preferences::default(), None, None);
+    app.refresh();
+    app.region().left_tab = "library".to_owned();
+    let ctx = egui::Context::default();
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    app.change_tab(Tab::Schematic);
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    app.use_open_source(Box::new(Repo(asked.clone())), None);
+    let symbol_lists_read = || {
+        asked
+            .lock()
+            .map(|a| {
+                a.iter()
+                    .filter(|u: &&String| {
+                        u.contains("/trees/2222222222222222222222222222222222222222")
+                    })
+                    .count()
+            })
+            .unwrap_or_default()
+    };
+    app.part_search = "ic16".into();
+    waits_until(&ctx, &mut app, |app| app.online_settled());
+    tap_id(&ctx, &mut app, "button:Also search the Celestial library")?;
+    assert!(
+        waits_until(&ctx, &mut app, |app| app
+            .part_sources
+            .source_for_test("Celestial library")
+            .is_some()),
+        "the search finds the part: {}",
+        app.part_sources_state()
+    );
+    assert_eq!(
+        symbol_lists_read(),
+        1,
+        "one search reads the list of symbols once"
+    );
+
+    tap_id(&ctx, &mut app, "button:More filters")?;
+    tap_id(&ctx, &mut app, "button:Clear online cache")?;
+    assert!(
+        waits_until(&ctx, &mut app, |_| symbol_lists_read() == 2),
+        "after clearing, the search reads the list of symbols again: {}",
+        app.message
+    );
+    Ok(())
+}
+
 /// A symbol that draws one pin, joined to the test footprint with its sixteen pads.
 const ONE_PIN: &str = r#"(kicad_symbol_lib (version 20211014) (generator test)
   (symbol "ONE_PIN"
