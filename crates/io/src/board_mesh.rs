@@ -2031,8 +2031,9 @@ pub(crate) fn footprint_silk_on_layer(
         // a local mirror.
         (false, true)
     } else {
-        // Board-native `B.` silk on a bottom part already names the back face.
-        (false, false)
+        // Library `B.` silk names the back face only while the part sits on the
+        // top; a flipped part already carries mirrored `F.` silk on the back.
+        return None;
     };
     if on_front != (export_layer == Layer::Front) {
         return None;
