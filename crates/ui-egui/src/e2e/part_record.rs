@@ -169,13 +169,22 @@ fn a_newcomer_sees_why_a_part_is_not_verified() -> Result<(), String> {
     Err("Verify now should name the pin missing its pad".into())
 }
 
-/// How many times `needle` is painted as one text shape this frame.
+/// How many times `needle` is painted as one visible text shape this frame.
 fn painted_count(ctx: &egui::Context, app: &mut App, needle: &str) -> usize {
     let output = frame(ctx, app, vec![], egui::Modifiers::NONE);
     output
         .shapes
         .iter()
-        .filter(|s| matches!(&s.shape, egui::Shape::Text(t) if t.galley.text() == needle))
+        .filter(|s| {
+            let egui::Shape::Text(t) = &s.shape else {
+                return false;
+            };
+            if t.galley.text() != needle {
+                return false;
+            }
+            let center = t.pos + t.galley.size() / 2.0;
+            s.clip_rect.contains(center)
+        })
         .count()
 }
 
@@ -243,10 +252,20 @@ fn a_newcomer_sees_maker_and_part_number_once_when_linked() -> Result<(), String
     ));
     let ctx = egui::Context::default();
     settled(&ctx, &mut app);
+    assert!(
+        scrolled_to(&ctx, &mut app, "TestMfg")?,
+        "maker from the part record should show in Properties: {}",
+        app.message
+    );
     assert_eq!(
         painted_count(&ctx, &mut app, "TestMfg"),
         1,
         "manufacturer from the record should paint once: {}",
+        app.message
+    );
+    assert!(
+        scrolled_to(&ctx, &mut app, "TEST-SOIC8")?,
+        "part number from the part record should show in Properties: {}",
         app.message
     );
     assert_eq!(
