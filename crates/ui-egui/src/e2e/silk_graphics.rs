@@ -113,23 +113,6 @@ fn a_newcomer_edits_a_silkscreen_shape_from_the_tree_and_properties() -> Result<
         (rot_after - rot_before - 90.0).abs() < 1e-9,
         "R turns a text graphic about its anchor"
     );
-    app.select(None);
-    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    app.canvas_click(Point::new(14.0, 22.0), 10.0);
-    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    assert_ne!(
-        app.subject,
-        Selection::Object(text),
-        "a turned word is not picked where the old horizontal box was"
-    );
-    app.canvas_click(Point::new(12.6, 20.0), 10.0);
-    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
-    assert_eq!(
-        app.subject,
-        Selection::Object(text),
-        "a turned word is picked on its body away from the anchor: {}",
-        app.message
-    );
     let before = app
         .project
         .graphics
@@ -149,6 +132,106 @@ fn a_newcomer_edits_a_silkscreen_shape_from_the_tree_and_properties() -> Result<
         .ok_or("rotated line")?;
     assert_ne!(before, after, "R turns the selected shape");
     Ok(())
+}
+
+#[test]
+fn a_newcomer_turns_words_and_clicks_them_where_they_are_drawn() -> Result<(), String> {
+    let anchor = Point::new(20.0, 20.0);
+    let cases = [
+        (
+            "a silkscreen drawing",
+            Tab::Pcb,
+            add_graphic(json!({
+                "layer":"board","shape":"text","width":1.2,"sublayer":"F.SilkS",
+                "points":[anchor],"text":"LOGO"
+            })),
+        ),
+        (
+            "words placed with the drawing tool",
+            Tab::Pcb,
+            place_text(json!({"text":"LOGO","position":anchor,"size":1.2})),
+        ),
+        (
+            "a note on the sheet",
+            Tab::Schematic,
+            add_graphic(json!({
+                "layer":"schematic","shape":"text","width":1.2,
+                "points":[anchor],"text":"LOGO"
+            })),
+        ),
+    ];
+    for (what, tab, command) in cases {
+        let (mut app, ctx) = bench(tab, &[command])?;
+        for camera in [&mut app.pcb, &mut app.schematic] {
+            camera.center = anchor;
+            camera.zoom = 20.0;
+        }
+        let words = app
+            .project
+            .graphics
+            .first()
+            .map(|g| g.id)
+            .or_else(|| app.project.board.texts.first().map(|t| t.id))
+            .ok_or("the words exist")?;
+        let level = drawn_word_point(&ctx, &mut app, "LOGO")?;
+        app.canvas_click(level, 20.0);
+        assert_eq!(
+            app.subject,
+            Selection::Object(words),
+            "{what}: level words are picked where they are drawn: {}",
+            app.message
+        );
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+        key(&ctx, &mut app, egui::Key::R);
+        app.select(None);
+        let turned = drawn_word_point(&ctx, &mut app, "LOGO")?;
+        let expected =
+            anchor.offset(Point::new(level.x - anchor.x, level.y - anchor.y).rotate(90.0));
+        assert!(
+            turned.distance(expected) < 0.1,
+            "{what}: R turns the drawn letters the same way as shapes, to {expected:?}, not {turned:?}"
+        );
+        app.canvas_click(level, 20.0);
+        assert_ne!(
+            app.subject,
+            Selection::Object(words),
+            "{what}: the empty space the words left behind picks nothing"
+        );
+        app.select(None);
+        app.canvas_click(turned, 20.0);
+        assert_eq!(
+            app.subject,
+            Selection::Object(words),
+            "{what}: turned words are picked where they are drawn: {}",
+            app.message
+        );
+    }
+    Ok(())
+}
+
+/// The world point under the last letter of `word` as the canvas paints it,
+/// halfway down the line, read from the painted shape and its angle.
+fn drawn_word_point(ctx: &egui::Context, app: &mut App, word: &str) -> Result<Point, String> {
+    let output = frame(ctx, app, vec![], egui::Modifiers::NONE);
+    let canvas = app.canvas_rect;
+    let camera = if app.tab == Tab::Schematic {
+        app.schematic
+    } else {
+        app.pcb
+    };
+    output
+        .shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(text) if text.galley.text() == word && canvas.contains(text.pos) => {
+                let size = text.galley.size();
+                let inside = egui::emath::Rot2::from_angle(text.angle)
+                    * Vec2::new(size.x * 0.8, size.y * 0.5);
+                Some(camera.world(text.pos + inside, canvas))
+            }
+            _ => None,
+        })
+        .ok_or_else(|| format!("the canvas paints {word}"))
 }
 
 /// An empty design with the items `build` asks for, shown on `tab`.

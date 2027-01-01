@@ -1428,7 +1428,9 @@ pub struct Graphic {
     pub width: f64,
     /// Text content for the text shape, empty for every other shape.
     pub text: String,
-    /// Text rotation in degrees about the anchor for the text shape only.
+    /// Text rotation in degrees about the anchor for the text shape only. It
+    /// turns from +x toward +y, as `Point::rotate` does: anticlockwise on the
+    /// board view, clockwise on a schematic sheet, where y runs down.
     #[serde(default)]
     pub rotation: f64,
     /// Fabrication sublayer for a board graphic: `F.SilkS`, `B.SilkS`,
