@@ -48,5 +48,5 @@ pub use source::{
 };
 pub use step::{Decision, StepController};
 pub use tran::{MAX_STEPS, Method, TranPlan, TranResult, dense_operations, plan, solve_tran};
-pub use value::parse_value;
+pub use value::{parse_inductor_value, parse_value};
 pub use wave::{MAX_SAMPLES, MAX_WAVES, Times, WaveSet, Waveform};
