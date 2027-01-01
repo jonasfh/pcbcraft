@@ -218,6 +218,8 @@ fn copper_tab_bars(out: &egui::FullOutput, t: &Tokens) -> usize {
         .count()
 }
 
+/// Center of the painted text. A centred galley is laid out around `pos`, not to
+/// the right of it, so the galley rectangle gives the place, not its size alone.
 fn text_center(out: &egui::FullOutput, needle: &str) -> Option<Pos2> {
     out.shapes.iter().find_map(|s| {
         let egui::Shape::Text(t) = &s.shape else {
@@ -226,7 +228,7 @@ fn text_center(out: &egui::FullOutput, needle: &str) -> Option<Pos2> {
         if !t.galley.text().contains(needle) {
             return None;
         }
-        Some(t.pos + t.galley.size() / 2.0)
+        Some(t.galley.rect.translate(t.pos.to_vec2()).center())
     })
 }
 
