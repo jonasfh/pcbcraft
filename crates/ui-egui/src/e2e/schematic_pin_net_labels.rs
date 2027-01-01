@@ -5,7 +5,11 @@ use super::support::*;
 
 const DEBUG_NETS: [&str; 4] = ["SWDIO", "SWCLK", "UART_TX", "UART_RX"];
 
-const SCHEMATIC_RECT: Rect = Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(1440.0, 940.0));
+const SCHEMATIC_SIZE: Vec2 = Vec2::new(1440.0, 940.0);
+
+fn schematic_rect() -> Rect {
+    Rect::from_min_size(egui::Pos2::ZERO, SCHEMATIC_SIZE)
+}
 
 fn showcase_compute() -> Result<App, String> {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
@@ -32,7 +36,7 @@ fn schematic_text_boxes(app: &App) -> Vec<(String, egui::Rect)> {
     crate::fonts::install(&ctx);
     let mut output = ctx.run_ui(
         egui::RawInput {
-            screen_rect: Some(SCHEMATIC_RECT),
+            screen_rect: Some(schematic_rect()),
             ..Default::default()
         },
         |root_ui| {
@@ -107,8 +111,9 @@ fn wire_net_labels(app: &App, texts: &[(String, egui::Rect)]) -> Vec<(String, eg
             let c = r.center();
             paths.iter().any(|path| {
                 path.windows(2).any(|w| {
-                    let a = camera.screen(w[0], SCHEMATIC_RECT);
-                    let b = camera.screen(w[1], SCHEMATIC_RECT);
+                    let rect = schematic_rect();
+                    let a = camera.screen(w[0], rect);
+                    let b = camera.screen(w[1], rect);
                     distance_point_to_segment(c, a, b) < 18.0
                 })
             })
