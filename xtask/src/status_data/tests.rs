@@ -1248,8 +1248,18 @@ fn available_claim_needs_built_or_released() {
     assert!(check_doc(yaml, &doc).is_err_and(|err| {
         err.contains("feature `access-planned-dialog` claims available but state is in-progress")
     }));
-    let ok = "- area: layout\n  id: layout-layer-record\n  name: Layer record\n  summary: x\n  status: browser\n  claim: available\n  issues: [642]\n  evidence: [command:layer.record]\n";
-    assert!(check_doc(ok, &doc).is_ok());
+    let available = "- area: layout\n  id: layout-layer-record\n  name: Layer record\n  summary: x\n  status: browser\n  claim: available\n  issues: [642]\n  evidence: [command:layer.record]\n";
+    assert_eq!(feature(&doc, "Layer record")["state"], "built");
+    assert!(check_doc(available, &doc).is_ok());
+    let mut released_snap = snapshot();
+    released_snap["releases"] = json!([{"tag": "v0.1.0", "published_at": "2026-10-29T16:00:00Z"}]);
+    let released_doc = make(&released_snap);
+    assert_eq!(issue(&released_doc, 642)["state"], "released");
+    assert_eq!(feature(&released_doc, "Layer record")["state"], "released");
+    assert!(
+        check_doc(available, &released_doc).is_ok(),
+        "available claim must succeed when delivery state is released, not only built"
+    );
 }
 
 #[test]
