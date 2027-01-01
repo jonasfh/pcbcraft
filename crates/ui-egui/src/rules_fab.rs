@@ -292,7 +292,6 @@ fn commit_decoupling_limit(
     let draft: Option<f64> = ui.data(|d| d.get_temp(key));
     let mut v = draft.unwrap_or(shown_mm);
     let kind = Kind::DecouplingDistance;
-    let (_, high) = kind.range();
     let unit = kind.unit();
     let field_w = ui.available_width().clamp(40.0, 160.0);
     let response = ui
@@ -300,7 +299,6 @@ fn commit_decoupling_limit(
             egui::vec2(field_w, ui.spacing().interact_size.y),
             egui::DragValue::new(&mut v)
                 .speed(0.01)
-                .range(0.0..=high)
                 .custom_formatter(move |n, _| format!("{n:.3}{unit}"))
                 .custom_parser(|s| s.trim().trim_end_matches("mm").trim().parse::<f64>().ok()),
         )
@@ -650,6 +648,95 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ui_kit::testing::{context, frame, key};
+    use egui::{Event, Id, Key, Modifiers};
+
+    /// Sixty millimetres through the field path is refused, not clamped to 50.
+    #[test]
+    fn decoupling_limit_rejects_sixty_through_field_not_only_helper() -> Result<(), String> {
+        let english = std::sync::Arc::new(pcbcraft_text::Catalog::english());
+        pcbcraft_text::activate(&english);
+        let ctx = context(true);
+        let parent = Id::new("decoupling-commit-test");
+        let class_id = 7_u64;
+        let salt = (class_id, "decoupling_limit");
+        let mut draft_key = None;
+        {
+            let mut paint_capture = |ui: &mut egui::Ui| {
+                if draft_key.is_none() {
+                    draft_key = Some(ui.id().with(salt));
+                }
+                commit_decoupling_limit(
+                    ui,
+                    salt,
+                    "Decoupling distance limit",
+                    "tip",
+                    5.0,
+                    Some(5.0),
+                )
+            };
+            for _ in 0..2 {
+                frame(&ctx, vec![], |ui| {
+                    ui.push_id(parent, |ui| {
+                        let _ = paint_capture(ui);
+                    });
+                });
+            }
+            frame(&ctx, key(Key::Tab), |ui| {
+                ui.push_id(parent, |ui| {
+                    let _ = paint_capture(ui);
+                });
+            });
+            for _ in 0..2 {
+                frame(&ctx, vec![], |ui| {
+                    ui.push_id(parent, |ui| {
+                        let _ = paint_capture(ui);
+                    });
+                });
+            }
+        }
+        let temp_key = draft_key.ok_or("the decoupling field draft key was not captured")?;
+        let paint = |ui: &mut egui::Ui| {
+            commit_decoupling_limit(ui, salt, "Decoupling distance limit", "tip", 5.0, Some(5.0))
+        };
+        let select_all = |pressed: bool| Event::Key {
+            key: Key::A,
+            physical_key: Some(Key::A),
+            pressed,
+            repeat: false,
+            modifiers: Modifiers::COMMAND,
+        };
+        frame(&ctx, vec![select_all(true), select_all(false)], |ui| {
+            ui.push_id(parent, |ui| {
+                let _ = paint(ui);
+            });
+        });
+        frame(&ctx, vec![Event::Text("60".into())], |ui| {
+            ui.push_id(parent, |ui| {
+                let _ = paint(ui);
+            });
+        });
+        let drafted = ctx.data(|d| d.get_temp::<f64>(temp_key));
+        assert_eq!(
+            drafted,
+            Some(60.0),
+            "the field draft must hold 60 mm, not a range-clamped 50"
+        );
+        let mut outcome = None;
+        frame(&ctx, key(Key::Enter), |ui| {
+            ui.push_id(parent, |ui| {
+                outcome = paint(ui);
+            });
+        });
+        let why = outcome
+            .and_then(|r| r.err())
+            .ok_or("typing 60 in the field must refuse, not commit 50 mm")?;
+        assert!(
+            why.contains("0.100") && why.contains("50.000"),
+            "the refusal names the allowed span: {why}"
+        );
+        Ok(())
+    }
 
     /// Values outside 0.1 to 50 mm are refused with a plain range sentence.
     #[test]
