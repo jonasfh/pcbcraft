@@ -77,6 +77,44 @@ fn recovery_note_field_id() -> String {
     format!("textinput:{}", t!("a11y.programming_recovery_note"))
 }
 
+fn type_recovery_note_into_properties(
+    ctx: &egui::Context,
+    app: &mut App,
+    text: &str,
+) -> Result<(), String> {
+    if !scrolled_to(ctx, app, &t!("props.mcu_programming.recovery"))? {
+        return Err("the recovery section never scrolled into view in Properties".into());
+    }
+    tap_properties(ctx, app, &recovery_note_field_id())?;
+    let key = |key: egui::Key, modifiers: egui::Modifiers| egui::Event::Key {
+        key,
+        physical_key: Some(key),
+        pressed: true,
+        repeat: false,
+        modifiers,
+    };
+    frame(
+        ctx,
+        app,
+        vec![key(egui::Key::A, egui::Modifiers::COMMAND)],
+        egui::Modifiers::COMMAND,
+    );
+    frame(
+        ctx,
+        app,
+        vec![egui::Event::Text(text.to_owned())],
+        egui::Modifiers::NONE,
+    );
+    frame(
+        ctx,
+        app,
+        vec![key(egui::Key::Enter, egui::Modifiers::NONE)],
+        egui::Modifiers::NONE,
+    );
+    frame(ctx, app, vec![], egui::Modifiers::NONE);
+    Ok(())
+}
+
 fn select_firmware_mcu(app: &mut App, shared: &pcbcraft_mcp::SharedSession) -> Result<(), String> {
     let id = shared
         .lock()
@@ -98,21 +136,20 @@ fn a_newcomer_records_how_the_board_is_recovered() -> Result<(), String> {
     let mut app = App::create(shared.clone(), Preferences::default(), None, None);
     install_project(&mut app, &shared, firmware_project_with_programming_pins()?)?;
     let ctx = egui::Context::default();
-    let _tall = TallScope::enter();
     select_firmware_mcu(&mut app, &shared)?;
     for _ in 0..4 {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
     assert!(
-        paints_text(&ctx, &mut app, &t!("props.mcu_programming.recovery"))?,
+        scrolled_to(&ctx, &mut app, &t!("props.mcu_programming.recovery"))?,
         "Properties lists loading and recovery"
     );
     assert!(
-        paints_text(&ctx, &mut app, "PB2")?,
+        scrolled_to(&ctx, &mut app, "PB2")?,
         "boot pins appear in the panel"
     );
     let note = "Short the recovery header and power-cycle.";
-    type_into(&ctx, &mut app, &recovery_note_field_id(), note)?;
+    type_recovery_note_into_properties(&ctx, &mut app, note)?;
     for _ in 0..4 {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
@@ -130,7 +167,7 @@ fn a_newcomer_records_how_the_board_is_recovered() -> Result<(), String> {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
     assert!(
-        paints_text(&ctx, &mut app, note)?,
+        scrolled_to(&ctx, &mut app, note)?,
         "the note is visible after recording it"
     );
     Ok(())
@@ -142,13 +179,16 @@ fn a_newcomer_stores_a_recovery_note_when_the_value_field_takes_focus() -> Resul
     let mut app = App::create(shared.clone(), Preferences::default(), None, None);
     install_project(&mut app, &shared, firmware_project_with_programming_pins()?)?;
     let ctx = egui::Context::default();
-    let _tall = TallScope::enter();
     select_firmware_mcu(&mut app, &shared)?;
     for _ in 0..4 {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
     let note = "Short the recovery header and power-cycle.";
-    tap_id(&ctx, &mut app, &recovery_note_field_id())?;
+    assert!(
+        scrolled_to(&ctx, &mut app, &t!("props.mcu_programming.recovery"))?,
+        "the recovery section scrolled into view in Properties"
+    );
+    tap_properties(&ctx, &mut app, &recovery_note_field_id())?;
     frame(
         &ctx,
         &mut app,
@@ -167,7 +207,7 @@ fn a_newcomer_stores_a_recovery_note_when_the_value_field_takes_focus() -> Resul
         vec![egui::Event::Text(note.to_owned())],
         egui::Modifiers::NONE,
     );
-    tap_id(&ctx, &mut app, "textinput:Value")?;
+    tap_properties(&ctx, &mut app, "textinput:Value")?;
     for _ in 0..4 {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
