@@ -1,4 +1,4 @@
-//! Legacy pdf output records at `board.pdf` upgrade once; user-chosen ones on format 4 stay.
+//! Legacy pdf output records at `board.pdf` upgrade once; user-chosen ones on format 5 stay.
 
 use pcbcraft_doc::{Artifact, FORMAT_VERSION, OutputJob, Project};
 use pcbcraft_io::{load_text_for_open, migrate_loaded_project, read_project};
@@ -84,10 +84,16 @@ fn legacy_fab_drawing_at_board_pdf_migrates_to_package_on_read_project() -> Resu
         generated_hash: None,
         job: Some("look".into()),
     });
-    let text = serde_json::to_string(&project).map_err(|e| e.to_string())?;
-    let loaded = read_project(&text)?;
-    assert_eq!(loaded.artifacts[0].kind, "package");
-    assert_eq!(loaded.version, FORMAT_VERSION);
+    // Format 4 files can still hold the legacy record: recovery raised old
+    // designs to format 4 without rewriting it.
+    for version in [3, 4] {
+        project.version = version;
+        let text = serde_json::to_string(&project).map_err(|e| e.to_string())?;
+        for loaded in [read_project(&text)?, load_text_for_open(&text)?] {
+            assert_eq!(loaded.artifacts[0].kind, "package", "format {version}");
+            assert_eq!(loaded.version, FORMAT_VERSION);
+        }
+    }
     Ok(())
 }
 

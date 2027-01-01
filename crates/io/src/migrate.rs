@@ -25,11 +25,13 @@ type Step = (u32, fn(Value) -> Result<Value, String>);
 /// project wrote. Version 2 makes the board outline always present: a board
 /// that was a plain width and height gets the rectangle outline of that size.
 /// Version 3 changes how footprints are placed; its geometry is rewritten by
-/// `orientation::upgrade` on the typed document. Version 4 stops rewriting
-/// user-chosen fabrication drawing records at `board.pdf` on every load; that
-/// rewrite runs once when the file still records format 3 or older (in
-/// [`parse_project`] and `migrate_loaded_project`).
-const STEPS: &[Step] = &[(1, rectangle_outline_step), (2, Ok), (3, Ok)];
+/// `orientation::upgrade` on the typed document. Version 4 normalizes bottom-mount
+/// footprint artwork on load when the file was still at version 3
+/// (`Project::migrate_bottom_footprint_board_graphics` in `parse_project`).
+/// Version 5 stops rewriting user-chosen fabrication drawing records at
+/// `board.pdf` on every load; that rewrite runs only when the file still records
+/// format 4 or older (in `parse_project` and `migrate_loaded_project`).
+const STEPS: &[Step] = &[(1, rectangle_outline_step), (2, Ok), (3, Ok), (4, Ok)];
 
 /// Version 1 to 2: a board with no outline gets a rectangle outline built from
 /// its width and height, so the shape is the definition of the board.
@@ -142,6 +144,9 @@ pub(crate) fn parse_project(text: &str) -> Result<Project, String> {
         crate::orientation::upgrade(&mut project);
     }
     if written.is_some_and(|v| v < 4) {
+        project.migrate_bottom_footprint_board_graphics();
+    }
+    if written.is_some_and(|v| v < 5) {
         project.migrate_legacy_pdf_fab_drawing_artifacts();
     }
     Ok(project)
@@ -250,12 +255,12 @@ mod tests {
     }
 
     #[test]
-    fn a_version_3_file_migrates_to_format_4() -> Result<(), String> {
-        let mut value = serde_json::to_value(Project::default()).map_err(|e| e.to_string())?;
-        value["version"] = json!(3);
-        let text = serde_json::to_string(&value).map_err(|e| e.to_string())?;
-        let project = read_project(&text)?;
-        assert_eq!(project.version, 4);
+    fn version_3_and_4_files_migrate_to_format_5() -> Result<(), String> {
+        for version in [3, 4] {
+            let text = with_version(version).to_string();
+            let project = read_project(&text)?;
+            assert_eq!(project.version, 5, "read from format {version}");
+        }
         Ok(())
     }
 

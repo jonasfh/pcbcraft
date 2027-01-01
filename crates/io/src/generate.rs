@@ -65,8 +65,8 @@ pub enum GeneratedOutput {
 ///
 /// # Rules
 /// - Artifacts: runs only when `artifacts` is empty and `output_jobs` is not.
-/// - Pdf jobs: on a v3 file only, rewrites legacy `fab_drawing` records at
-///   `board.pdf` to `package`.
+/// - Pdf jobs: on a format 4 or older file only, rewrites legacy `fab_drawing`
+///   records at `board.pdf` to `package`.
 /// - Sourcing: copies free-form `MPN`, `Manufacturer`, `Description` and supplier number
 ///   fields into the typed record (`Project::adopt_free_form_sourcing`); originals stay.
 /// - Ids start above the highest id in use.
@@ -90,7 +90,7 @@ pub fn migrate_loaded_project(
         project.migrate_output_jobs_to_artifacts(&mut next)?;
     }
     let file_version = source_file_version.unwrap_or(project.version);
-    if file_version < 4 {
+    if file_version < 5 {
         project.migrate_legacy_pdf_fab_drawing_artifacts();
     }
     project.adopt_free_form_sourcing();
