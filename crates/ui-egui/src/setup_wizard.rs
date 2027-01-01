@@ -267,30 +267,29 @@ impl State {
     }
 }
 
-fn size_field(ui: &mut egui::Ui, label: &str, tip: &str, value: &mut f64) {
+fn size_field(ui: &mut egui::Ui, label: &str, tip: &str, value: &mut f64, project_unit: &str) {
     ui.horizontal(|ui| {
         ui.label(label);
-        ui.add(
-            egui::DragValue::new(value)
-                .speed(0.5)
-                .range(5.0..=1000.0)
-                .suffix(" mm"),
-        )
+        crate::number_entry::length_mm_drag(ui, value, project_unit, 3, |d| {
+            d.speed(pcbcraft_text::length_mm_to_project(0.5, project_unit))
+                .range(pcbcraft_text::length_mm_range(5.0, 1000.0, project_unit))
+        })
         .named(label)
         .on_hover_text(tip);
     });
 }
 
-fn mm_field(ui: &mut egui::Ui, label: &str, tip: &str, value: &mut f64) {
+fn mm_field(ui: &mut egui::Ui, label: &str, tip: &str, value: &mut f64, project_unit: &str) {
     ui.horizontal(|ui| {
         ui.label(label);
-        ui.add(
-            egui::DragValue::new(value)
-                .speed(0.01)
-                .range(BOARD_MM_MIN..=BOARD_MM_MAX)
-                .max_decimals(3)
-                .suffix(" mm"),
-        )
+        crate::number_entry::length_mm_drag(ui, value, project_unit, 3, |d| {
+            d.speed(pcbcraft_text::length_mm_to_project(0.01, project_unit))
+                .range(pcbcraft_text::length_mm_range(
+                    BOARD_MM_MIN,
+                    BOARD_MM_MAX,
+                    project_unit,
+                ))
+        })
         .named(label)
         .on_hover_text(tip);
     });
@@ -303,6 +302,7 @@ impl App {
         }
         let mut open = true;
         let mut w = self.setup_wizard.clone();
+        let unit = self.project.unit.clone();
         egui::Window::new(t!("setup.wizard.title"))
             .open(&mut open)
             .collapsible(false)
@@ -318,12 +318,14 @@ impl App {
                             &t!("setup.wizard.width"),
                             &t!("setup.wizard.width.tip"),
                             &mut w.width,
+                            &unit,
                         );
                         size_field(
                             ui,
                             &t!("setup.wizard.height"),
                             &t!("setup.wizard.height.tip"),
                             &mut w.height,
+                            &unit,
                         );
                     }
                     Step::Layers => {
@@ -380,12 +382,14 @@ impl App {
                             &t!("setup.wizard.clearance"),
                             &t!("setup.wizard.clearance.tip"),
                             &mut w.default_clearance,
+                            &unit,
                         );
                         mm_field(
                             ui,
                             &t!("setup.wizard.track_width"),
                             &t!("setup.wizard.track_width.tip"),
                             &mut w.default_width,
+                            &unit,
                         );
                     }
                     Step::NetClasses => {
@@ -397,12 +401,14 @@ impl App {
                             &t!("setup.wizard.power_clearance"),
                             &t!("setup.wizard.power_clearance.tip"),
                             &mut w.power_clearance,
+                            &unit,
                         );
                         mm_field(
                             ui,
                             &t!("setup.wizard.power_width"),
                             &t!("setup.wizard.power_width.tip"),
                             &mut w.power_width,
+                            &unit,
                         );
                         ui.label(t!("setup.wizard.class_signal"));
                         mm_field(
@@ -410,12 +416,14 @@ impl App {
                             &t!("setup.wizard.signal_clearance"),
                             &t!("setup.wizard.signal_clearance.tip"),
                             &mut w.signal_clearance,
+                            &unit,
                         );
                         mm_field(
                             ui,
                             &t!("setup.wizard.signal_width"),
                             &t!("setup.wizard.signal_width.tip"),
                             &mut w.signal_width,
+                            &unit,
                         );
                     }
                     Step::Summary => {
