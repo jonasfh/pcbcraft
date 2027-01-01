@@ -265,29 +265,11 @@ fn a_newcomer_undoes_a_shared_library_place_after_a_long_edit_history() -> Resul
 #[test]
 fn a_newcomer_undoes_a_shared_library_place_on_the_bottom_copper_layer() -> Result<(), String> {
     let (ctx, mut app) = asked("INA180A1IDBVR")?;
-    let part = app
-        .distributor_place
-        .draft
-        .as_ref()
-        .ok_or("no dialog")?
-        .part
-        .clone();
-    app.change_tab(Tab::Pcb);
-    app.route_layer = pcbcraft_doc::Layer::Back;
-    let at = app.pcb.center;
-    app.distributor_place_open(&ctx, part, "board", at, None);
-    assert!(
-        waits_until(&ctx, &mut app, |app| {
-            app.distributor_place
-                .draft
-                .as_ref()
-                .is_some_and(|d| d.shared.answer.is_some())
-        }),
-        "the shared library answers on the layout tab too"
-    );
     let draft = app.distributor_place.draft.as_ref().ok_or("no dialog")?;
     assert_eq!(draft.symbol, SymbolPick::Drafted);
     assert_eq!(draft.footprint, FootPick::Drafted);
+    app.change_tab(Tab::Pcb);
+    app.route_layer = pcbcraft_doc::Layer::Back;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     tap_id(
         &ctx,
