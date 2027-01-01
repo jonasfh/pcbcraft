@@ -3441,6 +3441,7 @@ kind.power = Symbole d’alimentation
 props.unit = Unité
 props.value = Valeur
 props.value.hint = Un nom ou une valeur, comme R1 ou 10k. Appuyez sur Entrée pour appliquer.
+props.graphic.radius.tip = Rayon du cercle en millimètres, mesuré depuis le centre.
 props.footprint = Empreinte
 props.footprint_none = Aucune assignée
 props.footprint_starter = Boîtier de démarrage

@@ -7593,7 +7593,7 @@ pub fn dxf_board(p: &Project) -> Result<String, String> {
         } else if g.shape == "text"
             && let Some(anchor) = g.points.first()
         {
-            w.text(layer, anchor.x, anchor.y, g.width, 0.0, &g.text)?;
+            w.text(layer, anchor.x, anchor.y, g.width, g.rotation, &g.text)?;
         }
     }
     for t in &p.board.texts {
@@ -16674,6 +16674,7 @@ mod tests {
             ],
             width: 0.2,
             text: String::new(),
+            rotation: 0.0,
             sublayer: String::new(),
             color: Default::default(),
         });
@@ -16684,6 +16685,7 @@ mod tests {
             points: vec![Point::new(0.0, 0.0), Point::new(1.0, 1.0)],
             width: 0.2,
             text: String::new(),
+            rotation: 0.0,
             sublayer: String::new(),
             color: Default::default(),
         });
@@ -16812,6 +16814,7 @@ mod tests {
             points: vec![Point::new(1.0, 2.0), Point::new(9.0, 2.0)],
             width: 0.2,
             text: String::new(),
+            rotation: 0.0,
             sublayer: String::new(),
             color: Default::default(),
         });
@@ -18197,6 +18200,7 @@ mod tests {
             points: vec![Point::new(50.0, 50.0)],
             width: 2.5,
             text: "A".into(),
+            rotation: 0.0,
             sublayer: String::new(),
             color: Default::default(),
         });
@@ -18235,6 +18239,7 @@ mod tests {
             points: vec![Point::new(10.0, 10.0), Point::new(20.0, 15.0)],
             width: 0.2,
             text: String::new(),
+            rotation: 0.0,
             sublayer: String::new(),
             color: Default::default(),
         });
@@ -18245,6 +18250,7 @@ mod tests {
             points: vec![Point::new(12.0, 12.0)],
             width: 1.5,
             text: "REV B".into(),
+            rotation: 0.0,
             sublayer: String::new(),
             color: Default::default(),
         });
@@ -18255,6 +18261,7 @@ mod tests {
             points: vec![Point::new(30.0, 20.0)],
             width: 4.0,
             text: String::new(),
+            rotation: 0.0,
             sublayer: String::new(),
             color: Default::default(),
         });

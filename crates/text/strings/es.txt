@@ -3234,6 +3234,7 @@ kind.power = Símbolo de alimentación
 props.unit = Unidad
 props.value = Valor
 props.value.hint = Un nombre o valor, como R1 o 10k. Pulsa Enter para aplicar.
+props.graphic.radius.tip = Radio del círculo en milímetros, medido desde el centro.
 props.footprint = Huella
 props.footprint_none = Sin asignar
 props.footprint_starter = Paquete inicial

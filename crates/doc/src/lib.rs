@@ -1432,6 +1432,11 @@ pub struct Graphic {
     pub width: f64,
     /// Text content for the text shape, empty for every other shape.
     pub text: String,
+    /// Text rotation in degrees about the anchor for the text shape only. It
+    /// turns from +x toward +y, as `Point::rotate` does: anticlockwise on the
+    /// board view, clockwise on a schematic sheet, where y runs down.
+    #[serde(default)]
+    pub rotation: f64,
     /// Fabrication sublayer for a board graphic: `F.SilkS`, `B.SilkS`,
     /// `F.Mask` or `B.Mask`. Empty keeps the legacy behaviour (front
     /// artwork only, no mask meaning).
@@ -1525,6 +1530,78 @@ impl Graphic {
         }
         points.push(end);
         points
+    }
+
+    /// Short plain label for a tree row or picker, enough to tell shapes apart.
+    pub fn tree_label(&self) -> String {
+        if self.shape == "text" {
+            let word = if self.text.is_empty() {
+                "empty".into()
+            } else {
+                self.text.clone()
+            };
+            return format!("Text “{word}”");
+        }
+        match self.shape.as_str() {
+            "line" if self.points.len() >= 2 => {
+                let a = &self.points[0];
+                let b = &self.points[1];
+                format!("Line {} to {}", Self::tree_point(a), Self::tree_point(b))
+            }
+            "rect" if self.points.len() >= 2 => {
+                let a = &self.points[0];
+                let b = &self.points[1];
+                let (width, height) = ((b.x - a.x).abs(), (b.y - a.y).abs());
+                format!(
+                    "Box at {} · {:.2} × {:.2} mm",
+                    Self::tree_point(a),
+                    width,
+                    height
+                )
+            }
+            "circle" if !self.points.is_empty() => {
+                let c = &self.points[0];
+                format!(
+                    "Circle at {} · {:.2} mm across",
+                    Self::tree_point(c),
+                    self.width * 2.0
+                )
+            }
+            "arc" if self.points.len() >= 3 => {
+                format!(
+                    "Arc {} to {}",
+                    Self::tree_point(&self.points[0]),
+                    Self::tree_point(&self.points[2])
+                )
+            }
+            "polygon" if self.points.len() >= 3 => {
+                let (mut min_x, mut max_x, mut min_y, mut max_y) = (
+                    f64::INFINITY,
+                    f64::NEG_INFINITY,
+                    f64::INFINITY,
+                    f64::NEG_INFINITY,
+                );
+                for p in &self.points {
+                    min_x = min_x.min(p.x);
+                    max_x = max_x.max(p.x);
+                    min_y = min_y.min(p.y);
+                    max_y = max_y.max(p.y);
+                }
+                let anchor = &self.points[0];
+                format!(
+                    "Outline at {} · {:.2} × {:.2} mm",
+                    Self::tree_point(anchor),
+                    max_x - min_x,
+                    max_y - min_y
+                )
+            }
+            "polygon" => format!("Outline through {} points", self.points.len()),
+            other => other.to_owned(),
+        }
+    }
+
+    fn tree_point(p: &Point) -> String {
+        format!("{}, {}", p.x.round(), p.y.round())
     }
 }
 /// Centre and radius of the unique circle through three points, or none when the
@@ -7939,6 +8016,12 @@ impl Project {
             }
             if (g.shape == "text") == g.text.is_empty() {
                 return Err("only text graphics may carry text".into());
+            }
+            if !g.rotation.is_finite() || g.rotation.abs() > 360_000.0 {
+                return Err("invalid graphic rotation".into());
+            }
+            if g.rotation.abs() > 1e-9 && g.shape != "text" {
+                return Err("only text graphics may carry rotation".into());
             }
             if g.shape == "line" && g.points[0] == g.points[1] {
                 return Err("line graphic has no length".into());
