@@ -403,15 +403,10 @@ mod tests {
     use pcbcraft_doc::{Footprint, Layer, Net, Pad, Project, Track, component_template};
     use pcbcraft_geom::Point;
 
-    fn add_net_track(p: &mut Project, id: Id, name: &str, x0: f64, y0: f64, x1: f64, y1: f64) {
-        p.nets.push(Net {
-            id,
-            name: name.into(),
-            ..Default::default()
-        });
+    fn add_track(p: &mut Project, id: Id, net: Id, x0: f64, y0: f64, x1: f64, y1: f64) {
         p.board.tracks.push(Track {
             id: id + 100,
-            net: id,
+            net,
             start: Point::new(x0, y0),
             end: Point::new(x1, y1),
             width: 0.3,
@@ -421,32 +416,9 @@ mod tests {
         });
     }
 
-    fn place_fp(p: &mut Project, component: Id, at: Point, pad_nets: &[(u8, Id)]) {
-        p.board.footprints.push(Footprint {
-            id: component + 50,
-            component,
-            position: at,
-            rotation: 0.0,
-            locked: None,
-            side: None,
-            pads: pad_nets
-                .iter()
-                .map(|(n, net)| Pad {
-                    number: n.to_string(),
-                    offset: Point::new((*n as f64) - 1.5, 0.0),
-                    diameter: 1.0,
-                    net: Some(*net),
-                    castellated: None,
-                    geometry: None,
-                })
-                .collect(),
-            preserved: Default::default(),
-        });
-    }
-
     fn buck_with_large_loop() -> Result<Project, String> {
         let mut p = Project::default();
-        for (id, name) in [(1, "VIN"), (2, "SW"), (3, "GND"), (4, "SIG")] {
+        for (id, name) in [(1, "VIN"), (2, "SW"), (3, "GND")] {
             p.nets.push(Net {
                 id,
                 name: name.into(),
@@ -476,10 +448,44 @@ mod tests {
             appearances: vec![],
         });
         p.components.push(buck);
-        place_fp(&mut p, 10, at, &[(1, 1), (2, 2), (3, 3)]);
-        add_net_track(&mut p, 1, "VIN", 0.0, 0.0, 30.0, 0.0);
-        add_net_track(&mut p, 2, "SW", 0.0, 25.0, 30.0, 25.0);
-        add_net_track(&mut p, 3, "GND", 30.0, 0.0, 30.0, 25.0);
+        p.board.footprints.push(Footprint {
+            id: 60,
+            component: 10,
+            position: at,
+            rotation: 0.0,
+            locked: None,
+            side: None,
+            pads: vec![
+                Pad {
+                    number: "1".into(),
+                    offset: Point::new(-1.0, 0.0),
+                    diameter: 1.0,
+                    net: Some(1),
+                    castellated: None,
+                    geometry: None,
+                },
+                Pad {
+                    number: "2".into(),
+                    offset: Point::new(1.0, 0.0),
+                    diameter: 1.0,
+                    net: Some(2),
+                    castellated: None,
+                    geometry: None,
+                },
+                Pad {
+                    number: "3".into(),
+                    offset: Point::new(0.0, -1.0),
+                    diameter: 1.0,
+                    net: Some(3),
+                    castellated: None,
+                    geometry: None,
+                },
+            ],
+            preserved: Default::default(),
+        });
+        add_track(&mut p, 1, 1, 0.0, 0.0, 30.0, 0.0);
+        add_track(&mut p, 2, 2, 0.0, 25.0, 30.0, 25.0);
+        add_track(&mut p, 3, 3, 30.0, 0.0, 30.0, 25.0);
         p.validate().map_err(|e| e.to_string())?;
         Ok(p)
     }
@@ -487,19 +493,152 @@ mod tests {
     fn connector_without_filter() -> Result<Project, String> {
         let mut p = Project::default();
         p.nets.push(Net {
-            id: 1,
+            id: 4,
             name: "CABLE".into(),
             ..Default::default()
         });
-        let at = Point::new(5.0, 5.0);
+        let at = Point::new(50.0, 5.0);
         let mut j = component_template("connector", 20, "J1".into(), at).ok_or("connector")?;
         if let Some(pin) = j.pins.first_mut() {
-            pin.net = Some(1);
+            pin.net = Some(4);
             pin.electrical_type = "bidirectional".into();
         }
         p.components.push(j);
-        place_fp(&mut p, 20, at, &[(1, 1), (2, 1)]);
-        add_net_track(&mut p, 1, "CABLE", 20.0, 5.0, 40.0, 5.0);
+        p.board.footprints.push(Footprint {
+            id: 70,
+            component: 20,
+            position: at,
+            rotation: 0.0,
+            locked: None,
+            side: None,
+            pads: vec![Pad {
+                number: "1".into(),
+                offset: Point::default(),
+                diameter: 1.0,
+                net: Some(4),
+                castellated: None,
+                geometry: None,
+            }],
+            preserved: Default::default(),
+        });
+        p.board.tracks.push(Track {
+            id: 104,
+            net: 4,
+            start: Point::new(51.0, 5.0),
+            end: Point::new(80.0, 5.0),
+            width: 0.3,
+            layer: Layer::Front,
+            arc: None,
+            preserved: Default::default(),
+        });
+        p.validate().map_err(|e| e.to_string())?;
+        Ok(p)
+    }
+
+    fn buck_and_connector() -> Result<Project, String> {
+        let mut p = Project::default();
+        for (id, name) in [(1, "VIN"), (2, "SW"), (3, "GND"), (4, "CABLE")] {
+            p.nets.push(Net {
+                id,
+                name: name.into(),
+                ..Default::default()
+            });
+        }
+        let at = Point::new(10.0, 10.0);
+        let mut buck = component_template("buck", 10, "U1".into(), at).ok_or("buck template")?;
+        if let Some(pn) = buck.pins.iter_mut().find(|p| p.number == "1") {
+            pn.net = Some(1);
+            pn.electrical_type = "power_in".into();
+            pn.name = "VIN".into();
+        }
+        if let Some(pn) = buck.pins.iter_mut().find(|p| p.number == "2") {
+            pn.net = Some(2);
+            pn.electrical_type = "power_out".into();
+            pn.name = "SW".into();
+        }
+        buck.pins.push(pcbcraft_doc::Pin {
+            number: "3".into(),
+            name: "GND".into(),
+            offset: Point::new(0.0, -2.0),
+            net: Some(3),
+            electrical_type: "passive".into(),
+            direction: None,
+            unit: 1,
+            appearances: vec![],
+        });
+        p.components.push(buck);
+        let j_at = Point::new(50.0, 5.0);
+        let mut j = component_template("connector", 20, "J1".into(), j_at).ok_or("connector")?;
+        if let Some(pin) = j.pins.first_mut() {
+            pin.net = Some(4);
+            pin.electrical_type = "bidirectional".into();
+        }
+        p.components.push(j);
+        p.board.footprints.push(Footprint {
+            id: 60,
+            component: 10,
+            position: at,
+            rotation: 0.0,
+            locked: None,
+            side: None,
+            pads: vec![
+                Pad {
+                    number: "1".into(),
+                    offset: Point::new(-1.0, 0.0),
+                    diameter: 1.0,
+                    net: Some(1),
+                    castellated: None,
+                    geometry: None,
+                },
+                Pad {
+                    number: "2".into(),
+                    offset: Point::new(1.0, 0.0),
+                    diameter: 1.0,
+                    net: Some(2),
+                    castellated: None,
+                    geometry: None,
+                },
+                Pad {
+                    number: "3".into(),
+                    offset: Point::new(0.0, -1.0),
+                    diameter: 1.0,
+                    net: Some(3),
+                    castellated: None,
+                    geometry: None,
+                },
+            ],
+            preserved: Default::default(),
+        });
+        p.board.footprints.push(Footprint {
+            id: 70,
+            component: 20,
+            position: j_at,
+            rotation: 0.0,
+            locked: None,
+            side: None,
+            pads: vec![Pad {
+                number: "1".into(),
+                offset: Point::default(),
+                diameter: 1.0,
+                net: Some(4),
+                castellated: None,
+                geometry: None,
+            }],
+            preserved: Default::default(),
+        });
+        add_track(&mut p, 1, 1, 0.0, 0.0, 30.0, 0.0);
+        add_track(&mut p, 2, 2, 0.0, 25.0, 30.0, 25.0);
+        add_track(&mut p, 3, 3, 30.0, 0.0, 30.0, 25.0);
+        p.board.tracks.push(Track {
+            id: 104,
+            net: 4,
+            start: Point::new(51.0, 5.0),
+            end: Point::new(80.0, 5.0),
+            width: 0.3,
+            layer: Layer::Front,
+            arc: None,
+            preserved: Default::default(),
+        });
         p.validate().map_err(|e| e.to_string())?;
         Ok(p)
     }
@@ -533,12 +672,7 @@ mod tests {
 
     #[test]
     fn estimates_are_marked_as_needing_a_measurement() -> Result<(), String> {
-        let mut p = buck_with_large_loop()?;
-        let j = connector_without_filter()?;
-        p.components.extend(j.components);
-        p.board.footprints.extend(j.board.footprints);
-        p.board.tracks.extend(j.board.tracks);
-        p.validate()?;
+        let p = buck_and_connector()?;
         for r in emc_risks(&p) {
             if matches!(
                 r.kind,
@@ -559,12 +693,7 @@ mod tests {
 
     #[test]
     fn risks_are_listed_highest_first() -> Result<(), String> {
-        let mut p = buck_with_large_loop()?;
-        let j = connector_without_filter()?;
-        p.components.extend(j.components);
-        p.board.footprints.extend(j.board.footprints);
-        p.board.tracks.extend(j.board.tracks);
-        p.validate()?;
+        let p = buck_and_connector()?;
         let risks = emc_risks(&p);
         assert!(risks.len() >= 2, "need multiple risks to test order");
         let scores: Vec<f64> = risks.iter().map(|r| r.score).collect();
