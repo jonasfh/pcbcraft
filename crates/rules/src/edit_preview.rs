@@ -672,15 +672,15 @@ fn netclass_lines(project: &Project, command: &str, params: &Value) -> Vec<Strin
                 ));
             }
         }
-        if let Some(nets) = params.get("nets").and_then(Value::as_array) {
-            if !nets.is_empty() {
-                let names: Vec<String> = nets
-                    .iter()
-                    .filter_map(|v| v.as_u64())
-                    .map(|id| net_name(project, id))
-                    .collect();
-                out.push(format!("member nets: none -> {}", names.join(", ")));
-            }
+        if let Some(nets) = params.get("nets").and_then(Value::as_array)
+            && !nets.is_empty()
+        {
+            let names: Vec<String> = nets
+                .iter()
+                .filter_map(|v| v.as_u64())
+                .map(|id| net_name(project, id))
+                .collect();
+            out.push(format!("member nets: none -> {}", names.join(", ")));
         }
         return out;
     }

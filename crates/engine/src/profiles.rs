@@ -1687,7 +1687,7 @@ fn approval_pair_rule_old(p: &Project, item: &str) -> String {
         .unwrap_or_else(|| "not set".into())
 }
 
-fn approval_value_new(field: &str, value: f64, unit: &str) -> String {
+fn approval_value_new(_field: &str, value: f64, unit: &str) -> String {
     match unit {
         "ohm" => format!("{value} ohm"),
         "percent" => format!("{value}%"),
