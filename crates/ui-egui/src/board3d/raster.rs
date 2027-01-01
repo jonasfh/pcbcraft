@@ -20,6 +20,7 @@ use super::scene::{Drawable, Scene, TriSlice, box_corners, box_indices, prepare}
 use super::{Basis, FOV_TAN, NEAR, V, cross, dot, flip, sub, unit};
 use pcbcraft_geom::Point;
 use pcbcraft_io::{BoardMesh, MeshPart, PartKind, apply_matrix};
+use std::collections::HashMap;
 
 /// What to draw and how, besides the camera.
 #[derive(Clone, Debug, PartialEq)]
@@ -580,11 +581,12 @@ pub(super) fn render(
         cy,
         ss,
     };
+    let part_index = part_index_map(&part_list);
     let workers = workers();
     // One thread draws each triangle as it is planned; bands need the whole list.
     let table = if workers > 1 {
         let mut planned = Vec::new();
-        let table = plan_depth(&scene, &part_list, basis, view, |tri| planned.push(tri));
+        let table = plan_depth(&scene, &part_index, basis, view, |tri| planned.push(tri));
         draw_depth_parallel(
             &planned,
             sw,
@@ -596,7 +598,7 @@ pub(super) fn render(
         );
         table
     } else {
-        plan_depth(&scene, &part_list, basis, view, |tri| {
+        plan_depth(&scene, &part_index, basis, view, |tri| {
             draw_triangle(&tri, sw, 0, &mut depth, &mut ids, &mut flags);
         })
     };
@@ -680,13 +682,23 @@ struct DepthTri {
     y1: usize,
 }
 
+/// Map each part reference to its index in the render part list.
+fn part_index_map(parts: &[&MeshPart]) -> HashMap<*const MeshPart, usize> {
+    parts
+        .iter()
+        .enumerate()
+        .map(|(i, part)| (*part as *const MeshPart, i))
+        .collect()
+}
+
 /// Project, cull and number every triangle of the scene, in scene order.
 ///
 /// Hands each screen triangle to `emit` and returns, per id, the index into
-/// `parts` and the lit normal. A drawable whose part is not in `parts` is skipped.
+/// the part list and the lit normal. A drawable whose part is not in
+/// `part_index` is skipped.
 fn plan_depth(
     scene: &Scene<'_>,
-    parts: &[&MeshPart],
+    part_index: &HashMap<*const MeshPart, usize>,
     basis: &Basis,
     view: DepthView,
     mut emit: impl FnMut(DepthTri),
@@ -726,7 +738,7 @@ fn plan_depth(
                 (part, &owned_positions[..], &owned_indices[..])
             }
         };
-        let Some(pi) = parts.iter().position(|p| std::ptr::eq(*p, part)) else {
+        let Some(&pi) = part_index.get(&(part as *const MeshPart)) else {
             continue;
         };
         let is_mask = matches!(part.kind, PartKind::MaskTop | PartKind::MaskBottom);
@@ -1564,7 +1576,8 @@ mod mark_tests {
             mesh, basis, view.sw, view.sh, view.focal, view.cx, view.cy, view.ss,
         );
         let parts: Vec<&MeshPart> = mesh.parts.iter().collect();
-        let table = plan_depth(&scene, &parts, basis, view, |_| {});
+        let part_index = part_index_map(&parts);
+        let table = plan_depth(&scene, &part_index, basis, view, |_| {});
         Ok(table
             .iter()
             .filter(|(part, _)| parts[*part].kind == PartKind::Board)
