@@ -1065,32 +1065,47 @@ fn folder_open_message_after_wait(result: Result<(), FolderOpenWaitError>) -> St
     }
 }
 
-/// Spawns the host file manager on `directory` and returns a channel for its exit outcome.
+/// Spawns the host file manager on `directory` and returns a channel for its outcome.
 #[cfg(not(target_arch = "wasm32"))]
 fn start_open_folder_in_file_manager(
     directory: &str,
 ) -> Result<std::sync::mpsc::Receiver<Result<(), FolderOpenWaitError>>, String> {
-    use std::process::Stdio;
-    use std::sync::mpsc;
     let path = std::path::Path::new(directory);
     if !path.is_dir() {
         return Err(t!("sheet.open_folder.no_folder"));
     }
-    let ignore_exit_code = file_manager_ignores_exit_code();
-    let mut cmd = file_manager_command(path);
-    cmd.stdin(Stdio::null())
+    launch_folder_open(file_manager_command(path), cfg!(target_os = "windows"))
+        .map_err(|_| t!("sheet.open_folder.unavailable"))
+}
+
+/// Starts a file-manager open command and returns a channel that says whether the folder opened.
+///
+/// On Windows the shell often exits with a failure code after the folder opens, so a
+/// successful `spawn` counts at once. Other hosts need a clean process exit, which a
+/// background thread waits for.
+#[cfg(not(target_arch = "wasm32"))]
+fn launch_folder_open(
+    mut command: std::process::Command,
+    windows: bool,
+) -> std::io::Result<std::sync::mpsc::Receiver<Result<(), FolderOpenWaitError>>> {
+    use std::process::Stdio;
+    let mut child = command
+        .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null());
-    let mut child = cmd
-        .spawn()
-        .map_err(|_| t!("sheet.open_folder.unavailable"))?;
-    let (tx, rx) = mpsc::channel();
+        .stderr(Stdio::null())
+        .spawn()?;
+    let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        let outcome = match child.wait() {
-            Ok(status) => outcome_after_folder_open_wait(status, ignore_exit_code),
-            Err(_) => Err(FolderOpenWaitError::Unavailable),
-        };
-        let _ = tx.send(outcome);
+        if windows {
+            let _ = tx.send(Ok(()));
+        }
+        let exit = child.wait();
+        if !windows {
+            let _ = tx.send(match exit {
+                Ok(status) => outcome_after_folder_open_wait(status),
+                Err(_) => Err(FolderOpenWaitError::Unavailable),
+            });
+        }
     });
     Ok(rx)
 }
@@ -1099,24 +1114,11 @@ fn start_open_folder_in_file_manager(
 #[cfg(not(target_arch = "wasm32"))]
 fn outcome_after_folder_open_wait(
     status: std::process::ExitStatus,
-    ignore_exit_code: bool,
 ) -> Result<(), FolderOpenWaitError> {
-    if ignore_exit_code || status.success() {
+    if status.success() {
         Ok(())
     } else {
         Err(FolderOpenWaitError::Unavailable)
-    }
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn file_manager_ignores_exit_code() -> bool {
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    {
-        false
-    }
-    #[cfg(all(not(target_os = "linux"), not(target_os = "macos")))]
-    {
-        true
     }
 }
 
@@ -1194,7 +1196,7 @@ mod tests {
             let status = std::process::Command::new("false")
                 .status()
                 .map_err(|e| e.to_string())?;
-            let outcome = outcome_after_folder_open_wait(status, false);
+            let outcome = outcome_after_folder_open_wait(status);
             assert_eq!(
                 outcome,
                 Err(FolderOpenWaitError::Unavailable),
@@ -1206,7 +1208,7 @@ mod tests {
             let mut status = std::process::Command::new("cmd");
             status.args(["/C", "exit", "1"]);
             let status = status.status().map_err(|e| e.to_string())?;
-            let outcome = outcome_after_folder_open_wait(status, false);
+            let outcome = outcome_after_folder_open_wait(status);
             assert_eq!(outcome, Err(FolderOpenWaitError::Unavailable));
         }
         Ok(())
@@ -1221,7 +1223,7 @@ mod tests {
             let status = std::process::Command::new("false")
                 .status()
                 .map_err(|e| e.to_string())?;
-            let outcome = outcome_after_folder_open_wait(status, false);
+            let outcome = outcome_after_folder_open_wait(status);
             let (tx, rx) = mpsc::channel();
             let _ = tx.send(outcome);
             let from_channel = rx.recv().map_err(|e| e.to_string())?;
@@ -1239,6 +1241,48 @@ mod tests {
                 "the failure prefix is translated: {message}"
             );
         }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod open_folder_tests {
+    use super::launch_folder_open;
+    use std::process::Command;
+
+    const MISSING_PROGRAM: &str = "pcbcraft-folder-open-missing-test-binary";
+
+    /// Launches `command` and waits for the outcome the status line would show.
+    fn folder_open_launch_succeeded(command: Command, windows: bool) -> bool {
+        launch_folder_open(command, windows).is_ok_and(|rx| matches!(rx.recv(), Ok(Ok(()))))
+    }
+
+    #[test]
+    fn a_missing_file_manager_binary_never_counts_as_opened() -> Result<(), String> {
+        let command = Command::new(MISSING_PROGRAM);
+        assert!(
+            !folder_open_launch_succeeded(command, true),
+            "Windows mode should report failure when the program does not exist"
+        );
+        let command = Command::new(MISSING_PROGRAM);
+        assert!(
+            !folder_open_launch_succeeded(command, false),
+            "Non-Windows mode should report failure when the program does not exist"
+        );
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn windows_mode_treats_a_launched_nonzero_exit_as_opened() -> Result<(), String> {
+        assert!(
+            folder_open_launch_succeeded(Command::new("false"), true),
+            "Windows mode should count a successful spawn as opened even when the child exits with an error"
+        );
+        assert!(
+            !folder_open_launch_succeeded(Command::new("false"), false),
+            "Non-Windows mode should require a clean exit from the file manager"
+        );
         Ok(())
     }
 }
