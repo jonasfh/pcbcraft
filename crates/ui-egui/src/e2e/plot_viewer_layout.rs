@@ -22,7 +22,11 @@ const LOADED_STACK_BELOW: f32 = 520.0;
 /// Side-by-side layout stories target a plot panel only a few points wider than the stack breakpoint.
 const LOADED_STACK_UPPER: f32 = LOADED_STACK_BELOW + 10.0;
 /// Window size that keeps the plot panel between [`LOADED_STACK_BELOW`] and [`LOADED_STACK_UPPER`].
-const JUST_ABOVE_STACK: egui::Vec2 = egui::Vec2::new(526.0, 1000.0);
+/// The side docks are hidden at this width and the page margins take 28 points on each side.
+const JUST_ABOVE_STACK: egui::Vec2 = egui::Vec2::new(580.0, 1000.0);
+/// The canvas never went below this width before issue #2062, even when the apertures column
+/// needed the space.
+const OLD_CANVAS_FLOOR: f32 = 180.0;
 /// Minimum aperture column width in the side-by-side layout (`plot_viewer.rs`).
 const APERTURE_LIST_MIN: f32 = 130.0;
 /// Narrow reserved-column layout kept the canvas below this width at 1280 points (issue #1545).
@@ -31,8 +35,10 @@ const REGRESSION_CANVAS_MAX: f32 = 320.0;
 /// Gerber without layer metadata so the viewer shows the filename guess hint.
 const GUESS_HINT_GERBER: &str =
     "%FSLAX24Y24*%\n%MOMM*%\n%ADD10C,0.2*%\nG01*\nD10*\nX100000Y100000D03*\nM02*\n";
-/// Layer filename long enough that the layer list column hits its 180-point cap (`plot_viewer.rs`).
-const BREAKPOINT_LAYER_FILE: &str = "top_copper_very_long_layer_filename_for_side_list_cap.gbr";
+/// Layer filename long enough to fill the layer list column up to its 180-point cap
+/// (`plot_viewer.rs`). It has no underscores or dashes, where the label would wrap early and leave
+/// the column narrower.
+const BREAKPOINT_LAYER_FILE: &str = "toplayerforthecontrollerboardrevisionthreeprototype.gbr";
 
 fn fresh_plot_tab() -> (egui::Context, App) {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
@@ -318,6 +324,11 @@ fn a_newcomer_keeps_the_apertures_column_wide_just_above_the_stack_breakpoint() 
         egui::Id::new(("manufacture", "plot-apertures-column")),
     )
     .ok_or("the apertures column should register a layout rect just above the stack breakpoint")?;
+    assert!(
+        canvas.width() < OLD_CANVAS_FLOOR,
+        "the canvas should give way to the apertures column beside a full layers column: canvas width {}",
+        canvas.width()
+    );
     assert!(
         column.min.x >= canvas.max.x - 1.0,
         "the apertures column should stay beside the canvas: canvas right {}, column left {}",
