@@ -39,18 +39,17 @@ impl EyeDiagramSettings {
 
     /// Rejects unknown pair ids and out-of-range bit rates.
     pub fn validate(&self, diff_pair_ids: &[Id]) -> Result<(), String> {
-        if let Some(id) = self.diff_pair_id {
-            if !diff_pair_ids.contains(&id) {
-                return Err("eye diagram diff_pair_id is unknown".into());
-            }
+        if let Some(id) = self.diff_pair_id
+            && !diff_pair_ids.contains(&id)
+        {
+            return Err("eye diagram diff_pair_id is unknown".into());
         }
-        if let Some(hz) = self.bit_rate_hz {
-            if !hz.is_finite()
+        if let Some(hz) = self.bit_rate_hz
+            && (!hz.is_finite()
                 || hz < EYE_DIAGRAM_MIN_BIT_RATE_HZ
-                || hz > EYE_DIAGRAM_MAX_BIT_RATE_HZ
-            {
-                return Err("eye diagram bit rate must be 10 to 10 000 Mb/s".into());
-            }
+                || hz > EYE_DIAGRAM_MAX_BIT_RATE_HZ)
+        {
+            return Err("eye diagram bit rate must be 10 to 10 000 Mb/s".into());
         }
         Ok(())
     }

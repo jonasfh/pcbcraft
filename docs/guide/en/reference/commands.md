@@ -180,6 +180,7 @@ The commands the engine accepts. The command line and the assistant server use t
 | `enclosure.show` | Read the enclosure reference record and any scan notice from the last import |  |
 | `erc.matrix_reset` | Restore the default pin-type connection matrix, clearing every override |  |
 | `erc.matrix_set` | Set one cell of the pin-type connection matrix used by ERC | `level`, `type_a`, `type_b` |
+| `eye.set_settings` | Set which differential pair and bit rate the Eye diagram page uses; give diff_pair_id, bit_rate_hz, or both | `bit_rate_hz` (optional), `diff_pair_id` (optional) |
 | `file.attach` | Attach a text file to the project (licence note, datasheet excerpt); attaching an existing name replaces its contents, at most 32 files of 256 KiB each | `data`, `name` |
 | `file.attach_binary` | Attach a PNG picture to the project as base64 text, given either as data or as the path of a file on disk; attaching an existing name replaces it. PNG only, at most 4096 pixels per side, about 2 MiB, no animation and no 16-bit depth; at most 8 binary files | `data` (optional), `name`, `path` (optional) |
 | `file.remove` | Detach an attached text file by name | `name` |
@@ -435,7 +436,6 @@ The commands the engine accepts. The command line and the assistant server use t
 | `plugins.export` | Render a plugin pin-map export template from the current design; optional directory writes the file without editing the project | `directory` (optional), `plugin_id`, `root`, `template_id` |
 | `plugins.list` | List data-only plugins under a local root folder (manifest scan, no network) | `root` |
 | `power_port.move` | Move a power or ground port to a new point; the wire ends that touch it follow so the connection is kept, a port dropped on a pin or wire with no net joins that net, and a drop on another net is refused; one undo step | `id`, `position` |
-| `eye.set_settings` | Set which differential pair and bit rate the Eye diagram page uses; give `diff_pair_id`, `bit_rate_hz`, or both | `bit_rate_hz` (optional), `diff_pair_id` (optional) |
 | `probe.add` | Put a virtual probe on a net or on a pin of the schematic, optionally measured against a reference net (ground by default) and with a short label. Give exactly one of net and pin. Optionally give the voltage it should read as expect (min and max in volts, or target with tolerance_percent). Returns the probe id. At most 64 probes per design | `expect` (optional), `label` (optional), `net` (optional), `pin` (optional), `reference` (optional) |
 | `probe.expect` | Set or clear the voltage range one probe should read, as one undo step. Give min, max or both in volts, or a target with tolerance_percent (stored as min and max), or clear true to remove the range. Setting replaces any earlier range. The design then reports a probe_out_of_range finding when the simulated reading is outside it | `clear` (optional), `id`, `max` (optional), `min` (optional), `target` (optional), `tolerance_percent` (optional) |
 | `probe.list` | List the virtual probes of the design with their point, reference, label and expected range. Read only |  |
