@@ -1240,6 +1240,42 @@ pub(crate) fn paints_text_tall(
     paints_text(ctx, app, needle)
 }
 
+/// Like [`paints_text_tall`], but matching text must lie inside `dialog_id`.
+pub(crate) fn paints_text_in_dialog(
+    ctx: &egui::Context,
+    app: &mut App,
+    needle: &str,
+    dialog_id: &str,
+) -> Result<bool, String> {
+    let _tall = TallScope::enter();
+    let mut saw_dialog = false;
+    for _ in 0..3 {
+        frame(ctx, app, vec![], egui::Modifiers::NONE);
+        let Some(area) = dialog_area_rect(ctx, dialog_id) else {
+            continue;
+        };
+        saw_dialog = true;
+        let output = frame(ctx, app, vec![], egui::Modifiers::NONE);
+        if output.shapes.iter().any(|shape| {
+            if let egui::Shape::Text(text) = &shape.shape {
+                let center = text.pos + text.galley.size() / 2.0;
+                text.galley.text().contains(needle)
+                    && shape.clip_rect.contains(center)
+                    && area.contains(center)
+            } else {
+                false
+            }
+        }) {
+            return Ok(true);
+        }
+    }
+    if saw_dialog {
+        Ok(false)
+    } else {
+        Err(format!("the {dialog_id} dialog is not open"))
+    }
+}
+
 /// Press choice `slot` of the segmented control `group` in a dialog.
 pub(crate) fn tap_dialog_segment(
     ctx: &egui::Context,
@@ -1931,6 +1967,23 @@ pub(crate) fn canvas_marks_of(app: &App, output: &egui::FullOutput, rgb: [u8; 3]
         walk(&clipped.shape, board, rgb, &mut out);
     }
     out
+}
+
+/// Runs one engine command on the shared session without refreshing the app view.
+///
+/// Stories use this to mimic another client changing the design while the UI
+/// still holds an older revision.
+pub(crate) fn edit_session_without_refresh(
+    app: &App,
+    command: &str,
+    params: serde_json::Value,
+) -> Result<(), String> {
+    app.session
+        .lock()
+        .map_err(|_| "session is busy".to_owned())?
+        .execute(command, params, None)
+        .map(|_| ())
+        .map_err(|e| e.to_string())
 }
 
 /// Sorted entry names in the real settings folder when the environment names one.

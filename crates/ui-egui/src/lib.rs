@@ -105,6 +105,7 @@ mod motion;
 mod no_connect;
 mod number_entry;
 mod outline_arcs;
+mod pad_info;
 mod pad_tool;
 mod page_part;
 mod page_scope;
@@ -1450,7 +1451,21 @@ impl Camera {
         )
     }
     /// Maps a world point onto the canvas rectangle after pan, zoom, mirror and turns.
+    ///
+    /// # Rules
+    /// - With `up` set, no mirror and no quarter turn, calls
+    ///   `pcbcraft_geom::view::board_view_screen`.
     fn screen(self, p: Point, rect: Rect) -> egui::Pos2 {
+        if self.up && !self.mirror && self.turns.is_multiple_of(4) {
+            let center = rect.center();
+            let s = pcbcraft_geom::view::board_view_screen(
+                p,
+                self.center,
+                f64::from(self.zoom),
+                Point::new(f64::from(center.x), f64::from(center.y)),
+            );
+            return egui::Pos2::new(s.x as f32, s.y as f32);
+        }
         let (x, y) = self.turn(p.x - self.center.x, p.y - self.center.y);
         rect.center() + Vec2::new(x as f32 * self.zoom, y as f32 * self.zoom)
     }
@@ -1525,6 +1540,10 @@ pub struct App {
     edit: editing::EditState,
     view3d: board3d::View3d,
     highlight_net: Option<Id>,
+    /// The pad or pin picked by a click or a pin table row.
+    pin_focus: Option<pad_info::PinFocus>,
+    /// The pad or pin under the pointer.
+    pin_hover: Option<pad_info::PinFocus>,
     selected_unit: u32,
     route_layer: pcbcraft_doc::Layer,
     /// What the drawing tools draw on; the Layers tree, toolbar and status bar share it.
@@ -2535,6 +2554,8 @@ impl App {
             edit: editing::EditState::default(),
             view3d: board3d::View3d::for_config(&config),
             highlight_net: None,
+            pin_focus: None,
+            pin_hover: None,
             selected_unit: 1,
             route_layer: pcbcraft_doc::Layer::Front,
             target: draw_target::Target::Copper(pcbcraft_doc::Layer::Front),
@@ -3145,6 +3166,7 @@ impl App {
     ///
     /// # Rules
     /// - Uses the same stale revision guard as `run`.
+    /// - One command names that command on success; more than one uses `batch`.
     ///
     /// # Dependencies
     /// - crates/engine/src/lib.rs (`Session::batch`)
@@ -3167,7 +3189,12 @@ impl App {
         match outcome {
             Ok(v) => {
                 self.canvas_refusal = None;
-                self.message = t!("dialogs.run.command_committed", command = "batch");
+                let status_command = if commands.len() == 1 {
+                    commands[0].command.as_str()
+                } else {
+                    "batch"
+                };
+                self.message = t!("dialogs.run.command_committed", command = status_command);
                 let mut last_component: Option<pcbcraft_doc::Id> = None;
                 if let Some(results) = v.get("results").and_then(Value::as_array) {
                     for (result, cmd) in results.iter().zip(commands.iter()) {
@@ -8112,6 +8139,8 @@ impl App {
         self.store_library_source_prefs();
         if self.shortcuts_open {
             let muted = self.muted();
+            let single_key = self.single_key_shortcuts_enabled();
+            let help_rows = self.preferences.active_keymap().rows_for_help(single_key);
             // The list is longer than a laptop screen, so it scrolls inside the window.
             let tallest = ui.ctx().content_rect().height() * 0.7;
             egui::Window::new(t!("board.footer.keyboard_shortcuts"))
@@ -8123,9 +8152,7 @@ impl App {
                         .max_height(tallest)
                         .show(ui, |ui| {
                             ui.set_width(width);
-                            for (keys, action, context) in
-                                self.preferences.active_keymap().rows_for_help()
-                            {
+                            for (keys, action, context) in &help_rows {
                                 ui.horizontal_top(|ui| {
                                     ui.label(crate::fonts::mono(keys).strong());
                                     ui.vertical(|ui| {
@@ -10111,6 +10138,94 @@ mod tests {
             app.project.components.len() > before,
             "the batch still adds the part"
         );
+        assert!(
+            app.message.contains("component.add"),
+            "one command in a batch names that command: {}",
+            app.message
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn outline_edit_status_line_shows_set_outline_committed() -> Result<(), String> {
+        let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+        let mut app = App::create(shared, Preferences::default(), None, None);
+        app.refresh();
+        app.tool_call("new_design", json!({}));
+        app.run(
+            "board.set_rectangle",
+            json!({"width": 72.0, "height": 60.0}),
+        );
+        app.tab = Tab::Pcb;
+        app.outline_move_side(0, Point::new(1.0, 0.0));
+        let want = t!(
+            "dialogs.run.command_committed",
+            command = "board.set_outline"
+        );
+        assert_eq!(
+            app.message, want,
+            "the status line names the outline command"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn layer_shape_edit_status_line_shows_layer_shape_set_committed() -> Result<(), String> {
+        let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+        let mut app = App::create(shared, Preferences::default(), None, None);
+        app.refresh();
+        app.tool_call("new_design", json!({}));
+        app.run(
+            "board.set_rectangle",
+            json!({"width": 72.0, "height": 60.0}),
+        );
+        app.run(
+            "board.layer_shape_set",
+            json!({
+                "layer": "F.Cu",
+                "points": [
+                    {"x": 0.0, "y": 0.0},
+                    {"x": 72.0, "y": 0.0},
+                    {"x": 72.0, "y": 60.0},
+                    {"x": 0.0, "y": 60.0}
+                ]
+            }),
+        );
+        app.tab = Tab::Pcb;
+        app.outline_move_side(0, Point::new(1.0, 0.0));
+        let want = t!(
+            "dialogs.run.command_committed",
+            command = "board.layer_shape_set"
+        );
+        assert_eq!(
+            app.message, want,
+            "the status line names the layer shape command"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn refused_shape_edit_status_line_shows_refusal_reason() -> Result<(), String> {
+        let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+        let mut app = App::create(shared.clone(), Preferences::default(), None, None);
+        app.refresh();
+        app.tool_call("new_design", json!({}));
+        app.run(
+            "board.set_rectangle",
+            json!({"width": 72.0, "height": 60.0}),
+        );
+        app.tab = Tab::Pcb;
+        shared
+            .lock()
+            .map_err(|_| "session unavailable".to_owned())?
+            .execute("board.resize", json!({"width": 73.0, "height": 60.0}), None)
+            .map_err(|e| e.to_string())?;
+        app.outline_move_side(0, Point::new(1.0, 0.0));
+        assert!(
+            app.message.contains("stale revision"),
+            "a refused shape edit keeps the engine reason on the status line: {}",
+            app.message
+        );
         Ok(())
     }
 
@@ -10797,6 +10912,28 @@ mod tests {
         eprintln!("bench: five frames {painted:?}");
         Ok(())
     }
+    #[test]
+    fn board_layout_camera_screen_matches_board_view_screen() {
+        let cam = Camera {
+            center: Point::new(0.0, 0.0),
+            zoom: 1024.0,
+            mirror: false,
+            turns: 0,
+            up: true,
+        };
+        let rect = Rect::from_center_size(egui::Pos2::new(400.0, 300.0), Vec2::new(800.0, 600.0));
+        let world = Point::new(-0.390625 + 1e-9, 0.0);
+        let from_camera = cam.screen(world, rect);
+        let from_geom = pcbcraft_geom::view::board_view_screen(
+            world,
+            cam.center,
+            f64::from(cam.zoom),
+            Point::new(f64::from(rect.center().x), f64::from(rect.center().y)),
+        );
+        assert_eq!(from_camera.x, from_geom.x as f32);
+        assert_eq!(from_camera.y, from_geom.y as f32);
+    }
+
     #[test]
     fn camera_quarter_turn_runs_counter_clockwise_on_the_board_view() {
         let cam = Camera {
