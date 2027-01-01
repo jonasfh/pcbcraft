@@ -1367,10 +1367,20 @@ mod tests {
         Ok(())
     }
 
+    /// The gallery source above this test module.
+    ///
+    /// Why: a source check that also read the tests would match its own search strings.
+    fn gallery_code() -> Result<&'static str, String> {
+        include_str!("gallery.rs")
+            .split_once("#[cfg(test)]")
+            .map(|(code, _)| code)
+            .ok_or_else(|| "gallery.rs should have a test module after its code".to_owned())
+    }
+
     /// Row splitting in `swatch_rows` follows `SWATCHES_PER_ROW`, not a bare chunk size.
     #[test]
     fn swatch_rows_chunks_by_swatches_per_row() -> Result<(), String> {
-        let src = include_str!("gallery.rs");
+        let src = gallery_code()?;
         if !src.contains("items.chunks(SWATCHES_PER_ROW)") {
             return Err("swatch_rows must call items.chunks(SWATCHES_PER_ROW)".into());
         }
@@ -1383,7 +1393,7 @@ mod tests {
     /// Swatch row layout in this file does not duplicate the per-row count as another constant.
     #[test]
     fn swatch_layout_has_no_duplicate_per_row_literal() -> Result<(), String> {
-        let src = include_str!("gallery.rs");
+        let src = gallery_code()?;
         let mut per_row_literals = 0usize;
         for line in src.lines() {
             let trimmed = line.trim();
@@ -1434,7 +1444,8 @@ mod tests {
                 let egui::Shape::Rect(r) = &s.shape else {
                     continue;
                 };
-                if !r.fill.is_opaque() {
+                // Tints are translucent tiles; only the tile outlines have no fill at all.
+                if r.fill == Color32::TRANSPARENT {
                     continue;
                 }
                 if (r.rect.width() - TILE_W).abs() > 0.5 || (r.rect.height() - TILE_H).abs() > 0.5 {
