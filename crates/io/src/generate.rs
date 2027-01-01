@@ -2446,8 +2446,8 @@ mod generate_tests {
     #[test]
     fn no_snapmaker_work_area_test_accepts_work_area_or_outside_alone() -> Result<(), String> {
         let src = include_str!("generate.rs");
-        let loose = r#"err.contains("work area") || err.contains("outside")"#;
-        if src.contains(loose) {
+        let loose = [r#"err.contains("work area")"#, r#"err.contains("outside")"#].join(" || ");
+        if src.contains(&loose) {
             return Err("work area tests still use a loose OR assertion".into());
         }
         Ok(())
