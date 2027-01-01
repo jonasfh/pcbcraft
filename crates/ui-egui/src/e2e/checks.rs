@@ -1052,3 +1052,145 @@ fn a_newcomer_narrows_the_findings_to_warnings_and_back() -> Result<(), String> 
     }
     Ok(())
 }
+
+/// A newcomer reads the decoupling table on the Checks sheet and opens a capacitor.
+#[test]
+fn a_newcomer_reads_the_decoupling_table_and_opens_a_capacitor() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared.clone(), Preferences::default(), None, None);
+    app.refresh();
+    assert!(app.tool_call("sample_design", json!({})), "{}", app.message);
+    let run = |app: &mut App, command: &str, params: Value| -> Result<Value, String> {
+        let out = shared
+            .lock()
+            .map_err(|e| e.to_string())?
+            .execute(command, params, None)
+            .map_err(|e| e.to_string())?;
+        app.refresh();
+        Ok(out)
+    };
+    {
+        let mut s = shared.lock().map_err(|e| e.to_string())?;
+        let u1 = s
+            .project
+            .components
+            .iter()
+            .find(|c| c.reference == "R1")
+            .map(|c| c.id)
+            .ok_or("R1")?;
+        if let Some(c) = s.project.components.iter_mut().find(|c| c.id == u1) {
+            c.kind = "ic".into();
+            for p in c.pins.iter_mut().filter(|p| p.number == "1") {
+                p.electrical_type = "power_in".into();
+            }
+        }
+    }
+    let vcc = app
+        .project
+        .nets
+        .iter()
+        .find(|n| n.name == "VCC")
+        .map(|n| n.id)
+        .ok_or("VCC")?;
+    let gnd = app
+        .project
+        .nets
+        .iter()
+        .find(|n| n.name == "GND")
+        .map(|n| n.id)
+        .ok_or("GND")?;
+    let r1 = app
+        .project
+        .components
+        .iter()
+        .find(|c| c.reference == "R1")
+        .map(|c| c.id)
+        .ok_or("R1")?;
+    let d1 = app
+        .project
+        .components
+        .iter()
+        .find(|c| c.reference == "D1")
+        .map(|c| c.id)
+        .ok_or("D1")?;
+    let added = run(
+        &mut app,
+        "component.add",
+        json!({"kind":"capacitor","reference":"C9","value":"100n","position":{"x":40,"y":30}}),
+    )?;
+    let c9 = added["result"]["id"].as_u64().ok_or("capacitor id")?;
+    run(
+        &mut app,
+        "wire.connect",
+        json!({"net":vcc,"from":{"component":r1,"pin":"1"},"to":{"component":c9,"pin":"1"}}),
+    )?;
+    run(
+        &mut app,
+        "wire.connect",
+        json!({"net":gnd,"from":{"component":d1,"pin":"2"},"to":{"component":c9,"pin":"2"}}),
+    )?;
+    run(&mut app, "board.sync", json!({}))?;
+    let fp_u1 = app
+        .project
+        .board
+        .footprints
+        .iter()
+        .find(|f| f.component == r1)
+        .map(|f| f.id)
+        .ok_or("U footprint")?;
+    let fp_c9 = app
+        .project
+        .footprints
+        .iter()
+        .find(|f| f.component == c9)
+        .map(|f| f.id)
+        .ok_or("C footprint")?;
+    let pad = |app: &App, fp: u64, num: &str| -> Result<(f64, f64), String> {
+        app.project
+            .footprint(fp)
+            .and_then(|f| f.pad_position(num))
+            .map(|p| (p.x, p.y))
+            .ok_or_else(|| format!("pad {num}"))
+    };
+    let move_fp = |app: &mut App, fp: u64, pos: (f64, f64)| -> Result<(), String> {
+        run(
+            app,
+            "footprint.move",
+            json!({"id":fp,"position":{"x":pos.0,"y":pos.1}}),
+        )?;
+        Ok(())
+    };
+    move_fp(&mut app, fp_u1, (40.0, 40.0))?;
+    let u_pad = pad(&app, fp_u1, "1")?;
+    move_fp(&mut app, fp_c9, (u_pad.0, u_pad.1 - 5.0))?;
+    run(
+        &mut app,
+        "track.add",
+        json!({"net":vcc,"start":{"x":u_pad.0,"y":u_pad.1},"end":{"x":u_pad.0,"y":u_pad.1 - 5.0},"width":0.2}),
+    )?;
+    let ctx = egui::Context::default();
+    app.open_sheet(SheetTab::Findings);
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert!(
+        paints_text(&ctx, &mut app, "Decoupling capacitors")?,
+        "the decoupling table is on the Checks sheet"
+    );
+    assert!(
+        paints_text(&ctx, &mut app, "C9")?,
+        "the capacitor reference is listed"
+    );
+    assert!(
+        paints_text(&ctx, &mut app, "5.0 mm")?,
+        "the copper distance is shown"
+    );
+    app.selected = None;
+    authoring::tests::tap(&ctx, &mut app, "Open")?;
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    assert_eq!(app.tab, Tab::Pcb);
+    assert_eq!(
+        app.selected,
+        Some(c9),
+        "Open selects the capacitor on the board"
+    );
+    Ok(())
+}

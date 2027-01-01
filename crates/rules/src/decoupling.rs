@@ -15,7 +15,31 @@
 //! - crates/rules/src/lib.rs (`copper`, `touching`, `Grid`, `gap`, `inside`)
 use super::{Copper, Finding, FindingMarkers};
 use pcbcraft_doc::{Component, Id, Pin, Project};
+use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
+
+/// One row of the decoupling table: an IC power pin and its nearest capacitor.
+///
+/// # Rules
+/// - `distance_mm` is the copper path from the pin pad to the capacitor supply pad.
+/// - `ground_return_mm` is absent when the return check does not apply to the ground pad.
+/// - `loop_mm` is supply distance plus ground return gap when both are known.
+/// - `unrouted` is true when no copper connects the pin to the capacitor.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct DecouplingTableRow {
+    pub part_id: Id,
+    pub part_reference: String,
+    pub pin_number: String,
+    pub pin_name: String,
+    pub net_name: String,
+    pub capacitor_id: Id,
+    pub capacitor_reference: String,
+    pub distance_mm: Option<f64>,
+    pub limit_mm: f64,
+    pub ground_return_mm: Option<f64>,
+    pub loop_mm: Option<f64>,
+    pub unrouted: bool,
+}
 
 /// True for a net name that is a return path rather than a supply.
 pub fn is_ground_name(name: &str) -> bool {
@@ -489,14 +513,123 @@ fn is_return_net(project: &Project, net: Id) -> bool {
 ///
 /// # Do not
 /// - Measure a straight line. Parts with no copper between them are unconnected.
+/// Lists every decoupling capacitor row for IC power pins, longest loop first.
+///
+/// # Rules
+/// - One row per power input pin that has a capacitor on its net.
+/// - Loop length is the supply copper distance plus the ground return gap when both apply.
+/// - A pin with no copper path to its capacitor stays in the table and sets `unrouted`.
+///
+/// # Dependencies
+/// - Same copper path helpers as `decoupling_path_findings`.
+///
+/// # Do not
+/// - Drop a pin because copper is missing; that is what `unrouted` records.
+pub fn decoupling_table(project: &Project) -> Vec<DecouplingTableRow> {
+    let mut rows = decoupling_table_rows(project);
+    rows.sort_by(|a, b| sort_loop_mm(b).total_cmp(&sort_loop_mm(a)));
+    rows
+}
+
+fn sort_loop_mm(row: &DecouplingTableRow) -> f64 {
+    match row.loop_mm {
+        Some(v) if v.is_finite() => v,
+        _ if row.unrouted => f64::INFINITY,
+        Some(_) => f64::INFINITY,
+        None => row.distance_mm.unwrap_or(f64::INFINITY),
+    }
+}
+
+fn round_table_mm(v: f64) -> f64 {
+    (v * 10_000.0).round() / 10_000.0
+}
+
+fn loop_mm_from(distance_mm: Option<f64>, ground_return_mm: Option<f64>) -> Option<f64> {
+    let distance = distance_mm?;
+    match ground_return_mm {
+        Some(g) if g.is_finite() => Some(round_table_mm(distance + g)),
+        Some(_) => None,
+        None => Some(round_table_mm(distance)),
+    }
+}
+
+fn decoupling_table_rows(project: &Project) -> Vec<DecouplingTableRow> {
+    let rule = &project.decoupling;
+    if project.board.footprints.is_empty() {
+        return vec![];
+    }
+    let mut result = vec![];
+    let mut graph: Option<(Vec<Copper>, Vec<Vec<usize>>)> = None;
+    for c in &project.components {
+        let ic_like = pcbcraft_doc::is_ic_like_kind(&c.kind) || c.reference.starts_with('U');
+        if is_capacitor(c) || !ic_like {
+            continue;
+        }
+        for pin in &c.pins {
+            let Some(net) = pin.net.filter(|_| pin.electrical_type == "power_in") else {
+                continue;
+            };
+            if super::pin_flagged_no_connect(project, c.id, &pin.number) {
+                continue;
+            }
+            let net_name = project.net_name(net).to_string();
+            if is_ground_name(&net_name) {
+                continue;
+            }
+            let caps = caps_on_net(project, net);
+            if caps.is_empty() {
+                continue;
+            }
+            let (items, neighbours) = graph.get_or_insert_with(|| {
+                let items = super::copper(project);
+                let neighbours = adjacency(&items);
+                (items, neighbours)
+            });
+            let (items, neighbours) = (items.as_slice(), neighbours.as_slice());
+            let cap_path = nearest_cap_by_copper(project, items, neighbours, c, pin, &caps);
+            let class = project
+                .net_classes
+                .iter()
+                .find(|k| k.nets.contains(&net))
+                .map(|k| k.id);
+            let (cap_part, distance_mm, unrouted, ground_return_mm) = match cap_path {
+                Some(cap) => {
+                    let gap = ground_return_gap(project, items, &cap).map(round_table_mm);
+                    (cap.part, Some(round_table_mm(cap.mm)), false, gap)
+                }
+                None => {
+                    let Some(fallback) = caps.first().map(|c| c.part) else {
+                        continue;
+                    };
+                    (fallback, None, true, None)
+                }
+            };
+            let limit = rule.limit_for(class, &cap_part.value);
+            result.push(DecouplingTableRow {
+                part_id: c.id,
+                part_reference: c.reference.clone(),
+                pin_number: pin.number.clone(),
+                pin_name: pin.name.clone(),
+                net_name,
+                capacitor_id: cap_part.id,
+                capacitor_reference: cap_part.reference.clone(),
+                distance_mm,
+                limit_mm: round_table_mm(limit),
+                ground_return_mm,
+                loop_mm: loop_mm_from(distance_mm, ground_return_mm),
+                unrouted,
+            });
+        }
+    }
+    result
+}
+
 pub(crate) fn decoupling_path_findings(project: &Project) -> Vec<Finding> {
     let rule = &project.decoupling;
     if project.board.footprints.is_empty() {
         return vec![];
     }
     let mut result = vec![];
-    // The copper list and its touching graph cost a pass over the whole board,
-    // so they are built once, and only when a power pin has a capacitor.
     let mut graph: Option<(Vec<Copper>, Vec<Vec<usize>>)> = None;
     for c in &project.components {
         let ic_like = pcbcraft_doc::is_ic_like_kind(&c.kind) || c.reference.starts_with('U');
@@ -530,7 +663,6 @@ pub(crate) fn decoupling_path_findings(project: &Project) -> Vec<Finding> {
             });
             let (items, neighbours) = (items.as_slice(), neighbours.as_slice());
             let Some(cap) = nearest_cap_by_copper(project, items, neighbours, c, pin, &caps) else {
-                // No copper path at all, which `unrouted` already reports.
                 continue;
             };
             let class = project

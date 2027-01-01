@@ -2463,6 +2463,11 @@ pub fn commands() -> Vec<CommandSpec> {
             ),
         ),
         (
+            "rules.decoupling_table",
+            "List every decoupling capacitor with its IC power pin, copper distance, limit and ground return gap, sorted longest loop first; loop length is supply distance plus ground return when both apply. Changes nothing",
+            schema(json!({}), &[]),
+        ),
+        (
             "rules.exclude",
             "Silence one check code for particular design objects; a finding drops when every object it names is excluded",
             schema(
@@ -12507,9 +12512,19 @@ fn bring_up_preview(p: &Project) -> Result<Value, String> {
     Ok(json!({"findings": findings}))
 }
 
+fn decoupling_table_cmd(p: &Project) -> Result<Value, String> {
+    p.validate()?;
+    let rows = pcbcraft_rules::decoupling_table(p);
+    Ok(json!({
+        "rows": rows,
+        "loop_mm": "supply copper distance plus ground return gap when both are known"
+    }))
+}
+
 fn run_read_only(p: &Project, command: &str, params: &Value) -> Result<Value, Error> {
     match command {
         "bring_up.preview" => bring_up_preview(p).map_err(Error::Invalid),
+        "rules.decoupling_table" => decoupling_table_cmd(p).map_err(Error::Invalid),
         "cam.isolation" => cam_isolation(p, params).map_err(Error::Invalid),
         "cam.isolation_paths" => cam_isolation_paths(p, params).map_err(Error::Invalid),
         "sim.dc" => sim::run_read(p, params),
@@ -12775,6 +12790,7 @@ fn run_command(
         || command == "sim.dc"
         || command == "sim.tran"
         || command == "bring_up.preview"
+        || command == "rules.decoupling_table"
         || probe::handles_read(command)
         || scope_cmd::handles_read(command)
         || publication::handles(command)
