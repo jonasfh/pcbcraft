@@ -41,7 +41,7 @@ impl App {
                 let at = camera.screen(*anchor, rect);
                 let font = text_style::font_mm(g.width as f32, camera.zoom, false);
                 if g.rotation.abs() > 1e-9 {
-                    let galley = painter.layout_no_wrap(&g.text, font, color);
+                    let galley = painter.layout_no_wrap(g.text.clone(), font, color);
                     painter.add(
                         TextShape::new(at, galley, color).with_angle_and_anchor(
                             g.rotation.to_radians() as f32,

@@ -79,6 +79,7 @@ fn graphic_tree_label_names_shapes_in_plain_words() {
         points: vec![Point::new(10.0, 20.0), Point::new(30.0, 40.0)],
         width: 0.15,
         text: String::new(),
+        rotation: 0.0,
         sublayer: "F.SilkS".into(),
         color: String::new(),
     };
