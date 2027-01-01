@@ -65,7 +65,7 @@ The default limit is 2 mm. While it is left at the default, a 1 uF capacitor is 
 
 ## rules.decoupling_table
 
-`rules.decoupling_table {}` returns every IC power pin that has a capacitor on its net: the part, pin, capacitor reference, copper distance, distance limit, ground return gap and loop length. Rows are sorted longest loop first. Loop length is the supply copper distance plus the ground return gap when both apply; a pin with no copper path to its capacitor is listed with no distance. The command changes nothing.
+`rules.decoupling_table {}` returns one row per bypass capacitor on each decoupled IC power pin: the part, pin, capacitor reference, copper distance, distance limit, ground return gap and loop length. Rows are sorted longest loop first. Loop length is the supply copper distance plus the ground return gap when both apply; missing ground return leaves loop length empty and sorts with the longest loops. A capacitor with no copper path to the pin is listed with no distance. The command changes nothing.
 
 The Findings sheet lists the same rows, and Open selects the capacitor on the board.
 

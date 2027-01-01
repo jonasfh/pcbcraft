@@ -18,7 +18,7 @@ use pcbcraft_doc::{Component, Id, Pin, Project};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 
-/// One row of the decoupling table: an IC power pin and its nearest capacitor.
+/// One row of the decoupling table: an IC power pin and one bypass capacitor on its net.
 ///
 /// # Rules
 /// - `distance_mm` is the copper path from the pin pad to the capacitor supply pad.
@@ -38,7 +38,7 @@ pub struct DecouplingTableRow {
     pub pin_name: String,
     /// Net name on the power pin.
     pub net_name: String,
-    /// Id of the nearest bypass capacitor on that net.
+    /// Id of the bypass capacitor on that net.
     pub capacitor_id: Id,
     /// Reference designator of the capacitor.
     pub capacitor_reference: String,
@@ -200,37 +200,36 @@ struct CapPath<'a> {
 ///
 /// # Do not
 /// - Fall back to a pad centre to pad centre straight line when nothing touches.
-fn nearest_cap_by_copper<'a>(
+fn cap_path_by_copper<'a>(
     project: &Project,
     items: &[Copper],
     neighbours: &[Vec<usize>],
     part: &'a Component,
     pin: &Pin,
-    caps: &[Cap<'a>],
+    cap: &Cap<'a>,
 ) -> Option<CapPath<'a>> {
     let net = pin.net?;
     let power_footprint = footprint_of(project, part.id)?;
     let power_pad = board_pad_number(project, part, &pin.number, net)?;
     let sources = copper_indices(project, items, power_footprint, &power_pad);
+    let footprint = footprint_of(project, cap.part.id)?;
     let mut targets: BTreeMap<usize, CapPath<'a>> = BTreeMap::new();
-    for cap in caps {
-        let Some(footprint) = footprint_of(project, cap.part.id) else {
-            continue;
-        };
-        for pad in &cap.pads {
-            for index in copper_indices(project, items, footprint, pad) {
-                targets.insert(
-                    index,
-                    CapPath {
-                        part: cap.part,
-                        ground_pad: other_board_pad(project, cap.part, pad, net),
-                        mm: 0.0,
-                    },
-                );
-            }
+    for pad in &cap.pads {
+        for index in copper_indices(project, items, footprint, pad) {
+            targets.insert(
+                index,
+                CapPath {
+                    part: cap.part,
+                    ground_pad: other_board_pad(project, cap.part, pad, net),
+                    mm: 0.0,
+                },
+            );
         }
     }
     let wanted: BTreeSet<usize> = targets.keys().copied().collect();
+    if wanted.is_empty() {
+        return None;
+    }
     // A pin with several pads is served by whichever of them lies closest.
     let (index, mm) = sources
         .into_iter()
@@ -239,6 +238,19 @@ fn nearest_cap_by_copper<'a>(
     let mut best = targets.remove(&index)?;
     best.mm = mm;
     Some(best)
+}
+
+fn nearest_cap_by_copper<'a>(
+    project: &Project,
+    items: &[Copper],
+    neighbours: &[Vec<usize>],
+    part: &'a Component,
+    pin: &Pin,
+    caps: &[Cap<'a>],
+) -> Option<CapPath<'a>> {
+    caps.iter()
+        .filter_map(|cap| cap_path_by_copper(project, items, neighbours, part, pin, cap))
+        .min_by(|a, b| a.mm.total_cmp(&b.mm))
 }
 /// Board footprint of the component, when the part is placed.
 fn footprint_of(project: &Project, component: Id) -> Option<Id> {
@@ -518,9 +530,10 @@ fn is_return_net(project: &Project, net: Id) -> bool {
 /// Lists every decoupling capacitor row for IC power pins, longest loop first.
 ///
 /// # Rules
-/// - One row per power input pin that has a capacitor on its net.
+/// - One row per bypass capacitor on each decoupled power input pin.
 /// - Loop length is the supply copper distance plus the ground return gap when both apply.
-/// - A pin with no copper path to its capacitor stays in the table and sets `unrouted`.
+/// - No ground return leaves `loop_mm` empty and sorts with the longest loops.
+/// - A pin with no copper path to a capacitor stays in the table and sets `unrouted`.
 ///
 /// # Dependencies
 /// - crates/doc/src/lib.rs `DecouplingRule::limit_for` gives the limit.
@@ -535,11 +548,18 @@ pub fn decoupling_table(project: &Project) -> Vec<DecouplingTableRow> {
 }
 
 fn sort_loop_mm(row: &DecouplingTableRow) -> f64 {
+    if row.unrouted {
+        return f64::INFINITY;
+    }
+    if row
+        .ground_return_mm
+        .is_some_and(|g| g >= DECOUPLING_TABLE_NO_RETURN_MM)
+    {
+        return f64::INFINITY;
+    }
     match row.loop_mm {
         Some(v) if v.is_finite() => v,
-        _ if row.unrouted => f64::INFINITY,
-        Some(_) => f64::INFINITY,
-        None => row.distance_mm.unwrap_or(f64::INFINITY),
+        _ => f64::INFINITY,
     }
 }
 
@@ -559,7 +579,7 @@ fn loop_mm_from(distance_mm: Option<f64>, ground_return_mm: Option<f64>) -> Opti
     let distance = distance_mm?;
     match ground_return_mm {
         None => Some(round_table_mm(distance)),
-        Some(g) if g >= DECOUPLING_TABLE_NO_RETURN_MM => Some(round_table_mm(distance)),
+        Some(g) if g >= DECOUPLING_TABLE_NO_RETURN_MM => None,
         Some(g) if g.is_finite() => Some(round_table_mm(distance + g)),
         Some(_) => None,
     }
@@ -598,39 +618,37 @@ fn decoupling_table_rows(project: &Project) -> Vec<DecouplingTableRow> {
                 (items, neighbours)
             });
             let (items, neighbours) = (items.as_slice(), neighbours.as_slice());
-            let cap_path = nearest_cap_by_copper(project, items, neighbours, c, pin, &caps);
             let class = project
                 .net_classes
                 .iter()
                 .find(|k| k.nets.contains(&net))
                 .map(|k| k.id);
-            let (cap_part, distance_mm, unrouted, ground_return_mm) = match cap_path {
-                Some(cap) => {
-                    let gap = ground_return_gap(project, items, &cap).map(table_ground_return_mm);
-                    (cap.part, Some(round_table_mm(cap.mm)), false, gap)
-                }
-                None => {
-                    let Some(fallback) = caps.first().map(|c| c.part) else {
-                        continue;
+            for cap in &caps {
+                let (cap_part, distance_mm, unrouted, ground_return_mm) =
+                    match cap_path_by_copper(project, items, neighbours, c, pin, cap) {
+                        Some(path) => {
+                            let gap = ground_return_gap(project, items, &path)
+                                .map(table_ground_return_mm);
+                            (path.part, Some(round_table_mm(path.mm)), false, gap)
+                        }
+                        None => (cap.part, None, true, None),
                     };
-                    (fallback, None, true, None)
-                }
-            };
-            let limit = rule.limit_for(class, &cap_part.value);
-            result.push(DecouplingTableRow {
-                part_id: c.id,
-                part_reference: c.reference.clone(),
-                pin_number: pin.number.clone(),
-                pin_name: pin.name.clone(),
-                net_name,
-                capacitor_id: cap_part.id,
-                capacitor_reference: cap_part.reference.clone(),
-                distance_mm,
-                limit_mm: round_table_mm(limit),
-                ground_return_mm,
-                loop_mm: loop_mm_from(distance_mm, ground_return_mm),
-                unrouted,
-            });
+                let limit = rule.limit_for(class, &cap_part.value);
+                result.push(DecouplingTableRow {
+                    part_id: c.id,
+                    part_reference: c.reference.clone(),
+                    pin_number: pin.number.clone(),
+                    pin_name: pin.name.clone(),
+                    net_name: net_name.clone(),
+                    capacitor_id: cap_part.id,
+                    capacitor_reference: cap_part.reference.clone(),
+                    distance_mm,
+                    limit_mm: round_table_mm(limit),
+                    ground_return_mm,
+                    loop_mm: loop_mm_from(distance_mm, ground_return_mm),
+                    unrouted,
+                });
+            }
         }
     }
     result

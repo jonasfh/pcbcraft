@@ -141,6 +141,65 @@ fn the_decoupling_table_lists_each_capacitor_with_pin_distance_and_return() -> R
 }
 
 #[test]
+fn the_table_lists_two_capacitors_on_one_pin() -> Result<(), Error> {
+    let mut rig = rig()?;
+    let c2 = part(&mut rig.s, "capacitor", "C2", "10u", 25.0)?;
+    wire(&mut rig.s, rig.vcc, (rig.c1, "1"), (c2, "1"))?;
+    wire(&mut rig.s, rig.gnd, (rig.c1, "2"), (c2, "2"))?;
+    rig.s.execute("board.sync", json!({}), None)?;
+    let c1 = rig.c1;
+    route(&mut rig, c1, 2.0)?;
+    let u1_pin = pad(&rig.s, rig.u1, "1")?;
+    put_pad(&mut rig.s, c2, "1", (u1_pin.0, u1_pin.1 - 8.0))?;
+    let a = pad(&rig.s, rig.u1, "1")?;
+    rig.s.execute(
+        "track.add",
+        json!({"net":rig.vcc,"start":{"x":a.0,"y":a.1},"end":{"x":a.0,"y":a.1 - 8.0},"width":0.2}),
+        None,
+    )?;
+    let rows = table(&mut rig.s)?;
+    assert_eq!(rows.len(), 2);
+    for row in &rows {
+        assert_eq!(row["part_reference"], "U1");
+        assert_eq!(row["pin_number"], "1");
+    }
+    let refs: Vec<_> = rows
+        .iter()
+        .filter_map(|r| r["capacitor_reference"].as_str())
+        .collect();
+    assert!(refs.contains(&"C1"));
+    assert!(refs.contains(&"C2"));
+    let first_loop = rows[0]["loop_mm"].as_f64();
+    let second_loop = rows[1]["loop_mm"].as_f64();
+    assert!(
+        first_loop.is_none()
+            || second_loop.is_none()
+            || first_loop.unwrap_or(0.0) >= second_loop.unwrap_or(0.0)
+    );
+    assert_eq!(rows[0]["capacitor_reference"], "C2");
+    Ok(())
+}
+
+#[test]
+fn unrouted_table_lists_every_capacitor_on_the_pin() -> Result<(), Error> {
+    let mut rig = rig()?;
+    let c2 = part(&mut rig.s, "capacitor", "C2", "10u", 25.0)?;
+    wire(&mut rig.s, rig.vcc, (rig.c1, "1"), (c2, "1"))?;
+    wire(&mut rig.s, rig.gnd, (rig.c1, "2"), (c2, "2"))?;
+    rig.s.execute("board.sync", json!({}), None)?;
+    put_pad(&mut rig.s, rig.u1, "1", (40.0, 40.0))?;
+    put_pad(&mut rig.s, rig.c1, "1", (40.0, 15.0))?;
+    put_pad(&mut rig.s, rig.c2, "1", (40.0, 10.0))?;
+    let rows = table(&mut rig.s)?;
+    assert_eq!(rows.len(), 2);
+    for row in &rows {
+        assert_eq!(row["unrouted"], true);
+        assert!(row["distance_mm"].is_null());
+    }
+    Ok(())
+}
+
+#[test]
 fn the_table_puts_the_longest_loop_first() -> Result<(), Error> {
     let mut rig = rig()?;
     let u2 = part(&mut rig.s, "resistor", "U2", "MCU", 50.0)?;
