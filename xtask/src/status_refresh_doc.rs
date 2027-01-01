@@ -3,6 +3,8 @@
 //! # Rules
 //! - Every GitHub list path on a cold refresh must be named in `docs/ci.md`.
 //! - The doc must say issues and pulls are paged separately.
+//! - The Status data workflow bullet must say non-push deploy decisions query CI runs
+//!   outside `cargo xtask status-data --refresh`.
 //!
 //! # Dependencies
 //! - docs/ci.md
@@ -67,6 +69,31 @@ pub fn check_all(ci: &str) -> Vec<String> {
         ("releases", "releases"),
         ("`main` branch", "the main branch tip"),
     ];
+    for (needle, label) in phrases {
+        if !section.contains(needle) {
+            out.push(format!(
+                "{CI_DOC} Status data section must mention {label} (`{needle}`)"
+            ));
+        }
+    }
+    out.extend(check_deploy_decision_phrases(section));
+    out
+}
+
+/// Phrases that document the status workflow deploy step CI runs query (not `--refresh`).
+fn check_deploy_decision_phrases(section: &str) -> Vec<String> {
+    let phrases: [(&str, &str); 3] = [
+        ("non-push", "non-push events"),
+        (
+            "queries completed CI workflow runs",
+            "querying CI workflow runs for deploy",
+        ),
+        (
+            "outside `cargo xtask status-data --refresh`",
+            "that the deploy CI query is outside `--refresh`",
+        ),
+    ];
+    let mut out = Vec::new();
     for (needle, label) in phrases {
         if !section.contains(needle) {
             out.push(format!(
@@ -352,5 +379,43 @@ fn other_helper() {{
             problems.iter().any(|p| p.contains("issues?state=all")),
             "{problems:?}"
         );
+    }
+
+    fn repo_ci_doc() -> Result<String, String> {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
+        read(&root, CI_DOC)
+    }
+
+    fn repo_status_data_section() -> Result<String, String> {
+        let ci = repo_ci_doc()?;
+        status_data_section(&ci)
+            .map(str::to_owned)
+            .ok_or_else(|| format!("{CI_DOC} missing section `{STATUS_DATA_HEADING}`"))
+    }
+
+    #[test]
+    fn workflow_bullet_says_non_push_queries_ci_runs_for_deploy() -> Result<(), String> {
+        let section = repo_status_data_section()?;
+        assert!(
+            section.contains("non-push") && section.contains("queries completed CI workflow runs"),
+            "Status data section must describe the non-push CI runs query for deploy"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn text_says_ci_query_is_not_part_of_refresh() -> Result<(), String> {
+        let section = repo_status_data_section()?;
+        assert!(
+            section.contains("outside `cargo xtask status-data --refresh`"),
+            "Status data section must say the deploy CI query is outside --refresh"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn status_refresh_docs_check_still_passes() -> Result<(), String> {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
+        run(&root)
     }
 }
