@@ -73,7 +73,7 @@ pub(crate) fn thermal_imbalance_findings(project: &Project) -> Vec<Finding> {
     result
 }
 
-fn pair_pads<'a>(footprint: &'a Footprint) -> [&'a Pad; 2] {
+fn pair_pads(footprint: &Footprint) -> [&Pad; 2] {
     let a = &footprint.pads[0];
     let b = &footprint.pads[1];
     [a, b]
@@ -83,7 +83,7 @@ fn small_two_pad_smd(footprint: &Footprint) -> bool {
     if footprint.pads.len() != 2 {
         return false;
     }
-    if !footprint.pads.iter().all(|p| smd_pad(p)) {
+    if !footprint.pads.iter().all(smd_pad) {
         return false;
     }
     body_span_mm(footprint) <= SMALL_CHIP_MAX_MM
