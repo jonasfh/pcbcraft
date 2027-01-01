@@ -1932,6 +1932,98 @@ pub fn mirrored_pad_for_bottom(
     }
     pad
 }
+/// Turn a bottom-mount footprint graphic from board-file form into the
+/// top-authored library form: swap `F.` and `B.` layer names and mirror
+/// local x. Applying it twice restores the board form.
+///
+/// # Rules
+/// - Packages stay authored on the top; `Footprint::board_side` picks the face.
+///
+/// # Do not
+/// - Call this for a part mounted on the top; import and export gate on side.
+pub fn top_authored_graphic_from_bottom_board(
+    graphic: pcbcraft_library::Graphic,
+) -> pcbcraft_library::Graphic {
+    use pcbcraft_library::Graphic as G;
+    let flip = |p: Point| Point::new(-p.x, p.y);
+    let swap_layer = |name: String| swap_board_side_layer(&name);
+    match graphic {
+        G::Line {
+            start,
+            end,
+            width,
+            layer,
+        } => G::Line {
+            start: flip(start),
+            end: flip(end),
+            width,
+            layer: swap_layer(layer),
+        },
+        G::Rectangle {
+            start,
+            end,
+            width,
+            fill,
+            layer,
+        } => G::Rectangle {
+            start: flip(start),
+            end: flip(end),
+            width,
+            fill,
+            layer: swap_layer(layer),
+        },
+        G::Circle {
+            center,
+            radius,
+            width,
+            fill,
+            layer,
+        } => G::Circle {
+            center: flip(center),
+            radius,
+            width,
+            fill,
+            layer: swap_layer(layer),
+        },
+        G::Arc {
+            start,
+            mid,
+            end,
+            width,
+            layer,
+        } => G::Arc {
+            start: flip(start),
+            mid: flip(mid),
+            end: flip(end),
+            width,
+            layer: swap_layer(layer),
+        },
+        G::Polyline {
+            points,
+            width,
+            fill,
+            layer,
+        } => G::Polyline {
+            points: points.iter().map(|p| flip(*p)).collect(),
+            width,
+            fill,
+            layer: swap_layer(layer),
+        },
+        G::Text {
+            position,
+            angle,
+            text,
+            size,
+            layer,
+        } => G::Text {
+            position: flip(position),
+            angle: -angle,
+            text,
+            size,
+            layer: swap_layer(layer),
+        },
+    }
+}
 /// Swap the `F.` and `B.` prefix of a board layer name; other names such as
 /// `*.Cu` pass through unchanged.
 pub fn swap_board_side_layer(name: &str) -> String {
@@ -2088,7 +2180,7 @@ pub struct Layer(u8);
 
 /// The design file format version this build writes. The migration chain in
 /// the io crate reads older ones up to this.
-pub const FORMAT_VERSION: u32 = 3;
+pub const FORMAT_VERSION: u32 = 4;
 
 /// Maximum copper layers the document model supports.
 pub const MAX_COPPER_LAYERS: u8 = 32;
@@ -3099,7 +3191,70 @@ impl Project {
             }
         }
     }
+
+    /// Rewrites bottom-mounted footprint artwork that still uses bottom-side
+    /// layer names from an older import into top-authored graphics.
+    ///
+    /// # Rules
+    /// - A no-op when every back footprint already stores only `F.` artwork layers.
+    ///
+    /// # Dependencies
+    /// - `crates/io/src/migrate.rs` `parse_project` calls this only when the file version is below 4.
+    ///
+    /// # Do not
+    /// - Touch graphics on parts mounted on the top.
+    pub fn migrate_bottom_footprint_board_graphics(&mut self) {
+        let backs: Vec<Id> = self
+            .board
+            .footprints
+            .iter()
+            .filter(|fp| fp.board_side() == Layer::Back)
+            .map(|fp| fp.component)
+            .collect();
+        for component_id in backs {
+            let Some(c) = self.components.iter_mut().find(|c| c.id == component_id) else {
+                continue;
+            };
+            let Some(lib) = c.library_footprint.as_mut() else {
+                continue;
+            };
+            let flip = |layer: &str| layer.starts_with("B.");
+            if !lib
+                .definition
+                .graphics
+                .iter()
+                .any(|g| footprint_graphic_layer(g).is_some_and(flip))
+            {
+                continue;
+            }
+            lib.definition.graphics = lib
+                .definition
+                .graphics
+                .iter()
+                .map(|g| {
+                    if footprint_graphic_layer(g).is_some_and(flip) {
+                        top_authored_graphic_from_bottom_board(g.clone())
+                    } else {
+                        g.clone()
+                    }
+                })
+                .collect();
+        }
+    }
 }
+
+fn footprint_graphic_layer(graphic: &pcbcraft_library::Graphic) -> Option<&str> {
+    use pcbcraft_library::Graphic as G;
+    match graphic {
+        G::Line { layer, .. }
+        | G::Rectangle { layer, .. }
+        | G::Circle { layer, .. }
+        | G::Arc { layer, .. }
+        | G::Polyline { layer, .. }
+        | G::Text { layer, .. } => Some(layer.as_str()),
+    }
+}
+
 /// A net tie: two touching round pads that bridge exactly two nets at one
 /// point, used to split a plane while keeping a single controlled crossing.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -8622,6 +8777,33 @@ mod testpoint_ground_settings_tests {
             !text.contains("testpoint_ground_distance_mm"),
             "the default is not written to the saved file"
         );
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod bottom_footprint_graphics_tests {
+    use super::*;
+    use pcbcraft_library::Graphic;
+
+    #[test]
+    fn bottom_board_graphic_conversion_is_its_own_inverse() -> Result<(), String> {
+        let board = Graphic::Line {
+            start: Point::new(2.0, 1.0),
+            end: Point::new(3.0, 1.0),
+            width: 0.12,
+            layer: "B.SilkS".into(),
+        };
+        let top = top_authored_graphic_from_bottom_board(board.clone());
+        let again = top_authored_graphic_from_bottom_board(top.clone());
+        assert_eq!(board, again);
+        match top {
+            Graphic::Line { layer, start, .. } => {
+                assert_eq!(layer, "F.SilkS");
+                assert!((start.x + 2.0).abs() < 1e-9);
+            }
+            _ => return Err("expected a line".into()),
+        }
         Ok(())
     }
 }
