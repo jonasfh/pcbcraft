@@ -27,6 +27,7 @@ mod decoupling;
 pub use decoupling::is_ground_name;
 mod diffpair_impedance;
 mod drill;
+mod emc;
 mod extremes;
 mod eye_diagram;
 mod finding_markers;
@@ -75,6 +76,7 @@ pub use compliance::{
 };
 
 pub use courtyard::{CourtyardPair, courtyard_pairs};
+pub use emc::{EmcRisk, emc_risks};
 pub use extremes::{smallest_copper_gap, smallest_mask_web};
 pub use eye_diagram::{
     EYE_PANEL_DEFAULT_BIT_RATE_HZ, EYE_PANEL_DEFAULT_CHANNEL_LENGTH_MM,

@@ -174,6 +174,7 @@ The commands the engine accepts. The command line and the assistant server use t
 | `drawing_frame.set` | Record the project drawing frame: enable flag, page size, zone labels, logo text and title-block field rows | `enabled` (optional), `fields` (optional), `logo_text` (optional), `page_size` (optional), `show_zones` (optional) |
 | `drill.chart` | Report the board's drilled holes grouped by size: every drilled via and through-hole pad counted per round diameter or oval width and height, with the board thickness |  |
 | `dxf.import` | Import a DXF drawing from disk as board graphics (lines, arcs, circles, polylines and text); with use_outline a closed Edge polyline also traces the board outline and the whole drawing shifts to the first quadrant | `path` (optional), `text` (optional), `use_outline` (optional) |
+| `emc.risks` | Ranked EMC risks from layout estimates and fast-net checks; changes nothing in the project |  |
 | `enclosure.import` | Import an enclosure STEP file for its bounding box and named datums, optionally with a glTF or OBJ mesh path for the picture; one undo step | `mesh_path` (optional), `path`, `transform` (optional) |
 | `enclosure.remove` | Remove the imported enclosure and the datums it created |  |
 | `enclosure.set_transform` | Set the row-major 4x4 transform applied to the enclosure body in millimetres | `transform` |
