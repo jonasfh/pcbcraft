@@ -38,7 +38,6 @@ fn smd_pad(number: &str, x: f64) -> FootprintPad {
 fn large_smd_pad(number: &str, x: f64) -> FootprintPad {
     FootprintPad {
         size: Point::new(2.0, 2.5),
-        position: Point::new(x, 0.0),
         ..smd_pad(number, x)
     }
 }
