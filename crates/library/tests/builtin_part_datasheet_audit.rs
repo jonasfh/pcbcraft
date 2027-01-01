@@ -116,7 +116,7 @@ fn quad_perimeter_pad(
         return Err("perimeter pad number out of range".into());
     }
     let side = perimeter / 4;
-    if side == 0 || perimeter % 4 != 0 {
+    if side == 0 || !perimeter.is_multiple_of(4) {
         return Err("quad perimeter must be divisible by four".into());
     }
     let i = number - 1;
