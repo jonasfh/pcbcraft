@@ -4,7 +4,8 @@ use super::super::*;
 use super::part_draft::{found, ina180, pick};
 use super::support::*;
 use crate::distributor_place::{FootPick, SymbolPick};
-use pcbcraft_library::open_library::{FetchError, Fetcher};
+use pcbcraft_library::open_library::{FetchError, Fetcher, LISTING_TTL_SECS};
+use pcbcraft_library::shared_parts::{INDEX_FILE, Repository};
 use pcbcraft_mcp::MemHost;
 use std::collections::BTreeMap;
 
@@ -32,7 +33,7 @@ struct Gone;
 /// Contract: crates/library/src/open_library.rs
 impl Fetcher for Gone {
     fn get(&self, _url: &str) -> Result<Vec<u8>, FetchError> {
-        Err(FetchError::NotFound)
+        Err(FetchError::Offline("no connection".into()))
     }
 }
 
@@ -68,6 +69,28 @@ fn repository_state(
             FOOTPRINT.to_owned(),
         ),
     ]))))
+}
+
+/// Makes the saved shared index older than [`LISTING_TTL_SECS`] so a lookup asks the fetcher again.
+fn age_shared_index_listing(dir: &std::path::Path) -> Result<(), String> {
+    let repo = Repository::parse("https://github.com/wdunn001/pcbcraft-parts")
+        .ok_or("the default shared library address does not parse")?;
+    let cache_key = repo
+        .address()
+        .trim_start_matches("https://")
+        .replace('/', "-");
+    let mut path = dir.join("listings").join("shared-parts");
+    for piece in format!("{cache_key}/{INDEX_FILE}").split('/') {
+        path.push(piece);
+    }
+    let text = std::fs::read_to_string(&path).map_err(|e| format!("no cached index: {e}"))?;
+    let (_, body) = text
+        .split_once('\n')
+        .ok_or("the cached index has no timestamp line")?;
+    let old = pcbcraft_clock::unix_secs().saturating_sub(LISTING_TTL_SECS + 1);
+    std::fs::write(&path, format!("{old}\n{body}"))
+        .map_err(|e| format!("could not age the cached index: {e}"))?;
+    Ok(())
 }
 
 /// The place dialog for the INA180 with the shared library's answer in.
@@ -341,6 +364,7 @@ fn a_newcomer_without_a_connection_still_finds_parts_read_before() -> Result<(),
             .is_some_and(|d| d.shared.answer.is_some())
     });
     assert!(warmed, "the shared library answers while online");
+    age_shared_index_listing(&dir)?;
     app.use_open_source(Box::new(Gone), Some(dir));
     app.distributor_place.draft = None;
     pick(&ctx, &mut app)?;
