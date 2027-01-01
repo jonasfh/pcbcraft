@@ -6620,6 +6620,7 @@
   "a11y.hole_size": "Hole size",
   "a11y.renumber_prefix": "Renumber prefix",
   "a11y.pin_to_connect": "Pin to connect",
+  "a11y.programming_recovery_note": "Programming recovery note",
   "a11y.board_width": "Board width",
   "a11y.board_height": "Board height",
   "a11y.cutout_x": "Cutout X",

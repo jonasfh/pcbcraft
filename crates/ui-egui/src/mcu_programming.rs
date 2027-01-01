@@ -103,7 +103,7 @@ pub(crate) fn mcu_programming_section(app: &mut App, ui: &mut egui::Ui, c: &Comp
                         .id(field_id)
                         .desired_width(f32::INFINITY),
                 )
-                .named("programming recovery note")
+                .named(&t!("a11y.programming_recovery_note"))
                 .on_hover_text(t!("props.mcu_programming.recovery.tip"));
             if response.changed() {
                 ui.data_mut(|d| d.insert_temp(field_id, buffer.clone()));

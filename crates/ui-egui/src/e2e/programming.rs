@@ -57,6 +57,26 @@ fn firmware_project_with_programming_pins() -> Result<Project, String> {
     Ok(project)
 }
 
+fn install_project(
+    app: &mut App,
+    shared: &pcbcraft_mcp::SharedSession,
+    project: Project,
+) -> Result<(), String> {
+    {
+        let mut session = shared
+            .lock()
+            .map_err(|_| "the session is busy".to_string())?;
+        session.project = project;
+        session.revision += 1;
+    }
+    app.refresh();
+    Ok(())
+}
+
+fn recovery_note_field_id() -> String {
+    format!("textinput:{}", t!("a11y.programming_recovery_note"))
+}
+
 fn select_firmware_mcu(app: &mut App, shared: &pcbcraft_mcp::SharedSession) -> Result<(), String> {
     let id = shared
         .lock()
@@ -76,18 +96,14 @@ fn select_firmware_mcu(app: &mut App, shared: &pcbcraft_mcp::SharedSession) -> R
 fn a_newcomer_records_how_the_board_is_recovered() -> Result<(), String> {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
     let mut app = App::create(shared.clone(), Preferences::default(), None, None);
-    shared
-        .lock()
-        .map_err(|_| "the session is busy".to_string())?
-        .project = firmware_project_with_programming_pins()?;
-    app.refresh();
+    install_project(&mut app, &shared, firmware_project_with_programming_pins()?)?;
     let ctx = egui::Context::default();
     select_firmware_mcu(&mut app, &shared)?;
     for _ in 0..4 {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
     assert!(
-        paints_text(&ctx, &mut app, &t!("props.mcu_programming"))?,
+        paints_text(&ctx, &mut app, &t!("props.mcu_programming.recovery"))?,
         "Properties lists loading and recovery"
     );
     assert!(
@@ -95,7 +111,7 @@ fn a_newcomer_records_how_the_board_is_recovered() -> Result<(), String> {
         "boot pins appear in the panel"
     );
     let note = "Short the recovery header and power-cycle.";
-    type_into(&ctx, &mut app, "textinput:programming recovery note", note)?;
+    type_into(&ctx, &mut app, &recovery_note_field_id(), note)?;
     for _ in 0..4 {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
@@ -123,18 +139,14 @@ fn a_newcomer_records_how_the_board_is_recovered() -> Result<(), String> {
 fn a_newcomer_stores_a_recovery_note_when_the_value_field_takes_focus() -> Result<(), String> {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
     let mut app = App::create(shared.clone(), Preferences::default(), None, None);
-    shared
-        .lock()
-        .map_err(|_| "the session is busy".to_string())?
-        .project = firmware_project_with_programming_pins()?;
-    app.refresh();
+    install_project(&mut app, &shared, firmware_project_with_programming_pins()?)?;
     let ctx = egui::Context::default();
     select_firmware_mcu(&mut app, &shared)?;
     for _ in 0..4 {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
     let note = "Short the recovery header and power-cycle.";
-    tap_id(&ctx, &mut app, "textinput:programming recovery note")?;
+    tap_id(&ctx, &mut app, &recovery_note_field_id())?;
     frame(
         &ctx,
         &mut app,
