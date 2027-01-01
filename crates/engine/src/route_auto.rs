@@ -2452,12 +2452,13 @@ mod tests {
 
     #[test]
     fn route_auto_improve_with_keep_existing_false_keeps_stitching_vias() -> Result<(), Error> {
-        let (mut s, net) = two_resistors_on_one_net()?;
+        let mut s = detour_auto_route_fixture()?;
+        let n_long = net_named(&s, "N_LONG")?;
         s.execute("board.resize", json!({"width":60,"height":50}), None)?;
         s.execute(
             "via.stitch",
             json!({
-                "net":net,
+                "net":n_long,
                 "bounds":{"x":2.0,"y":35.0,"width":20.0,"height":10.0},
                 "spacing":5.0,
                 "diameter":1.4,
@@ -2471,11 +2472,25 @@ mod tests {
             "the stitch grid should add several vias, got {stitch_before}"
         );
         let before_positions: Vec<_> = s.project.board.vias.iter().map(|v| v.position).collect();
-        s.execute(
+        let r = s.execute(
             "route.auto",
-            json!({"scope":"net","nets":[net],"keep_existing":false,"seed":1}),
+            json!({
+                "scope":"board",
+                "keep_existing":false,
+                "improve":true,
+                "mode":"octilinear",
+                "seed":1,
+                "max_improvement_attempts":128
+            }),
             None,
         )?;
+        let kept = r["result"]["improvements_kept"]
+            .as_u64()
+            .ok_or_else(|| Error::Invalid("improvements_kept missing".into()))?;
+        assert!(
+            kept > 0,
+            "this fixture must keep at least one improvement trial so the test guards the kept-board path: {r}"
+        );
         assert_eq!(
             s.project.board.vias.len(),
             stitch_before,
@@ -2492,8 +2507,8 @@ mod tests {
             );
         }
         assert!(
-            airwires(&s.project).iter().all(|w| w.net != net),
-            "the net must be routed after auto"
+            airwires(&s.project).is_empty(),
+            "every connection must be routed after auto"
         );
         Ok(())
     }
