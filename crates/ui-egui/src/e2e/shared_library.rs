@@ -424,6 +424,8 @@ fn a_newcomer_writes_a_part_of_their_own_for_a_shared_library() -> Result<(), St
     .made;
     (made.symbol, made.footprint) = (symbol, footprint);
     made.part.manufacturer = draft.manufacturer.clone();
+    let symbol_file = format!("{}.kicad_sym", draft.mpn.to_ascii_lowercase());
+    let footprint_file = format!("{}.kicad_mod", made.footprint.name.to_ascii_lowercase());
     app.part_draft
         .keep(crate::part_draft::Saved { draft, made });
     pick(&ctx, &mut app)?;
@@ -439,10 +441,9 @@ fn a_newcomer_writes_a_part_of_their_own_for_a_shared_library() -> Result<(), St
     let files = std::fs::read_dir(&part).map_err(|e| e.to_string())?.count();
     let message = app.message.clone();
     let record = std::fs::read_to_string(part.join("part.json")).map_err(|e| e.to_string())?;
-    let symbol =
-        std::fs::read_to_string(part.join("ina180a1idbvr.kicad_sym")).map_err(|e| e.to_string())?;
+    let symbol = std::fs::read_to_string(part.join(symbol_file)).map_err(|e| e.to_string())?;
     let footprint =
-        std::fs::read_to_string(part.join("ina180a1idbvr.kicad_mod")).map_err(|e| e.to_string())?;
+        std::fs::read_to_string(part.join(footprint_file)).map_err(|e| e.to_string())?;
     let read = pcbcraft_library::shared_parts::SharedPart::read(&record, &symbol, &footprint)?;
     std::fs::remove_dir_all(&folder).map_err(|e| e.to_string())?;
     assert_eq!(files, 3, "record, symbol and footprint");
