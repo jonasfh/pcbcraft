@@ -629,7 +629,12 @@ fn a_newcomer_does_not_see_a_decoupling_refusal_after_switching_projects_with_th
         .map_err(|e| e.to_string())?;
         class_id
     };
-    let mut app = App::create(shared, Preferences::default(), None, None);
+    // The setup wizard would open over the menus when the second project starts.
+    let preferences = Preferences {
+        setup_wizard_seen: true,
+        ..Preferences::default()
+    };
+    let mut app = App::create(shared, preferences, None, None);
     app.refresh();
     let ctx = egui::Context::default();
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
@@ -649,7 +654,10 @@ fn a_newcomer_does_not_see_a_decoupling_refusal_after_switching_projects_with_th
         "project A shows the refusal under Supply: {}",
         app.message
     );
-    let path = std::env::temp_dir().join("pcbcraft-issue-2695-leak.pcbcraft");
+    let path = std::env::temp_dir().join(format!(
+        "pcbcraft-decoupling-refusal-{}.pcbcraft",
+        std::process::id()
+    ));
     let path = path.to_string_lossy().into_owned();
     app.path = path.clone();
     if !app.tool_call("save", json!({"path": &path})) {
