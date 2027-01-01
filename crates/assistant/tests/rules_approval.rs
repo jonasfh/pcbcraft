@@ -61,6 +61,41 @@ fn assistant_net_class_change_requires_approval_before_apply() -> Result<(), Str
 }
 
 #[test]
+fn assistant_class_pair_clearance_requires_approval_before_apply() -> Result<(), String> {
+    let mut session = Session::sample().map_err(|e| e.to_string())?;
+    let class_a = session
+        .execute(
+            "netclass.add",
+            json!({"name": "A", "clearance": 0.2, "width": 0.25}),
+            None,
+        )
+        .map_err(|e| e.to_string())?["result"]["id"]
+        .as_u64()
+        .ok_or("class a")?;
+    let class_b = session
+        .execute(
+            "netclass.add",
+            json!({"name": "B", "clearance": 0.2, "width": 0.25}),
+            None,
+        )
+        .map_err(|e| e.to_string())?["result"]["id"]
+        .as_u64()
+        .ok_or("class b")?;
+    let args = json!({
+        "command": "rules.class_pair_set",
+        "params": {"class_a": class_a, "class_b": class_b, "clearance": 0.35},
+    });
+    assert_eq!(
+        request("execute", &args, Mode::Edits, 0, &[]),
+        Verdict::Ask(RULES_EDIT_REASON.into())
+    );
+    let detail = tool_rules_edit_detail("execute", &args, &session).ok_or("rules detail")?;
+    assert!(detail.contains("class pair"));
+    assert!(detail.contains("0.35"));
+    Ok(())
+}
+
+#[test]
 fn assistant_finding_severity_change_requires_approval_before_apply() -> Result<(), String> {
     let session = Session::sample().map_err(|e| e.to_string())?;
     let args = json!({
