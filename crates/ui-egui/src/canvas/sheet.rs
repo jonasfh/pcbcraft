@@ -779,6 +779,51 @@ pub(super) fn longest_run(path: &[Point]) -> Option<(Point, Point)> {
         .map(|w| (w[0], w[1]))
 }
 
+/// The run of a wire where its net name is painted.
+///
+/// Pin stubs are the first and last segments of the orthogonal path; the name
+/// sits on a longer interior run so it does not sit on the pin number.
+///
+/// # Rules
+/// - One interior run when the path bends away from both pins.
+/// - Otherwise the longest single segment.
+///
+/// # Dependencies
+/// - `longest_run`
+fn longest_segment(segments: &[(Point, Point)]) -> Option<(Point, Point)> {
+    let len = |a: Point, b: Point| a.distance(b);
+    let horizontal = |a: Point, b: Point| (a.y - b.y).abs() < 1e-6;
+    segments
+        .iter()
+        .filter(|(a, b)| horizontal(*a, *b))
+        .max_by(|a, b| len(a.0, a.1).total_cmp(&len(b.0, b.1)))
+        .or_else(|| {
+            segments
+                .iter()
+                .max_by(|a, b| len(a.0, a.1).total_cmp(&len(b.0, b.1)))
+        })
+        .copied()
+}
+
+pub(super) fn net_label_run(path: &[Point]) -> Option<(Point, Point)> {
+    if path.len() < 2 {
+        return None;
+    }
+    let segments: Vec<(Point, Point)> = path.windows(2).map(|w| (w[0], w[1])).collect();
+    let len = |a: Point, b: Point| a.distance(b);
+    if segments.len() > 2 {
+        longest_segment(&segments[1..segments.len() - 1])
+    } else if segments.len() == 2 {
+        if len(segments[0].0, segments[0].1) >= len(segments[1].0, segments[1].1) {
+            Some(segments[0])
+        } else {
+            Some(segments[1])
+        }
+    } else {
+        longest_segment(&segments)
+    }
+}
+
 /// Where a net label sits on a wire: the point and whether the run is
 /// horizontal. `fraction` is how far along the run, so a supply symbol and
 /// its wire label never land on the same spot.
@@ -1163,6 +1208,29 @@ mod tests {
             }
         }
         Ok((block, texts))
+    }
+
+    #[test]
+    fn net_label_run_skips_the_short_stub_at_each_pin() -> Result<(), String> {
+        let pin_a = Point::new(10.0, 20.0);
+        let stub_a = Point::new(13.0, 20.0);
+        let bend = Point::new(13.0, 40.0);
+        let stub_b = Point::new(50.0, 40.0);
+        let pin_b = Point::new(53.0, 40.0);
+        let path = [pin_a, stub_a, bend, stub_b, pin_b];
+        let run = net_label_run(&path).ok_or("a bent wire has an interior run")?;
+        let len = |a: Point, b: Point| a.distance(b);
+        assert!(
+            len(run.0, run.1) > 3.5,
+            "the label run is the trunk, not a pin stub: {:?}",
+            run
+        );
+        assert!(
+            (run.0.y - run.1.y).abs() < 1e-6 || (run.0.x - run.1.x).abs() > 10.0,
+            "the chosen run should span the long segment: {:?}",
+            run
+        );
+        Ok(())
     }
 
     #[test]

@@ -854,7 +854,7 @@ fn collect(p: &pcbcraft_doc::Project, page: u64) -> Page {
                 out.segments
                     .push((p.net_name(w.net).to_string(), s[0], s[1]));
             }
-            if let Some(run) = longest_run(&path) {
+            if let Some(run) = net_label_run(&path) {
                 let mid = Point::new((run.0.x + run.1.x) / 2.0, (run.0.y + run.1.y) / 2.0);
                 out.texts.push((
                     format!("{} wire label", p.net_name(w.net)),
@@ -921,18 +921,40 @@ fn collect(p: &pcbcraft_doc::Project, page: u64) -> Page {
     out
 }
 
-/// The longest horizontal run of a path, else the longest run, as the canvas
-/// picks where a wire's net name goes.
-fn longest_run(path: &[Point]) -> Option<(Point, Point)> {
-    let len = |a: &Point, b: &Point| a.distance(*b);
-    path.windows(2)
-        .filter(|w| (w[0].y - w[1].y).abs() < 1e-6)
-        .max_by(|a, b| len(&a[0], &a[1]).total_cmp(&len(&b[0], &b[1])))
+/// The longest horizontal segment among these pairs, else the longest segment.
+fn longest_segment(segments: &[(Point, Point)]) -> Option<(Point, Point)> {
+    let len = |a: Point, b: Point| a.distance(b);
+    let horizontal = |a: Point, b: Point| (a.y - b.y).abs() < 1e-6;
+    segments
+        .iter()
+        .filter(|(a, b)| horizontal(*a, *b))
+        .max_by(|a, b| len(a.0, a.1).total_cmp(&len(b.0, b.1)))
         .or_else(|| {
-            path.windows(2)
-                .max_by(|a, b| len(&a[0], &a[1]).total_cmp(&len(&b[0], &b[1])))
+            segments
+                .iter()
+                .max_by(|a, b| len(a.0, a.1).total_cmp(&len(b.0, b.1)))
         })
-        .map(|w| (w[0], w[1]))
+        .copied()
+}
+
+/// Interior wire segment where the canvas paints the net name, skipping pin stubs.
+fn net_label_run(path: &[Point]) -> Option<(Point, Point)> {
+    if path.len() < 2 {
+        return None;
+    }
+    let segments: Vec<(Point, Point)> = path.windows(2).map(|w| (w[0], w[1])).collect();
+    let len = |a: Point, b: Point| a.distance(b);
+    if segments.len() > 2 {
+        longest_segment(&segments[1..segments.len() - 1])
+    } else if segments.len() == 2 {
+        if len(segments[0].0, segments[0].1) >= len(segments[1].0, segments[1].1) {
+            Some(segments[0])
+        } else {
+            Some(segments[1])
+        }
+    } else {
+        longest_segment(&segments)
+    }
 }
 
 /// The inner frame of the sheet and its title block, in millimetres, as the
@@ -1008,12 +1030,6 @@ pub fn audit(p: &pcbcraft_doc::Project) -> Vec<String> {
             let own = |x: &str, y: &str| x.split(' ').next() == y.split(' ').next();
             for (nb, b) in c.texts.iter().skip(i + 1) {
                 let numbers = na.contains("pin number") && nb.contains("pin number");
-                let pin_caption = |s: &str| s.contains("pin number") || s.contains("pin name");
-                let net_caption = |s: &str| {
-                    s.starts_with("label ") || s.starts_with("supply ") || s.starts_with("port ")
-                };
-                let stub_join =
-                    pin_caption(na) && net_caption(nb) || pin_caption(nb) && net_caption(na);
                 let label_pair = na.starts_with("label ") && nb.starts_with("label ");
                 let port_caption = |s: &str| s.starts_with("port ");
                 let beside_port = na.starts_with("label ") && port_caption(nb)
@@ -1023,7 +1039,6 @@ pub fn audit(p: &pcbcraft_doc::Project) -> Vec<String> {
                     || (part_value(nb) && na.starts_with("label "));
                 if hit(tight, grow(*b, -0.3))
                     && !(numbers && own(na, nb))
-                    && !stub_join
                     && !label_pair
                     && !beside_port
                     && !value_near_label

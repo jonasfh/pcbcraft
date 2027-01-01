@@ -2684,7 +2684,7 @@ impl App {
                     .collect(),
                 wire,
             ));
-            let Some(run) = sheet::longest_run(&path) else {
+            let Some(run) = sheet::net_label_run(&path) else {
                 continue;
             };
             let fraction = if kinds.contains_key(&w.net) {
