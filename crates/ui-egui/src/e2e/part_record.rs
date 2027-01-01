@@ -283,25 +283,18 @@ fn the_verification_pill_does_not_overlap_other_card_text_or_buttons_at_default_
     Ok(())
 }
 
-fn hover_library_card_row(ctx: &egui::Context, app: &mut App, label: &str) -> Result<Rect, String> {
-    use super::audit;
-    let row = audit::controls(ctx, app)
-        .into_iter()
-        .find(|c| {
-            c.id.as_deref()
-                .is_some_and(|id| id.starts_with("button:") && id.contains(label))
-        })
-        .map(|c| c.rect)
-        .ok_or_else(|| format!("no library card row matches {label:?}"))?;
+/// Move the pointer onto a part record card so its hover actions paint.
+fn hover_part_record_card(ctx: &egui::Context, app: &mut App, mpn: &str) -> Result<(), String> {
+    let center = record_card_centre(ctx, app, mpn)?;
     for _ in 0..6 {
         frame(
             ctx,
             app,
-            vec![egui::Event::PointerMoved(row.center())],
+            vec![egui::Event::PointerMoved(center)],
             egui::Modifiers::NONE,
         );
     }
-    Ok(row)
+    Ok(())
 }
 
 fn pointer_button(pos: egui::Pos2, pressed: bool) -> egui::Event {
@@ -345,7 +338,7 @@ fn a_newcomer_clicks_place_on_a_part_record_library_card() -> Result<(), String>
     let ctx = egui::Context::default();
     settled(&ctx, &mut app);
     let before = app.project.components.len();
-    hover_library_card_row(&ctx, &mut app, "TEST-SOIC8-PLACE-BTN")?;
+    hover_part_record_card(&ctx, &mut app, "TEST-SOIC8-PLACE-BTN")?;
     settled(&ctx, &mut app);
     let place = library_card_place_icon(&app, part_id)?;
     tap_at(&ctx, &mut app, place.center())?;
