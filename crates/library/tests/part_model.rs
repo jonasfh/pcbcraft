@@ -189,11 +189,16 @@ fn partmodel_fixtures_are_hand_authored_or_licence_allowed_in_repo() {
     assert!(FIRST.contains("Written by hand"));
 }
 
-fn repeat_pin_note(missing: &[String]) -> Option<&str> {
+fn repeat_pin_notes(missing: &[String]) -> Vec<&str> {
     missing
         .iter()
-        .find(|m| m.contains("repeats pin number"))
+        .filter(|m| m.contains("repeats pin number"))
         .map(String::as_str)
+        .collect()
+}
+
+fn repeat_pin_note(missing: &[String]) -> Option<&str> {
+    repeat_pin_notes(missing).into_iter().next()
 }
 
 fn minimal_pin_table(rows: &str) -> String {
@@ -206,6 +211,76 @@ fn minimal_pin_table(rows: &str) -> String {
 }
 
 #[test]
+fn repeated_pin_note_names_ignored_terminal() -> Result<(), Boxed> {
+    let xml = minimal_pin_table(
+        r#"<TerminalMap><TerminalName>A</TerminalName><TerminalNumber>1</TerminalNumber></TerminalMap>
+        <TerminalMap><TerminalName>B</TerminalName><TerminalNumber>1</TerminalNumber></TerminalMap>"#,
+    );
+    let part = read_part_model(&xml)?;
+    let note = repeat_pin_note(&part.missing).ok_or("no repeat pin note")?;
+    assert!(note.contains('1'));
+    assert!(note.contains("terminal B"));
+    assert!(note.contains("that use is ignored"));
+    Ok(())
+}
+
+#[test]
+fn repeated_pin_note_lists_number_and_terminal_together() -> Result<(), Boxed> {
+    let xml = minimal_pin_table(
+        r#"<TerminalMap><TerminalName>A</TerminalName><TerminalNumber>1</TerminalNumber></TerminalMap>
+        <TerminalMap><TerminalName>B</TerminalName><TerminalNumber>1</TerminalNumber></TerminalMap>"#,
+    );
+    let part = read_part_model(&xml)?;
+    let note = repeat_pin_note(&part.missing).ok_or("no repeat pin note")?;
+    assert!(note.contains("pin number 1 at terminal B"));
+    Ok(())
+}
+
+#[test]
+fn repeated_pin_note_names_package_id_when_present() -> Result<(), Boxed> {
+    let rows = r#"<TerminalMap><TerminalName>A</TerminalName><TerminalNumber>1</TerminalNumber></TerminalMap>
+        <TerminalMap><TerminalName>B</TerminalName><TerminalNumber>1</TerminalNumber></TerminalMap>"#;
+    let xml = format!(
+        r#"<PartModel>
+      <OrderablePartNumber><PartNumber>T</PartNumber></OrderablePartNumber>
+      <PackageTerminalMap><PackageID>PKG1</PackageID>{rows}</PackageTerminalMap>
+    </PartModel>"#
+    );
+    let part = read_part_model(&xml)?;
+    let note = repeat_pin_note(&part.missing).ok_or("no repeat pin note")?;
+    assert!(note.contains("package PKG1"));
+    assert!(note.contains("terminal B"));
+    Ok(())
+}
+
+#[test]
+fn two_package_tables_same_number_yield_two_notes() -> Result<(), Boxed> {
+    let row_a = r#"<TerminalMap><TerminalName>A</TerminalName><TerminalNumber>1</TerminalNumber></TerminalMap>
+        <TerminalMap><TerminalName>B</TerminalName><TerminalNumber>1</TerminalNumber></TerminalMap>"#;
+    let xml = format!(
+        r#"<PartModel>
+      <OrderablePartNumber><PartNumber>T</PartNumber></OrderablePartNumber>
+      <PackageTerminalMap><PackageID>P1</PackageID>{row_a}</PackageTerminalMap>
+      <PackageTerminalMap><PackageID>P2</PackageID>{row_a}</PackageTerminalMap>
+    </PartModel>"#
+    );
+    let part = read_part_model(&xml)?;
+    let notes = repeat_pin_notes(&part.missing);
+    assert_eq!(notes.len(), 2);
+    assert!(
+        notes
+            .iter()
+            .any(|n| n.contains("package P1") && n.contains("terminal B"))
+    );
+    assert!(
+        notes
+            .iter()
+            .any(|n| n.contains("package P2") && n.contains("terminal B"))
+    );
+    Ok(())
+}
+
+#[test]
 fn repeated_pin_number_in_one_table_adds_note_naming_that_number() -> Result<(), Boxed> {
     let xml = minimal_pin_table(
         r#"<TerminalMap><TerminalName>A</TerminalName><TerminalNumber>1</TerminalNumber></TerminalMap>
@@ -214,7 +289,7 @@ fn repeated_pin_number_in_one_table_adds_note_naming_that_number() -> Result<(),
     let part = read_part_model(&xml)?;
     let note = repeat_pin_note(&part.missing).ok_or("no repeat pin note")?;
     assert!(note.contains('1'));
-    assert!(note.contains("later uses of that number are ignored"));
+    assert!(note.contains("that use is ignored"));
     assert!(!note.contains("row is dropped"));
     Ok(())
 }
@@ -228,10 +303,19 @@ fn repeat_pin_plural_note_ignores_numbers_not_rows() -> Result<(), Boxed> {
         <TerminalMap><TerminalName>D</TerminalName><TerminalNumber>2</TerminalNumber></TerminalMap>"#,
     );
     let part = read_part_model(&xml)?;
-    let note = repeat_pin_note(&part.missing).ok_or("no repeat pin note")?;
-    assert!(note.contains("repeats pin numbers"));
-    assert!(note.contains("later uses of those numbers are ignored"));
-    assert!(!note.contains("row is dropped"));
+    let notes = repeat_pin_notes(&part.missing);
+    assert_eq!(notes.len(), 2);
+    assert!(
+        notes
+            .iter()
+            .any(|n| n.contains("pin number 1 at terminal C"))
+    );
+    assert!(
+        notes
+            .iter()
+            .any(|n| n.contains("pin number 2 at terminal D"))
+    );
+    assert!(!notes.iter().any(|n| n.contains("row is dropped")));
     Ok(())
 }
 
@@ -243,7 +327,7 @@ fn later_row_with_other_numbers_still_keeps_that_row() -> Result<(), Boxed> {
     );
     let part = read_part_model(&xml)?;
     let note = repeat_pin_note(&part.missing).ok_or("no repeat pin note")?;
-    assert!(note.contains("later uses of that number are ignored"));
+    assert!(note.contains("that use is ignored"));
     assert!(!note.contains("row is dropped"));
     let pin = |n: &str| {
         part.symbols
@@ -266,7 +350,7 @@ fn later_row_with_only_the_repeated_number_adds_the_same_note() -> Result<(), Bo
     );
     let part = read_part_model(&xml)?;
     let note = repeat_pin_note(&part.missing).ok_or("no repeat pin note")?;
-    assert!(note.contains("later uses of that number are ignored"));
+    assert!(note.contains("that use is ignored"));
     assert!(!note.contains("row is dropped"));
     let pins: Vec<&str> = part
         .symbols
@@ -287,7 +371,8 @@ fn one_row_that_lists_the_same_pin_number_twice_adds_the_same_note() -> Result<(
     );
     let part = read_part_model(&xml)?;
     let note = repeat_pin_note(&part.missing).ok_or("no repeat pin note")?;
-    assert!(note.contains("later uses of that number are ignored"));
+    assert!(note.contains("that use is ignored"));
+    assert!(note.contains("terminal A"));
     assert!(!note.contains("row is dropped"));
     let pins: Vec<&str> = part
         .symbols

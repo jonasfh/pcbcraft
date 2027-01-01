@@ -337,8 +337,8 @@ fn pin_kind(stated: &[Node<'_, '_>]) -> Option<&'static str> {
 /// The pin tables, each with the id of its package (empty when the file has one for all).
 ///
 /// # Rules
-/// - A pin number that already appeared in the same table is not used again; the number is named
-///   in `missing` so the import is not silent.
+/// - A pin number that already appeared in the same table is not used again; each ignored use is
+///   named in `missing` with its terminal and package id when the file gives one.
 fn pin_tables<'a, 'i>(
     root: Node<'a, 'i>,
     kinds: &PinKinds<'a, 'i>,
@@ -346,15 +346,17 @@ fn pin_tables<'a, 'i>(
 ) -> Result<Vec<(&'a str, Vec<Terminal>)>, Error> {
     let mut out: Vec<(&str, Vec<Terminal>)> = Vec::new();
     for holder in all(root, "PackageTerminalMap").chain(all(root, "TerminalMap-Array")) {
+        let package_id = text(holder, "PackageID");
         let mut table: Vec<Terminal> = Vec::new();
         let mut seen: BTreeSet<&str> = BTreeSet::new();
-        let mut repeated: BTreeSet<String> = BTreeSet::new();
+        let mut ignored: Vec<(String, String)> = Vec::new();
         for map in children(holder, "TerminalMap") {
             let kind = kinds.of(map);
             // Older files wrap each pair in a Map element.
             let nested: Vec<Node> = children(map, "Map").collect();
             let rows = if nested.is_empty() { vec![map] } else { nested };
             for row in rows {
+                let terminal = text(row, "TerminalName").to_owned();
                 let mut numbers: Vec<String> = Vec::new();
                 for n in children(row, "TerminalNumber") {
                     let Some(raw) = n.text() else {
@@ -367,29 +369,28 @@ fn pin_tables<'a, 'i>(
                     if seen.insert(pin) {
                         numbers.push(pin.to_owned());
                     } else {
-                        repeated.insert(pin.to_owned());
+                        ignored.push((terminal.clone(), pin.to_owned()));
                     }
                 }
                 if !numbers.is_empty() {
                     table.push(Terminal {
-                        name: text(row, "TerminalName").to_owned(),
+                        name: terminal,
                         numbers,
                         kind,
                     });
                 }
             }
         }
-        if !repeated.is_empty() {
-            let list: Vec<String> = repeated.into_iter().collect();
-            let note = if list.len() == 1 {
+        for (terminal, pin) in ignored {
+            let note = if package_id.is_empty() {
                 format!(
-                    "The pin table repeats pin number {}; later uses of that number are ignored.",
-                    list[0]
+                    "The pin table repeats pin number {} at terminal {}; that use is ignored.",
+                    pin, terminal
                 )
             } else {
                 format!(
-                    "The pin table repeats pin numbers {}; later uses of those numbers are ignored.",
-                    list.join(", ")
+                    "The pin table for package {} repeats pin number {} at terminal {}; that use is ignored.",
+                    package_id, pin, terminal
                 )
             };
             missing.insert(note);
