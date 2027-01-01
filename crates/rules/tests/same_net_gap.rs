@@ -322,15 +322,6 @@ fn add_pad(
     shape: &str,
     size: Point,
 ) -> Result<(), String> {
-    let mut component = component_template(
-        "resistor",
-        component_id,
-        format!("U{component_id}"),
-        pad_centre,
-    )
-    .ok_or("component template")?;
-    component.pins.truncate(1);
-    component.pins[0].net = Some(1);
     let geometry = FootprintPad {
         number: "1".into(),
         shape: shape.into(),
@@ -345,6 +336,26 @@ fn add_pad(
         polygon: vec![],
         raw_source: String::new(),
     };
+    place_pad(p, id, component_id, pad_centre, geometry)
+}
+
+/// Place a one-pad part of net 1 with the given pad geometry.
+fn place_pad(
+    p: &mut Project,
+    id: u64,
+    component_id: u64,
+    pad_centre: Point,
+    geometry: FootprintPad,
+) -> Result<(), String> {
+    let mut component = component_template(
+        "resistor",
+        component_id,
+        format!("U{component_id}"),
+        pad_centre,
+    )
+    .ok_or("component template")?;
+    component.pins.truncate(1);
+    component.pins[0].net = Some(1);
     component.library_footprint = Some(LibraryFootprint {
         library: "test".into(),
         definition: FootprintDefinition {
@@ -436,85 +447,33 @@ fn same_net_gap_skipped_when_track_fills_space_past_a_slotted_inner_barrel_end()
 -> Result<(), String> {
     let mut p = six_layer_board_with_limit(0.15);
     let inner = Layer::from_index(2).map_err(|e| e.to_string())?;
-    let pad_centre = Point::new(12.0, 10.0);
-    let pad_geom = FootprintPad {
+    let through_pad = |shape: &str, size: Point, drill: Point| FootprintPad {
         number: "1".into(),
         pad_type: "thru_hole".into(),
-        shape: "oval".into(),
-        position: Point::default(),
-        rotation: 0.0,
-        size: Point::new(1.2, 2.8),
+        shape: shape.into(),
+        size,
         layers: vec!["*.Cu".into(), "*.Mask".into()],
         drill: Some(Drill {
-            size: Point::new(1.0, 2.4),
+            size: drill,
             offset: Point::default(),
         }),
-        roundrect_ratio: None,
-        chamfer: None,
-        polygon: vec![],
-        raw_source: String::new(),
+        ..Default::default()
     };
-    let part_id = 10_u64;
-    let fp_id = 12_u64;
-    if let Some(mut c) = component_template("resistor", part_id, "R1".into(), pad_centre) {
-        c.pins.truncate(1);
-        for pin in &mut c.pins {
-            pin.net = Some(1);
-        }
-        c.library_footprint = Some(LibraryFootprint {
-            library: "test".into(),
-            definition: FootprintDefinition {
-                name: "TH".into(),
-                pads: vec![pad_geom.clone()],
-                ..Default::default()
-            },
-        });
-        p.components.push(c);
-    }
-    p.board.footprints.push(Footprint {
-        id: fp_id,
-        component: part_id,
-        position: pad_centre,
-        rotation: 0.0,
-        locked: None,
-        side: None,
-        pads: vec![Pad {
-            number: "1".into(),
-            offset: Point::default(),
-            // The bridge comes within 0.7 mm of the pad centre. The 0.6 mm contact
-            // radius of this narrow land stays short of it, so the inner land is
-            // left out and the barrel is what gets measured.
-            diameter: 1.2,
-            net: Some(1),
-            castellated: None,
-            geometry: Some(pad_geom),
-        }],
-        preserved: pcbcraft_doc::PreservedSource::default(),
-    });
-    let inner_track = |id: u64, start: Point, end: Point| Track {
-        id,
-        net: 1,
-        start,
-        end,
-        width: 0.2,
-        layer: inner,
-        arc: None,
-        preserved: pcbcraft_doc::PreservedSource::default(),
-    };
-    // Beyond the +Y slot end (centre 10.0 + half length 1.2); a bridge reaches the run track.
-    // Run centre y=11.44 leaves 0.14 mm edge gap (limit 0.15); y=11.45 would sit on the limit.
+    // The slotted barrel ends at y = 11.2 and its land would end at y = 11.3.
+    let slotted = through_pad("oval", Point::new(1.2, 2.6), Point::new(1.0, 2.4));
+    place_pad(&mut p, 12, 10, Point::new(12.0, 10.0), slotted)?;
+    // A track or via that met the barrel would also meet the land outline and keep
+    // the land. A neighbouring pad does not, so a pad from y = 11.1 to 12.3 joins
+    // the barrel to the run track.
+    let bridge_id = 13;
+    let bridge = through_pad("rect", Point::new(1.0, 1.2), Point::new(0.6, 0.6));
+    place_pad(&mut p, bridge_id, 11, Point::new(12.0, 11.7), bridge)?;
+    // The lower edge of the run track is at y = 11.34: clear of the omitted land
+    // outline, and 0.14 mm from the barrel, just under the 0.15 mm limit.
     let run_y = 11.44;
-    // Bridge from the +Y barrel cap (slot end 10.7 + radius 0.5); do not start
-    // above 11.2 or the filler walk sees air between cap and bridge. The cap
-    // arc is 1 mm wide, so the bridge must span it or the slot walk fails.
-    let mut bridge = inner_track(70, Point::new(12.0, 11.2), Point::new(12.0, run_y));
-    bridge.width = 1.0;
-    p.board.tracks.push(bridge);
-    p.board.tracks.push(inner_track(
-        71,
-        Point::new(12.0, run_y),
-        Point::new(25.0, run_y),
-    ));
+    let mut run = track(71, Point::new(12.0, run_y), Point::new(25.0, run_y));
+    run.layer = inner;
+    p.board.tracks.push(run);
     p.validate()?;
     let footprint = p.board.footprints.first().ok_or("footprint missing")?;
     let pad = footprint.pads.first().ok_or("pad missing")?;
@@ -526,11 +485,18 @@ fn same_net_gap_skipped_when_track_fills_space_past_a_slotted_inner_barrel_end()
         same_net(&drc(&p)).is_empty(),
         "filler copper past the slotted barrel end must quiet same_net_gap on the inner layer"
     );
-    p.board.tracks.retain(|t| t.id != 70);
+    p.board.footprints.retain(|f| f.id != bridge_id);
+    let findings = drc(&p);
+    let hits = same_net(&findings);
     assert_eq!(
-        same_net(&drc(&p)).len(),
+        hits.len(),
         1,
-        "without the bridge the inner barrel and the run track still have a real gap"
+        "without the bridge the inner barrel and the run track still have a real gap: {hits:?}"
+    );
+    assert_eq!(
+        hits[0].objects,
+        [12, 71],
+        "the slotted pad and the run track are reported"
     );
     Ok(())
 }
