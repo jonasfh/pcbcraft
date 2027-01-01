@@ -139,6 +139,7 @@ pub(crate) fn found() -> Result<(egui::Context, App), String> {
 pub(crate) fn pick(ctx: &egui::Context, app: &mut App) -> Result<(), String> {
     let label = format!("{MPN}, Mouser");
     let id = format!("button:{}", super::audit::fold_label(&label));
+    waits_for_control(ctx, app, &id)?;
     tap_id_in_left_dock(ctx, app, &id, &label)?;
     if app.distributor_place.draft.is_some() {
         Ok(())
