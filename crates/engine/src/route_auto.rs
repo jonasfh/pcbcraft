@@ -2456,6 +2456,17 @@ mod tests {
         let n_long = net_named(&s, "N_LONG")?;
         s.execute("board.resize", json!({"width":60,"height":50}), None)?;
         s.execute(
+            "route.auto",
+            json!({
+                "scope":"board",
+                "keep_existing":false,
+                "improve":false,
+                "mode":"octilinear",
+                "seed":1
+            }),
+            None,
+        )?;
+        s.execute(
             "via.stitch",
             json!({
                 "net":n_long,
@@ -2472,6 +2483,11 @@ mod tests {
             "the stitch grid should add several vias, got {stitch_before}"
         );
         let before_positions: Vec<_> = s.project.board.vias.iter().map(|v| v.position).collect();
+        s.project.board.tracks.clear();
+        assert!(
+            airwires(&s.project).len() > 1,
+            "clearing routes must leave open connections to re-route"
+        );
         let r = s.execute(
             "route.auto",
             json!({
