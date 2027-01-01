@@ -1140,6 +1140,7 @@ fn a_newcomer_reads_the_decoupling_table_and_opens_a_capacitor() -> Result<(), S
         .ok_or("U footprint")?;
     let fp_c9 = app
         .project
+        .board
         .footprints
         .iter()
         .find(|f| f.component == c9)
