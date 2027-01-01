@@ -183,7 +183,9 @@ fn segment_span(segment: &ToolpathSegmentRef) -> ([f64; 2], [f64; 2]) {
 
 /// How many segment pairs the spatial index hands to the exact gap test.
 ///
-/// The large-board bench checks this stays a small multiple of the segment count.
+/// `spatial_index_on_a_dense_board_does_not_compare_every_pair` checks pair count on
+/// large boards; `toolpath_gap_findings_on_a_dense_large_board_finishes_within_its_budget`
+/// times the full check on the same style of layout.
 pub fn toolpath_gap_pair_candidates(
     segments: &[ToolpathSegmentRef],
     minimum_gap_mm: f64,
@@ -419,10 +421,10 @@ mod tests {
         );
     }
 
-    #[test]
-    fn spatial_index_on_a_dense_board_does_not_compare_every_pair() {
-        let mut segments = Vec::new();
-        for id in 0..5000u32 {
+    /// Short segments on a coarse grid, like dense isolation rings on a large board.
+    fn dense_isolation_ring_segments(count: usize) -> Vec<ToolpathSegmentRef> {
+        let mut segments = Vec::with_capacity(count);
+        for id in 0..count as u32 {
             let x = (id % 80) as f64 * 4.0;
             let y = (id / 80) as f64 * 4.0;
             segments.push(seg(
@@ -431,6 +433,12 @@ mod tests {
                 1 + id % 11,
             ));
         }
+        segments
+    }
+
+    #[test]
+    fn spatial_index_on_a_dense_board_does_not_compare_every_pair() {
+        let segments = dense_isolation_ring_segments(5000);
         let minimum = 0.6;
         let (asked, count) = toolpath_gap_pair_candidates(&segments, minimum);
         let every_pair = count * (count - 1) / 2;
@@ -438,6 +446,32 @@ mod tests {
             asked * 20 < every_pair,
             "the grid asks about {asked} of {every_pair} pairs"
         );
-        let _ = toolpath_gap_findings(&segments, 0.5, 0.1);
+    }
+
+    #[test]
+    fn toolpath_gap_findings_on_a_dense_large_board_finishes_within_its_budget()
+    -> Result<(), String> {
+        const SEGMENTS: usize = 6000;
+        const LIMIT_MS: u128 = 15_000;
+        let segments = dense_isolation_ring_segments(SEGMENTS);
+        assert!(segments.len() > 4000);
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "host-only timing guard for issue 2254"
+        )]
+        let started = std::time::Instant::now();
+        let findings = toolpath_gap_findings(&segments, 0.5, 0.1);
+        let elapsed_ms = started.elapsed().as_millis();
+        assert!(
+            findings.len() < 50,
+            "the bench board should stay under the fifty-finding cap, got {}",
+            findings.len()
+        );
+        if elapsed_ms > LIMIT_MS {
+            return Err(format!(
+                "toolpath_gap_findings on {SEGMENTS} segments took {elapsed_ms} ms, above the {LIMIT_MS} ms gate"
+            ));
+        }
+        Ok(())
     }
 }
