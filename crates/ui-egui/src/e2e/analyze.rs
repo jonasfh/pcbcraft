@@ -1022,6 +1022,90 @@ fn opening_the_eye_diagram_page_does_not_change_revision_or_undo() -> Result<(),
     Ok(())
 }
 
+fn eye_estimate_height_mbps(
+    prbs_order: u8,
+    bit_rate_mbps: f64,
+    channel_length_mm: f64,
+    trace_width_mm: f64,
+    dielectric_mm: f64,
+) -> Result<f64, String> {
+    use pcbcraft_rules::{eye_estimate, eye_input_from_controls};
+    let input = eye_input_from_controls(
+        prbs_order,
+        bit_rate_mbps * 1.0e6,
+        channel_length_mm,
+        trace_width_mm,
+        dielectric_mm,
+    );
+    eye_estimate(&input)
+        .map(|out| out.eye_height_v)
+        .map_err(|e| e.to_string())
+}
+
+#[test]
+fn undo_after_an_eye_bit_rate_change_matches_the_restored_rate() -> Result<(), String> {
+    let _tall = TallScope::enter();
+    let mut app = eye_board_with_usb_pair()?;
+    app.change_tab(Tab::Analyze);
+    let ctx = egui::Context::default();
+    press(&ctx, &mut app, "Eye diagram")?;
+    for _ in 0..4 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    const EYE_PRBS_ORDERS: [u8; 4] = [7, 15, 23, 31];
+    let prbs_order =
+        EYE_PRBS_ORDERS[app.analyze.eye.prbs_index.min(EYE_PRBS_ORDERS.len() - 1)];
+    let at_open = app
+        .analyze
+        .eye
+        .last
+        .as_ref()
+        .map(|o| o.eye_height_v)
+        .ok_or("the eye page should show an estimate before the rate changes")?;
+    type_into(&ctx, &mut app, "spinbutton:Bit rate", "3200")?;
+    for _ in 0..4 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    let at_high_rate = app
+        .analyze
+        .eye
+        .last
+        .as_ref()
+        .map(|o| o.eye_height_v)
+        .ok_or("the eye page should show an estimate at the higher rate")?;
+    assert!(
+        (at_high_rate - at_open).abs() > 1e-4,
+        "3200 Mb/s and the default rate should produce different eye openings on the USB channel"
+    );
+    undo(&mut app)?;
+    for _ in 0..4 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    let restored_height = app
+        .analyze
+        .eye
+        .last
+        .as_ref()
+        .map(|o| o.eye_height_v)
+        .ok_or("undo should leave an estimate on screen")?;
+    let expected = eye_estimate_height_mbps(
+        prbs_order,
+        app.analyze.eye.bit_rate_mbps,
+        app.analyze.eye.channel_length_mm,
+        app.analyze.eye.trace_width_mm,
+        app.analyze.eye.dielectric_mm,
+    )?;
+    assert!(
+        (restored_height - expected).abs() < 1e-4,
+        "after undo the plot should match the restored bit rate, not the previous high-rate estimate"
+    );
+    assert!(
+        (restored_height - at_high_rate).abs() > 1e-4,
+        "after undo the plot should not still show the high-rate estimate"
+    );
+    Ok(())
+}
+
 #[test]
 fn a_typed_eye_channel_length_survives_a_bit_rate_change() -> Result<(), String> {
     let _tall = TallScope::enter();

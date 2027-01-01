@@ -159,6 +159,8 @@ impl App {
             let bit_rate_hz = stored.bit_rate_hz.unwrap_or(EYE_PANEL_DEFAULT_BIT_RATE_HZ);
             self.analyze.eye.bit_rate_mbps = bit_rate_hz / 1.0e6;
             self.analyze.eye.applied_stored_bit_rate_hz = Some(stored.bit_rate_hz);
+            self.analyze.eye.last = None;
+            self.analyze.eye.error = None;
         }
 
         let channel_now = eye_design_channel(&self.project, stored.diff_pair_id);
