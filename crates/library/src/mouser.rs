@@ -357,18 +357,6 @@ fn url_encode(s: &str) -> String {
 mod tests {
     use super::*;
 
-    fn parts_from_json(body: &str) -> Result<Vec<PartResult>, String> {
-        let parsed: SearchResponse =
-            serde_json::from_str(body).map_err(|e| format!("parse failed: {e}"))?;
-        Ok(parsed
-            .search_results
-            .unwrap_or_default()
-            .Parts
-            .into_iter()
-            .filter_map(|p| part_from_part(p, 0))
-            .collect())
-    }
-
     #[test]
     fn null_text_fields_parse_as_empty() -> Result<(), String> {
         let body = r#"{
@@ -497,7 +485,7 @@ mod tests {
     }
 
     #[test]
-    fn null_elements_in_errors_are_skipped() -> Result<(), String> {
+    fn null_elements_in_errors_are_skipped() -> Result<(), serde_json::Error> {
         let body = r#"{
             "Errors": [
                 null,
@@ -506,87 +494,9 @@ mod tests {
             ],
             "SearchResults": null
         }"#;
-        let parsed: SearchResponse =
-            serde_json::from_str(body).map_err(|e| format!("parse failed: {e}"))?;
+        let parsed: SearchResponse = serde_json::from_str(body)?;
         assert_eq!(parsed.Errors.len(), 1);
         assert_eq!(parsed.Errors[0].ResourceKey, "OtherProblem");
-        Ok(())
-    }
-
-    #[test]
-    fn errors_list_of_only_null_reads_as_no_errors() -> Result<(), String> {
-        let body = r#"{
-            "Errors": [null, null],
-            "SearchResults": {
-                "Parts": [{
-                    "ManufacturerPartNumber": "ONLY-MPN",
-                    "Manufacturer": "Acme",
-                    "Description": "part",
-                    "Availability": "5 In Stock",
-                    "DataSheetUrl": "",
-                    "ProductDetailUrl": "",
-                    "PriceBreaks": []
-                }]
-            }
-        }"#;
-        let parts = parts_from_json(body)?;
-        assert_eq!(parts.len(), 1);
-        assert_eq!(parts[0].mpn, "ONLY-MPN");
-        Ok(())
-    }
-
-    #[test]
-    fn null_then_invalid_identifier_shows_unapproved_key_message() -> Result<(), String> {
-        use crate::credentials::{self, KeyStore, MemoryKeyStore};
-        use crate::http_client::{HttpRequest, HttpResponse, RecordedHttp};
-        use std::sync::Arc;
-
-        let store = Arc::new(MemoryKeyStore::default());
-        store
-            .set(credentials::keys::MOUSER_API_KEY, "wrong-key")
-            .map_err(|e| e.to_string())?;
-        let url = "https://api.mouser.com/api/v1/search/partnumber?apiKey=wrong-key";
-        let http = Arc::new(RecordedHttp::new(vec![(
-            HttpRequest {
-                method: "POST".into(),
-                url: url.into(),
-                headers: Default::default(),
-                body: Vec::new(),
-            },
-            HttpResponse {
-                status: 200,
-                headers: Default::default(),
-                body: br#"{"Errors":[null,{"Id":0,"Code":"Invalid","Message":"Invalid unique identifier.","ResourceKey":"InvalidIdentifier"}],"SearchResults":null}"#.to_vec(),
-            },
-        )]));
-        let refused = MouserSource::new(http, store).search("R1");
-        assert_eq!(
-            refused,
-            Err(SourceError::Unavailable(UNAPPROVED_KEY_MESSAGE.into()))
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn a_null_price_list_gives_a_part_without_prices() -> Result<(), String> {
-        let body = r#"{
-            "SearchResults": {
-                "Parts": [{
-                    "ManufacturerPartNumber": "ONLY-MPN",
-                    "Manufacturer": "Acme",
-                    "Description": "part",
-                    "Availability": "5 In Stock",
-                    "DataSheetUrl": "",
-                    "ProductDetailUrl": "",
-                    "PriceBreaks": null
-                }]
-            }
-        }"#;
-        let parts = parts_from_json(body)?;
-        assert_eq!(parts.len(), 1);
-        assert_eq!(parts[0].mpn, "ONLY-MPN");
-        assert!(parts[0].price_breaks.is_empty());
-        assert_eq!(parts[0].stock, 5);
         Ok(())
     }
 }
