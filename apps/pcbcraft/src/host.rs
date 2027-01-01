@@ -82,7 +82,7 @@ fn send_cancellable(request: &HttpRequest) -> Result<HttpResponse, String> {
     });
     loop {
         if request.user_cancelled() {
-            agent.shutdown();
+            agent.clone().shutdown();
             let _ = handle.join();
             return Err(USER_CANCELLED.into());
         }
@@ -244,24 +244,27 @@ mod cancel_tests {
     use std::sync::mpsc::channel;
     use std::thread;
 
-    /// A server that accepts a connection and sends nothing back.
-    fn silent_url() -> Result<String, String> {
+    use std::net::TcpStream;
+
+    /// A server that accepts one connection and sends nothing back.
+    fn silent_url() -> Result<(String, std::sync::mpsc::Receiver<TcpStream>), String> {
         let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
         let url = format!(
             "http://{}/",
             listener.local_addr().map_err(|e| e.to_string())?
         );
+        let (tx, rx) = channel();
         thread::spawn(move || {
-            if let Ok((_, _)) = listener.accept() {
-                thread::park();
+            if let Ok((stream, _)) = listener.accept() {
+                let _ = tx.send(stream);
             }
         });
-        Ok(url)
+        Ok((url, rx))
     }
 
     #[test]
     fn cancel_ends_a_silent_request_before_the_server_answers() -> Result<(), String> {
-        let url = silent_url()?;
+        let (url, server_conn) = silent_url()?;
         let stop = Arc::new(AtomicBool::new(false));
         let request = HttpRequest {
             method: "GET",
@@ -293,6 +296,26 @@ mod cancel_tests {
             "took {:?}",
             started.elapsed()
         );
-        Ok(())
+        let mut server = server_conn
+            .recv_timeout(Duration::from_secs(2))
+            .map_err(|_| "the server never accepted the connection".to_string())?;
+        server
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .map_err(|e| e.to_string())?;
+        let mut byte = [0u8; 1];
+        match server.read(&mut byte) {
+            Ok(0) => Ok(()),
+            Ok(_) => Err("the server still had data after Stop".into()),
+            Err(e)
+                if e.kind() == std::io::ErrorKind::ConnectionReset
+                    || e.kind() == std::io::ErrorKind::UnexpectedEof =>
+            {
+                Ok(())
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::TimedOut => {
+                Err("the connection stayed open after Stop".into())
+            }
+            Err(e) => Err(e.to_string()),
+        }
     }
 }

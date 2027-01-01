@@ -23,7 +23,7 @@ use pcbcraft_assistant::{
 };
 use pcbcraft_library::credentials::{CredentialError, KeyStore};
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::JsFuture;
 
@@ -126,9 +126,25 @@ impl Transport for BrowserTransport {
     }
 }
 
-fn watch_cancel(watch: Arc<std::sync::atomic::AtomicBool>, controller: web_sys::AbortController) {
+/// Ends [`watch_cancel`] when the fetch finishes, whether or not Stop was pressed.
+struct CancelWatchStop(Arc<AtomicBool>);
+
+impl Drop for CancelWatchStop {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+}
+
+fn watch_cancel(
+    watch: Arc<AtomicBool>,
+    finished: Arc<AtomicBool>,
+    controller: web_sys::AbortController,
+) {
     wasm_bindgen_futures::spawn_local(async move {
         loop {
+            if finished.load(Ordering::Relaxed) {
+                return;
+            }
             if watch.load(Ordering::Relaxed) {
                 controller.abort();
                 return;
@@ -176,8 +192,10 @@ async fn fetch(request: HttpRequest) -> Result<HttpResponse, String> {
     let controller = web_sys::AbortController::new().map_err(failed)?;
     let signal = controller.signal();
     init.set_signal(Some(&signal));
+    let watch_finished = Arc::new(AtomicBool::new(false));
+    let _watch_stop = CancelWatchStop(watch_finished.clone());
     if let Some(watch) = request.cancel.clone() {
-        watch_cancel(watch, controller);
+        watch_cancel(watch, watch_finished, controller);
     }
     let body_err = |_: JsValue| -> String {
         if request.user_cancelled() || signal.aborted() {
