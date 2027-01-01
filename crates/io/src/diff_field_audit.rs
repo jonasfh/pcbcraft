@@ -460,6 +460,7 @@ pub(crate) fn tweak_compared_project_field(
                 points: vec![Point::default(), Point::new(1.0, 0.0)],
                 width: 0.1,
                 text: String::new(),
+                rotation: 0.0,
                 sublayer: String::new(),
                 color: String::new(),
             });
