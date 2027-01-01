@@ -181,6 +181,7 @@ The commands the engine accepts. The command line and the assistant server use t
 | `enclosure.show` | Read the enclosure reference record and any scan notice from the last import |  |
 | `erc.matrix_reset` | Restore the default pin-type connection matrix, clearing every override |  |
 | `erc.matrix_set` | Set one cell of the pin-type connection matrix used by ERC | `level`, `type_a`, `type_b` |
+| `eye.set_settings` | Set which differential pair and bit rate the Eye diagram page uses; give diff_pair_id, bit_rate_hz, or both | `bit_rate_hz` (optional), `diff_pair_id` (optional) |
 | `file.attach` | Attach a text file to the project (licence note, datasheet excerpt); attaching an existing name replaces its contents, at most 32 files of 256 KiB each | `data`, `name` |
 | `file.attach_binary` | Attach a PNG picture to the project as base64 text, given either as data or as the path of a file on disk; attaching an existing name replaces it. PNG only, at most 4096 pixels per side, about 2 MiB, no animation and no 16-bit depth; at most 8 binary files | `data` (optional), `name`, `path` (optional) |
 | `file.remove` | Detach an attached text file by name | `name` |

@@ -5786,6 +5786,8 @@
   "analyze.eye.rate.tip": "Data rate in megabits per second; USB high speed is 480.",
   "analyze.eye.length": "Channel length",
   "analyze.eye.length.tip": "Routed trace length used for loss scaling, in millimetres.",
+  "analyze.eye.from_pair": "From differential pair {name}",
+  "analyze.eye.from_pair.tip": "Length, width and dielectric height come from this pair's routed copper.",
   "analyze.eye.plot": "Eye plot",
   "analyze.eye.plot.caption": "Folded samples with teaching mask",
   "analyze.eye.plot.tip": "Density of folded samples; the gold outline is the teaching mask opening.",
