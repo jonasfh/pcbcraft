@@ -1,4 +1,8 @@
 //! Pin tables and pad layouts of the built-in PIC parts, typed from the datasheets.
+#[path = "support/builtin_land_match.rs"]
+mod builtin_land_match;
+
+use builtin_land_match::assert_land_matches_drawing;
 use pcbcraft_library::listing::{Category, category_from};
 use pcbcraft_library::{
     FootprintPad, GeneratedBuiltinPart, Graphic, auto_fill, catalog_listings,
@@ -64,6 +68,8 @@ const PIC18F2550: &str = "~MCLR/VPP/RE3 RA0/AN0 RA1/AN1 RA2/AN2/VREF-/CVREF RA3/
     RC1/T1OSI/CCP2/UOE RC2/CCP1 VUSB RC4/D-/VM RC5/D+/VP RC6/TX/CK RC7/RX/DT/SDO VSS VDD \
     RB0/AN12/INT0/FLT0/SDI/SDA RB1/AN10/INT1/SCK/SCL RB2/AN8/INT2/VMO RB3/AN9/CCP2/VPO \
     RB4/AN11/KBI0 RB5/KBI1/PGM RB6/KBI2/PGC RB7/KBI3/PGD";
+
+const PIC_PARTS: &[&str] = &["pic12f675", "pic16f628a", "pic18f2550"];
 
 #[test]
 fn the_catalog_lists_each_pic_family_in_dip_and_soic() -> Result<(), String> {
@@ -141,13 +147,19 @@ fn dip_pads_run_counterclockwise_on_the_narrow_row_spacing() -> Result<(), Strin
 }
 
 #[test]
-fn soic_pads_follow_the_land_pattern() -> Result<(), String> {
-    // C04-2057A: rows 5.40 apart, pads 0.60 by 1.55.
-    let part = make("pic12f675", "soic8")?;
-    assert_at(&part, "1", -2.7, -1.905)?;
-    assert_at(&part, "8", 2.7, -1.905)?;
-    let size = pad(&part, "1")?.size;
-    assert_eq!((size.x, size.y), (1.55, 0.6));
+fn each_pic_land_matches_its_cited_drawing() -> Result<(), String> {
+    for id in PIC_PARTS {
+        let file = load_builtin(id)?;
+        for pkg in &file.package {
+            let part = make(id, &pkg.id)?;
+            assert_land_matches_drawing(id, pkg, &part).map_err(|e| {
+                format!(
+                    "{id} {} ({}, basis {:?}): {e}",
+                    pkg.id, pkg.drawing, pkg.land.basis
+                )
+            })?;
+        }
+    }
     Ok(())
 }
 

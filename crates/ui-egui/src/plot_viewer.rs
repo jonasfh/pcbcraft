@@ -31,12 +31,12 @@ const APERTURE_LIST_MAX: f32 = 200.0;
 const APERTURE_LIST_MIN: f32 = 130.0;
 /// Minimum plot canvas height when a package is loaded.
 const CANVAS_MIN_HEIGHT: f32 = 180.0;
+/// Load row, optional metadata hint, measure row and spacing above the canvas in the scroll viewport.
+const LOADED_CANVAS_CHROME_ABOVE: f32 = 140.0;
 /// Maximum plot canvas height in the stacked layout so apertures stay reachable.
 const CANVAS_STACK_MAX_HEIGHT: f32 = 280.0;
 /// Below this panel width the layer list, canvas and aperture list stack vertically.
 const LOADED_STACK_BELOW: f32 = 520.0;
-/// Maximum canvas width in the side-by-side loaded layout.
-const CANVAS_MAX_WIDTH: f32 = 560.0;
 /// Smallest canvas width in the side-by-side layout; must not borrow from the aperture column reserve.
 const CANVAS_MIN_WIDTH: f32 = 80.0;
 
@@ -67,14 +67,23 @@ fn aperture_column_reserve_x(ui: &egui::Ui) -> f32 {
     APERTURE_LIST_MIN + 2.0 * ui.spacing().item_spacing.x + separator
 }
 
-/// Canvas width in the side-by-side layout after reserving the apertures column on the row.
-fn side_by_side_canvas_width(row_left: f32, aperture_reserve_x: f32) -> f32 {
-    (row_left - aperture_reserve_x).clamp(CANVAS_MIN_WIDTH, CANVAS_MAX_WIDTH)
-}
-
 /// Width for the path field from the space left on the load row.
 fn path_field_desired_width(available: f32) -> f32 {
     available.clamp(80.0, PATH_FIELD_MAX)
+}
+
+/// Width for the plot canvas on a side-by-side row after reserving the aperture column.
+fn side_by_side_canvas_width(row_left: f32, aperture_reserve: f32) -> f32 {
+    (row_left - aperture_reserve).max(CANVAS_MIN_WIDTH)
+}
+
+/// Height for the side-by-side plot canvas from the manufacture centre scroll viewport.
+///
+/// # Rules
+/// - Uses [`egui::Ui::clip_rect`] height minus [`LOADED_CANVAS_CHROME_ABOVE`], not the page cursor.
+/// - At least [`CANVAS_MIN_HEIGHT`]; does not grow when the page scrolls.
+fn loaded_canvas_height(ui: &egui::Ui) -> f32 {
+    (ui.clip_rect().height() - LOADED_CANVAS_CHROME_ABOVE).max(CANVAS_MIN_HEIGHT)
 }
 
 /// Canvas height in the stacked layout from space left after the layer list.
@@ -427,7 +436,7 @@ pub fn ui(
         let panel_rect = Rect::from_min_max(panel_min, block.response.rect.max);
         ui.interact(panel_rect, plot_panel_id(), egui::Sense::hover());
     } else {
-        let canvas_h = ui.available_height().max(CANVAS_MIN_HEIGHT);
+        let canvas_h = loaded_canvas_height(ui);
         let panel_rect = Rect::from_min_size(
             ui.available_rect_before_wrap().min,
             egui::vec2(panel_w, canvas_h),
@@ -692,9 +701,8 @@ fn paint_canvas(
 #[cfg(test)]
 mod tests {
     use super::{
-        APERTURE_LIST_MIN, CANVAS_MAX_WIDTH, CANVAS_MIN_HEIGHT, CANVAS_MIN_WIDTH,
-        CANVAS_STACK_MAX_HEIGHT, path_field_desired_width, side_by_side_canvas_width,
-        stacked_canvas_height,
+        APERTURE_LIST_MIN, CANVAS_MIN_HEIGHT, CANVAS_MIN_WIDTH, CANVAS_STACK_MAX_HEIGHT,
+        path_field_desired_width, side_by_side_canvas_width, stacked_canvas_height,
     };
 
     #[test]
@@ -715,11 +723,18 @@ mod tests {
     }
 
     #[test]
-    fn side_by_side_canvas_width_stays_within_the_side_by_side_bounds() {
-        let canvas = side_by_side_canvas_width(900.0, 130.0);
-        assert_eq!(canvas, CANVAS_MAX_WIDTH);
-        let canvas = side_by_side_canvas_width(150.0, 130.0);
-        assert_eq!(canvas, CANVAS_MIN_WIDTH);
+    fn side_by_side_canvas_width_never_drops_below_its_minimum() {
+        assert_eq!(side_by_side_canvas_width(150.0, 130.0), CANVAS_MIN_WIDTH);
+    }
+
+    #[test]
+    fn side_by_side_canvas_width_grows_past_the_old_five_hundred_sixty_cap() {
+        let reserve = APERTURE_LIST_MIN + 40.0;
+        let wide_row = 1000.0;
+        assert!(
+            side_by_side_canvas_width(wide_row, reserve) > 560.0,
+            "a wide row should let the canvas use the space after the side columns"
+        );
     }
 
     #[test]
