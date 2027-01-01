@@ -77,12 +77,20 @@ fn recovery_note_field_id() -> String {
     format!("textinput:{}", t!("a11y.programming_recovery_note"))
 }
 
+fn scrolled_to_in_properties(
+    ctx: &egui::Context,
+    app: &mut App,
+    needle: &str,
+) -> Result<bool, String> {
+    scrolled_to_at(ctx, app, needle, 1280.0)
+}
+
 fn type_recovery_note_into_properties(
     ctx: &egui::Context,
     app: &mut App,
     text: &str,
 ) -> Result<(), String> {
-    if !scrolled_to(ctx, app, &t!("props.mcu_programming.recovery"))? {
+    if !scrolled_to_in_properties(ctx, app, &t!("props.mcu_programming.recovery"))? {
         return Err("the recovery section never scrolled into view in Properties".into());
     }
     tap_properties(ctx, app, &recovery_note_field_id())?;
@@ -141,11 +149,11 @@ fn a_newcomer_records_how_the_board_is_recovered() -> Result<(), String> {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
     assert!(
-        scrolled_to(&ctx, &mut app, &t!("props.mcu_programming.recovery"))?,
+        scrolled_to_in_properties(&ctx, &mut app, &t!("props.mcu_programming.recovery"))?,
         "Properties lists loading and recovery"
     );
     assert!(
-        scrolled_to(&ctx, &mut app, "PB2")?,
+        scrolled_to_in_properties(&ctx, &mut app, "PB2")?,
         "boot pins appear in the panel"
     );
     let note = "Short the recovery header and power-cycle.";
@@ -167,7 +175,7 @@ fn a_newcomer_records_how_the_board_is_recovered() -> Result<(), String> {
         frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     }
     assert!(
-        scrolled_to(&ctx, &mut app, note)?,
+        scrolled_to_in_properties(&ctx, &mut app, note)?,
         "the note is visible after recording it"
     );
     Ok(())
@@ -185,7 +193,7 @@ fn a_newcomer_stores_a_recovery_note_when_the_value_field_takes_focus() -> Resul
     }
     let note = "Short the recovery header and power-cycle.";
     assert!(
-        scrolled_to(&ctx, &mut app, &t!("props.mcu_programming.recovery"))?,
+        scrolled_to_in_properties(&ctx, &mut app, &t!("props.mcu_programming.recovery"))?,
         "the recovery section scrolled into view in Properties"
     );
     tap_properties(&ctx, &mut app, &recovery_note_field_id())?;
