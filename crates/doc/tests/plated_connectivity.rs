@@ -138,7 +138,12 @@ fn via_plated_connectivity_unchanged_after_cleanup() -> Result<(), String> {
         position,
         diameter,
         drill: 0.3,
-        ..Default::default()
+        preserved: Default::default(),
+        from_layer: None,
+        to_layer: None,
+        covering: None,
+        covering_bottom: None,
+        backdrill: None,
     });
     assert!(
         !plated_item_connected_on_layer(&project, 1, position, diameter / 2.0, Layer::Front,),
