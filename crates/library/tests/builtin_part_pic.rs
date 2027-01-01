@@ -152,7 +152,8 @@ fn dip_pads_run_counterclockwise_on_the_narrow_row_spacing() -> Result<(), Strin
     assert_at(&part, "5", 3.81, 3.81)?;
     assert_at(&part, "8", 3.81, -3.81)?;
     assert_pad_size(&part, "1", 1.6, 1.6)?;
-    let drill = pad(&part, "1")?
+    let pad_one = pad(&part, "1")?;
+    let drill = pad_one
         .drill
         .as_ref()
         .ok_or("pic12f675 dip8 pad 1 needs a drill")?;
@@ -161,7 +162,8 @@ fn dip_pads_run_counterclockwise_on_the_narrow_row_spacing() -> Result<(), Strin
     assert_at(&wide, "1", -3.81, -16.51)?;
     assert_at(&wide, "28", 3.81, -16.51)?;
     assert_pad_size(&wide, "1", 1.6, 1.6)?;
-    let wide_drill = pad(&wide, "1")?
+    let wide_pad = pad(&wide, "1")?;
+    let wide_drill = wide_pad
         .drill
         .as_ref()
         .ok_or("pic18f2550 dip28 pad 1 needs a drill")?;
@@ -179,7 +181,8 @@ fn pic16f628a_dip18_matches_the_c04_007b_land_pattern() -> Result<(), String> {
     assert_at(&part, "18", 3.81, -10.16)?;
     let size = pad(&part, "1")?.size;
     assert_eq!((size.x, size.y), (1.6, 1.6));
-    let drill = pad(&part, "1")?
+    let pad_one = pad(&part, "1")?;
+    let drill = pad_one
         .drill
         .as_ref()
         .ok_or("pic16f628a dip18 pad 1 needs a drill")?;
