@@ -1,0 +1,120 @@
+//! Stories for firmware loading connections and recovery notes.
+use super::super::*;
+use super::pin_map::firmware_project;
+use super::support::*;
+use pcbcraft_doc::{Net, Pin, Project};
+use pcbcraft_geom::Point;
+
+fn firmware_project_with_programming_pins() -> Result<Project, String> {
+    let mut project = firmware_project();
+    let mcu = project
+        .components
+        .iter_mut()
+        .find(|c| c.reference == "U1")
+        .ok_or("the project has the microcontroller")?;
+    mcu.pins.extend([
+        Pin {
+            number: "PB2".into(),
+            name: "BOOT1".into(),
+            offset: Point::default(),
+            net: Some(20),
+            electrical_type: "input".into(),
+            direction: None,
+            unit: 1,
+            appearances: Default::default(),
+        },
+        Pin {
+            number: "PA13".into(),
+            name: "PA13".into(),
+            offset: Point::default(),
+            net: Some(21),
+            electrical_type: "bidirectional".into(),
+            direction: None,
+            unit: 1,
+            appearances: Default::default(),
+        },
+        Pin {
+            number: "PA14".into(),
+            name: "PA14".into(),
+            offset: Point::default(),
+            net: Some(21),
+            electrical_type: "bidirectional".into(),
+            direction: None,
+            unit: 1,
+            appearances: Default::default(),
+        },
+    ]);
+    project.nets.push(Net {
+        id: 20,
+        name: "+3V3".into(),
+        ..Net::default()
+    });
+    project.nets.push(Net {
+        id: 21,
+        name: "SWD".into(),
+        ..Net::default()
+    });
+    Ok(project)
+}
+
+fn select_firmware_mcu(app: &mut App, shared: &pcbcraft_mcp::SharedSession) -> Result<(), String> {
+    let id = shared
+        .lock()
+        .map_err(|_| "the session is busy".to_string())?
+        .project
+        .components
+        .iter()
+        .find(|c| c.reference == "U1")
+        .map(|c| c.id)
+        .ok_or("the project has the microcontroller")?;
+    app.selected = Some(id);
+    app.load_properties();
+    Ok(())
+}
+
+#[test]
+fn a_newcomer_records_how_the_board_is_recovered() -> Result<(), String> {
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared.clone(), Preferences::default(), None, None);
+    shared
+        .lock()
+        .map_err(|_| "the session is busy".to_string())?
+        .project = firmware_project_with_programming_pins()?;
+    app.refresh();
+    let ctx = egui::Context::default();
+    select_firmware_mcu(&mut app, &shared)?;
+    for _ in 0..4 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    assert!(
+        paints_text(&ctx, &mut app, &t!("props.mcu_programming"))?,
+        "Properties lists loading and recovery"
+    );
+    assert!(
+        paints_text(&ctx, &mut app, "PB2")?,
+        "boot pins appear in the panel"
+    );
+    let note = "Short the recovery header and power-cycle.";
+    type_into(&ctx, &mut app, "textinput:programming recovery note", note)?;
+    for _ in 0..4 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    assert_eq!(
+        shared
+            .lock()
+            .map_err(|_| "the session is busy".to_string())?
+            .project
+            .programming_recovery_note(1),
+        Some(note),
+        "the recovery note is stored: {}",
+        app.message
+    );
+    for _ in 0..2 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    assert!(
+        paints_text(&ctx, &mut app, note)?,
+        "the note is visible after recording it"
+    );
+    Ok(())
+}

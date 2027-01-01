@@ -62,6 +62,7 @@ mod assumption;
 mod package_def;
 mod panel;
 mod placement_machine;
+pub mod programming;
 pub mod regulator;
 mod sheet_instances;
 mod sourcing;
@@ -126,6 +127,12 @@ pub use panel::{
     panel_layout, panel_layout_from_grid, panel_layout_with_settings,
 };
 pub use placement_machine::*;
+pub use programming::{
+    BootPinLine, LoadingInterfaceLine, LoadingPinLine, MAX_PROGRAMMING_RECOVERY_NOTE,
+    MAX_PROGRAMMING_RECOVERY_NOTES, ProgrammingDetail, ProgrammingRecoveryNote, boot_pin_lines,
+    is_programmable_kind, loading_connection_reachable, loading_interface_lines,
+    programming_detail,
+};
 pub use regulator::*;
 pub use sheet_instances::{
     MAX_INSTANCE_NAME, MAX_REFERENCE_OFFSET, MAX_SHEET_INSTANCES, SheetInstance, allocate_id,
@@ -4924,6 +4931,9 @@ pub struct Project {
     /// Assumed values and choices with their source, one record per object and field.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub assumptions: Vec<AssumptionRecord>,
+    /// How to recover each programmable part after a failed firmware update.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub programming_recovery: Vec<ProgrammingRecoveryNote>,
     /// Virtual probes on nets or pins, read from the DC simulation, ordered by id.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub probes: Vec<Probe>,
@@ -5389,6 +5399,7 @@ impl Default for Project {
             panel: PanelSettings::default(),
             custom_checks: vec![],
             assumptions: vec![],
+            programming_recovery: vec![],
             probes: vec![],
             pin_matrix: BTreeMap::new(),
             files: vec![],
@@ -6009,6 +6020,7 @@ impl Project {
     pub fn prune_object_refs(&mut self) {
         self.prune_probes();
         self.prune_assumptions();
+        self.prune_programming_recovery();
         self.prune_variant_component_refs();
         if self.object_groups.is_empty()
             && self.locked_objects.is_empty()
@@ -6886,6 +6898,7 @@ impl Project {
         self.compliance_settings.validate()?;
         self.validate_compliance_mutes()?;
         self.validate_assumptions()?;
+        self.validate_programming_recovery()?;
         self.validate_probes()?;
         if self
             .components
