@@ -146,8 +146,7 @@ impl App {
     }
 
     pub(crate) fn tune_section(&mut self, ui: &mut egui::Ui, track: Id, net: Id) {
-        let unit = self.project.unit.clone();
-        let mm = format!(" {}", t!("unit.mm"));
+        let unit = self.project.unit.as_str();
         ui.add_space(12.0);
         ui.label(
             crate::fonts::section_caption(t!("board.impedance.tune_section")).color(self.muted()),
@@ -159,30 +158,36 @@ impl App {
         }
         ui.label(t!(
             "board.impedance.connection_length",
-            length = format_length_mm(now, unit.as_str())
+            length = format_length_mm(now, unit)
         ))
         .on_hover_text(t!("board.impedance.connection_length.tip"));
         ui.horizontal(|ui| {
             ui.label(t!("board.impedance.tune_target"));
-            ui.add(crate::number_entry::localized_active(
-                egui::DragValue::new(&mut self.impedance_ui.tune_target)
-                    .range(0.1..=10000.0)
-                    .speed(0.1)
-                    .suffix(mm.clone()),
+            crate::number_entry::length_mm_drag(
+                ui,
+                &mut self.impedance_ui.tune_target,
+                unit,
                 3,
-            ))
+                |d| {
+                    d.range(pcbcraft_text::length_mm_range(0.1, 10000.0, unit))
+                        .speed(pcbcraft_text::length_mm_to_project(0.1, unit))
+                },
+            )
             .named(&t!("a11y.tuning_target"))
             .on_hover_text(t!("board.impedance.tune_target.tip"));
         });
         ui.horizontal(|ui| {
             ui.label(t!("board.impedance.allowed_miss"));
-            ui.add(crate::number_entry::localized_active(
-                egui::DragValue::new(&mut self.impedance_ui.tune_tolerance)
-                    .range(0.01..=10.0)
-                    .speed(0.01)
-                    .suffix(mm),
+            crate::number_entry::length_mm_drag(
+                ui,
+                &mut self.impedance_ui.tune_tolerance,
+                unit,
                 3,
-            ))
+                |d| {
+                    d.range(pcbcraft_text::length_mm_range(0.01, 10.0, unit))
+                        .speed(pcbcraft_text::length_mm_to_project(0.01, unit))
+                },
+            )
             .named(&t!("a11y.allowed_miss"))
             .on_hover_text(t!("board.impedance.allowed_miss.tip"));
         });
