@@ -1194,12 +1194,7 @@ fn a_newcomer_reads_the_decoupling_table_and_opens_a_capacitor() -> Result<(), S
         "the copper distance is shown"
     );
     app.selected = None;
-    tap_named_holding(
-        &ctx,
-        &mut app,
-        "Button Open C9 on the board",
-        egui::Modifiers::NONE,
-    )?;
+    tap_id(&ctx, &mut app, "button:Open # on the board")?;
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     assert_eq!(app.tab, Tab::Pcb);
     assert_eq!(

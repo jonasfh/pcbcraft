@@ -12,7 +12,6 @@
 //! # Do not
 //! - Recompute copper paths here; the rules crate owns the numbers.
 use super::*;
-use crate::a11y::Named;
 use crate::ui_kit::{
     button::{Size, secondary_button},
     table::{self, Column},
@@ -239,17 +238,16 @@ impl App {
                                         "sheet.decoupling_table.open_named",
                                         reference = row.capacitor_reference.clone()
                                     );
-                                    if secondary_button(
+                                    let open_cap = secondary_button(
                                         ui,
                                         None,
                                         &t!("sheet.decoupling_table.open"),
                                         &t!("sheet.decoupling_table.open.tip"),
                                         Size::Small,
                                         true,
-                                    )
-                                    .named(&name)
-                                    .clicked()
-                                    {
+                                    );
+                                    crate::a11y::name_control(&open_cap, &name, None);
+                                    if open_cap.clicked() {
                                         open = Some(row.capacitor_id);
                                     }
                                 });
