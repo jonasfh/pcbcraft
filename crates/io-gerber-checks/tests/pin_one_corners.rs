@@ -6,7 +6,7 @@
 //! - Stencil paths stay in board millimetres inside `scale(1,-1)`; laser page paths are read back as SVG y down.
 //!
 //! # Dependencies
-//! - `crates/io/tests/footprint_handedness.rs` (same skewed footprint and sample R1 placement)
+//! - `crates/io-gerber-checks/tests/footprint_handedness.rs` (same skewed footprint and sample R1 placement)
 use gerber_parser::gerber_types::{Command, DCode, FunctionCode, Operation};
 use pcbcraft_doc::LibraryFootprint;
 use pcbcraft_doc::{Cutout, Layer};
