@@ -3072,6 +3072,7 @@
   "sheet.output_cancel": "Cancel",
   "sheet.output_cancel.tip": "Stop after the file being written now.",
   "sheet.output_cancelled": "Stopped.",
+  "sheet.output_already_running": "Fabrication files are still being written. Wait for that run to finish.",
   "sheet.output_open_folder": "Open folder",
   "sheet.output_open_folder.tip": "Open the make folder in your file manager.",
   "sheet.open_folder.done": "Opened the make folder.",
