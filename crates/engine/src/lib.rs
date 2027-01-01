@@ -40808,6 +40808,23 @@ mod tests {
                 .graphics
                 .iter()
                 .find(|g| g.id == circle)
+                .map(|g| g.sublayer.as_str()),
+            Some("")
+        );
+        assert_eq!(
+            s.project
+                .graphics
+                .iter()
+                .find(|g| g.id == circle)
+                .map(|g| g.width),
+            Some(3.5)
+        );
+        s.undo()?;
+        assert_eq!(
+            s.project
+                .graphics
+                .iter()
+                .find(|g| g.id == circle)
                 .map(|g| g.width),
             Some(2.0)
         );
