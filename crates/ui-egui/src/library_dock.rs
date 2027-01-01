@@ -685,7 +685,10 @@ fn ranked(query: &str, cards: Vec<Entry>, parts: &[pcbcraft_library::Part]) -> V
                 let part = parts.iter().find(|p| p.id == *id);
                 let source_ref = id.to_string();
                 let mpn = part.map(|p| p.mpn.as_str()).unwrap_or("");
-                let description = part.map(|p| p.category.as_str()).unwrap_or("");
+                // The rank reads the description and never the maker, so the maker goes in here.
+                let description = part
+                    .map(|p| format!("{} {}", p.category, p.manufacturer))
+                    .unwrap_or_default();
                 let package = part.map(|p| p.footprint.as_str()).unwrap_or("");
                 found_for(
                     &CardFacts {
@@ -694,9 +697,9 @@ fn ranked(query: &str, cards: Vec<Entry>, parts: &[pcbcraft_library::Part]) -> V
                         source_ref: &source_ref,
                         mpn,
                         // A named maker would merge the shop's card into this one, and a
-                        // record's card cannot place the part. The rank never reads the maker.
+                        // record's card cannot place the part.
                         manufacturer: "",
-                        description,
+                        description: description.trim(),
                         package,
                     },
                     None,
@@ -4637,6 +4640,17 @@ mod ranked_record_tests {
     }
 
     #[test]
+    fn typed_search_ranks_part_records_by_maker() {
+        let parts = vec![
+            stub_part(1, "PART-A", "WidgetCo", "resistor"),
+            stub_part(2, "PART-B", "Acme Semiconductors", "microcontroller"),
+        ];
+        let cards = vec![Entry::Part(Card::Record(1)), Entry::Part(Card::Record(2))];
+        let ordered = ranked("acme", cards, &parts);
+        assert_eq!(record_id(&ordered[0]), Some(2));
+    }
+
+    #[test]
     fn a_part_record_does_not_hide_the_distributor_card_of_the_same_part() {
         let parts = vec![stub_part(1, "NE555", "Texas Instruments", "timer")];
         let offer = PartResult {
@@ -4663,9 +4677,7 @@ mod ranked_record_tests {
         assert_eq!(ordered.len(), 2, "both cards stay in the list");
         assert_eq!(record_id(&ordered[0]), Some(1), "the record comes first");
         assert!(
-            ordered
-                .iter()
-                .any(|e| matches!(e, Entry::Part(Card::Online(..)))),
+            matches!(ordered[1], Entry::Part(Card::Online(..))),
             "the distributor's card can still be picked to place the part again"
         );
     }

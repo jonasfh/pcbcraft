@@ -99,6 +99,7 @@ mod library_workspace;
 mod manufacture_coverage;
 mod manufacture_toolbar;
 mod mcu_pin_table;
+mod mcu_programming;
 mod minimap;
 mod mixed_line;
 mod model_transform;
@@ -3284,7 +3285,14 @@ impl App {
                     self.selected = Some(id);
                 }
                 self.refresh();
-                self.adopt_active_layer(&known);
+                // Merge the flips before the source is attached: attaching adds
+                // its own undo step, which would otherwise be merged instead.
+                let flip_steps = self.adopt_active_layer(&known);
+                if flip_steps > 0
+                    && let Ok(mut session) = self.session.lock()
+                {
+                    session.squash_last_undo(1 + flip_steps);
+                }
                 if let Some(id) = last_component {
                     self.attach_pending_source(id);
                 }
