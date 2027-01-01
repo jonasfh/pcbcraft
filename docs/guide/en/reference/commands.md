@@ -448,6 +448,9 @@ The commands the engine accepts. The command line and the assistant server use t
 | `profile.datasheet_list` | List highlights, notes and bookmarks the user stored for one datasheet, keyed by document hash; read only on the design | `document_hash` |
 | `profile.datasheet_remove` | Remove one stored datasheet mark by id; keyed by document hash | `document_hash`, `entry_id` |
 | `profile.datasheet_upsert` | Add or replace one highlight, note or bookmark on a datasheet in the user profile, keyed by document hash; never leaves this computer | `document_hash`, `entry` |
+| `programming.detail` | List boot pins, loading interfaces and the recovery note for the firmware microcontroller | `component` |
+| `programming.recovery.clear` | Clear the recovery note on a microcontroller | `component` |
+| `programming.recovery.set` | Record how to recover the microcontroller after a failed firmware update | `component`, `note` |
 | `project.clear_meta` | Remove one project metadata entry by key | `key` |
 | `project.compliance.set` | Choose compliance rule sets, organisation role and target markets for this design | `org_role` (optional), `rule_sets` (optional), `target_markets` (optional) |
 | `project.export_archive` | Write the whole design, including its attached text files, to a self-contained archive file that a colleague can open without any other project files | `path` |

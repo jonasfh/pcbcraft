@@ -269,10 +269,17 @@ fn decoupling_limit_after_commit(v: f64, stored_mm: Option<f64>) -> Result<Optio
     Ok(Some(v))
 }
 
-fn decoupling_limit_error_slot(class_id: pcbcraft_doc::Id) -> egui::Id {
-    egui::Id::new(("decoupling-limit-error", class_id))
+/// Temp slot for a refused decoupling limit sentence, scoped to one project view.
+fn decoupling_limit_error_slot(
+    project_path: &str,
+    revision: u64,
+    class_id: pcbcraft_doc::Id,
+) -> egui::Id {
+    egui::Id::new(("decoupling-limit-error", project_path, revision, class_id))
 }
 
+/// Temp slot for the revision the sentence was raised at. It is shared by every
+/// project view, so a sentence left in an older view's slot is not shown again.
 fn decoupling_limit_error_revision_slot(class_id: pcbcraft_doc::Id) -> egui::Id {
     egui::Id::new(("decoupling-limit-error-rev", class_id))
 }
@@ -496,7 +503,7 @@ impl App {
         let label = pcbcraft_text::lookup("rules.fab.decoupling_limit", &[]);
         let tip = pcbcraft_text::lookup("rules.fab.decoupling_limit.tip", &[]);
         let muted = self.muted();
-        let error_slot = decoupling_limit_error_slot(class.id);
+        let error_slot = decoupling_limit_error_slot(&self.path, self.revision, class.id);
         let error_rev_slot = decoupling_limit_error_revision_slot(class.id);
         let mut commit = None;
         let mut use_default = false;
