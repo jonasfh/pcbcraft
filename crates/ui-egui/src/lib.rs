@@ -24,6 +24,7 @@ mod ai_apps;
 mod analyze;
 mod arrange;
 mod art_layer_panel;
+mod artifact_output_preview;
 mod artifact_rows;
 mod aside;
 mod assistant;
@@ -1728,6 +1729,13 @@ pub struct App {
     port_pick_name: String,
     pcb: Camera,
     plot_viewer: plot_viewer::State,
+    /// Cache key for `artifact_output_preview` (`revision`, artifact id).
+    artifact_preview_key: Option<(u64, Id)>,
+    artifact_preview_layer: Option<pcbcraft_io::PlotLayer>,
+    artifact_preview_text: Option<String>,
+    artifact_preview_raster_svg: Option<String>,
+    /// Last `(revision, id)` passed to `plot_viewer::State::load_package` for artifact preview.
+    artifact_plot_viewer_key: Option<(u64, Id)>,
     drag: Option<(Id, Point)>,
     route_drag: route_drag::State,
     outline_ui: outline_arcs::OutlineUi,
@@ -2720,6 +2728,11 @@ impl App {
                 zoom: 11.0,
             },
             plot_viewer: plot_viewer::State::default(),
+            artifact_preview_key: None,
+            artifact_preview_layer: None,
+            artifact_preview_text: None,
+            artifact_preview_raster_svg: None,
+            artifact_plot_viewer_key: None,
             pcb: Camera {
                 mirror: false,
                 turns: 0,
@@ -2979,6 +2992,7 @@ impl App {
             }
             self.load_properties();
             self.load_panel_fields_from_project();
+            self.refresh_artifact_preview();
         }
         self.ensure_probe_reading();
     }
@@ -3482,6 +3496,7 @@ impl App {
         self.subject_seen = (self.selected, self.tree.selected_key.clone());
         self.subject = sel;
         self.load_properties();
+        self.refresh_artifact_preview();
         if !self.si_focus_guard {
             self.si_focus = None;
         }
