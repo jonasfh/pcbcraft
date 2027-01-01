@@ -998,15 +998,11 @@ fn push_wire_label(out: &mut Page, name: &str, path: &[Point]) {
     let vertical = (run.0.x - run.1.x).abs() < 1e-6;
     let key = format!("{name} wire label");
     if vertical {
-        out.texts.push((
-            key,
-            text_box(name, 12.0, mid.x + 7.0 / PX, mid.y, 'm'),
-        ));
+        out.texts
+            .push((key, text_box(name, 12.0, mid.x + 7.0 / PX, mid.y, 'm')));
     } else {
-        out.texts.push((
-            key,
-            text_box(name, 12.0, mid.x, mid.y - 6.0 / PX, 'b'),
-        ));
+        out.texts
+            .push((key, text_box(name, 12.0, mid.x, mid.y - 6.0 / PX, 'b')));
     }
 }
 
@@ -1057,8 +1053,7 @@ fn net_label_run(path: &[Point]) -> Option<(Point, Point)> {
         && pin_stub_segment(
             segments[segments.len() - 1].0,
             segments[segments.len() - 1].1,
-        )
-    {
+        ) {
         segments[1..segments.len() - 1]
             .iter()
             .copied()
@@ -1151,11 +1146,9 @@ pub fn audit(p: &pcbcraft_doc::Project) -> Vec<String> {
                 let value_near_label = (part_value(na) && nb.starts_with("label "))
                     || (part_value(nb) && na.starts_with("label "));
                 let pin_caption = |s: &str| s.contains("pin number") || s.contains("pin name");
-                let supply_at_pin = |s: &str| {
-                    s.starts_with("supply ") || s.starts_with("ground ")
-                };
-                let stub_join = pin_caption(na) && supply_at_pin(nb)
-                    || pin_caption(nb) && supply_at_pin(na);
+                let supply_at_pin = |s: &str| s.starts_with("supply ") || s.starts_with("ground ");
+                let stub_join =
+                    pin_caption(na) && supply_at_pin(nb) || pin_caption(nb) && supply_at_pin(na);
                 if hit(tight, grow(*b, -0.3))
                     && !(numbers && own(na, nb))
                     && !stub_join

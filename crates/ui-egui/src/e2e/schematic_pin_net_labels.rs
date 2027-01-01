@@ -5,7 +5,7 @@ use super::support::*;
 
 const DEBUG_NETS: [&str; 4] = ["SWDIO", "SWCLK", "UART_TX", "UART_RX"];
 
-const SCHEMATIC_RECT: Rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(1440.0, 940.0));
+const SCHEMATIC_RECT: Rect = Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(1440.0, 940.0));
 
 fn showcase_compute() -> Result<App, String> {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
@@ -65,7 +65,7 @@ fn overlaps(a: egui::Rect, b: egui::Rect) -> bool {
     a.shrink(shrink).intersects(b.shrink(shrink))
 }
 
-fn distance_point_to_segment(p: Pos2, a: Pos2, b: Pos2) -> f32 {
+fn distance_point_to_segment(p: egui::Pos2, a: egui::Pos2, b: egui::Pos2) -> f32 {
     let ab = b - a;
     let len_sq = ab.length_sq();
     if len_sq < 1e-6 {
@@ -102,10 +102,7 @@ fn wire_net_labels(app: &App, texts: &[(String, egui::Rect)]) -> Vec<(String, eg
                 .filter(|w| w.net == net_id)
                 .filter_map(|w| app.project.wire_path(w)),
         );
-        let matches: Vec<_> = texts
-            .iter()
-            .filter(|(t, _)| t.as_str() == net)
-            .collect();
+        let matches: Vec<_> = texts.iter().filter(|(t, _)| t.as_str() == net).collect();
         let Some((_, r)) = matches.iter().find(|(_, r)| {
             let c = r.center();
             paths.iter().any(|path| {

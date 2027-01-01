@@ -834,8 +834,7 @@ pub(crate) fn net_label_run(path: &[Point]) -> Option<(Point, Point)> {
         && pin_stub_segment(
             segments[segments.len() - 1].0,
             segments[segments.len() - 1].1,
-        )
-    {
+        ) {
         segments[1..segments.len() - 1]
             .iter()
             .copied()

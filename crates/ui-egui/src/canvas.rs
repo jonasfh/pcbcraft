@@ -2749,11 +2749,7 @@ impl App {
             if kinds.get(&net) == Some(&sheet::PowerKind::Ground) {
                 continue;
             }
-            let fraction = if kinds.contains_key(&net) {
-                0.72
-            } else {
-                0.5
-            };
+            let fraction = if kinds.contains_key(&net) { 0.72 } else { 0.5 };
             paint_schematic_wire_net_name(
                 painter,
                 rect,
