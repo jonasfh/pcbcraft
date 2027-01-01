@@ -1409,7 +1409,7 @@ mod read_stop_tests {
     use std::sync::Mutex;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::thread;
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     fn sample_part() -> PartResult {
         PartResult {
@@ -1570,15 +1570,15 @@ mod read_stop_tests {
         let provider = Arc::new(UntilCancel(Mutex::new(None)));
         open.ask_model(&ctx, Topic::Pins, provider.as_ref(), false);
         let flag = loop {
-            if let Ok(guard) = provider.0.lock() {
-                if let Some(flag) = guard.clone() {
-                    break flag;
-                }
+            if let Ok(guard) = provider.0.lock()
+                && let Some(flag) = guard.clone()
+            {
+                break flag;
             }
             thread::sleep(Duration::from_millis(2));
         };
         open.press_stop_read();
-        let started = Instant::now();
+        let started = pcbcraft_clock::instant_now();
         while !flag.load(Ordering::Relaxed) {
             if started.elapsed() > Duration::from_secs(1) {
                 return Err("Stop did not cancel the question".into());

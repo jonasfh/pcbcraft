@@ -490,7 +490,7 @@ mod tests {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::mpsc::channel;
     use std::thread;
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     struct Canned(Mutex<Vec<HttpRequest>>, u16, &'static str);
 
@@ -605,11 +605,13 @@ mod tests {
     #[test]
     fn thread_transport_ends_a_waiting_request_when_cancelled() -> Result<(), String> {
         let stop = Arc::new(AtomicBool::new(false));
-        let http: HttpFn = Arc::new(|request: &HttpRequest| loop {
-            if request.user_cancelled() {
-                return Err(USER_CANCELLED.into());
+        let http: HttpFn = Arc::new(|request: &HttpRequest| {
+            loop {
+                if request.user_cancelled() {
+                    return Err(USER_CANCELLED.into());
+                }
+                thread::sleep(Duration::from_millis(5));
             }
-            thread::sleep(Duration::from_millis(5));
         });
         let transport = ThreadTransport(http);
         let (tx, rx) = channel();
@@ -629,7 +631,7 @@ mod tests {
         );
         thread::sleep(Duration::from_millis(20));
         stop.store(true, Ordering::Relaxed);
-        let started = Instant::now();
+        let started = pcbcraft_clock::instant_now();
         let got = rx
             .recv_timeout(Duration::from_secs(1))
             .map_err(|_| "the transport never answered".to_string())?;

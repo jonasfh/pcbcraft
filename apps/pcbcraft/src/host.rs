@@ -243,12 +243,14 @@ mod cancel_tests {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::mpsc::channel;
     use std::thread;
-    use std::time::Instant;
 
     /// A server that accepts a connection and sends nothing back.
     fn silent_url() -> Result<String, String> {
         let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
-        let url = format!("http://{}/", listener.local_addr().map_err(|e| e.to_string())?);
+        let url = format!(
+            "http://{}/",
+            listener.local_addr().map_err(|e| e.to_string())?
+        );
         thread::spawn(move || {
             if let Ok((_, _)) = listener.accept() {
                 thread::park();
@@ -277,15 +279,11 @@ mod cancel_tests {
         });
         thread::sleep(Duration::from_millis(30));
         stop.store(true, Ordering::Relaxed);
-        let started = Instant::now();
+        let started = pcbcraft_clock::instant_now();
         let got = rx
             .recv_timeout(Duration::from_secs(2))
             .map_err(|_| "the host did not return".to_string())?;
-        assert_eq!(
-            got.err().as_deref(),
-            Some(USER_CANCELLED),
-            "got {got:?}"
-        );
+        assert_eq!(got.err().as_deref(), Some(USER_CANCELLED), "got {got:?}");
         assert!(
             started.elapsed() < Duration::from_secs(1),
             "took {:?}",
