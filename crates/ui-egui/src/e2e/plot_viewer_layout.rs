@@ -7,6 +7,8 @@ const REFLOW: egui::Vec2 = egui::Vec2::new(320.0, 640.0);
 /// Narrow width with extra height: stacked layout used to grow the canvas with the window.
 const NARROW_TALL: egui::Vec2 = egui::Vec2::new(320.0, 1200.0);
 const REFLOW_SCROLL_X: f32 = REFLOW.x / 2.0;
+/// Half of the 28 point side margin of the page (see `App::page_margins`).
+const PAGE_MARGIN_MIDDLE: f32 = 14.0;
 /// Stacked layout caps the canvas at this height (see `plot_viewer.rs`).
 const STACKED_CANVAS_MAX_HEIGHT: f32 = 280.0;
 /// Apertures should sit just below the canvas, not far down the scroll area.
@@ -345,16 +347,23 @@ fn a_newcomer_fits_a_loaded_plot_viewer_at_three_hundred_twenty_points() -> Resu
         spills.is_empty(),
         "the loaded plot viewer should not spill past 320 points: {spills:?}"
     );
+    // The stacked canvas is as wide as the page content and keeps the wheel for zoom, so the
+    // page scrolls past it with the pointer in the margin beside it.
+    let canvas = app
+        .plot_viewer
+        .test_canvas_rect()
+        .ok_or("the plot canvas should have a place on the page at 320 points")?;
+    let margin_x = canvas.min.x - PAGE_MARGIN_MIDDLE;
     assert!(
-        scrolled_to_at_size(&ctx, &mut app, "Layers", REFLOW_SCROLL_X, REFLOW)?,
+        scrolled_to_at_size(&ctx, &mut app, "Layers", margin_x, REFLOW)?,
         "the layer list heading should be visible at 320 points"
     );
     assert!(
-        scrolled_to_at_size(&ctx, &mut app, "Apertures", REFLOW_SCROLL_X, REFLOW)?,
+        scrolled_to_at_size(&ctx, &mut app, "Apertures", margin_x, REFLOW)?,
         "the apertures heading should be visible at 320 points"
     );
     assert!(
-        scrolled_to_at_size(&ctx, &mut app, "Drill tools", REFLOW_SCROLL_X, REFLOW)?,
+        scrolled_to_at_size(&ctx, &mut app, "Drill tools", margin_x, REFLOW)?,
         "the drill tools heading should be visible at 320 points"
     );
     Ok(())
