@@ -91,6 +91,23 @@ fn to220_pins_run_left_to_right() -> Result<(), String> {
     assert_at(&part, "3", 2.54, 0.0)
 }
 
+/// KCS0003B TO-220 land: 2.54 mm pitch, 1.7 mm pads, 1.2 mm drill (drawing cited in the part file).
+#[test]
+fn lm317_to220_land_matches_the_kcs_row_spacing() -> Result<(), String> {
+    let part = make("lm317", "to220")?;
+    assert_at(&part, "1", -2.54, 0.0)?;
+    assert_at(&part, "2", 0.0, 0.0)?;
+    assert_at(&part, "3", 2.54, 0.0)?;
+    let first = pad(&part, "1")?;
+    assert_eq!((first.size.x, first.size.y), (1.7, 1.7));
+    let drill = first
+        .drill
+        .as_ref()
+        .ok_or("lm317 to220 pad 1 needs a drill")?;
+    assert!((drill.size.x - 1.2).abs() < 0.001, "drill diameter");
+    Ok(())
+}
+
 #[test]
 fn every_to220_pin_one_dot_sits_outside_the_body_outline() -> Result<(), String> {
     let body_l = 10.16;

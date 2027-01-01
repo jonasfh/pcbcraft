@@ -140,6 +140,32 @@ fn dip_pads_run_counterclockwise_on_the_narrow_row_spacing() -> Result<(), Strin
     assert_at(&wide, "28", 3.81, -16.51)
 }
 
+/// C04-007B PDIP-18: 7.62 mm row span and 2.54 mm pitch.
+#[test]
+fn pic16f628a_dip18_matches_the_c04_007b_land_pattern() -> Result<(), String> {
+    let part = make("pic16f628a", "dip18")?;
+    assert_at(&part, "1", -3.81, -10.16)?;
+    assert_at(&part, "9", -3.81, 10.16)?;
+    assert_at(&part, "10", 3.81, 10.16)?;
+    assert_at(&part, "18", 3.81, -10.16)?;
+    let size = pad(&part, "1")?.size;
+    assert_eq!((size.x, size.y), (1.6, 1.6));
+    Ok(())
+}
+
+/// C04-051B SOIC-18: 9.33 mm row span, 1.27 mm pitch, 1.67 by 0.60 mm pads.
+#[test]
+fn pic16f628a_soic18_matches_the_c04_051b_land_pattern() -> Result<(), String> {
+    let part = make("pic16f628a", "soic18")?;
+    assert_at(&part, "1", -4.665, -5.08)?;
+    assert_at(&part, "9", -4.665, 5.08)?;
+    assert_at(&part, "10", 4.665, 5.08)?;
+    assert_at(&part, "18", 4.665, -5.08)?;
+    let size = pad(&part, "1")?.size;
+    assert_eq!((size.x, size.y), (1.67, 0.6));
+    Ok(())
+}
+
 #[test]
 fn soic_pads_follow_the_land_pattern() -> Result<(), String> {
     // C04-2057A: rows 5.40 apart, pads 0.60 by 1.55.
