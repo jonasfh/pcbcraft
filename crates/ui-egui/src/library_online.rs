@@ -9,7 +9,8 @@
 //! # Dependencies
 //! - crates/library/src/online_import.rs (import helpers)
 //! - crates/library/src/open_library.rs (`FOOTPRINT_SKU_PREFIX`)
-//! - crates/engine/src/online.rs for `library.place_online`
+//! - crates/engine/src/online.rs
+//! - `library.place_online`
 
 use pcbcraft_library::binary_library::is_binary_library;
 use pcbcraft_library::cad::{CadKind, CadRef, CadSource};
