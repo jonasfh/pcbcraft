@@ -118,6 +118,7 @@ mod polar_cap_cards;
 mod pours;
 mod preferences;
 mod probes;
+mod programming;
 mod project_settings;
 mod protocol_template;
 mod rename_part;
