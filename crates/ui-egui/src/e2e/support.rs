@@ -51,6 +51,23 @@ pub(crate) fn use_recorded_library(app: &mut App, name: &str) -> Result<(), Stri
 /// gives up. A loaded runner can starve that thread for minutes, so the limit is three minutes.
 pub(crate) const WORKER_ANSWER_LIMIT: std::time::Duration = std::time::Duration::from_secs(180);
 
+fn worker_answer_limit() -> std::time::Duration {
+    WORKER_ANSWER_LIMIT_OVERRIDE.with(|o| o.get().unwrap_or(WORKER_ANSWER_LIMIT))
+}
+
+/// Runs `run` with a shorter library-worker wait so audit tests can time out without waiting minutes.
+pub(crate) fn with_worker_answer_limit<R>(
+    limit: std::time::Duration,
+    run: impl FnOnce() -> R,
+) -> R {
+    WORKER_ANSWER_LIMIT_OVERRIDE.with(|o| {
+        o.set(Some(limit));
+        let out = run();
+        o.set(None);
+        out
+    })
+}
+
 /// Draw frames until `done` holds or the answer limit passes. Returns whether
 /// `done` held.
 ///
@@ -80,7 +97,7 @@ pub(crate) fn waits_until(
         if done(app) {
             return true;
         }
-        if started.elapsed() > WORKER_ANSWER_LIMIT {
+        if started.elapsed() > worker_answer_limit() {
             return false;
         }
     }
@@ -604,6 +621,9 @@ pub(crate) fn self_names(app: &App) -> Vec<String> {
         .collect()
 }
 thread_local! {
+    /// When set, [`waits_until`] and helpers that call it use this limit instead of [`WORKER_ANSWER_LIMIT`].
+    static WORKER_ANSWER_LIMIT_OVERRIDE: std::cell::Cell<Option<std::time::Duration>> =
+        const { std::cell::Cell::new(None) };
     /// When set, `frame` paints on a screen tall enough to show a whole page,
     /// so the tooltip walk can hover controls that sit below the usual fold.
     pub(crate) static TALL_SCREEN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };

@@ -24,7 +24,7 @@ use pcbcraft_doc::{
 use pcbcraft_io::{
     interface_profile_content_hash, interface_profile_from_toml, interface_profile_to_toml,
 };
-use pcbcraft_rules::{pair_leg_matches_net, profile_leg_matches_net};
+use pcbcraft_rules::profile_leg_matches_net;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -230,10 +230,10 @@ enum PairOverrideApply {
 fn pair_override_apply(leg_a: &str, leg_b: &str, names: &[String]) -> PairOverrideApply {
     let touches_a = names
         .iter()
-        .any(|n| n == leg_a || pair_leg_matches_net(leg_a, n));
+        .any(|n| n == leg_a || profile_leg_matches_net(leg_a, n));
     let touches_b = names
         .iter()
-        .any(|n| n == leg_b || pair_leg_matches_net(leg_b, n));
+        .any(|n| n == leg_b || profile_leg_matches_net(leg_b, n));
     if !touches_a && !touches_b {
         return PairOverrideApply::Skip;
     }
@@ -320,10 +320,10 @@ fn pair_matches(
             if let Some(names) = nets_override
                 && !names
                     .iter()
-                    .any(|n| n == &pair.net_p || pair_leg_matches_net(&pair.net_p, n))
+                    .any(|n| n == &pair.net_p || profile_leg_matches_net(&pair.net_p, n))
                 && !names
                     .iter()
-                    .any(|n| n == &pair.net_n || pair_leg_matches_net(&pair.net_n, n))
+                    .any(|n| n == &pair.net_n || profile_leg_matches_net(&pair.net_n, n))
             {
                 return None;
             }
@@ -331,7 +331,7 @@ fn pair_matches(
                 .into_iter()
                 .filter(|name| {
                     if let Some(names) = nets_override {
-                        names.iter().any(|n| n == *name || pair_leg_matches_net(name, n))
+                        names.iter().any(|n| n == *name || profile_leg_matches_net(name, n))
                     } else {
                         true
                     }
@@ -972,13 +972,24 @@ pub fn profile_apply(
     if a.dry_run {
         return Ok(json!({"dry_run": true, "plan": plan}));
     }
-    if override_slice.is_some() {
-        let matched: usize = doc
+    if let Some(names) = override_slice {
+        let class_matched = doc
             .net_class
             .iter()
-            .map(|class| resolve_nets_for_class(p, class, override_slice).0.len())
-            .sum();
-        if matched == 0 {
+            .any(|class| !resolve_nets_for_class(p, class, Some(names)).0.is_empty());
+        let pair_matched = doc.pair.iter().any(|pair| {
+            matches!(
+                pair_override_apply(&pair.net_p, &pair.net_n, names),
+                PairOverrideApply::Run
+            )
+        });
+        let pair_rule_matched = doc.pair_rule.iter().any(|rule| {
+            matches!(
+                pair_override_apply(&rule.net_a, &rule.net_b, names),
+                PairOverrideApply::Run
+            )
+        });
+        if !class_matched && !pair_matched && !pair_rule_matched {
             return Err("no selected nets match this profile".into());
         }
     }
