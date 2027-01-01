@@ -1253,6 +1253,7 @@ mod tests {
             points: vec![Point::new(5.0, 5.0), Point::new(6.0, 5.0)],
             width: 0.15,
             text: String::new(),
+            rotation: 0.0,
             sublayer: String::new(),
             color: String::new(),
         });

@@ -640,6 +640,7 @@ impl App {
         );
         self.label_controls(ui, id);
         self.port_controls(ui, id);
+        self.board_text_controls(ui, id);
         self.graphic_controls(ui, id);
     }
 

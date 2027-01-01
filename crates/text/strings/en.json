@@ -407,6 +407,7 @@
   "props.graphic.tip": "Words, stroke or text size, and top or bottom silkscreen or mask for this drawn shape. R turns it ninety degrees.",
   "props.graphic.text.tip": "The words this text shape prints. Press Enter to apply.",
   "props.graphic.width.tip": "Stroke width in millimetres for lines and outlines.",
+  "props.graphic.radius.tip": "Circle radius in millimetres, measured from the centre point.",
   "props.graphic.text_size.tip": "Text height in millimetres.",
   "schematic.merge.notice": "Joined nets that shared a name: {list}. Undo puts them back.",
   "schematic.merge.item": "{name} ({count} nets)",

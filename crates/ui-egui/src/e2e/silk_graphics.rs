@@ -7,6 +7,10 @@ fn add_graphic(params: serde_json::Value) -> (&'static str, serde_json::Value) {
     ("graphic.add", params)
 }
 
+fn place_text(params: serde_json::Value) -> (&'static str, serde_json::Value) {
+    ("text.place", params)
+}
+
 #[test]
 fn a_newcomer_edits_a_silkscreen_shape_from_the_tree_and_properties() -> Result<(), String> {
     let (mut app, ctx) = bench(
@@ -15,6 +19,9 @@ fn a_newcomer_edits_a_silkscreen_shape_from_the_tree_and_properties() -> Result<
             add_graphic(json!({
                 "layer":"board","shape":"line","width":0.15,"sublayer":"F.SilkS",
                 "points":[{"x":10.0,"y":20.0},{"x":30.0,"y":40.0}]
+            })),
+            place_text(json!({
+                "text":"SILK","position":{"x":14.0,"y":24.0},"size":1.2
             })),
             add_graphic(json!({
                 "layer":"board","shape":"text","width":1.2,"sublayer":"F.SilkS",
@@ -36,6 +43,14 @@ fn a_newcomer_edits_a_silkscreen_shape_from_the_tree_and_properties() -> Result<
         .find(|g| g.shape == "text")
         .map(|g| g.id)
         .ok_or("the text graphic exists")?;
+    let placed = app
+        .project
+        .board
+        .texts
+        .iter()
+        .find(|t| t.text == "SILK")
+        .map(|t| t.id)
+        .ok_or("placed silk words exist")?;
     open_tree_row(&ctx, &mut app, "side:top");
     press_on(&ctx, &mut app, "side:top", egui::Key::Enter);
     press_on(&ctx, &mut app, "side:top/silk", egui::Key::Enter);
@@ -50,6 +65,20 @@ fn a_newcomer_edits_a_silkscreen_shape_from_the_tree_and_properties() -> Result<
         paints_text(&ctx, &mut app, &label)?,
         "the tree names the line well enough to tell it apart: {label}"
     );
+    app.select(Some(placed));
+    frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    type_into(&ctx, &mut app, "textinput:Value", "MARK")?;
+    assert_eq!(
+        app.project
+            .board
+            .texts
+            .iter()
+            .find(|t| t.id == placed)
+            .map(|t| t.text.as_str()),
+        Some("MARK"),
+        "Properties edits words placed with the drawing tool: {}",
+        app.message
+    );
     app.select(Some(text));
     frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
     tap_properties_segment(&ctx, &mut app, "Side", 1, 2)?;
@@ -62,6 +91,25 @@ fn a_newcomer_edits_a_silkscreen_shape_from_the_tree_and_properties() -> Result<
         Some("B.SilkS"),
         "Properties moves the text to bottom silk: {}",
         app.message
+    );
+    let rot_before = app
+        .project
+        .graphics
+        .iter()
+        .find(|g| g.id == text)
+        .map(|g| g.rotation)
+        .ok_or("text rotation")?;
+    key(&ctx, &mut app, egui::Key::R);
+    let rot_after = app
+        .project
+        .graphics
+        .iter()
+        .find(|g| g.id == text)
+        .map(|g| g.rotation)
+        .ok_or("text rotation after R")?;
+    assert!(
+        (rot_after - rot_before - 90.0).abs() < 1e-9,
+        "R turns a text graphic about its anchor"
     );
     let before = app
         .project

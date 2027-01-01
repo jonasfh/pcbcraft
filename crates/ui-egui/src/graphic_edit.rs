@@ -3,13 +3,13 @@
 //! Context: free board graphics could be picked and moved, but the tree named
 //! them by shape kind only and Properties showed read-only rows. This file adds
 //! editable words, stroke or text size, top or bottom fabrication side, and
-//! ties the R shortcut to `graphic.rotate`.
+//! ties the R shortcut to `graphic.rotate` and board silk text to `text.set`.
 //! Local rules: every change is an engine command; drafts live in egui memory
 //! until a field commits.
 //!
 //! # Dependencies
-//! - crates/engine/src/lib.rs for `graphic.set` and `graphic.rotate`
-//! - crates/ui-egui/src/properties.rs (calls [`App::graphic_controls`])
+//! - crates/engine/src/lib.rs for `graphic.set`, `graphic.rotate`, `text.set`, and `text.rotate`
+//! - crates/ui-egui/src/properties.rs (calls [`App::graphic_controls`] and [`App::board_text_controls`])
 //!
 //! # Do not
 //! - Edit schematic sheet graphics here; board fabrication sublayers only.
@@ -23,7 +23,7 @@ use crate::ui_kit::{
     section::section,
     segmented::{Segment, SegmentedStyle, segmented_styled},
 };
-use pcbcraft_doc::{GRAPHIC_SUBLAYERS, Graphic};
+use pcbcraft_doc::{BoardText, GRAPHIC_SUBLAYERS, Graphic, Layer};
 
 fn board_fabrication_graphic(project: &Project, id: Id) -> Option<Graphic> {
     project
@@ -35,8 +35,22 @@ fn board_fabrication_graphic(project: &Project, id: Id) -> Option<Graphic> {
         .cloned()
 }
 
+fn board_silk_text(project: &Project, id: Id) -> Option<BoardText> {
+    let bottom = project.bottom_layer();
+    project
+        .board
+        .texts
+        .iter()
+        .find(|t| t.id == id && (t.layer == Layer::Front || t.layer == bottom))
+        .cloned()
+}
+
 fn graphic_side_index(sublayer: &str) -> usize {
     if sublayer.starts_with('B') { 1 } else { 0 }
+}
+
+fn silk_text_side_index(layer: Layer, bottom: Layer) -> usize {
+    if layer == bottom { 1 } else { 0 }
 }
 
 fn flipped_sublayer(sublayer: &str, front: bool) -> Option<&'static str> {
@@ -60,6 +74,131 @@ fn flipped_sublayer(sublayer: &str, front: bool) -> Option<&'static str> {
 }
 
 impl App {
+    /// Properties for silk words placed with the drawing tool (`text.place`).
+    ///
+    /// # Rules
+    /// - Text commits on Enter or when the field loses focus as `text.set`.
+    /// - Size commits on change as `text.set`.
+    /// - Side is one `text.set` per pick on the top or bottom control.
+    ///
+    /// # Dependencies
+    /// - crates/engine/src/lib.rs for `text.set` and `text.rotate`
+    ///
+    /// # Do not
+    /// - Run a command while typing; only on commit.
+    pub(crate) fn board_text_controls(&mut self, ui: &mut egui::Ui, id: Id) {
+        let Some(text) = board_silk_text(&self.project, id) else {
+            return;
+        };
+        let bottom = self.project.bottom_layer();
+        let mut size = text.size;
+        let mut size_changed = false;
+        let mut side_pick = silk_text_side_index(text.layer, bottom);
+        let text_key = egui::Id::new(("board-text-draft", id));
+        let mut text_commit: Option<String> = None;
+        section(
+            ui,
+            "board-text",
+            &t!("props.graphic"),
+            &t!("props.graphic.tip"),
+            |ui| {
+                let mut words: String = ui
+                    .data(|d| d.get_temp(text_key))
+                    .unwrap_or_else(|| text.text.clone());
+                form_row(ui, FormWidth::Aside, &t!("props.value"), None, None, |ui| {
+                    let r = ui
+                        .add(crate::targets::text_field(&mut words).desired_width(140.0))
+                        .on_hover_text(t!("props.graphic.text.tip"))
+                        .named(&t!("props.value"));
+                    if r.changed() {
+                        ui.data_mut(|d| d.insert_temp(text_key, words.clone()));
+                    }
+                    if r.lost_focus() {
+                        ui.data_mut(|d| d.remove::<String>(text_key));
+                        text_commit = Some(words.trim().to_owned());
+                    } else if !r.has_focus() && !r.changed() {
+                        ui.data_mut(|d| d.remove::<String>(text_key));
+                    }
+                });
+                let spec = NumberSpec {
+                    width: 110.0,
+                    min: 0.1,
+                    max: 50.0,
+                    ..NumberSpec::default()
+                };
+                size_changed = form_row(
+                    ui,
+                    FormWidth::Aside,
+                    &t!("library.graphic.text_size"),
+                    None,
+                    None,
+                    |ui| {
+                        number_field(
+                            ui,
+                            "prop-board-text-size",
+                            &mut size,
+                            &spec,
+                            &t!("library.graphic.text_size"),
+                            &t!("props.graphic.text_size.tip"),
+                        )
+                        .changed()
+                    },
+                );
+                let side_label = t!("props.side");
+                let items = [
+                    Segment::text(&t!("tree.layer.top_silk"), &t!("props.side_top.tip")),
+                    Segment::text(&t!("tree.layer.bottom_silk"), &t!("props.side_bottom.tip")),
+                ];
+                form_row(ui, FormWidth::Aside, &side_label, None, None, |ui| {
+                    segmented_styled(
+                        ui,
+                        "board-text-side",
+                        &mut side_pick,
+                        &items,
+                        SegmentedStyle {
+                            group_name: Some(&side_label),
+                            ..Default::default()
+                        },
+                    );
+                });
+                ui.horizontal(|ui| {
+                    if secondary_button(
+                        ui,
+                        None,
+                        &t!("board.inspector.rotate_90_r"),
+                        &command_tip("text.rotate"),
+                        Size::Normal,
+                        true,
+                    )
+                    .clicked()
+                    {
+                        self.rotate_graphic(id);
+                    }
+                });
+            },
+        );
+        if let Some(words) = text_commit
+            && !words.is_empty()
+            && words != text.text
+        {
+            self.run("text.set", json!({"id": id, "text": words}));
+        }
+        if size_changed && size.is_finite() && (size - text.size).abs() > 1e-9 {
+            self.run("text.set", json!({"id": id, "size": size}));
+        }
+        let want_front = side_pick == 0;
+        let want_layer = if want_front { Layer::Front } else { bottom };
+        if want_layer != text.layer {
+            self.run(
+                "text.set",
+                json!({
+                    "id": id,
+                    "layer": self.project.layer_name(want_layer),
+                }),
+            );
+        }
+    }
+
     /// Properties for a selected board silk or mask graphic.
     ///
     /// # Rules
@@ -77,13 +216,18 @@ impl App {
             return;
         };
         let is_text = graphic.shape == "text";
+        let is_circle = graphic.shape == "circle";
         let width_label = if is_text {
             t!("library.graphic.text_size")
+        } else if is_circle {
+            t!("library.graphic.radius")
         } else {
             t!("library.graphic.stroke")
         };
         let width_tip = if is_text {
             t!("props.graphic.text_size.tip")
+        } else if is_circle {
+            t!("props.graphic.radius.tip")
         } else {
             t!("props.graphic.width.tip")
         };
@@ -130,7 +274,7 @@ impl App {
                         "prop-graphic-width",
                         &mut width,
                         &spec,
-                        "Graphic width",
+                        &width_label,
                         &width_tip,
                     )
                     .changed()
@@ -193,8 +337,15 @@ impl App {
         }
     }
 
-    /// Turn one selected graphic ninety degrees when R does not apply to a part.
+    /// Turn one selected graphic or board silk text ninety degrees when R does not apply to a part.
     pub(crate) fn rotate_graphic(&mut self, id: Id) {
+        if let Some(t) = board_silk_text(&self.project, id) {
+            self.run(
+                "text.rotate",
+                json!({"id": id, "degrees": t.rotation + 90.0}),
+            );
+            return;
+        }
         if board_fabrication_graphic(&self.project, id).is_some()
             || self
                 .project

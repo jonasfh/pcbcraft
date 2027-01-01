@@ -1428,6 +1428,9 @@ pub struct Graphic {
     pub width: f64,
     /// Text content for the text shape, empty for every other shape.
     pub text: String,
+    /// Text rotation in degrees about the anchor for the text shape only.
+    #[serde(default)]
+    pub rotation: f64,
     /// Fabrication sublayer for a board graphic: `F.SilkS`, `B.SilkS`,
     /// `F.Mask` or `B.Mask`. Empty keeps the legacy behaviour (front
     /// artwork only, no mask meaning).
@@ -1563,6 +1566,27 @@ impl Graphic {
                     "Arc {} to {}",
                     Self::tree_point(&self.points[0]),
                     Self::tree_point(&self.points[2])
+                )
+            }
+            "polygon" if self.points.len() >= 3 => {
+                let (mut min_x, mut max_x, mut min_y, mut max_y) = (
+                    f64::INFINITY,
+                    f64::NEG_INFINITY,
+                    f64::INFINITY,
+                    f64::NEG_INFINITY,
+                );
+                for p in &self.points {
+                    min_x = min_x.min(p.x);
+                    max_x = max_x.max(p.x);
+                    min_y = min_y.min(p.y);
+                    max_y = max_y.max(p.y);
+                }
+                let anchor = &self.points[0];
+                format!(
+                    "Outline at {} · {:.2} × {:.2} mm",
+                    Self::tree_point(anchor),
+                    max_x - min_x,
+                    max_y - min_y
                 )
             }
             "polygon" => format!("Outline through {} points", self.points.len()),
@@ -7824,6 +7848,12 @@ impl Project {
             }
             if (g.shape == "text") == g.text.is_empty() {
                 return Err("only text graphics may carry text".into());
+            }
+            if !g.rotation.is_finite() || g.rotation.abs() > 360_000.0 {
+                return Err("invalid graphic rotation".into());
+            }
+            if g.rotation.abs() > 1e-9 && g.shape != "text" {
+                return Err("only text graphics may carry rotation".into());
             }
             if g.shape == "line" && g.points[0] == g.points[1] {
                 return Err("line graphic has no length".into());

@@ -1316,7 +1316,7 @@ pub fn commands() -> Vec<CommandSpec> {
             "graphic.set",
             "Change an existing graphic's layer, stroke width or radius, its text or its board fabrication sublayer; omitted fields stay as they were",
             schema(
-                json!({"id":id_schema(),"layer":{"type":"string","enum":["schematic","board"]},"width":{"type":"number","exclusiveMinimum":0,"maximum":1000},"text":{"type":"string","minLength":1,"maxLength":1024},"sublayer":{"type":"string","enum":["F.SilkS","B.SilkS","F.Mask","B.Mask"]}}),
+                json!({"id":id_schema(),"layer":{"type":"string","enum":["schematic","board"]},"width":{"type":"number","exclusiveMinimum":0,"maximum":1000},"text":{"type":"string","minLength":1,"maxLength":1024},"rotation":{"type":"number","description":"text angle in degrees about the anchor, text shapes only"},"sublayer":{"type":"string","enum":["F.SilkS","B.SilkS","F.Mask","B.Mask"]}}),
                 &["id"],
             ),
         ),
@@ -6280,6 +6280,8 @@ struct GraphicSetParams {
     width: Option<f64>,
     #[serde(default)]
     text: Option<String>,
+    #[serde(default)]
+    rotation: Option<f64>,
     #[serde(default)]
     sublayer: Option<String>,
 }
@@ -16550,6 +16552,7 @@ fn run_command_part_6(
                             points: vec![shift(*start)?, shift(*end)?],
                             width: stroke,
                             text: String::new(),
+                            rotation: 0.0,
                             sublayer: String::new(),
                             color: String::new(),
                         },
@@ -16569,6 +16572,7 @@ fn run_command_part_6(
                                 points: vec![shift(*center)?],
                                 width: *radius,
                                 text: String::new(),
+                                rotation: 0.0,
                                 sublayer: String::new(),
                                 color: String::new(),
                             },
@@ -16601,6 +16605,7 @@ fn run_command_part_6(
                                     points: vec![c],
                                     width: *radius,
                                     text: String::new(),
+                                    rotation: 0.0,
                                     sublayer: String::new(),
                                     color: String::new(),
                                 },
@@ -16621,6 +16626,7 @@ fn run_command_part_6(
                                     points,
                                     width: *radius,
                                     text: String::new(),
+                                    rotation: 0.0,
                                     sublayer: String::new(),
                                     color: String::new(),
                                 },
@@ -16645,6 +16651,7 @@ fn run_command_part_6(
                                     points: vertices?,
                                     width: stroke,
                                     text: String::new(),
+                                    rotation: 0.0,
                                     sublayer: String::new(),
                                     color: String::new(),
                                 },
@@ -16660,6 +16667,7 @@ fn run_command_part_6(
                                         points: vec![shift(pair[0])?, shift(pair[1])?],
                                         width: stroke,
                                         text: String::new(),
+                                        rotation: 0.0,
                                         sublayer: String::new(),
                                         color: String::new(),
                                     },
@@ -16687,6 +16695,7 @@ fn run_command_part_6(
                                 points: vec![shift(*at)?],
                                 width: *height,
                                 text: value.clone(),
+                                rotation: 0.0,
                                 sublayer: String::new(),
                                 color: String::new(),
                             },
@@ -16966,6 +16975,7 @@ fn run_command_part_7(
                             points: vec![shift(*start)?, shift(*end)?],
                             width: stroke,
                             text: String::new(),
+                            rotation: 0.0,
                             sublayer: String::new(),
                             color: String::new(),
                         },
@@ -16985,6 +16995,7 @@ fn run_command_part_7(
                                 points: vec![shift(*center)?],
                                 width: *radius,
                                 text: String::new(),
+                                rotation: 0.0,
                                 sublayer: String::new(),
                                 color: String::new(),
                             },
@@ -17008,6 +17019,7 @@ fn run_command_part_7(
                                     points: vertices?,
                                     width: stroke,
                                     text: String::new(),
+                                    rotation: 0.0,
                                     sublayer: String::new(),
                                     color: String::new(),
                                 },
@@ -17023,6 +17035,7 @@ fn run_command_part_7(
                                         points: vec![shift(pair[0])?, shift(pair[1])?],
                                         width: stroke,
                                         text: String::new(),
+                                        rotation: 0.0,
                                         sublayer: String::new(),
                                         color: String::new(),
                                     },
@@ -17048,6 +17061,7 @@ fn run_command_part_7(
                                 points: vec![shift(*at)?],
                                 width: *height,
                                 text: value.clone(),
+                                rotation: 0.0,
                                 sublayer: String::new(),
                                 color: String::new(),
                             },
@@ -17587,6 +17601,7 @@ fn run_command_part_8(
                 points: a.points,
                 width,
                 text: a.text,
+                rotation: 0.0,
                 sublayer: a.sublayer,
                 color: a.color,
             });
@@ -17899,6 +17914,7 @@ fn run_command_part_8(
                     points,
                     width,
                     text,
+                    rotation: 0.0,
                     sublayer: String::new(),
                     color: String::new(),
                 });
@@ -18006,6 +18022,7 @@ fn run_command_part_9(
                     points,
                     width,
                     text,
+                    rotation: 0.0,
                     sublayer: String::new(),
                     color: String::new(),
                 });
@@ -18040,6 +18057,13 @@ fn run_command_part_9(
                 .iter_mut()
                 .find(|g| g.id == a.id)
                 .ok_or_else(missing)?;
+            if graphic.shape == "text" {
+                graphic.rotation += steps * 90.0;
+                if !graphic.rotation.is_finite() || graphic.rotation.abs() > 360_000.0 {
+                    return Err(Error::Invalid("invalid graphic rotation".into()));
+                }
+                return Ok(json!({"id": a.id, "rotation": graphic.rotation}));
+            }
             let center = match a.around {
                 Some(point) => point,
                 None => {
@@ -19031,6 +19055,7 @@ fn run_command_part_10(
                     points,
                     width,
                     text,
+                    rotation: 0.0,
                     sublayer: String::new(),
                     color: String::new(),
                 });
@@ -19041,9 +19066,14 @@ fn run_command_part_10(
         }
         "graphic.set" => {
             let a: GraphicSetParams = parse(params)?;
-            if a.layer.is_none() && a.width.is_none() && a.text.is_none() && a.sublayer.is_none() {
+            if a.layer.is_none()
+                && a.width.is_none()
+                && a.text.is_none()
+                && a.rotation.is_none()
+                && a.sublayer.is_none()
+            {
                 return Err(Error::Invalid(
-                    "give a layer, width, text or sublayer to change".into(),
+                    "give a layer, width, text, rotation or sublayer to change".into(),
                 ));
             }
             if a.layer
@@ -19075,6 +19105,17 @@ fn run_command_part_10(
             if a.text.is_some() && graphic.shape != "text" {
                 return Err(Error::Invalid("only text graphics may carry text".into()));
             }
+            if let Some(rotation) = a.rotation {
+                if graphic.shape != "text" {
+                    return Err(Error::Invalid(
+                        "only text graphics may carry rotation".into(),
+                    ));
+                }
+                if !rotation.is_finite() || rotation.abs() > 360_000.0 {
+                    return Err(Error::Invalid("invalid graphic rotation".into()));
+                }
+                graphic.rotation = rotation;
+            }
             if let Some(ref sublayer) = a.sublayer {
                 if graphic.layer != "board" {
                     return Err(Error::Invalid(
@@ -19105,6 +19146,7 @@ fn run_command_part_10(
                 "layer":graphic.layer,
                 "width":graphic.width,
                 "text":graphic.text,
+                "rotation":graphic.rotation,
                 "sublayer":graphic.sublayer,
             }))
         }
@@ -19225,6 +19267,7 @@ fn run_command_part_11(
                     ],
                     width: w,
                     text: String::new(),
+                    rotation: 0.0,
                     sublayer: String::new(),
                     color: String::new(),
                 });
@@ -19301,6 +19344,7 @@ fn run_command_part_11(
                     points,
                     width,
                     text,
+                    rotation: 0.0,
                     sublayer: String::new(),
                     color: String::new(),
                 });
@@ -29507,6 +29551,23 @@ mod tests {
             .ok_or_else(missing)?;
         s.execute("graphic.rotate", json!({"id":rect,"degrees":90.0}), None)?;
         assert!(same(&s, rect, &[(6.0, -4.0), (4.0, 6.0)]));
+        let label = s.execute(
+            "graphic.add",
+            json!({"layer":"board","shape":"text","points":[{"x":3.0,"y":4.0}],"width":1.0,"text":"mark","sublayer":"F.SilkS"}),
+            None,
+        )?["result"]["id"]
+            .as_u64()
+            .ok_or_else(missing)?;
+        s.execute("graphic.rotate", json!({"id":label,"degrees":90.0}), None)?;
+        assert_eq!(
+            s.project
+                .graphics
+                .iter()
+                .find(|g| g.id == label)
+                .map(|g| g.rotation),
+            Some(90.0),
+            "text graphics turn about the anchor instead of sliding a single point"
+        );
         assert!(s.project.validate().is_ok());
         for params in [
             json!({"id":line,"degrees":45.0}),

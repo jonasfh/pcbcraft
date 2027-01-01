@@ -1,7 +1,7 @@
 //! Free board graphics (imported drawings and traced pictures) on the board
 //! canvas, coloured by the fabrication sublayer they belong to.
 use super::*;
-use egui::Color32;
+use egui::{Align2, Color32, epaint::TextShape};
 
 impl App {
     pub(super) fn paint_board_graphics(
@@ -38,13 +38,19 @@ impl App {
                     painter.add(egui::Shape::closed_line(points, stroke));
                 }
             } else if let Some(anchor) = g.points.first() {
-                painter.text(
-                    camera.screen(*anchor, rect),
-                    Align2::LEFT_TOP,
-                    &g.text,
-                    text_style::font_mm(g.width as f32, camera.zoom, false),
-                    color,
-                );
+                let at = camera.screen(*anchor, rect);
+                let font = text_style::font_mm(g.width as f32, camera.zoom, false);
+                if g.rotation.abs() > 1e-9 {
+                    let galley = painter.layout_no_wrap(&g.text, font, color);
+                    painter.add(
+                        TextShape::new(at, galley, color).with_angle_and_anchor(
+                            g.rotation.to_radians() as f32,
+                            Align2::LEFT_TOP,
+                        ),
+                    );
+                } else {
+                    painter.text(at, Align2::LEFT_TOP, &g.text, font, color);
+                }
             }
         }
     }
