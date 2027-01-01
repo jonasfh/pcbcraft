@@ -900,7 +900,6 @@ fn a_newcomer_reaches_the_last_analyze_toolbar_button_at_three_twenty_points() -
     Ok(())
 }
 
-#[test]
 fn eye_board_with_usb_pair() -> Result<App, String> {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
     let mut app = App::create(shared, Preferences::default(), None, None);

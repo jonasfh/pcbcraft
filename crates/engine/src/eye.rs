@@ -111,8 +111,10 @@ mod tests {
 
     #[test]
     fn set_settings_stores_pair_and_rate_and_round_trips_in_json() -> Result<(), Error> {
-        let mut s = Session::default();
-        s.project = pair_project();
+        let mut s = Session {
+            project: pair_project(),
+            ..Default::default()
+        };
         s.execute(
             "eye.set_settings",
             json!({"diff_pair_id": 5, "bit_rate_hz": 5.0e8}),
@@ -129,8 +131,10 @@ mod tests {
 
     #[test]
     fn set_settings_refuses_unknown_pair_and_empty_body() -> Result<(), Error> {
-        let mut s = Session::default();
-        s.project = pair_project();
+        let mut s = Session {
+            project: pair_project(),
+            ..Default::default()
+        };
         assert!(
             s.execute("eye.set_settings", json!({}), None).is_err(),
             "empty body should be refused"

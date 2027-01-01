@@ -234,8 +234,9 @@ impl App {
                             changed = true;
                             let hz = self.analyze.eye.bit_rate_mbps * 1.0e6;
                             if hz.is_finite()
-                                && hz >= pcbcraft_doc::EYE_DIAGRAM_MIN_BIT_RATE_HZ
-                                && hz <= EYE_DIAGRAM_MAX_BIT_RATE_HZ
+                                && (pcbcraft_doc::EYE_DIAGRAM_MIN_BIT_RATE_HZ
+                                    ..=EYE_DIAGRAM_MAX_BIT_RATE_HZ)
+                                    .contains(&hz)
                             {
                                 self.eye_persist_settings(
                                     self.project.eye_diagram.diff_pair_id,
