@@ -137,10 +137,8 @@ fn atmega168pa_dip28_matches_the_28p3_land_pattern() -> Result<(), String> {
     assert_at(&part, "15", 3.81, 16.51)?;
     assert_at(&part, "28", -3.81, 16.51)?;
     assert_pad_size(&part, "1", 1.6, 1.6)?;
-    let drill = pad(&part, "1")?
-        .drill
-        .as_ref()
-        .ok_or("dip28 pad 1 needs a drill")?;
+    let pad1 = pad(&part, "1")?;
+    let drill = pad1.drill.as_ref().ok_or("dip28 pad 1 needs a drill")?;
     assert!((drill.size.x - 0.8).abs() < 0.001);
     Ok(())
 }
