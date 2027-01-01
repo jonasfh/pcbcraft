@@ -2647,7 +2647,6 @@ props.side_top.tip = Put the part on the top of the board.
 props.side_bottom.tip = Put the part on the bottom of the board.
 props.pins = Pins
 props.pins.tip = Each pin and the net it joins.
-props.pin_net.tip = The net this pin joins.
 props.pin_unassigned = unassigned
 props.mcu_pins = Pin functions
 props.mcu_pins.tip = Each pin, the function chosen in the firmware design, the net on the schematic, and whether the assignment is valid.
