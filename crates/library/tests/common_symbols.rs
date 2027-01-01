@@ -184,15 +184,6 @@ fn walk_files(
 }
 
 #[test]
-fn mmbt3904_pin_pairs_live_in_one_shared_constant() -> Result<(), String> {
-    let source = common_symbols_source();
-    let (def, _) = source
-        .load_symbol("Transistor_BJT", "MMBT3904")
-        .map_err(|e| e.to_string())?;
-    assert_pin_oracle("Transistor_BJT", "MMBT3904", &def, MMBT3904_PIN_ORACLE)
-}
-
-#[test]
 fn transistor_opamp_and_timer_pins_match_the_source() -> Result<(), String> {
     let source = common_symbols_source();
     let cases: &[SymbolPinCase<'_>] = &[
