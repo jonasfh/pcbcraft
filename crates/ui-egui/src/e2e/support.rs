@@ -561,7 +561,7 @@ fn scroll_properties_until_on_screen(
             egui::Modifiers::NONE,
         );
     }
-    Ok(control_visible_in_properties(ctx, app, control_id)?)
+    control_visible_in_properties(ctx, app, control_id)
 }
 
 /// Scroll the Properties column until `control_id` sits in the viewport.
