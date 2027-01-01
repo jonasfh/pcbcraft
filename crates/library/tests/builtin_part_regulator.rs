@@ -1,12 +1,18 @@
 //! Pin tables and pad layouts of the built-in regulators, typed from the datasheets.
+#[path = "support/builtin_land_match.rs"]
+mod builtin_land_match;
+
+use builtin_land_match::assert_land_matches_drawing;
 use pcbcraft_library::{
-    FootprintPad, GeneratedBuiltinPart, Graphic, auto_fill, generate_builtin_part, load_builtin,
-    parse_part_file, validate_pin_pad_map,
+    GeneratedBuiltinPart, Graphic, auto_fill, generate_builtin_part, load_builtin, parse_part_file,
+    validate_pin_pad_map,
 };
 
 fn make(id: &str, package: &str) -> Result<GeneratedBuiltinPart, String> {
     generate_builtin_part(&load_builtin(id)?, package)
 }
+
+const REGULATOR_PARTS: &[&str] = &["lm7805", "lm317", "lm1117-33", "ap2112k-33"];
 
 /// `names` lists pin 1 first.
 fn assert_pinout(id: &str, package: &str, names: &str) -> Result<(), String> {
@@ -29,25 +35,6 @@ fn assert_pinout(id: &str, package: &str, names: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn pad(part: &GeneratedBuiltinPart, number: &str) -> Result<FootprintPad, String> {
-    part.footprint
-        .pads
-        .iter()
-        .find(|p| p.number == number)
-        .cloned()
-        .ok_or_else(|| format!("no pad {number}"))
-}
-
-fn assert_at(part: &GeneratedBuiltinPart, number: &str, x: f64, y: f64) -> Result<(), String> {
-    let got = pad(part, number)?.position;
-    assert!(
-        (got.x - x).abs() < 0.001 && (got.y - y).abs() < 0.001,
-        "{} pad {number} at {got:?}, wanted {x}, {y}",
-        part.footprint.name
-    );
-    Ok(())
-}
-
 // SNOSBT0L, TO-220 pin functions, page 3.
 #[test]
 fn lm7805_pins_are_input_ground_output() -> Result<(), String> {
@@ -63,32 +50,30 @@ fn lm317_pins_are_adjust_output_input() -> Result<(), String> {
 // SNOS412Q, table 6-1, page 3. Pin 4 is the tab.
 #[test]
 fn lm1117_33_pins_include_the_output_tab() -> Result<(), String> {
-    assert_pinout("lm1117-33", "sot223", "ADJ/GND VOUT VIN VOUT")?;
-    let part = make("lm1117-33", "sot223")?;
-    assert_at(&part, "1", -2.9, -2.3)?;
-    assert_at(&part, "3", -2.9, 2.3)?;
-    assert_at(&part, "4", 2.9, 0.0)?;
-    let tab = pad(&part, "4")?.size;
-    assert_eq!((tab.x, tab.y), (2.15, 3.25));
-    Ok(())
+    assert_pinout("lm1117-33", "sot223", "ADJ/GND VOUT VIN VOUT")
 }
 
 // DS39724 Rev. 2 - 2, SOT25 pin assignments, pages 1 and 2.
 #[test]
 fn ap2112k_33_pins_put_output_above_input() -> Result<(), String> {
-    assert_pinout("ap2112k-33", "sot235", "VIN GND EN NC VOUT")?;
-    let part = make("ap2112k-33", "sot235")?;
-    assert_at(&part, "1", -1.2, -0.95)?;
-    assert_at(&part, "3", -1.2, 0.95)?;
-    assert_at(&part, "4", 1.2, 0.95)?;
-    assert_at(&part, "5", 1.2, -0.95)
+    assert_pinout("ap2112k-33", "sot235", "VIN GND EN NC VOUT")
 }
 
 #[test]
-fn to220_pins_run_left_to_right() -> Result<(), String> {
-    let part = make("lm7805", "to220")?;
-    assert_at(&part, "1", -2.54, 0.0)?;
-    assert_at(&part, "3", 2.54, 0.0)
+fn each_regulator_land_matches_its_cited_drawing() -> Result<(), String> {
+    for id in REGULATOR_PARTS {
+        let file = load_builtin(id)?;
+        for pkg in &file.package {
+            let part = make(id, &pkg.id)?;
+            assert_land_matches_drawing(id, pkg, &part).map_err(|e| {
+                format!(
+                    "{id} {} ({}, basis {:?}): {e}",
+                    pkg.id, pkg.drawing, pkg.land.basis
+                )
+            })?;
+        }
+    }
+    Ok(())
 }
 
 #[test]
