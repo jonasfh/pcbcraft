@@ -2,7 +2,7 @@
 
 #[test]
 fn handedness_layout_camera_constants_have_one_source() -> Result<(), String> {
-    let handedness = include_str!("footprint_handedness.rs");
+    let handedness = include_str!("../../io-gerber-checks/tests/footprint_handedness.rs");
     let view_side = include_str!("../../ui-egui/src/e2e/view_side.rs");
     let needle = "pcbcraft_geom::view::HANDEDNESS_LAYOUT";
     if !handedness.contains(needle) {

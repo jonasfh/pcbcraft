@@ -11,7 +11,8 @@
 //! - Add egui or UI types here; callers pass rectangle centre and zoom in mm.
 use crate::Point;
 
-/// Pan centre of the sample board layout camera in `crates/io/tests/footprint_handedness.rs`.
+/// Pan centre of the sample board layout camera in
+/// `crates/io-gerber-checks/tests/footprint_handedness.rs`.
 pub const HANDEDNESS_LAYOUT_CENTER: Point = Point { x: 28.0, y: 12.0 };
 /// Zoom of that camera, in screen millimetres per board millimetre.
 pub const HANDEDNESS_LAYOUT_ZOOM: f64 = 10.0;
