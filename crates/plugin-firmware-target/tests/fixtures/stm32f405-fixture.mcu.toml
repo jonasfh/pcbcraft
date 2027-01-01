@@ -79,6 +79,11 @@ name = "PA13"
 functions = ["SWDIO", "GPIO"]
 debug = true
 
+[[pins]]
+name = "PA14"
+functions = ["SWCLK", "GPIO"]
+debug = true
+
 [[instances]]
 kind = "spi"
 id = "SPI1"
