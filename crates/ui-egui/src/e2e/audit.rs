@@ -311,18 +311,21 @@ pub(crate) fn analyze_entry(name: &str) -> Option<analyze::Entry> {
     })
 }
 
-/// Which pages each walk shard paints on hosted runners (about half the old single test).
+/// Which pages each walk shard paints on hosted runners. The Layout tab and the same tab
+/// with the Findings sheet open are in different shards, so neither hovers both.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum WalkShard {
     Tabs,
+    Board,
     AnalyzeScope,
     AnalyzeRest,
     Library,
 }
 
 impl WalkShard {
-    pub(crate) const ALL: [Self; 4] = [
+    pub(crate) const ALL: [Self; 5] = [
         Self::Tabs,
+        Self::Board,
         Self::AnalyzeScope,
         Self::AnalyzeRest,
         Self::Library,
@@ -339,6 +342,8 @@ impl WalkShard {
                 ("files", None, Some(Tab::Files)),
                 ("schematic", None, Some(Tab::Schematic)),
                 ("pcb", None, Some(Tab::Pcb)),
+            ],
+            Self::Board => &[
                 ("3d", None, Some(Tab::Board3d)),
                 ("checks", None, Some(Tab::Pcb)),
                 ("settings", None, Some(Tab::Settings)),
@@ -664,10 +669,16 @@ fn e2e_audit_walk_shard(shard: WalkShard) -> Result<(), String> {
     Ok(())
 }
 
-/// Part of `cargo xtask e2e`: main tabs and settings. Target under 90 s on hosted runners.
+/// Part of `cargo xtask e2e`: Files, Schematic and Layout. Target under 90 s on hosted runners.
 #[test]
 fn e2e_audit_walk_tabs() -> Result<(), String> {
     e2e_audit_walk_shard(WalkShard::Tabs)
+}
+
+/// Part of `cargo xtask e2e`: 3D, Findings and Settings. Target under 90 s on hosted runners.
+#[test]
+fn e2e_audit_walk_board() -> Result<(), String> {
+    e2e_audit_walk_shard(WalkShard::Board)
 }
 
 /// Part of `cargo xtask e2e`: first Analyze entry pages. Target under 90 s on hosted runners.

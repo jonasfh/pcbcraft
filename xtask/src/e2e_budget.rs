@@ -19,6 +19,7 @@ const HOSTED_SLOW_PERIOD_SECS: u64 = 60;
 /// and matches it in `test(=...)` filters.
 const SLOW_WALK: &[&str] = &[
     "e2e::audit::e2e_audit_walk_tabs",
+    "e2e::audit::e2e_audit_walk_board",
     "e2e::audit::e2e_audit_walk_analyze_scope",
     "e2e::audit::e2e_audit_walk_analyze_rest",
     "e2e::audit::e2e_audit_walk_library",
@@ -207,8 +208,9 @@ mod tests {
     use super::*;
 
     /// Every slow test of a full run as nextest reports it, with a time inside its budget.
-    const WITHIN_BUDGET: [(&str, f64); 8] = [
+    const WITHIN_BUDGET: [(&str, f64); 9] = [
         ("e2e::audit::e2e_audit_walk_tabs", 85.0),
+        ("e2e::audit::e2e_audit_walk_board", 85.0),
         ("e2e::audit::e2e_audit_walk_analyze_scope", 85.0),
         ("e2e::audit::e2e_audit_walk_analyze_rest", 85.0),
         ("e2e::audit::e2e_audit_walk_library", 85.0),

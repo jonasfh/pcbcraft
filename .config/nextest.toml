@@ -16,6 +16,11 @@ priority = 100
 slow-timeout = { period = "60s", terminate-after = 3 }
 
 [[profile.ci.overrides]]
+filter = "test(=e2e::audit::e2e_audit_walk_board)"
+priority = 100
+slow-timeout = { period = "60s", terminate-after = 3 }
+
+[[profile.ci.overrides]]
 filter = "test(=e2e::audit::e2e_audit_walk_analyze_scope)"
 priority = 100
 slow-timeout = { period = "60s", terminate-after = 3 }
