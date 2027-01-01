@@ -7,6 +7,8 @@ use pcbcraft_library::{GeneratedPolarCap, PolarCapKind, generate_electrolytic, g
 const PASSIVE_CHIP: &str =
     "Show only resistors, capacitors, inductors, diodes and similar parts. Click again to clear.";
 
+const POSITIVE_PAD_2_MAP: &str = "Pin - on pad 1, pin + on pad 2.";
+
 fn dock() -> (egui::Context, App) {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
     let mut app = App::create(shared, Preferences::default(), None, None);
@@ -120,7 +122,11 @@ fn a_newcomer_clicks_each_chip_on_the_electrolytic_card_and_places_the_part() ->
         "Positive on pad 2",
     )?;
     assert!(
-        paints_text(&ctx, &mut app, "Pin - on pad 1, pin + on pad 2.")?,
+        scrolled_to_left(&ctx, &mut app, POSITIVE_PAD_2_MAP)?,
+        "the electrolytic pin map scrolls into view"
+    );
+    assert!(
+        paints_text(&ctx, &mut app, POSITIVE_PAD_2_MAP)?,
         "the pin map reflects the chosen pinout"
     );
     let made = generate_electrolytic(470e-9, "25 V", "P3.5", "positive_pad_2")?;
@@ -172,7 +178,11 @@ fn a_newcomer_clicks_each_chip_on_the_tantalum_card_and_places_the_part() -> Res
         "Positive on pad 2",
     )?;
     assert!(
-        paints_text(&ctx, &mut app, "Pin - on pad 1, pin + on pad 2.")?,
+        scrolled_to_left(&ctx, &mut app, POSITIVE_PAD_2_MAP)?,
+        "the tantalum pin map scrolls into view"
+    );
+    assert!(
+        paints_text(&ctx, &mut app, POSITIVE_PAD_2_MAP)?,
         "the pin map reflects the chosen pinout"
     );
     let made = generate_tantalum(470e-9, "35 V", "C", "positive_pad_2")?;
