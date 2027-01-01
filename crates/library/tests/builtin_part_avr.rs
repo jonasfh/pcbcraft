@@ -130,28 +130,41 @@ fn tqfp32_pads_run_counterclockwise_on_the_land_pattern() -> Result<(), String> 
 
 /// 28P3 / C04-070B: 7.62 mm row span, 2.54 mm pitch, 1.6 mm square pads, 0.8 mm drill.
 #[test]
-fn atmega168pa_dip28_matches_the_28p3_land_pattern() -> Result<(), String> {
-    let part = make("atmega168pa", "dip28")?;
-    assert_at(&part, "1", -3.81, -16.51)?;
-    assert_at(&part, "14", -3.81, 16.51)?;
-    assert_at(&part, "15", 3.81, 16.51)?;
-    assert_at(&part, "28", 3.81, -16.51)?;
-    assert_pad_size(&part, "1", 1.6, 1.6)?;
-    let pad1 = pad(&part, "1")?;
-    let drill = pad1.drill.as_ref().ok_or("dip28 pad 1 needs a drill")?;
-    assert!((drill.size.x - 0.8).abs() < 0.001);
+fn atmega_dip28_matches_the_28p3_land_pattern() -> Result<(), String> {
+    for id in ["atmega168pa", "atmega328p"] {
+        let part = make(id, "dip28")?;
+        assert_at(&part, "1", -3.81, -16.51)?;
+        assert_at(&part, "14", -3.81, 16.51)?;
+        assert_at(&part, "15", 3.81, 16.51)?;
+        assert_at(&part, "28", 3.81, -16.51)?;
+        assert_pad_size(&part, "1", 1.6, 1.6)?;
+        let pad1 = pad(&part, "1")?;
+        let drill = pad1
+            .drill
+            .as_ref()
+            .ok_or_else(|| format!("{id} dip28 pad 1 needs a drill"))?;
+        assert!((drill.size.x - 0.8).abs() < 0.001);
+    }
     Ok(())
 }
 
-/// 8P3 rev. B and 8S2 rev. F (figure 1-1, page 2).
+/// 8P3 rev. B (figure 1-1, page 2): 7.62 mm span, 2.54 mm pitch, 1.6 mm pads, 0.8 mm drill.
 #[test]
-fn attiny25_dip8_matches_the_8p3_land_pattern() -> Result<(), String> {
-    let part = make("attiny25", "dip8")?;
-    assert_at(&part, "1", -3.81, -3.81)?;
-    assert_at(&part, "4", -3.81, 3.81)?;
-    assert_at(&part, "5", 3.81, 3.81)?;
-    assert_at(&part, "8", 3.81, -3.81)?;
-    assert_pad_size(&part, "1", 1.6, 1.6)?;
+fn attiny_dip8_matches_the_8p3_land_pattern() -> Result<(), String> {
+    for id in ["attiny25", "attiny85"] {
+        let part = make(id, "dip8")?;
+        assert_at(&part, "1", -3.81, -3.81)?;
+        assert_at(&part, "4", -3.81, 3.81)?;
+        assert_at(&part, "5", 3.81, 3.81)?;
+        assert_at(&part, "8", 3.81, -3.81)?;
+        assert_pad_size(&part, "1", 1.6, 1.6)?;
+        let pad1 = pad(&part, "1")?;
+        let drill = pad1
+            .drill
+            .as_ref()
+            .ok_or_else(|| format!("{id} dip8 pad 1 needs a drill"))?;
+        assert!((drill.size.x - 0.8).abs() < 0.001);
+    }
     Ok(())
 }
 
@@ -164,11 +177,13 @@ fn attiny25_soic8_208_matches_the_wide_8s2_land_pattern() -> Result<(), String> 
     Ok(())
 }
 
+/// 8S2 rev. F wide body (figure 1-1, page 2): pads 1.53 by 0.60 mm.
 #[test]
 fn attiny85_soic_is_the_wide_body_the_maker_ships() -> Result<(), String> {
     let part = make("attiny85", "soic8_208")?;
     assert_at(&part, "1", -3.715, -1.905)?;
-    assert_at(&part, "8", 3.715, -1.905)
+    assert_at(&part, "8", 3.715, -1.905)?;
+    assert_pad_size(&part, "1", 1.53, 0.6)
 }
 
 #[test]

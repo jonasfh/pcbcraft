@@ -48,6 +48,22 @@ fn assert_at(part: &GeneratedBuiltinPart, number: &str, x: f64, y: f64) -> Resul
     Ok(())
 }
 
+fn assert_pad_size(
+    part: &GeneratedBuiltinPart,
+    number: &str,
+    x: f64,
+    y: f64,
+) -> Result<(), String> {
+    let got = pad(part, number)?.size;
+    assert_eq!(
+        (got.x, got.y),
+        (x, y),
+        "{} pad {number}",
+        part.footprint.name
+    );
+    Ok(())
+}
+
 // SNOSBT0L, TO-220 pin functions, page 3.
 #[test]
 fn lm7805_pins_are_input_ground_output() -> Result<(), String> {
@@ -60,7 +76,7 @@ fn lm317_pins_are_adjust_output_input() -> Result<(), String> {
     assert_pinout("lm317", "to220", "ADJUST OUTPUT INPUT")
 }
 
-// SNOS412Q, table 6-1, page 3. Pin 4 is the tab.
+// SNOS412Q, table 6-1, page 3. Pin 4 is the tab. DCY0004A land pattern, page 45.
 #[test]
 fn lm1117_33_pins_include_the_output_tab() -> Result<(), String> {
     assert_pinout("lm1117-33", "sot223", "ADJ/GND VOUT VIN VOUT")?;
@@ -68,6 +84,9 @@ fn lm1117_33_pins_include_the_output_tab() -> Result<(), String> {
     assert_at(&part, "1", -2.9, -2.3)?;
     assert_at(&part, "3", -2.9, 2.3)?;
     assert_at(&part, "4", 2.9, 0.0)?;
+    assert_pad_size(&part, "1", 2.15, 0.95)?;
+    assert_pad_size(&part, "2", 2.15, 0.95)?;
+    assert_pad_size(&part, "3", 2.15, 0.95)?;
     let tab = pad(&part, "4")?.size;
     assert_eq!((tab.x, tab.y), (2.15, 3.25));
     Ok(())
@@ -81,7 +100,8 @@ fn ap2112k_33_pins_put_output_above_input() -> Result<(), String> {
     assert_at(&part, "1", -1.2, -0.95)?;
     assert_at(&part, "3", -1.2, 0.95)?;
     assert_at(&part, "4", 1.2, 0.95)?;
-    assert_at(&part, "5", 1.2, -0.95)
+    assert_at(&part, "5", 1.2, -0.95)?;
+    assert_pad_size(&part, "1", 0.8, 0.55)
 }
 
 #[test]
@@ -91,20 +111,25 @@ fn to220_pins_run_left_to_right() -> Result<(), String> {
     assert_at(&part, "3", 2.54, 0.0)
 }
 
-/// KCS0003B TO-220 land: 2.54 mm pitch, 1.7 mm pads, 1.2 mm drill (drawing cited in the part file).
+/// KCS0003B TO-220 land on page 39: 2.54 mm pitch, 1.7 mm pads, 1.2 mm drill.
 #[test]
-fn lm317_to220_land_matches_the_kcs_row_spacing() -> Result<(), String> {
-    let part = make("lm317", "to220")?;
-    assert_at(&part, "1", -2.54, 0.0)?;
-    assert_at(&part, "2", 0.0, 0.0)?;
-    assert_at(&part, "3", 2.54, 0.0)?;
-    let first = pad(&part, "1")?;
-    assert_eq!((first.size.x, first.size.y), (1.7, 1.7));
-    let drill = first
-        .drill
-        .as_ref()
-        .ok_or("lm317 to220 pad 1 needs a drill")?;
-    assert!((drill.size.x - 1.2).abs() < 0.001, "drill diameter");
+fn to220_land_matches_the_kcs_row_spacing_on_page_39() -> Result<(), String> {
+    for id in ["lm7805", "lm317"] {
+        let part = make(id, "to220")?;
+        assert_at(&part, "1", -2.54, 0.0)?;
+        assert_at(&part, "2", 0.0, 0.0)?;
+        assert_at(&part, "3", 2.54, 0.0)?;
+        let first = pad(&part, "1")?;
+        assert_eq!((first.size.x, first.size.y), (1.7, 1.7), "{id} pad 1 size");
+        let drill = first
+            .drill
+            .as_ref()
+            .ok_or_else(|| format!("{id} to220 pad 1 needs a drill"))?;
+        assert!(
+            (drill.size.x - 1.2).abs() < 0.001,
+            "{id} to220 drill diameter"
+        );
+    }
     Ok(())
 }
 

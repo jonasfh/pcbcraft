@@ -125,6 +125,19 @@ fn usb_type_c_contacts_follow_the_maker_layout_from_a1_on_the_left() -> Result<(
             (front.y - at.y - 4.755).abs() < 0.001,
             "contact {number} ({name}) is not on the tail side of the front stakes"
         );
+        let pad = pad_named(&part, number)?;
+        let (want_w, want_h) = if number == "1" || number == "2" || number == "11" || number == "12"
+        {
+            (0.60, 1.15)
+        } else {
+            (0.30, 1.15)
+        };
+        if (pad.size.x - want_w).abs() > 0.001 || (pad.size.y - want_h).abs() > 0.001 {
+            return Err(format!(
+                "contact {number} copper size {:?}, drawing has {want_w} by {want_h}",
+                pad.size
+            ));
+        }
     }
     Ok(())
 }
