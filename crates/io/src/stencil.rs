@@ -122,18 +122,23 @@ pub fn validate_stencil_options(o: &StencilOptions) -> Result<(), String> {
     if !(0.02..=0.5).contains(&o.thickness_mm) || !o.thickness_mm.is_finite() {
         return Err("stencil thickness must be 0.02 to 0.5 mm".into());
     }
-    validate_stencil_cut_name_pattern(STENCIL_CUT_FILE_NAME)
+    validate_stencil_cut_name_pattern(STENCIL_CUT_FILE_NAME, o.cut_file)
 }
 
 /// Refuse cut SVG names that are unsafe or collide with other files in a stencil package.
-fn validate_stencil_cut_name_pattern(pattern: &str) -> Result<(), String> {
+///
+/// # Rules
+/// - Collisions count only when `cut_file` is on, because no cut SVG is written otherwise.
+fn validate_stencil_cut_name_pattern(pattern: &str, cut_file: bool) -> Result<(), String> {
     let name = validated_stencil_cut_file_name(pattern)?;
-    for layer in [Layer::Front, Layer::Back] {
-        let resolved = stencil_cut_relative_name(name, layer);
-        if stencil_cut_resolved_name_collides_with_package_file(&resolved) {
-            return Err(format!(
-                "stencil cut file name {resolved} is already used by another file in the stencil package"
-            ));
+    if cut_file {
+        for layer in [Layer::Front, Layer::Back] {
+            let resolved = stencil_cut_relative_name(name, layer);
+            if stencil_cut_resolved_name_collides_with_package_file(&resolved) {
+                return Err(format!(
+                    "stencil cut file name {resolved} is already used by another file in the stencil package"
+                ));
+            }
         }
     }
     Ok(())
@@ -226,7 +231,7 @@ pub(crate) fn opening_rings(
     let mut outline: Ring = pad
         .outline_points()
         .into_iter()
-        .map(|v| fp.position.offset(v.rotate(-fp.rotation)))
+        .map(|v| fp.place(v))
         .collect();
     if outline.first() != outline.last()
         && let Some(first) = outline.first().copied()
@@ -428,12 +433,13 @@ pub fn stencil_cut_svg(
     Ok(format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
          <svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}mm\" height=\"{h}mm\" viewBox=\"{min_x} {min_y} {w} {h}\">\n\
+         <g transform=\"scale(1,-1)\">\n\
          {body}\
-         </svg>\n",
+         </g>\n</svg>\n",
         w = mm_num(width),
         h = mm_num(height),
         min_x = mm_num(min.x),
-        min_y = mm_num(min.y),
+        min_y = mm_num(-max.y),
         body = body
     ))
 }
@@ -642,13 +648,14 @@ mod stencil_tests {
         fp.side = None;
         fp.rotation = 90.0;
         let svg = stencil_cut_svg(&p, Layer::Front, &StencilOptions::default())?;
-        assert!(svg.contains("viewBox=\"29.6 17.4 0.8 1.2\""), "{svg}");
+        assert!(svg.contains("scale(1,-1)"), "{svg}");
+        assert!(svg.contains("viewBox=\"29.6 -22.6 0.8 1.2\""), "{svg}");
         let kerfed = StencilOptions {
             kerf_mm: 0.2,
             ..StencilOptions::default()
         };
         let svg = stencil_cut_svg(&p, Layer::Front, &kerfed)?;
-        assert!(svg.contains("viewBox=\"29.7 17.5 0.6 1\""), "{svg}");
+        assert!(svg.contains("viewBox=\"29.7 -22.5 0.6 1\""), "{svg}");
         Ok(())
     }
 
@@ -679,7 +686,7 @@ mod stencil_tests {
         p.board.footprints[0].position = Point::new(10.0, 20.0);
         let svg = stencil_cut_svg(&p, Layer::Back, &StencilOptions::default())?;
         assert!(
-            svg.contains("viewBox=\"49.4 19.6 1.2 0.8\""),
+            svg.contains("viewBox=\"49.4 -20.4 1.2 0.8\""),
             "bottom pad appears mirrored in cut view: {svg}"
         );
         Ok(())
@@ -781,12 +788,12 @@ mod stencil_tests {
         assert_eq!(paste_opening_path_count(&top.text)?, 1);
         assert_eq!(paste_opening_path_count(&bottom.text)?, 1);
         assert!(
-            top.text.contains("viewBox=\"9.4 19.6 1.2 0.8\""),
+            top.text.contains("viewBox=\"9.4 -20.4 1.2 0.8\""),
             "top drawing keeps top coordinates: {}",
             top.text
         );
         assert!(
-            bottom.text.contains("viewBox=\"49.4 19.6 1.2 0.8\""),
+            bottom.text.contains("viewBox=\"49.4 -20.4 1.2 0.8\""),
             "bottom drawing mirrors the back pad: {}",
             bottom.text
         );
@@ -831,26 +838,45 @@ mod stencil_tests {
     #[test]
     fn stencil_cut_file_name_refuses_parent_segment_and_outer_spaces() -> Result<(), String> {
         for bad in ["..", ".", " stencil.svg", "stencil.svg "] {
-            if validate_stencil_cut_name_pattern(bad).is_ok() {
-                return Err(format!("stencil cut file name {bad:?} must be refused"));
+            for cut_file in [true, false] {
+                if validate_stencil_cut_name_pattern(bad, cut_file).is_ok() {
+                    return Err(format!(
+                        "stencil cut file name {bad:?} must be refused with cut_file {cut_file}"
+                    ));
+                }
             }
         }
         Ok(())
     }
 
     #[test]
-    fn stencil_cut_file_name_equal_to_another_output_is_refused() -> Result<(), String> {
-        for bad in [
+    fn cut_file_false_allows_colliding_cut_file_name() -> Result<(), String> {
+        for colliding in [
             "paste-top.gbr",
             "paste-bottom.gbr",
             "manifest.json",
             "paste-{side}.gbr",
         ] {
-            let err = match validate_stencil_cut_name_pattern(bad) {
+            validate_stencil_cut_name_pattern(colliding, false).map_err(|err| {
+                format!("cut_file false must allow colliding name {colliding:?}, got {err}")
+            })?;
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn cut_file_true_refuses_colliding_cut_file_name() -> Result<(), String> {
+        for colliding in [
+            "paste-top.gbr",
+            "paste-bottom.gbr",
+            "manifest.json",
+            "paste-{side}.gbr",
+        ] {
+            let err = match validate_stencil_cut_name_pattern(colliding, true) {
                 Err(message) => message,
                 Ok(()) => {
                     return Err(format!(
-                        "expected refusal for stencil cut file name {bad:?}"
+                        "cut_file true must refuse colliding name {colliding:?}"
                     ));
                 }
             };
@@ -863,7 +889,7 @@ mod stencil_tests {
     }
 
     fn assert_refuses_stencil_cut_name_for_package_collision(bad: &str) -> Result<(), String> {
-        let err = match validate_stencil_cut_name_pattern(bad) {
+        let err = match validate_stencil_cut_name_pattern(bad, true) {
             Err(message) => message,
             Ok(()) => {
                 return Err(format!(
