@@ -135,6 +135,34 @@ fn a_newcomer_edits_a_silkscreen_shape_from_the_tree_and_properties() -> Result<
 }
 
 #[test]
+fn a_newcomer_picks_a_shape_with_a_long_name_and_the_board_view_stays_put() -> Result<(), String> {
+    let (mut app, ctx) = bench(
+        Tab::Pcb,
+        &[add_graphic(json!({
+            "layer":"board","shape":"polygon","width":0.15,"sublayer":"F.SilkS",
+            "points":[{"x":10.0,"y":10.0},{"x":25.0,"y":10.0},{"x":25.0,"y":20.0},{"x":10.0,"y":20.0}]
+        }))],
+    )?;
+    let shape = app
+        .project
+        .graphics
+        .first()
+        .map(|g| g.id)
+        .ok_or("the outline exists")?;
+    let before = app.canvas_rect.width();
+    app.select(Some(shape));
+    for _ in 0..3 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    let after = app.canvas_rect.width();
+    assert!(
+        (before - after).abs() < 1.0,
+        "showing the shape in Properties leaves the board its width: {before} became {after}"
+    );
+    Ok(())
+}
+
+#[test]
 fn a_newcomer_turns_words_and_clicks_them_where_they_are_drawn() -> Result<(), String> {
     let anchor = Point::new(20.0, 20.0);
     let cases = [
