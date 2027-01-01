@@ -6,7 +6,8 @@
 
 use crate::gate::engine_commands;
 use pcbcraft_engine::Session;
-use pcbcraft_rules::{is_rules_edit_command, preview_text};
+use pcbcraft_engine::profiles::profile_apply_approval_lines;
+use pcbcraft_rules::{is_rules_edit_command, preview_lines};
 use serde_json::Value;
 
 /// True when a tool call would change board rules, a net class or a check severity.
@@ -35,10 +36,21 @@ pub fn tool_rules_edit_detail(tool: &str, args: &Value, session: &Session) -> Op
     if owned.is_empty() {
         return None;
     }
-    let pairs: Vec<(&str, &Value)> = owned
-        .iter()
-        .map(|(command, params)| (command.as_str(), params))
-        .collect();
-    let text = preview_text(&session.project, &pairs);
-    if text.is_empty() { None } else { Some(text) }
+    let mut lines: Vec<String> = Vec::new();
+    for (command, params) in &owned {
+        if command == "rules.profile_apply" {
+            if let Ok(mut profile_lines) =
+                profile_apply_approval_lines(&session.project, &session.config, params)
+            {
+                lines.append(&mut profile_lines);
+            }
+            continue;
+        }
+        lines.extend(preview_lines(&session.project, command, params));
+    }
+    if lines.is_empty() {
+        None
+    } else {
+        Some(lines.join("\n"))
+    }
 }

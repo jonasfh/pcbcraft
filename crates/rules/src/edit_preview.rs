@@ -7,7 +7,7 @@
 //! - crates/doc/src/lib.rs
 //! - crates/doc/src/fab.rs
 
-use pcbcraft_doc::{FabRules, NetClass, Project, fab_preset};
+use pcbcraft_doc::{BackDrill, FabRules, NetClass, Project, fab_preset};
 use pcbcraft_doc::{default_pin_matrix_level, pin_matrix_key};
 use serde_json::Value;
 
@@ -53,7 +53,23 @@ const PRESET_FAB_KEYS: &[&str] = &[
     "min_space",
     "min_drill",
     "min_npth",
+    "min_ring_via",
+    "min_ring_pth",
+    "hole_to_hole_via",
+    "hole_to_hole_pad",
+    "hole_to_copper_via",
+    "hole_to_copper_pth",
+    "hole_to_copper_npth",
+    "mounting_hardware_position_tolerance",
+    "edge_routed",
+    "edge_vscore",
+    "silk_line",
+    "silk_text_height",
+    "silk_to_pad",
+    "mask_dam",
     "max_aspect_ratio",
+    "plating_allowance",
+    "courtyard_excess",
 ];
 
 /// True when `command` changes board rules, a net class or a check severity override.
@@ -118,7 +134,7 @@ pub fn preview_lines(project: &Project, command: &str, params: &Value) -> Vec<St
         "rules.area_add" => rule_area_add_lines(params),
         "rules.area_remove" => rule_area_remove_lines(project, params),
         "rules.area_set_height" => rule_area_height_lines(project, params),
-        "rules.profile_apply" => profile_apply_lines(params),
+        "rules.profile_apply" => Vec::new(),
         "rules.exclude" => rule_exclude_lines(project, params, true),
         "rules.include" => rule_exclude_lines(project, params, false),
         "rules.exclude_region" => rule_region_lines(project, params, true),
@@ -429,15 +445,6 @@ fn rule_area_height_lines(project: &Project, params: &Value) -> Vec<String> {
     vec![format!("{name} max height: {old} -> {new}")]
 }
 
-fn profile_apply_lines(params: &Value) -> Vec<String> {
-    let label = params
-        .get("id")
-        .and_then(Value::as_str)
-        .or_else(|| params.get("path").and_then(Value::as_str))
-        .unwrap_or("?");
-    vec![format!("interface profile: (none) -> {label}")]
-}
-
 fn rule_exclude_lines(project: &Project, params: &Value, exclude: bool) -> Vec<String> {
     let Some(code) = params.get("code").and_then(Value::as_str) else {
         return Vec::new();
@@ -665,6 +672,16 @@ fn netclass_lines(project: &Project, command: &str, params: &Value) -> Vec<Strin
                 ));
             }
         }
+        if let Some(nets) = params.get("nets").and_then(Value::as_array) {
+            if !nets.is_empty() {
+                let names: Vec<String> = nets
+                    .iter()
+                    .filter_map(|v| v.as_u64())
+                    .map(|id| net_name(project, id))
+                    .collect();
+                out.push(format!("member nets: none -> {}", names.join(", ")));
+            }
+        }
         return out;
     }
     if command == "netclass.remove" {
@@ -680,6 +697,9 @@ fn netclass_lines(project: &Project, command: &str, params: &Value) -> Vec<Strin
     }
     if command == "netclass.assign_pattern" {
         return netclass_assign_pattern_lines(project, params);
+    }
+    if command == "netclass.set_backdrill" {
+        return netclass_backdrill_lines(project, params);
     }
     let Some(id) = params.get("class").and_then(Value::as_u64) else {
         return Vec::new();
@@ -750,10 +770,25 @@ fn netclass_field(class: &NetClass, key: &str) -> String {
             .pair_gap
             .map(fmt_mm)
             .unwrap_or_else(|| "not set".into()),
-        "target_impedance" | "impedance_target" => class
-            .impedance_target
-            .or(class.target_impedance)
+        "target_impedance" => class
+            .target_impedance
             .map(|z| format!("{z} ohm"))
+            .unwrap_or_else(|| "not set".into()),
+        "impedance_target" => class
+            .impedance_target
+            .map(|z| format!("{z} ohm"))
+            .unwrap_or_else(|| "not set".into()),
+        "reference_layers" => {
+            if class.reference_layers.is_empty() {
+                "not set".into()
+            } else {
+                class.reference_layers.join(", ")
+            }
+        }
+        "backdrill" => class
+            .backdrill
+            .as_ref()
+            .map(fmt_backdrill)
             .unwrap_or_else(|| "not set".into()),
         "impedance_tolerance_pct" => class
             .impedance_tolerance_pct
@@ -849,8 +884,76 @@ fn netclass_value_label(key: &str, value: &Value) -> String {
             .as_str()
             .map(str::to_string)
             .unwrap_or_else(|| value.to_string()),
+        "reference_layers" => reference_layers_label(value),
         _ => value_label(value),
     }
+}
+
+fn reference_layers_label(value: &Value) -> String {
+    let Some(arr) = value.as_array() else {
+        return value_label(value);
+    };
+    let joined: Vec<&str> = arr.iter().filter_map(|v| v.as_str()).collect();
+    if joined.is_empty() {
+        "not set".into()
+    } else {
+        joined.join(", ")
+    }
+}
+
+fn netclass_backdrill_lines(project: &Project, params: &Value) -> Vec<String> {
+    let Some(id) = params.get("class").and_then(Value::as_u64) else {
+        return Vec::new();
+    };
+    let Some(class) = project.net_classes.iter().find(|c| c.id == id) else {
+        return vec![format!("net class {id}: unknown")];
+    };
+    let prefix = format!("{} ({})", class.name, id);
+    let old = class
+        .backdrill
+        .as_ref()
+        .map(fmt_backdrill)
+        .unwrap_or_else(|| "not set".into());
+    let new = backdrill_params_label(params);
+    if old == new {
+        return Vec::new();
+    }
+    vec![format!("{prefix} backdrill: {old} -> {new}")]
+}
+
+fn backdrill_params_label(params: &Value) -> String {
+    let Some(from) = params.get("from") else {
+        return "not set".into();
+    };
+    if from.is_null() {
+        return "not set".into();
+    }
+    let face = from.as_str().unwrap_or("?");
+    let layer = params
+        .get("must_not_cut")
+        .and_then(Value::as_str)
+        .unwrap_or("?");
+    let stub = params
+        .get("max_stub")
+        .and_then(Value::as_f64)
+        .map(fmt_mm)
+        .unwrap_or_else(|| "?".into());
+    let diameter = params
+        .get("diameter")
+        .and_then(Value::as_f64)
+        .map(fmt_mm)
+        .unwrap_or_else(|| "?".into());
+    format!("from {face} must_not_cut {layer} max_stub {stub} diameter {diameter}")
+}
+
+fn fmt_backdrill(spec: &BackDrill) -> String {
+    format!(
+        "from {} must_not_cut {} max_stub {} mm diameter {} mm",
+        spec.from.label(),
+        spec.must_not_cut.name(),
+        spec.max_stub,
+        spec.diameter
+    )
 }
 
 fn fmt_mm(v: f64) -> String {
@@ -1071,5 +1174,89 @@ mod tests {
         assert!(is_rules_edit_command("rules.class_pair_set"));
         assert!(is_rules_edit_command("checks.custom_add"));
         assert!(is_rules_edit_command("board.set_pair_rule"));
+    }
+
+    #[test]
+    fn netclass_reference_layers_and_impedance_fields_use_the_right_old_value() {
+        let (mut project, class) = board_with_class();
+        project.net_classes[0].reference_layers = vec!["In1.Cu".into()];
+        project.net_classes[0].target_impedance = Some(75.0);
+        let lines = preview_lines(
+            &project,
+            "netclass.set",
+            &json!({"class": class, "reference_layers": null}),
+        );
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.contains("reference_layers") && l.contains("In1.Cu")),
+            "{lines:?}"
+        );
+        let lines = preview_lines(
+            &project,
+            "netclass.set",
+            &json!({"class": class, "target_impedance": 80.0}),
+        );
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.contains("target_impedance") && l.contains("75") && l.contains("80")),
+            "{lines:?}"
+        );
+        let lines = preview_lines(
+            &project,
+            "netclass.set",
+            &json!({"class": class, "impedance_target": 48.0}),
+        );
+        assert!(
+            lines.iter().any(|l| {
+                l.contains("impedance_target")
+                    && l.contains("50")
+                    && l.contains("48")
+                    && !l.contains("75")
+            }),
+            "{lines:?}"
+        );
+    }
+
+    #[test]
+    fn netclass_add_lists_member_nets_and_backdrill_clearing_shows_in_preview() {
+        let mut project = Project::default();
+        project.nets.push(pcbcraft_doc::Net {
+            id: 3,
+            name: "CLK".into(),
+            ..Default::default()
+        });
+        let lines = preview_lines(
+            &project,
+            "netclass.add",
+            &json!({
+                "name": "FAST",
+                "clearance": 0.2,
+                "width": 0.2,
+                "nets": [3],
+            }),
+        );
+        assert!(lines.iter().any(|l| l.contains("CLK")), "{lines:?}");
+        let (project, class) = board_with_class();
+        let lines = preview_lines(&project, "netclass.set_backdrill", &json!({"class": class}));
+        assert!(
+            lines.is_empty(),
+            "unchanged clear when already absent: {lines:?}"
+        );
+        let mut project = project;
+        project.net_classes[0].backdrill = Some(pcbcraft_doc::BackDrill {
+            from: pcbcraft_doc::BackDrillFrom::Top,
+            must_not_cut: pcbcraft_doc::Layer::Front,
+            max_stub: 0.2,
+            diameter: 0.5,
+        });
+        let lines = preview_lines(&project, "netclass.set_backdrill", &json!({"class": class}));
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.contains("backdrill") && l.contains("not set")),
+            "{lines:?}"
+        );
     }
 }

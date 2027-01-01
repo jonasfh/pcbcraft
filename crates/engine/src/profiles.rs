@@ -1582,3 +1582,265 @@ fn parse_layer(name: &str) -> Result<pcbcraft_doc::Layer, String> {
         other => Err(format!("unsupported layer {other}")),
     }
 }
+
+fn approval_fmt_mm(v: f64) -> String {
+    format!("{v} mm")
+}
+
+fn approval_net_name(p: &Project, id: Id) -> String {
+    p.nets
+        .iter()
+        .find(|n| n.id == id)
+        .map(|n| n.name.clone())
+        .unwrap_or_else(|| format!("net {id}"))
+}
+
+fn approval_profiles_in_use(p: &Project) -> String {
+    let mut ids = BTreeSet::new();
+    for class in &p.net_classes {
+        if let Some(profile) = &class.profile {
+            ids.insert(profile.as_str());
+        }
+    }
+    for pair in &p.board.diff_pairs {
+        if let Some(profile) = &pair.profile {
+            ids.insert(profile.as_str());
+        }
+    }
+    if ids.is_empty() {
+        "none".into()
+    } else {
+        ids.into_iter().collect::<Vec<_>>().join(", ")
+    }
+}
+
+fn approval_class_field_old(p: &Project, class_name: &str, field: &str) -> String {
+    let Some(class) = p.net_classes.iter().find(|c| c.name == class_name) else {
+        return "none".into();
+    };
+    match field {
+        "net_class.clearance" => approval_fmt_mm(class.clearance),
+        "net_class.width" => approval_fmt_mm(class.width),
+        "net_class.min_width" => class
+            .min_width
+            .map(approval_fmt_mm)
+            .unwrap_or_else(|| "not set".into()),
+        "net_class.max_width" => class
+            .max_width
+            .map(approval_fmt_mm)
+            .unwrap_or_else(|| "not set".into()),
+        "net_class.target_length" => class
+            .target_length
+            .map(approval_fmt_mm)
+            .unwrap_or_else(|| "not set".into()),
+        "net_class.length_tolerance" => class
+            .length_tolerance
+            .map(approval_fmt_mm)
+            .unwrap_or_else(|| "not set".into()),
+        "net_class.target_impedance" => class
+            .target_impedance
+            .or(class.impedance_target)
+            .map(|z| format!("{z} ohm"))
+            .unwrap_or_else(|| "not set".into()),
+        _ => "not set".into(),
+    }
+}
+
+fn approval_pair_field_old(p: &Project, pair_name: &str, field: &str) -> String {
+    let Some(pair) = p.board.diff_pairs.iter().find(|d| d.name == pair_name) else {
+        return "none".into();
+    };
+    match field {
+        "pair.gap" => approval_fmt_mm(pair.gap),
+        "pair.length_tolerance" => pair
+            .length_tolerance
+            .map(approval_fmt_mm)
+            .unwrap_or_else(|| "not set".into()),
+        "pair.impedance" => pair
+            .target_impedance
+            .map(|z| format!("{z} ohm"))
+            .unwrap_or_else(|| "not set".into()),
+        "pair.impedance_tolerance" => pair
+            .impedance_tolerance
+            .map(|t| format!("{}%", t * 100.0))
+            .unwrap_or_else(|| "not set".into()),
+        _ => "not set".into(),
+    }
+}
+
+fn approval_pair_rule_old(p: &Project, item: &str) -> String {
+    let mut parts = item.split_whitespace();
+    let (Some(a_name), Some(b_name)) = (parts.next(), parts.next()) else {
+        return "not set".into();
+    };
+    let a = p.nets.iter().find(|n| n.name == a_name).map(|n| n.id);
+    let b = p.nets.iter().find(|n| n.name == b_name).map(|n| n.id);
+    let (Some(a), Some(b)) = (a, b) else {
+        return "not set".into();
+    };
+    let key = (a.min(b), a.max(b));
+    p.board
+        .pair_rules
+        .iter()
+        .find(|r| (r.a.min(r.b), r.a.max(r.b)) == key)
+        .map(|r| approval_fmt_mm(r.clearance))
+        .unwrap_or_else(|| "not set".into())
+}
+
+fn approval_value_new(field: &str, value: f64, unit: &str) -> String {
+    match unit {
+        "ohm" => format!("{value} ohm"),
+        "percent" => format!("{value}%"),
+        _ => approval_fmt_mm(value),
+    }
+}
+
+fn approval_value_short_label(field: &str) -> &str {
+    match field {
+        "net_class.clearance" => "clearance",
+        "net_class.width" => "width",
+        "net_class.min_width" => "min_width",
+        "net_class.max_width" => "max_width",
+        "net_class.target_length" => "target_length",
+        "net_class.length_tolerance" => "length_tolerance",
+        "net_class.target_impedance" => "target_impedance",
+        "pair.gap" => "gap",
+        "pair.length_tolerance" => "length_tolerance",
+        "pair.impedance" => "impedance",
+        "pair.impedance_tolerance" => "impedance_tolerance",
+        "pair_rule.clearance" => "pair_rule clearance",
+        "companion.placement_distance_max_mm" => "placement_distance_max_mm",
+        _ => field,
+    }
+}
+
+/// Plain lines comparing the design with what `rules.profile_apply` would write.
+///
+/// # Rules
+/// - Uses `profile_read`; does not mutate the project.
+///
+/// # Dependencies
+/// - crates/engine/src/profiles.rs (`profile_read`)
+pub fn profile_apply_approval_lines(
+    p: &Project,
+    config: &UserConfig,
+    params: &Value,
+) -> Result<Vec<String>, String> {
+    let mut read = params.clone();
+    if let Some(obj) = read.as_object_mut() {
+        obj.remove("dry_run");
+        obj.remove("limits");
+    }
+    let preview = profile_read(p, config, &read)?;
+    let new_id = preview
+        .get("id")
+        .and_then(Value::as_str)
+        .or_else(|| preview.get("name").and_then(Value::as_str))
+        .unwrap_or("?");
+    let mut out = vec![format!(
+        "interface profile: {} -> {new_id}",
+        approval_profiles_in_use(p)
+    )];
+    if let Some(classes) = preview.get("classes").and_then(Value::as_array) {
+        for class in classes {
+            let name = class.get("name").and_then(Value::as_str).unwrap_or("?");
+            let new_nets: Vec<String> = class
+                .get("nets")
+                .and_then(Value::as_array)
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|v| v.as_str().map(str::to_string))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let new_label = if new_nets.is_empty() {
+                "none".into()
+            } else {
+                new_nets.join(", ")
+            };
+            let old_label = p
+                .net_classes
+                .iter()
+                .find(|c| c.name == name)
+                .map(|c| {
+                    if c.nets.is_empty() {
+                        "none".into()
+                    } else {
+                        c.nets
+                            .iter()
+                            .map(|id| approval_net_name(p, *id))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    }
+                })
+                .unwrap_or_else(|| "none".into());
+            if old_label != new_label {
+                out.push(format!("class {name} nets: {old_label} -> {new_label}"));
+            }
+        }
+    }
+    if let Some(pairs) = preview.get("pairs").and_then(Value::as_array) {
+        for pair in pairs {
+            let name = pair.get("name").and_then(Value::as_str).unwrap_or("?");
+            let net_p = pair.get("net_p").and_then(Value::as_str).unwrap_or("?");
+            let net_n = pair.get("net_n").and_then(Value::as_str).unwrap_or("?");
+            let new_legs = format!("{net_p} / {net_n}");
+            let old_legs = p
+                .board
+                .diff_pairs
+                .iter()
+                .find(|d| d.name == name)
+                .map(|d| {
+                    format!(
+                        "{} / {}",
+                        approval_net_name(p, d.net_p),
+                        approval_net_name(p, d.net_n)
+                    )
+                })
+                .unwrap_or_else(|| "none".into());
+            if old_legs != new_legs {
+                out.push(format!("pair {name}: {old_legs} -> {new_legs}"));
+            }
+        }
+    }
+    if let Some(rows) = preview.get("values").and_then(Value::as_array) {
+        for row in rows {
+            let Some(field) = row.get("field").and_then(Value::as_str) else {
+                continue;
+            };
+            let item = row.get("item").and_then(Value::as_str).unwrap_or("?");
+            let Some(value) = row.get("value").and_then(Value::as_f64) else {
+                continue;
+            };
+            let unit = row.get("unit").and_then(Value::as_str).unwrap_or("mm");
+            let new_v = approval_value_new(field, value, unit);
+            let old_v = if field.starts_with("net_class.") {
+                approval_class_field_old(p, item, field)
+            } else if field.starts_with("pair.") {
+                approval_pair_field_old(p, item, field)
+            } else if field == "pair_rule.clearance" {
+                approval_pair_rule_old(p, item)
+            } else {
+                "not set".into()
+            };
+            if old_v != new_v {
+                let label = approval_value_short_label(field);
+                out.push(format!("{item} {label}: {old_v} -> {new_v}"));
+            }
+        }
+    }
+    if let Some(areas) = preview.get("areas").and_then(Value::as_array) {
+        if !areas.is_empty() {
+            let names: Vec<String> = areas
+                .iter()
+                .filter_map(|a| a.get("name").and_then(Value::as_str).map(str::to_string))
+                .collect();
+            let old_count = p.board.rule_areas.len();
+            out.push(format!(
+                "profile areas: {old_count} on board -> {}",
+                names.join(", ")
+            ));
+        }
+    }
+    Ok(out)
+}

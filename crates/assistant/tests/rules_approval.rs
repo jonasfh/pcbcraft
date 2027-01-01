@@ -96,6 +96,24 @@ fn assistant_class_pair_clearance_requires_approval_before_apply() -> Result<(),
 }
 
 #[test]
+fn assistant_profile_apply_detail_lists_classes_pairs_and_numbers() -> Result<(), String> {
+    let mut session = Session::default();
+    session
+        .execute("net.create", json!({"name": "USB_D+"}), None)
+        .map_err(|e| e.to_string())?;
+    let args = json!({
+        "command": "rules.profile_apply",
+        "params": {"id": "usb2"},
+    });
+    let detail = tool_rules_edit_detail("execute", &args, &session).ok_or("rules detail")?;
+    assert!(detail.contains("interface profile"));
+    assert!(detail.contains("USB"));
+    assert!(detail.contains("->"));
+    assert!(detail.contains("90"));
+    Ok(())
+}
+
+#[test]
 fn assistant_finding_severity_change_requires_approval_before_apply() -> Result<(), String> {
     let session = Session::sample().map_err(|e| e.to_string())?;
     let args = json!({
