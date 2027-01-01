@@ -984,6 +984,66 @@ pub fn format_length_mm(value_mm: f64, unit: &str) -> String {
     })
 }
 
+/// Factor from millimetres to the project length unit for numeric fields.
+fn length_mm_to_unit_scale(unit: &str) -> f64 {
+    match unit {
+        "mil" => 1.0 / 0.0254,
+        "inch" => 1.0 / 25.4,
+        _ => 1.0,
+    }
+}
+
+/// Catalog key for the short label of a project length unit.
+fn length_unit_label_key(unit: &str) -> &'static str {
+    match unit {
+        "mil" => "unit.mil",
+        "inch" => "unit.inch",
+        _ => "unit.mm",
+    }
+}
+
+/// Convert a length stored in millimetres to the project unit for a drag box.
+///
+/// # Rules
+/// `unit` is the project setting `mm`, `mil` or `inch`. Anything else reads as mm.
+///
+/// # Dependencies
+/// [`length_mm_to_unit_scale`].
+///
+/// # Do not
+/// Round before converting; the stored value is always millimetres.
+pub fn length_mm_to_project(value_mm: f64, unit: &str) -> f64 {
+    value_mm * length_mm_to_unit_scale(unit)
+}
+
+/// Convert a length someone entered in the project unit back to millimetres.
+///
+/// # Rules
+/// Same units as [`length_mm_to_project`].
+pub fn length_project_to_mm(value: f64, unit: &str) -> f64 {
+    value / length_mm_to_unit_scale(unit)
+}
+
+/// Leading-space suffix (` mm`, ` mil`) for a drag box in the active catalog.
+pub fn length_unit_suffix(unit: &str) -> String {
+    format!(" {}", lookup(length_unit_label_key(unit), &[]))
+}
+
+/// Suffix for a length-per-pixel scale (` mm/px`, ` mil/px`).
+pub fn length_per_px_suffix(unit: &str) -> String {
+    if unit == "mm" {
+        format!(" {}", lookup("unit.mm_per_px", &[]))
+    } else {
+        format!(" {}/px", lookup(length_unit_label_key(unit), &[]))
+    }
+}
+
+/// Inclusive drag range in the project unit when limits are stored in millimetres.
+pub fn length_mm_range(min_mm: f64, max_mm: f64, unit: &str) -> std::ops::RangeInclusive<f64> {
+    let scale = length_mm_to_unit_scale(unit);
+    (min_mm * scale)..=(max_mm * scale)
+}
+
 /// Like [`lookup`], but `None` for a key English does not define, and
 /// without reporting it. For keys that are optional by design.
 pub fn lookup_known(key: &str) -> Option<String> {
@@ -1756,6 +1816,15 @@ mod tests {
         assert_eq!(de.plural("cmp.count", 1), "1 part");
         let ru = Catalog::english().with_language("ru", text);
         assert_eq!(ru.plural("cmp.count", 5), "5 Teile");
+    }
+
+    #[test]
+    fn length_fields_convert_between_mm_and_mils() {
+        let ten_mil = length_mm_to_project(0.254, "mil");
+        assert!((ten_mil - 10.0).abs() < 1e-9);
+        assert!((length_project_to_mm(ten_mil, "mil") - 0.254).abs() < 1e-9);
+        let suffix = length_unit_suffix("mil");
+        assert!(suffix.ends_with("mil"));
     }
 
     #[test]
