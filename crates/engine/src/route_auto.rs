@@ -2452,49 +2452,26 @@ mod tests {
 
     #[test]
     fn route_auto_improve_with_keep_existing_false_keeps_stitching_vias() -> Result<(), Error> {
-        let stitch_positions = [Point::new(22.0, -20.0), Point::new(38.0, -20.0)];
         let mut s = detour_auto_route_fixture()?;
-        let n_long = net_named(&s, "N_LONG")?;
-        let n_block = net_named(&s, "N_BLOCK")?;
-        s.execute("board.resize", json!({"width":60,"height":50}), None)?;
-        for position in stitch_positions {
+        // A via smaller than the pad it sits in adds no open connection and no obstacle,
+        // so the detour and its improvement are those of the bare fixture. Both nets get
+        // one, so whichever net a kept trial re-routes has a via to lose.
+        for (net, reference) in [("N_LONG", "R1"), ("N_BLOCK", "R2")] {
+            let net = net_named(&s, net)?;
+            let position = pin_one(&s, reference)?;
             s.execute(
                 "via.place",
                 json!({
-                    "net":n_long,
+                    "net":net,
                     "position":{"x":position.x,"y":position.y},
-                    "diameter":1.4,
+                    "diameter":0.8,
                     "drill":0.4
                 }),
                 None,
             )?;
         }
-        s.project.board.tracks.clear();
-        lay_tracks(
-            &mut s,
-            n_block,
-            0.25,
-            &[Point::new(29.0, -20.0), Point::new(31.0, -20.0)],
-        )?;
-        s.project.board.vias.retain(|v| {
-            stitch_positions
-                .iter()
-                .any(|p| v.position.distance(*p) < 1e-6)
-        });
-        let nets_long: BTreeSet<Id> = [n_long].into_iter().collect();
-        assert!(
-            other_nets_have_routed_copper(&s.project, &nets_long),
-            "a foreign block segment must stay on the board as a detour obstacle"
-        );
-        let open = airwires(&s.project);
-        assert!(
-            open.len() > 1,
-            "clearing routes with stitching vias must leave open connections to re-route"
-        );
-        assert!(
-            open.iter().any(|w| w.net == n_long) && open.iter().any(|w| w.net == n_block),
-            "both nets must need routing so improvement can swap the detour order like the bare detour fixture"
-        );
+        let vias_before = serde_json::to_string(&s.project.board.vias)
+            .map_err(|e| Error::Invalid(e.to_string()))?;
         let r = s.execute(
             "route.auto",
             json!({
@@ -2512,18 +2489,14 @@ mod tests {
             .ok_or_else(|| Error::Invalid("improvements_kept missing".into()))?;
         assert!(
             kept > 0,
-            "this fixture must keep at least one improvement trial so the test guards the kept-board path"
+            "a rejected trial restores the board, so at least one trial must be kept"
         );
-        for pos in stitch_positions {
-            assert!(
-                s.project
-                    .board
-                    .vias
-                    .iter()
-                    .any(|v| v.position.distance(pos) < 1e-6),
-                "each stitching via must remain at {pos:?}"
-            );
-        }
+        assert_eq!(
+            serde_json::to_string(&s.project.board.vias)
+                .map_err(|e| Error::Invalid(e.to_string()))?,
+            vias_before,
+            "the stitching vias on both nets must survive a kept trial"
+        );
         assert!(
             airwires(&s.project).is_empty(),
             "every connection must be routed after auto"
