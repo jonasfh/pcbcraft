@@ -249,7 +249,7 @@ impl Pen<'_> {
         Ok(end)
     }
 
-    /// Stub plus a junction, with no net name (the canvas paints one on the wire).
+    /// Stub plus a junction; the canvas paints the net name on the drawn wire.
     fn stub_dot(&mut self, net: &str, reference: &str, number: &str, len: f64) -> Res<()> {
         let end = self.stub(net, reference, number, len)?;
         self.dot(net, end)
@@ -923,13 +923,7 @@ fn collect(p: &pcbcraft_doc::Project, page: u64) -> Page {
                 out.segments
                     .push((p.net_name(w.net).to_string(), s[0], s[1]));
             }
-            if let Some(run) = net_label_run(&path) {
-                let mid = Point::new((run.0.x + run.1.x) / 2.0, (run.0.y + run.1.y) / 2.0);
-                out.texts.push((
-                    format!("{} wire label", p.net_name(w.net)),
-                    text_box(p.net_name(w.net), 12.0, mid.x, mid.y - 6.0 / PX, 'b'),
-                ));
-            }
+            push_wire_label(&mut out, p.net_name(w.net), &path);
         }
     }
     for w in &p.drawn_wires {
@@ -939,6 +933,9 @@ fn collect(p: &pcbcraft_doc::Project, page: u64) -> Page {
         let net = w.net.map_or("", |n| p.net_name(n)).to_string();
         for s in w.points.windows(2) {
             out.segments.push((net.clone(), s[0], s[1]));
+        }
+        if w.net.is_some() && w.points.len() >= 2 {
+            push_wire_label(&mut out, &net, &w.points);
         }
     }
     for l in &p.labels {
@@ -990,6 +987,29 @@ fn collect(p: &pcbcraft_doc::Project, page: u64) -> Page {
     out
 }
 
+fn push_wire_label(out: &mut Page, name: &str, path: &[Point]) {
+    let Some(run) = net_label_run(path) else {
+        return;
+    };
+    let mid = Point::new(
+        run.0.x + (run.1.x - run.0.x) / 2.0,
+        run.0.y + (run.1.y - run.0.y) / 2.0,
+    );
+    let vertical = (run.0.x - run.1.x).abs() < 1e-6;
+    let key = format!("{name} wire label");
+    if vertical {
+        out.texts.push((
+            key,
+            text_box(name, 12.0, mid.x + 7.0 / PX, mid.y, 'm'),
+        ));
+    } else {
+        out.texts.push((
+            key,
+            text_box(name, 12.0, mid.x, mid.y - 6.0 / PX, 'b'),
+        ));
+    }
+}
+
 /// The longest horizontal segment among these pairs, else the longest segment.
 fn longest_segment(segments: &[(Point, Point)]) -> Option<(Point, Point)> {
     let len = |a: Point, b: Point| a.distance(b);
@@ -1006,24 +1026,48 @@ fn longest_segment(segments: &[(Point, Point)]) -> Option<(Point, Point)> {
         .copied()
 }
 
+const MIN_RUN_MM: f64 = 1e-6;
+const PIN_STUB_MM: f64 = 3.0;
+
+fn segment_len(a: Point, b: Point) -> f64 {
+    a.distance(b)
+}
+
+fn pin_stub_segment(a: Point, b: Point) -> bool {
+    let l = segment_len(a, b);
+    MIN_RUN_MM < l && l <= PIN_STUB_MM + 0.5
+}
+
 /// Interior wire segment where the canvas paints the net name, skipping pin stubs.
 fn net_label_run(path: &[Point]) -> Option<(Point, Point)> {
     if path.len() < 2 {
         return None;
     }
     let segments: Vec<(Point, Point)> = path.windows(2).map(|w| (w[0], w[1])).collect();
-    let len = |a: Point, b: Point| a.distance(b);
-    if segments.len() > 2 {
-        longest_segment(&segments[1..segments.len() - 1])
-    } else if segments.len() == 2 {
-        if len(segments[0].0, segments[0].1) >= len(segments[1].0, segments[1].1) {
-            Some(segments[0])
-        } else {
-            Some(segments[1])
-        }
-    } else {
-        longest_segment(&segments)
+    let meaningful: Vec<(Point, Point)> = segments
+        .iter()
+        .copied()
+        .filter(|(a, b)| segment_len(*a, *b) > MIN_RUN_MM)
+        .collect();
+    if meaningful.is_empty() {
+        return None;
     }
+    let pick_from = if segments.len() > 2
+        && pin_stub_segment(segments[0].0, segments[0].1)
+        && pin_stub_segment(
+            segments[segments.len() - 1].0,
+            segments[segments.len() - 1].1,
+        )
+    {
+        segments[1..segments.len() - 1]
+            .iter()
+            .copied()
+            .filter(|(a, b)| segment_len(*a, *b) > MIN_RUN_MM)
+            .collect::<Vec<_>>()
+    } else {
+        meaningful.clone()
+    };
+    longest_segment(&pick_from).or_else(|| longest_segment(&meaningful))
 }
 
 /// The inner frame of the sheet and its title block, in millimetres, as the
@@ -1106,22 +1150,18 @@ pub fn audit(p: &pcbcraft_doc::Project) -> Vec<String> {
                 let part_value = |s: &str| s.contains(" value");
                 let value_near_label = (part_value(na) && nb.starts_with("label "))
                     || (part_value(nb) && na.starts_with("label "));
-                let pin_name_names_label = na.contains(" pin name ")
-                    && nb.starts_with("label ")
-                    && na.split(" pin name ").nth(1) == nb.strip_prefix("label ");
                 let pin_caption = |s: &str| s.contains("pin number") || s.contains("pin name");
-                let net_caption = |s: &str| {
-                    s.starts_with("label ") || s.starts_with("supply ") || s.starts_with("port ")
+                let supply_at_pin = |s: &str| {
+                    s.starts_with("supply ") || s.starts_with("ground ")
                 };
-                let stub_join =
-                    pin_caption(na) && net_caption(nb) || pin_caption(nb) && net_caption(na);
+                let stub_join = pin_caption(na) && supply_at_pin(nb)
+                    || pin_caption(nb) && supply_at_pin(na);
                 if hit(tight, grow(*b, -0.3))
                     && !(numbers && own(na, nb))
                     && !stub_join
                     && !label_pair
                     && !beside_port
                     && !value_near_label
-                    && !pin_name_names_label
                 {
                     out.push(at(&format!("{na} overlaps {nb} near {}", spot_text(*a))));
                 }
@@ -1146,7 +1186,8 @@ pub fn audit(p: &pcbcraft_doc::Project) -> Vec<String> {
                 }
             }
             for (net, s0, s1) in &c.segments {
-                let names_wire = *na == format!("label {net}");
+                let names_wire =
+                    *na == format!("label {net}") || *na == format!("{net} wire label");
                 if cuts((*s0, *s1), tight) && !names_wire {
                     out.push(at(&format!("{na} sits on a wire of {net}")));
                 }

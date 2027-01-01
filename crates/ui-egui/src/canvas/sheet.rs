@@ -779,14 +779,6 @@ pub(super) fn longest_run(path: &[Point]) -> Option<(Point, Point)> {
         .map(|w| (w[0], w[1]))
 }
 
-/// The run of a wire where its net name is painted.
-///
-/// Pin stubs are the first and last segments of the orthogonal path; the name
-/// sits on a longer interior run so it does not sit on the pin number.
-///
-/// # Rules
-/// - One interior run when the path bends away from both pins.
-/// - Otherwise the longest single segment.
 fn longest_segment(segments: &[(Point, Point)]) -> Option<(Point, Point)> {
     let len = |a: Point, b: Point| a.distance(b);
     let horizontal = |a: Point, b: Point| (a.y - b.y).abs() < 1e-6;
@@ -802,23 +794,100 @@ fn longest_segment(segments: &[(Point, Point)]) -> Option<(Point, Point)> {
         .copied()
 }
 
-pub(super) fn net_label_run(path: &[Point]) -> Option<(Point, Point)> {
+/// Length below which a path segment is treated as empty.
+const MIN_RUN_MM: f64 = 1e-6;
+/// Orthogonal paths leave pins through a short stub about this long.
+const PIN_STUB_MM: f64 = 3.0;
+
+fn segment_len(a: Point, b: Point) -> f64 {
+    a.distance(b)
+}
+
+fn pin_stub_segment(a: Point, b: Point) -> bool {
+    let l = segment_len(a, b);
+    MIN_RUN_MM < l && l <= PIN_STUB_MM + 0.5
+}
+
+/// The run of a wire where its net name is painted.
+///
+/// Pin stubs are the first and last segments of the orthogonal path; the name
+/// sits on a longer interior run so it does not sit on the pin number.
+///
+/// # Rules
+/// - One interior run when both end segments look like pin stubs.
+/// - Otherwise the longest meaningful horizontal run, else the longest run.
+pub(crate) fn net_label_run(path: &[Point]) -> Option<(Point, Point)> {
     if path.len() < 2 {
         return None;
     }
     let segments: Vec<(Point, Point)> = path.windows(2).map(|w| (w[0], w[1])).collect();
-    let len = |a: Point, b: Point| a.distance(b);
-    if segments.len() > 2 {
-        longest_segment(&segments[1..segments.len() - 1])
-    } else if segments.len() == 2 {
-        if len(segments[0].0, segments[0].1) >= len(segments[1].0, segments[1].1) {
-            Some(segments[0])
-        } else {
-            Some(segments[1])
-        }
-    } else {
-        longest_segment(&segments)
+    let meaningful: Vec<(Point, Point)> = segments
+        .iter()
+        .copied()
+        .filter(|(a, b)| segment_len(*a, *b) > MIN_RUN_MM)
+        .collect();
+    if meaningful.is_empty() {
+        return None;
     }
+    let pick_from = if segments.len() > 2
+        && pin_stub_segment(segments[0].0, segments[0].1)
+        && pin_stub_segment(
+            segments[segments.len() - 1].0,
+            segments[segments.len() - 1].1,
+        )
+    {
+        segments[1..segments.len() - 1]
+            .iter()
+            .copied()
+            .filter(|(a, b)| segment_len(*a, *b) > MIN_RUN_MM)
+            .collect::<Vec<_>>()
+    } else {
+        meaningful.clone()
+    };
+    longest_segment(&pick_from).or_else(|| longest_segment(&meaningful))
+}
+
+/// Label and pin share a spot within this many millimetres.
+const LABEL_ON_PIN_MM: f64 = 0.05;
+/// How far along the wire a pin-centred label moves before it is painted.
+const LABEL_OFF_PIN_MM: f64 = 10.0;
+
+/// World anchor for a schematic net label before screen offset.
+pub(super) fn schematic_label_anchor(
+    p: &Project,
+    l: &pcbcraft_doc::Label,
+) -> (Point, Align2, egui::Vec2) {
+    use pcbcraft_doc::PinRef;
+    if l.kind != "label" {
+        return (l.position, Align2::CENTER_BOTTOM, egui::Vec2::ZERO);
+    }
+    for c in &p.components {
+        for pin in &c.pins {
+            if pin.net != Some(l.net) {
+                continue;
+            }
+            let Some(at) = c.pin_position(&pin.number) else {
+                continue;
+            };
+            if at.distance(l.position) >= LABEL_ON_PIN_MM {
+                continue;
+            }
+            let r = PinRef {
+                component: c.id,
+                pin: pin.number.clone(),
+                unit: None,
+            };
+            let Some(out) = pin_outward(p, &r) else {
+                continue;
+            };
+            let spot = Point::new(
+                at.x + out.x * LABEL_OFF_PIN_MM,
+                at.y + out.y * LABEL_OFF_PIN_MM,
+            );
+            return (spot, Align2::CENTER_BOTTOM, egui::vec2(0.0, -6.0));
+        }
+    }
+    (l.position, Align2::CENTER_BOTTOM, egui::Vec2::ZERO)
 }
 
 /// Where a net label sits on a wire: the point and whether the run is
@@ -1205,6 +1274,25 @@ mod tests {
             }
         }
         Ok((block, texts))
+    }
+
+    #[test]
+    fn net_label_run_uses_the_horizontal_run_for_facing_pins_at_one_height() -> Result<(), String> {
+        let a = Point::new(10.0, 20.0);
+        let b = Point::new(50.0, 20.0);
+        let mid = (a.x + b.x) / 2.0;
+        let path = [a, Point::new(mid, a.y), Point::new(mid, b.y), b];
+        let run = net_label_run(&path).ok_or("a straight wire has a label run")?;
+        let len = |p: Point, q: Point| p.distance(q);
+        assert!(
+            (run.0.y - run.1.y).abs() < 1e-6,
+            "the label run is horizontal: {run:?}"
+        );
+        assert!(
+            len(run.0, run.1) > 5.0,
+            "the label run spans the wire, not a point: {run:?}"
+        );
+        Ok(())
     }
 
     #[test]

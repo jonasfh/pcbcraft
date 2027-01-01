@@ -5,6 +5,8 @@ use super::support::*;
 
 const DEBUG_NETS: [&str; 4] = ["SWDIO", "SWCLK", "UART_TX", "UART_RX"];
 
+const SCHEMATIC_RECT: Rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(1440.0, 940.0));
+
 fn showcase_compute() -> Result<App, String> {
     let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
     let mut app = App::create(shared, Preferences::default(), None, None);
@@ -30,10 +32,7 @@ fn schematic_text_boxes(app: &App) -> Vec<(String, egui::Rect)> {
     crate::fonts::install(&ctx);
     let mut output = ctx.run_ui(
         egui::RawInput {
-            screen_rect: Some(Rect::from_min_size(
-                egui::Pos2::ZERO,
-                Vec2::new(1440.0, 940.0),
-            )),
+            screen_rect: Some(SCHEMATIC_RECT),
             ..Default::default()
         },
         |root_ui| {
@@ -66,6 +65,64 @@ fn overlaps(a: egui::Rect, b: egui::Rect) -> bool {
     a.shrink(shrink).intersects(b.shrink(shrink))
 }
 
+fn distance_point_to_segment(p: Pos2, a: Pos2, b: Pos2) -> f32 {
+    let ab = b - a;
+    let len_sq = ab.length_sq();
+    if len_sq < 1e-6 {
+        return (p - a).length();
+    }
+    let t = ((p - a).dot(ab) / len_sq).clamp(0.0, 1.0);
+    (p - (a + ab * t)).length()
+}
+
+fn wire_net_labels(app: &App, texts: &[(String, egui::Rect)]) -> Vec<(String, egui::Rect)> {
+    let camera = app.schematic;
+    let mut out = Vec::new();
+    for net in DEBUG_NETS {
+        let Some(net_id) = app
+            .project
+            .nets
+            .iter()
+            .find(|n| n.name == net)
+            .map(|n| n.id)
+        else {
+            continue;
+        };
+        let mut paths: Vec<Vec<Point>> = app
+            .project
+            .drawn_wires
+            .iter()
+            .filter(|w| w.net == Some(net_id))
+            .map(|w| w.points.clone())
+            .collect();
+        paths.extend(
+            app.project
+                .wires
+                .iter()
+                .filter(|w| w.net == net_id)
+                .filter_map(|w| app.project.wire_path(w)),
+        );
+        let matches: Vec<_> = texts
+            .iter()
+            .filter(|(t, _)| t.as_str() == net)
+            .collect();
+        let Some((_, r)) = matches.iter().find(|(_, r)| {
+            let c = r.center();
+            paths.iter().any(|path| {
+                path.windows(2).any(|w| {
+                    let a = camera.screen(w[0], SCHEMATIC_RECT);
+                    let b = camera.screen(w[1], SCHEMATIC_RECT);
+                    distance_point_to_segment(c, a, b) < 18.0
+                })
+            })
+        }) else {
+            continue;
+        };
+        out.push((net.to_string(), *r));
+    }
+    out
+}
+
 /// A newcomer on the Compute page reads debug net names without them covering pin numbers.
 #[test]
 fn a_newcomer_reads_pin_numbers_beside_debug_net_names() -> Result<(), String> {
@@ -77,14 +134,11 @@ fn a_newcomer_reads_pin_numbers_beside_debug_net_names() -> Result<(), String> {
                 app.schematic.turns = turns;
                 app.schematic.mirror = mirror;
                 let texts = schematic_text_boxes(&app);
-                let nets: Vec<_> = texts
-                    .iter()
-                    .filter(|(t, _)| DEBUG_NETS.iter().any(|n| t == n))
-                    .collect();
+                let nets = wire_net_labels(&app, &texts);
                 assert_eq!(
                     nets.len(),
                     DEBUG_NETS.len(),
-                    "zoom {zoom} turns {turns} mirror {mirror}: every debug net is painted: {:?}",
+                    "zoom {zoom} turns {turns} mirror {mirror}: every debug net is painted on its wire: {:?}",
                     texts.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>()
                 );
                 let pin_numbers: Vec<_> = texts.iter().filter(|(t, _)| is_pin_number(t)).collect();
@@ -119,13 +173,10 @@ fn a_newcomer_reads_pin_numbers_beside_debug_net_names() -> Result<(), String> {
         }
         app.schematic.zoom = 10.0;
         let texts = schematic_text_boxes(&app);
-        for (net, net_box) in texts
-            .iter()
-            .filter(|(t, _)| DEBUG_NETS.contains(&t.as_str()))
-        {
+        for (net, net_box) in wire_net_labels(&app, &texts) {
             for (pin, pin_box) in texts.iter().filter(|(t, _)| is_pin_number(t)) {
                 assert!(
-                    !overlaps(*net_box, *pin_box),
+                    !overlaps(net_box, *pin_box),
                     "MCU at {rotation} deg: net {net} covers pin number {pin}"
                 );
             }

@@ -371,6 +371,34 @@ fn on_page(p: &Project, page: Id, object: Id) -> bool {
     crate::page_scope::object_in_view(p, page, object)
 }
 
+fn paint_schematic_wire_net_name(
+    painter: &egui::Painter,
+    rect: Rect,
+    camera: Camera,
+    sc: &sheet::SheetColours,
+    path: &[Point],
+    name: &str,
+    fraction: f64,
+) {
+    let Some(run) = sheet::net_label_run(path) else {
+        return;
+    };
+    let at = camera.screen(sheet::run_point(run, fraction), rect);
+    let vertical = (run.0.x - run.1.x).abs() < 1e-6;
+    let (anchor, offset) = if vertical {
+        (Align2::LEFT_CENTER, Vec2::new(7.0, 0.0))
+    } else {
+        (Align2::CENTER_BOTTOM, Vec2::new(0.0, -6.0))
+    };
+    painter.text(
+        at + offset,
+        anchor,
+        name,
+        role_font(TextRole::NetName, camera.zoom),
+        sc.wire,
+    );
+}
+
 /// Target of a right-click context menu on the canvas.
 ///
 /// Identifies what object the user clicked so the menu can offer
@@ -2684,27 +2712,19 @@ impl App {
                     .collect(),
                 wire,
             ));
-            let Some(run) = sheet::net_label_run(&path) else {
-                continue;
-            };
             let fraction = if kinds.contains_key(&w.net) {
                 0.72
             } else {
                 0.5
             };
-            let at = camera.screen(sheet::run_point(run, fraction), rect);
-            let vertical = (run.0.x - run.1.x).abs() < 1e-6;
-            let (anchor, offset) = if vertical {
-                (Align2::LEFT_CENTER, Vec2::new(7.0, 0.0))
-            } else {
-                (Align2::CENTER_BOTTOM, Vec2::new(0.0, -6.0))
-            };
-            painter.text(
-                at + offset,
-                anchor,
+            paint_schematic_wire_net_name(
+                painter,
+                rect,
+                camera,
+                &sc,
+                &path,
                 p.net_name(w.net),
-                role_font(TextRole::NetName, camera.zoom),
-                sc.wire,
+                fraction,
             );
         }
         if row_shown("power") {
@@ -2723,6 +2743,26 @@ impl App {
                     .collect(),
                 wire,
             ));
+            let Some(net) = w.net else {
+                continue;
+            };
+            if kinds.get(&net) == Some(&sheet::PowerKind::Ground) {
+                continue;
+            }
+            let fraction = if kinds.contains_key(&net) {
+                0.72
+            } else {
+                0.5
+            };
+            paint_schematic_wire_net_name(
+                painter,
+                rect,
+                camera,
+                &sc,
+                &w.points,
+                p.net_name(net),
+                fraction,
+            );
         }
         for g in p
             .graphics
@@ -2779,9 +2819,11 @@ impl App {
                     "bus" => l.text.clone(),
                     _ => p.net_name(l.net).to_string(),
                 };
+                let (world, anchor, offset) = sheet::schematic_label_anchor(p, l);
+                let label_at = camera.screen(world, rect);
                 painter.text(
-                    at,
-                    Align2::CENTER_BOTTOM,
+                    label_at + offset,
+                    anchor,
                     text,
                     role_font(TextRole::NetName, camera.zoom),
                     sc.wire,
