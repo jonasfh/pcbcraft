@@ -321,6 +321,10 @@ fn pin1_marked_via_positive_pad_polarity(def: &FootprintDefinition) -> bool {
     silk_plus_cross_near_pad(def, polar)
 }
 
+/// True when a silk plus sits beside `pad` and no other pad is closer to it.
+///
+/// A body wider than the pads pushes the plus outward, so the reach grows by the
+/// distance from the pad centre to the nearest edge of the fabrication outline.
 fn silk_plus_cross_near_pad(def: &FootprintDefinition, pad: &crate::FootprintPad) -> bool {
     const AXIS_EPS: f64 = 0.02;
     let mut vertical_centers = Vec::new();
@@ -345,15 +349,25 @@ fn silk_plus_cross_near_pad(def: &FootprintDefinition, pad: &crate::FootprintPad
             horizontal_centers.push(Point::new(cx, cy));
         }
     }
-    let reach = pad.size.x.max(pad.size.y) + 2.0;
+    let to_body_edge = fab_rectangle(def).map_or(0.0, |(min, max)| {
+        (pad.position.x - min.x)
+            .min(max.x - pad.position.x)
+            .min(pad.position.y - min.y)
+            .min(max.y - pad.position.y)
+            .max(0.0)
+    });
+    let reach = pad.size.x.max(pad.size.y) + 2.0 + to_body_edge;
     for v in &vertical_centers {
         for h in &horizontal_centers {
             if (v.x - h.x).abs() > AXIS_EPS || (v.y - h.y).abs() > AXIS_EPS {
                 continue;
             }
-            let dx = v.x - pad.position.x;
-            let dy = v.y - pad.position.y;
-            if dx * dx + dy * dy <= reach * reach {
+            let distance = v.distance(pad.position);
+            let nearest_to_pad = def
+                .pads
+                .iter()
+                .all(|other| v.distance(other.position) >= distance);
+            if distance <= reach && nearest_to_pad {
                 return true;
             }
         }
@@ -385,8 +399,10 @@ fn check_pin1_quadrant(def: &FootprintDefinition, findings: &mut Vec<FootprintFi
 /// - Uses the first pad per decimal number, drops unplated pads and pads
 ///   near the centroid (typical exposed thermal pads).
 /// - Fires only when every step in number order turns clockwise and the
-///   steps add to one full turn within [`PIN_ORDER_FULL_TURN_EPS`], so zigzag
-///   headers, ball grids, short rows and one lead row plus a tab are skipped.
+///   steps add to one full turn within [`PIN_ORDER_FULL_TURN_EPS`]. Zigzag
+///   headers, ball grids and short rows are skipped. A lead row plus tab is
+///   skipped only when the tab pad number lies strictly between the lowest and highest pin number;
+///   see `is_lead_row_plus_tab` (highest-number tabs are checked like any other layout).
 ///
 /// # Dependencies
 /// - crates/library/src/lib.rs `FootprintDefinition`, `FootprintPad`
@@ -1305,6 +1321,30 @@ mod tests {
                 .iter()
                 .any(|f| f.code == "lib_pin1_missing"),
             "positive pad 2 pinout should satisfy pin 1 without marking the negative pad"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_silk_plus_at_the_negative_end_of_a_wide_can_does_not_mark_pin_one() -> Result<(), String> {
+        use crate::polarized_capacitor_generator::generate_electrolytic;
+
+        let mut part = generate_electrolytic(1000e-6, "16 V", "P2.5", "positive_pad_2")?;
+        for graphic in &mut part.footprint.graphics {
+            if let Graphic::Line {
+                start, end, layer, ..
+            } = graphic
+                && layer == SILK_LAYER
+            {
+                start.x = -start.x;
+                end.x = -end.x;
+            }
+        }
+        assert!(
+            check_footprint(&part.footprint)
+                .iter()
+                .any(|f| f.code == "lib_pin1_missing"),
+            "a plus beside pad 1 does not confirm the chamfer on pad 2"
         );
         Ok(())
     }
