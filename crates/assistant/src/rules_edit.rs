@@ -2,11 +2,12 @@
 //!
 //! # Dependencies
 //! - crates/rules/src/edit_preview.rs
+//! - crates/engine/src/profiles.rs (`profile_apply_approval_lines`)
 //! - crates/assistant/src/gate.rs (`engine_commands`)
 
 use crate::gate::engine_commands;
-use pcbcraft_engine::Session;
 use pcbcraft_engine::profiles::profile_apply_approval_lines;
+use pcbcraft_engine::{Command, Error, Session};
 use pcbcraft_rules::{is_rules_edit_command, preview_lines};
 use serde_json::Value;
 
@@ -19,34 +20,45 @@ pub fn tool_touches_rules_edit(tool: &str, args: &Value) -> bool {
     })
 }
 
+/// What the profile apply at `at` changes, run on a copy after the commands before it: a batch
+/// may create the nets the profile needs.
+fn profile_lines(session: &Session, commands: &[Command], at: usize) -> Result<Vec<String>, Error> {
+    let before = session.preview(commands.get(..at).unwrap_or_default())?;
+    let after = session.preview(commands.get(..=at).unwrap_or_default())?;
+    Ok(profile_apply_approval_lines(
+        &before,
+        &after,
+        &session.config,
+    ))
+}
+
 /// Old and new values for every rules-related command in `tool` and `args`.
 pub fn tool_rules_edit_detail(tool: &str, args: &Value, session: &Session) -> Option<String> {
-    let commands = engine_commands(tool, args);
-    let owned: Vec<(String, Value)> = commands
+    let commands: Vec<Command> = engine_commands(tool, args)
         .iter()
-        .filter_map(|c| {
-            let command = c.get("command")?.as_str()?;
-            if !is_rules_edit_command(command) {
-                return None;
-            }
-            let params = c.get("params").cloned().unwrap_or(Value::Null);
-            Some((command.to_string(), params))
+        .map(|c| Command {
+            command: c
+                .get("command")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string(),
+            params: c.get("params").cloned().unwrap_or(Value::Null),
         })
         .collect();
-    if owned.is_empty() {
-        return None;
-    }
     let mut lines: Vec<String> = Vec::new();
-    for (command, params) in &owned {
-        if command == "rules.profile_apply" {
-            if let Ok(mut profile_lines) =
-                profile_apply_approval_lines(&session.project, &session.config, params)
-            {
-                lines.append(&mut profile_lines);
+    for (at, command) in commands.iter().enumerate() {
+        if command.command == "rules.profile_apply" {
+            match profile_lines(session, &commands, at) {
+                Ok(found) => lines.extend(found),
+                Err(e) => lines.push(format!("interface profile: no preview, {e}")),
             }
-            continue;
+        } else if is_rules_edit_command(&command.command) {
+            lines.extend(preview_lines(
+                &session.project,
+                &command.command,
+                &command.params,
+            ));
         }
-        lines.extend(preview_lines(&session.project, command, params));
     }
     if lines.is_empty() {
         None
