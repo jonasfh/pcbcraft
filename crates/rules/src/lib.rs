@@ -29,6 +29,7 @@ pub use edit_preview::{is_rules_edit_command, preview_lines, preview_text};
 mod diffpair_impedance;
 mod drill;
 mod edit_preview;
+mod emc;
 mod extremes;
 mod eye_diagram;
 mod finding_markers;
@@ -53,6 +54,7 @@ mod silk;
 mod silk_line;
 mod stub;
 pub mod testpoint;
+mod thermal_imbalance;
 pub mod toolpath_gap;
 mod track_radius;
 mod via_current;
@@ -76,6 +78,7 @@ pub use compliance::{
 };
 
 pub use courtyard::{CourtyardPair, courtyard_pairs};
+pub use emc::{EmcRisk, emc_risks};
 pub use extremes::{smallest_copper_gap, smallest_mask_web};
 pub use eye_diagram::{
     EYE_PANEL_DEFAULT_BIT_RATE_HZ, EYE_PANEL_DEFAULT_CHANNEL_LENGTH_MM,
@@ -155,6 +158,7 @@ pub const CHECK_CODES: &[(&str, &str)] = &[
     ("notch_feature", "error"),
     ("pour_fill", "error"),
     ("thermal_starved", "warning"),
+    ("thermal_imbalance", "warning"),
     ("zone_unconnected", "info"),
     ("zone_island", "warning"),
     ("panel_too_large_for_assembler", "error"),
@@ -3237,6 +3241,7 @@ pub fn drc(project: &Project) -> Vec<Finding> {
     result.extend(parallel_crosstalk::parallel_crosstalk_findings(project));
     result.extend(impedance_target::impedance_target_findings(project));
     result.extend(return_path::return_path_findings(project));
+    result.extend(thermal_imbalance::thermal_imbalance_findings(project));
     result.retain(|f| {
         !project.rule_disabled(f.code)
             && !project.rule_excluded(f.code, &f.objects)

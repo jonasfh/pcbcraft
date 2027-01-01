@@ -134,7 +134,7 @@ fn a_newcomer_opens_every_analyze_page_from_the_aside() -> Result<(), String> {
     let _tall = TallScope::enter();
     let (ctx, mut app) = analyze_open();
     // Each row of the aside, the entry it picks and a card title its page paints.
-    let rows: [(&str, analyze::Entry, &str); 23] = [
+    let rows: [(&str, analyze::Entry, &str); 24] = [
         ("Design rules", analyze::Entry::DesignRules, "findings"),
         (
             "Electrical checks",
@@ -149,6 +149,11 @@ fn a_newcomer_opens_every_analyze_page_from_the_aside() -> Result<(), String> {
         ),
         ("Return path", analyze::Entry::ReturnPath, "No page yet"),
         ("Crosstalk", analyze::Entry::Crosstalk, "No page yet"),
+        (
+            "EMC risks",
+            analyze::Entry::EmcRisks,
+            "No EMC risks were found",
+        ),
         (
             "Reflections and levels",
             analyze::Entry::Reflections,
@@ -946,4 +951,162 @@ fn a_newcomer_sees_a_failing_eye_when_the_channel_is_too_lossy() -> Result<(), S
         painted(&ctx, &mut app)
     );
     Ok(())
+}
+
+#[test]
+fn a_newcomer_reads_the_ranked_emc_risks() -> Result<(), String> {
+    let _tall = TallScope::enter();
+    let shared = pcbcraft_mcp::shared(pcbcraft_engine::Session::default());
+    let mut app = App::create(shared.clone(), Preferences::default(), None, None);
+    shared
+        .lock()
+        .map_err(|_| "the session is busy".to_string())?
+        .project = emc_story_board()?;
+    app.refresh();
+    app.change_tab(Tab::Analyze);
+    let ctx = egui::Context::default();
+    for _ in 0..3 {
+        frame(&ctx, &mut app, vec![], egui::Modifiers::NONE);
+    }
+    press(&ctx, &mut app, "EMC risks")?;
+    assert_eq!(app.analyze.entry, analyze::Entry::EmcRisks);
+    assert!(
+        paints_text(&ctx, &mut app, "switching loop")?,
+        "the highest risk should name the switching loop: {}",
+        painted(&ctx, &mut app)
+    );
+    assert!(
+        paints_text(&ctx, &mut app, "Needs measurement")?,
+        "estimates should say a measurement is needed: {}",
+        painted(&ctx, &mut app)
+    );
+    Ok(())
+}
+
+fn emc_story_board() -> Result<pcbcraft_doc::Project, String> {
+    use pcbcraft_doc::{Footprint, Layer, Net, Pad, Project, Track, component_template};
+    use pcbcraft_geom::Point;
+    let mut p = Project::default();
+    for (id, name) in [(1, "VIN"), (2, "SW"), (3, "GND"), (4, "CABLE")] {
+        p.nets.push(Net {
+            id,
+            name: name.into(),
+            ..Default::default()
+        });
+    }
+    let at = Point::new(10.0, 10.0);
+    let mut buck = component_template("buck", 10, "U1".into(), at).ok_or("buck")?;
+    if let Some(pn) = buck.pins.iter_mut().find(|p| p.number == "1") {
+        pn.net = Some(1);
+        pn.electrical_type = "power_in".into();
+    }
+    if let Some(pn) = buck.pins.iter_mut().find(|p| p.number == "2") {
+        pn.net = Some(2);
+        pn.electrical_type = "power_out".into();
+        pn.name = "SW".into();
+    }
+    buck.pins.push(pcbcraft_doc::Pin {
+        number: "3".into(),
+        name: "GND".into(),
+        offset: Point::default(),
+        net: Some(3),
+        electrical_type: "passive".into(),
+        direction: None,
+        unit: 1,
+        appearances: vec![],
+    });
+    p.components.push(buck);
+    let j_at = Point::new(50.0, 5.0);
+    let mut j = component_template("connector", 20, "J1".into(), j_at).ok_or("connector")?;
+    if let Some(pin) = j.pins.first_mut() {
+        pin.net = Some(4);
+        pin.electrical_type = "bidirectional".into();
+    }
+    p.components.push(j);
+    p.board.footprints.push(Footprint {
+        id: 60,
+        component: 10,
+        position: at,
+        rotation: 0.0,
+        locked: None,
+        side: None,
+        pads: vec![
+            Pad {
+                number: "1".into(),
+                offset: Point::new(-1.0, 0.0),
+                diameter: 1.0,
+                net: Some(1),
+                castellated: None,
+                geometry: None,
+            },
+            Pad {
+                number: "2".into(),
+                offset: Point::new(1.0, 0.0),
+                diameter: 1.0,
+                net: Some(2),
+                castellated: None,
+                geometry: None,
+            },
+            Pad {
+                number: "3".into(),
+                offset: Point::new(0.0, -1.0),
+                diameter: 1.0,
+                net: Some(3),
+                castellated: None,
+                geometry: None,
+            },
+        ],
+        preserved: Default::default(),
+    });
+    p.board.footprints.push(Footprint {
+        id: 70,
+        component: 20,
+        position: j_at,
+        rotation: 0.0,
+        locked: None,
+        side: None,
+        pads: vec![Pad {
+            number: "1".into(),
+            offset: Point::default(),
+            diameter: 1.0,
+            net: Some(4),
+            castellated: None,
+            geometry: None,
+        }],
+        preserved: Default::default(),
+    });
+    for (id, net, y) in [(101, 1, 0.0), (102, 2, 25.0)] {
+        p.board.tracks.push(Track {
+            id,
+            net,
+            start: Point::new(0.0, y),
+            end: Point::new(30.0, y),
+            width: 0.3,
+            layer: Layer::Front,
+            arc: None,
+            preserved: Default::default(),
+        });
+    }
+    p.board.tracks.push(Track {
+        id: 103,
+        net: 3,
+        start: Point::new(30.0, 0.0),
+        end: Point::new(30.0, 25.0),
+        width: 0.3,
+        layer: Layer::Front,
+        arc: None,
+        preserved: Default::default(),
+    });
+    p.board.tracks.push(Track {
+        id: 104,
+        net: 4,
+        start: Point::new(51.0, 5.0),
+        end: Point::new(80.0, 5.0),
+        width: 0.3,
+        layer: Layer::Front,
+        arc: None,
+        preserved: Default::default(),
+    });
+    p.validate().map_err(|e| e.to_string())?;
+    Ok(p)
 }
