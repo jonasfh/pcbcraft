@@ -469,7 +469,15 @@ fn compute(p: &mut Pen) -> Res<()> {
         ("5", "27", "UART_TX"),
         ("6", "26", "UART_RX"),
     ] {
-        p.wire(net, &[p.at("J3", a)?, p.at("U3", b)?])?;
+        if net == "SWDIO" {
+            // Placed name: skips the wire label that would sit on the 3V3 stub.
+            let end = p.stub(net, "J3", a, 3.0)?;
+            p.dot(net, end)?;
+            p.tag(net, gp(72.0, 47.0))?;
+            p.wire(net, &[end, p.at("U3", b)?])?;
+        } else {
+            p.wire(net, &[p.at("J3", a)?, p.at("U3", b)?])?;
+        }
     }
     p.rail("3V3", "J3", "1", 2.0)?;
     p.stub_dot("NRST", "J3", "7", 8.0)?;
