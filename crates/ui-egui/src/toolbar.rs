@@ -86,8 +86,8 @@ const TOOLBAR_HINT_MAX: f32 = 220.0;
 /// How many toolbar items fit in `avail` before the rest go to More.
 ///
 /// # Rules
-/// - Overflow is counted in logical bar order; RTL only mirrors what is drawn,
-///   not which items are dropped.
+/// - Overflow is counted in logical bar order, so the same items are dropped in
+///   both reading directions.
 fn toolbar_fit_count(items: &[Item], ui: &egui::Ui, avail: f32, more_w: f32) -> usize {
     let mut used = 0.0;
     let mut shown = items.len();
@@ -893,7 +893,8 @@ impl App {
     ///
     /// # Rules
     /// - The row never scrolls or clips; items that do not fit go into More.
-    /// - Overflow counts from the logical bar order; RTL only reverses what is drawn.
+    /// - Items are counted and drawn in logical bar order; under RTL the right to left
+    ///   layout mirrors the row, so the list itself is never reversed.
     /// - Options (Keepout toggles while that tool is active, Corners while Route is
     ///   active) sit at the right.
     ///
@@ -939,10 +940,6 @@ impl App {
         let more_w = 2.0 * PAD + label_width(ui, &more_label) + 16.0 + 8.0;
         let avail = ui.available_width() - Self::PAGE_GUTTER - right_w - 16.0;
         let shown = toolbar_fit_count(&items, ui, avail, more_w);
-        let mut row: Vec<&Item> = items.iter().take(shown).collect();
-        if self.shell_rtl {
-            row.reverse();
-        }
         let tool_ws = if self.tab == Tab::Pcb {
             "layout"
         } else {
@@ -953,7 +950,7 @@ impl App {
         let paint_row = |ui: &mut egui::Ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
             ui.add_space(Self::PAGE_GUTTER - 8.0);
-            for (i, item) in row.iter().enumerate() {
+            for (i, item) in items.iter().take(shown).enumerate() {
                 if item.divider && i > 0 {
                     Self::toolbar_divider(ui, &t);
                 }
