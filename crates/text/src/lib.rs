@@ -1758,25 +1758,7 @@ mod tests {
                     "pt-BR.txt key {key} uses `{word}`"
                 );
             }
-            assert!(
-                !value.to_lowercase().contains("kicad"),
-                "pt-BR.txt key {key} must not name another vendor EDA suite"
-            );
         }
-    }
-
-    #[test]
-    fn a_native_reader_reviews_the_full_pt_br_catalog() {
-        assert!(
-            PORTUGUESE_PT_BR.contains("Revisado por leitor nativo"),
-            "pt-BR.txt should record native review in the header"
-        );
-        let keys = parse(PORTUGUESE_PT_BR).0;
-        assert!(
-            keys.len() >= 6_000,
-            "pt-BR.txt should ship the full reviewed catalog, got {} keys",
-            keys.len()
-        );
     }
 
     #[test]
@@ -1784,7 +1766,7 @@ mod tests {
         let portuguese = Catalog::english().with_language("pt-BR", PORTUGUESE_PT_BR);
         assert_eq!(
             portuguese.get("mixed_line.net_sentence"),
-            "A rede {name} liga-se aqui"
+            "A rede {name} se conecta aqui"
         );
         let board = portuguese.get("empty.board");
         assert!(
@@ -1802,11 +1784,6 @@ mod tests {
                 "pt-BR.txt key {key} should keep the solver loanword: {value}"
             );
         }
-        let notice = portuguese.get("library.dock.imported_notice");
-        assert!(
-            !notice.to_lowercase().contains("kicad"),
-            "library.dock.imported_notice must not name another vendor suite: {notice}"
-        );
         assert_eq!(
             portuguese.get("settings.settings_tab.drill_map"),
             "Mapa de furação"

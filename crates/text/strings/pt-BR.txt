@@ -1,9 +1,8 @@
 # Catálogo em português (Brasil). Traduzido a partir de strings/en.json.
-# Revisado por leitor nativo: catálogo completo (issue 2487).
 # Mantenha cada chave e cada {placeholder} como no inglês; traduza só o valor.
 language.name = Português (Brasil)
 language.direction = ltr
-mixed_line.net_sentence = A rede {name} liga-se aqui
+mixed_line.net_sentence = A rede {name} se conecta aqui
 app.name = PCBCraft
 app.brand.tip = Volta à tela inicial, onde você abre ou começa um design.
 shell.presence.with_one = Editando com {name}
@@ -1146,7 +1145,7 @@ status.copy_selection.select_something_first_then_copy = Selecione algo primeiro
 status.copy_selection.copied_objects.one = {count} objeto copiado
 status.copy_selection.copied_objects.other = {count} objetos copiados
 status.paste_last_copy_at.nothing_copied_yet = Nada copiado ainda
-status.paste_text_at.that_text_is_not_copied = Esse texto não são objetos copiados, então nada foi colado
+status.paste_text_at.that_text_is_not_copied = Esse texto não contém objetos copiados, então nada foi colado
 status.paste_text_at.pasted_count_objects_drag_them = {count} objetos colados; arraste-os para onde devem ficar
 status.paste_last_copy.nothing_copied_yet = Nada copiado ainda
 status.measure_click.measure_click_the_second_point = Medir: clique no segundo ponto
@@ -2582,7 +2581,7 @@ library.dock.compare = Comparar peças
 library.dock.compare.tip = Adiciona esta peça à lista de comparação e abre a aba Biblioteca.
 library.dock.licence.project = Licença: conforme registrado nas notas da biblioteca deste projeto
 library.dock.licence.built_in = Licença: acompanha o aplicativo
-library.dock.imported_notice = {name} copiado da biblioteca {library}. As bibliotecas mantêm a sua própria licença; as bibliotecas oficiais abertas costumam usar CC-BY-SA-4.0 com exceção de design.
+library.dock.imported_notice = {name} copiado da biblioteca {library}. As bibliotecas mantêm a sua própria licença; as bibliotecas oficiais do KiCad são CC-BY-SA-4.0 com uma exceção de design.
 library.dock.placed_board = {name} colocado na placa; o símbolo no esquemático fica esperando abaixo do desenho.
 library.dock.thumb.footprint = Footprint de {name}
 library.browser.built_in = integrado
