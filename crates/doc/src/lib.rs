@@ -2176,7 +2176,7 @@ pub struct Layer(u8);
 
 /// The design file format version this build writes. The migration chain in
 /// the io crate reads older ones up to this.
-pub const FORMAT_VERSION: u32 = 3;
+pub const FORMAT_VERSION: u32 = 4;
 
 /// Maximum copper layers the document model supports.
 pub const MAX_COPPER_LAYERS: u8 = 32;
@@ -3195,7 +3195,7 @@ impl Project {
     /// - A no-op when every back footprint already stores only `F.` artwork layers.
     ///
     /// # Dependencies
-    /// - `crates/io/src/generate.rs` `migrate_loaded_project` calls this on load.
+    /// - `crates/io/src/migrate.rs` `parse_project` calls this only when the file version is below 4.
     ///
     /// # Do not
     /// - Touch graphics on parts mounted on the top.

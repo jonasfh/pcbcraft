@@ -1422,6 +1422,14 @@ pub(crate) fn pdf_draw(page: &mut impl DrawPage, p: &Project, view: &str) -> Res
                 .and_then(|c| c.library_footprint.as_ref())
             {
                 for g in &library.definition.graphics {
+                    let layer = match g {
+                        pcbcraft_library::Graphic::Line { layer, .. }
+                        | pcbcraft_library::Graphic::Rectangle { layer, .. }
+                        | pcbcraft_library::Graphic::Circle { layer, .. }
+                        | pcbcraft_library::Graphic::Arc { layer, .. }
+                        | pcbcraft_library::Graphic::Polyline { layer, .. }
+                        | pcbcraft_library::Graphic::Text { layer, .. } => layer.as_str(),
+                    };
                     let mut g = g.clone();
                     if let pcbcraft_library::Graphic::Text { text, .. } = &mut g
                         && let Some(c) = p.component(f.component)
@@ -1432,7 +1440,16 @@ pub(crate) fn pdf_draw(page: &mut impl DrawPage, p: &Project, view: &str) -> Res
                             .replace("%R", &c.reference)
                             .replace("%V", &c.value);
                     }
-                    pdf_graphic(page, &g, |local| f.place(local))?;
+                    let mirror_local = f.board_side() == pcbcraft_doc::Layer::Back
+                        && (layer.starts_with('F') || layer.starts_with('B'));
+                    pdf_graphic(page, &g, |local| {
+                        let local = if mirror_local {
+                            Point::new(-local.x, local.y)
+                        } else {
+                            local
+                        };
+                        f.place(local)
+                    })?;
                 }
             }
             for pad in &f.pads {

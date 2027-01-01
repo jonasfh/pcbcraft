@@ -72,7 +72,6 @@ pub enum GeneratedOutput {
 /// # Dependencies
 /// - `crates/doc/src/lib.rs` for `Project::migrate_output_jobs_to_artifacts`
 /// - `crates/doc/src/lib.rs` for `Project::migrate_legacy_pdf_fab_drawing_artifacts`
-/// - `crates/doc/src/lib.rs` for `Project::migrate_bottom_footprint_board_graphics`
 /// - `crates/doc/src/lib.rs` for `Project::prune_variant_component_refs`
 ///
 /// # Do not
@@ -88,7 +87,6 @@ pub fn migrate_loaded_project(project: &mut Project) -> Result<(), String> {
     // each part the kind its symbol and footprint imply.
     project.migrate_component_kinds();
     project.migrate_layer_connection_from_machines();
-    project.migrate_bottom_footprint_board_graphics();
     project.prune_variant_component_refs();
     Ok(())
 }

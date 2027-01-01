@@ -2007,6 +2007,32 @@ pub(crate) fn pad_sides(fp: &Footprint, pad: &Pad) -> (bool, bool, bool) {
         }
     }
 }
+/// Whether a library `F.` or `B.` footprint graphic prints on `export_layer`.
+///
+/// When true, mirror its local path about the vertical axis before placement.
+pub(crate) fn footprint_graphic_on_layer(
+    fp: &Footprint,
+    layer_name: &str,
+    export_layer: Layer,
+) -> Option<bool> {
+    let graphic_front = layer_name.starts_with('F');
+    if !graphic_front && !layer_name.starts_with('B') {
+        return None;
+    }
+    let fp_front = fp.board_side() == Layer::Front;
+    let (on_front, mirror_local) = if fp_front {
+        (graphic_front, false)
+    } else if graphic_front {
+        (false, true)
+    } else {
+        (true, true)
+    };
+    if on_front != (export_layer == Layer::Front) {
+        return None;
+    }
+    Some(mirror_local)
+}
+
 /// Whether a library silk graphic prints on `export_layer` for a placed footprint.
 ///
 /// When true, mirror its local path about the vertical axis before placement.
@@ -2019,26 +2045,7 @@ pub(crate) fn footprint_silk_on_layer(
     if !name.contains("Silk") {
         return None;
     }
-    let graphic_front = name.starts_with('F');
-    if !graphic_front && !name.starts_with('B') {
-        return None;
-    }
-    let fp_front = fp.board_side() == Layer::Front;
-    let (on_front, mirror_local) = if fp_front {
-        (graphic_front, false)
-    } else if graphic_front {
-        // Top-authored `F.` silk on a bottom part prints on the back face with
-        // a local mirror.
-        (false, true)
-    } else {
-        // Library `B.` silk names the back face only while the part sits on the
-        // top; a flipped part already carries mirrored `F.` silk on the back.
-        return None;
-    };
-    if on_front != (export_layer == Layer::Front) {
-        return None;
-    }
-    Some(mirror_local)
+    footprint_graphic_on_layer(fp, name, export_layer)
 }
 
 /// Footprint silk as a board-space polyline for one export layer.
