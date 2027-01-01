@@ -186,14 +186,16 @@ mod tests {
     }
 
     #[test]
-    fn routed_channel_dims_match_the_usb_fixture() {
+    fn routed_channel_dims_match_the_usb_fixture() -> Result<(), String> {
         let p = usb_pair_project(1.6);
         let pair = &p.board.diff_pairs[0];
-        let (length, width, height) =
-            routed_channel_dims(&p, pair).expect("routed usb pair should yield dims");
+        let Some((length, width, height)) = routed_channel_dims(&p, pair) else {
+            return Err("routed usb pair should yield dims".into());
+        };
         assert!((length - 10.0).abs() < 1e-6);
         assert!((width - 1.6).abs() < 1e-6);
         assert!((height - 1.6).abs() < 1e-6);
+        Ok(())
     }
 
     #[test]

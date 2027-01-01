@@ -38,10 +38,10 @@ fn pair_has_route(project: &Project, pair: &pcbcraft_doc::DiffPair) -> bool {
     diffpair_impedance::routed_channel_dims(project, pair).is_some()
 }
 
-fn resolve_pair<'a>(
-    project: &'a Project,
+fn resolve_pair(
+    project: &Project,
     preferred_pair_id: Option<Id>,
-) -> Option<&'a pcbcraft_doc::DiffPair> {
+) -> Option<&pcbcraft_doc::DiffPair> {
     if let Some(id) = preferred_pair_id {
         let pair = project.board.diff_pairs.iter().find(|p| p.id == id)?;
         if pair_has_route(project, pair) {
