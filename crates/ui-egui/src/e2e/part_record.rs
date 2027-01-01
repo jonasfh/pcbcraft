@@ -513,6 +513,7 @@ fn a_newcomer_clicks_place_on_a_part_record_library_card() -> Result<(), String>
     let mut app = App::create(shared, Preferences::default(), None, None);
     app.refresh();
     app.change_tab(Tab::Schematic);
+    app.region().left_tab = "library".to_owned();
     let ctx = egui::Context::default();
     settled(&ctx, &mut app);
     let before = app.project.components.len();
@@ -543,6 +544,7 @@ fn a_newcomer_double_clicks_a_part_record_card_to_place_it() -> Result<(), Strin
     let mut app = App::create(shared, Preferences::default(), None, None);
     app.refresh();
     app.change_tab(Tab::Schematic);
+    app.region().left_tab = "library".to_owned();
     let ctx = egui::Context::default();
     settled(&ctx, &mut app);
     let before = app.project.components.len();
