@@ -159,7 +159,8 @@ fn a_newcomer_is_warned_when_one_pad_sits_in_a_solid_pour() -> Result<(), String
         .tracks
         .push(thin_track(30, 2, pad2, Point::new(pad2.x + 5.0, pad2.y)));
     p.validate().map_err(|e| e.to_string())?;
-    let hits = imbalance_hits(&drc(&p));
+    let findings = drc(&p);
+    let hits = imbalance_hits(&findings);
     assert_eq!(
         hits.len(),
         1,
