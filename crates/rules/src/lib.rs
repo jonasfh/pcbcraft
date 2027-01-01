@@ -2665,9 +2665,7 @@ pub fn drc(project: &Project) -> Vec<Finding> {
             });
         }
     }
-    if testpoint::probe_check_requested(project) {
-        result.extend(testpoint::coverage_findings(project));
-    }
+    result.extend(testpoint::coverage_findings(project));
     result.extend(testpoint::ground_findings(project));
     result.extend(testpoint::expected_reading_format_findings(project));
     if !project.rule_disabled("net_too_long") {
