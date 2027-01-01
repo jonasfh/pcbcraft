@@ -341,12 +341,11 @@ fn pin_kind(stated: &[Node<'_, '_>]) -> Option<&'static str> {
 /// Terminal name as it appears in a repeated-pin note.
 fn terminal_in_repeat_pin_note(name: &str) -> String {
     let mut chars = name.chars();
-    let short: String = chars.by_ref().take(MAX_TERMINAL_NAME_NOTE_CHARS).collect();
+    let mut short: String = chars.by_ref().take(MAX_TERMINAL_NAME_NOTE_CHARS).collect();
     if chars.next().is_some() {
         short.push_str("...");
-    } else {
-        short
     }
+    short
 }
 
 /// One note for an ignored reuse of a pin number in the same table.
