@@ -13,6 +13,8 @@
 //! - crates/library/src/part_draft/mod.rs
 //! - crates/ui-egui/src/distributor_place.rs (opens this window and places the result)
 //! - crates/datasheet/src/document.rs
+//! - crates/assistant/src/question.rs (ask, Question)
+//! - crates/assistant/src/provider.rs (ModelProvider)
 mod circuit_tab;
 
 use super::*;

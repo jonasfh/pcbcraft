@@ -466,14 +466,14 @@ impl ModelProvider for MemProvider {
         "test model".into()
     }
     fn send(&self, request: ChatRequest, done: Done<Value>) {
+        let cancelled = request
+            .cancel
+            .as_ref()
+            .is_some_and(|watch| watch.load(std::sync::atomic::Ordering::Relaxed));
         if let Ok(mut s) = self.seen.lock() {
             s.push(request);
         }
-        if request
-            .cancel
-            .as_ref()
-            .is_some_and(|watch| watch.load(std::sync::atomic::Ordering::Relaxed))
-        {
+        if cancelled {
             return done(Err(USER_CANCELLED.into()));
         }
         let next = self.replies.lock().ok().and_then(|mut q| q.pop_front());

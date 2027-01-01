@@ -9,13 +9,14 @@
 //! - [`Question::cancel`] stops the in-flight request and drops a late answer.
 //!
 //! # Dependencies
+//! - crates/assistant/src/backend.rs (PromptPart)
 //! - crates/assistant/src/provider.rs (ModelProvider)
 //! - crates/assistant/src/api.rs (message shapes, reply parsing)
 //!
 //! # Do not
 //! - Add the reply to a chat transcript.
 use crate::api::{reply, stop_note, user_message};
-use crate::backend::{PromptPart, USER_CANCELLED};
+use crate::backend::PromptPart;
 use crate::provider::{ChatRequest, Done, ModelProvider};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -92,8 +93,8 @@ pub fn ask(
 mod tests {
     use super::*;
     use crate::api::Protocol;
-    use crate::backend::{HttpRequest, HttpResponse};
-    use crate::provider::{CloudProvider, MemKeys, MemProvider, Transport};
+    use crate::backend::{HttpRequest, HttpResponse, USER_CANCELLED};
+    use crate::provider::{CloudProvider, MemKeys, MemProvider, ModelKeyStore, Transport};
     use serde_json::json;
     use std::sync::mpsc::channel;
     use std::sync::{Arc, Mutex};
@@ -194,15 +195,40 @@ mod tests {
         Err("the transport never reported cancel".into())
     }
 
+    struct HoldingProvider(Mutex<Vec<ChatRequest>>);
+
+    /// Contract: crates/assistant/src/provider.rs
+    impl ModelProvider for HoldingProvider {
+        fn kind(&self) -> crate::provider::ProviderKind {
+            crate::provider::ProviderKind::Cloud
+        }
+        fn wire(&self) -> Protocol {
+            Protocol::OpenAi
+        }
+        fn label(&self) -> String {
+            "holding".into()
+        }
+        fn send(&self, request: ChatRequest, done: Done<serde_json::Value>) {
+            let watch = request.cancel;
+            if let Ok(mut seen) = self.0.lock() {
+                seen.push(request);
+            }
+            thread::spawn(move || {
+                thread::sleep(Duration::from_millis(80));
+                if watch
+                    .as_ref()
+                    .is_some_and(|flag| flag.load(Ordering::Relaxed))
+                {
+                    return;
+                }
+                done(Ok(MemProvider::text_reply("late")));
+            });
+        }
+    }
+
     #[test]
     fn pressing_stop_sends_no_follow_on_answer_after_cancel() {
-        let provider = MemProvider::new(
-            Protocol::OpenAi,
-            vec![
-                Ok(MemProvider::text_reply("first")),
-                Ok(MemProvider::text_reply("second")),
-            ],
-        );
+        let provider = HoldingProvider(Mutex::new(Vec::new()));
         let (tx, rx) = channel();
         let question = ask(
             &provider,
@@ -213,7 +239,7 @@ mod tests {
             }),
         );
         question.cancel();
-        assert_eq!(rx.try_recv(), Ok(None));
-        assert_eq!(provider.requests(), 1);
+        assert_eq!(rx.try_recv().ok(), None);
+        assert_eq!(provider.0.lock().map_or(0, |s| s.len()), 1);
     }
 }
