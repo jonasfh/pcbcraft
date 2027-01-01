@@ -1945,12 +1945,11 @@ mod mark_tests {
     #[test]
     fn a_sixty_degree_corner_reaches_near_twice_the_offset_distance() {
         use pcbcraft_geom::Point;
-        use std::f64::consts::SQRT_3;
         // Equilateral triangle, counter-clockwise: each interior angle is 60 degrees.
         let ring = vec![
             Point::new(0.0, 0.0),
             Point::new(10.0, 0.0),
-            Point::new(5.0, 5.0 * SQRT_3),
+            Point::new(5.0, 5.0 * 3.0_f64.sqrt()),
         ];
         let distance = 1.0;
         let off = offset_vertices_outward(&ring, distance);
