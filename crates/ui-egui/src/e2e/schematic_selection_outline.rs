@@ -29,7 +29,8 @@ fn showcase_unpinned() -> Result<(egui::Context, App), String> {
 
 fn showcase() -> Result<(egui::Context, App), String> {
     let (ctx, mut app) = showcase_unpinned()?;
-    // Each story sets its own zoom. A panel that opens or closes must not fit the sheet again.
+    // Each story sets its own zoom. A panel that opens or closes must not fit the sheet again:
+    // at that zoom a click on a small part lands on the net label at its pin.
     pin_schematic_view(&mut app, &ctx);
     Ok((ctx, app))
 }
