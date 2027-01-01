@@ -2336,28 +2336,15 @@ mod tests {
     }
 
     #[test]
-    fn submit_sheet_text_note_names_graphic_add() -> Result<(), String> {
+    fn submit_sheet_text_real_file_dependency_note_is_valid() -> Result<(), String> {
         let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
         let text = std::fs::read_to_string(root.join(SHEET_TEXT_TOOL_RS))
             .map_err(|e| format!("{SHEET_TEXT_TOOL_RS}: {e}"))?;
         let bad = submit_sheet_text_dependency_note_problems(SHEET_TEXT_TOOL_RS, &text);
-        if bad.iter().any(|m| m.contains("graphic.add")) {
-            Err(bad.join("\n"))
-        } else {
+        if bad.is_empty() {
             Ok(())
-        }
-    }
-
-    #[test]
-    fn submit_sheet_text_note_says_text_graphic_has_one_point() -> Result<(), String> {
-        let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
-        let text = std::fs::read_to_string(root.join(SHEET_TEXT_TOOL_RS))
-            .map_err(|e| format!("{SHEET_TEXT_TOOL_RS}: {e}"))?;
-        let bad = submit_sheet_text_dependency_note_problems(SHEET_TEXT_TOOL_RS, &text);
-        if bad.iter().any(|m| m.contains("one point")) {
-            Err(bad.join("\n"))
         } else {
-            Ok(())
+            Err(bad.join("\n"))
         }
     }
 
