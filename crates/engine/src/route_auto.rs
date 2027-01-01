@@ -2455,6 +2455,7 @@ mod tests {
         let stitch_positions = [Point::new(5.0, 40.0), Point::new(15.0, 40.0)];
         let mut s = detour_auto_route_fixture()?;
         let n_long = net_named(&s, "N_LONG")?;
+        let n_block = net_named(&s, "N_BLOCK")?;
         s.execute("board.resize", json!({"width":60,"height":50}), None)?;
         s.execute(
             "route.auto",
@@ -2479,7 +2480,7 @@ mod tests {
                 None,
             )?;
         }
-        s.project.board.tracks.clear();
+        s.project.board.tracks.retain(|t| t.net == n_block);
         s.project.board.vias.retain(|v| {
             stitch_positions
                 .iter()
@@ -2487,7 +2488,7 @@ mod tests {
         });
         assert!(
             airwires(&s.project).len() > 1,
-            "clearing routes with stitching vias must leave open connections to re-route"
+            "clearing the long net with stitching vias and foreign copper must leave open connections to re-route"
         );
         let r = s.execute(
             "route.auto",
