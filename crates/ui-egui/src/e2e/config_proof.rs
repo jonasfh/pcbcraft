@@ -1,12 +1,15 @@
 //! Replays story modules against sentinel configuration folders on disk.
 //!
 //! Each test spawns a child that runs only its filters, so hosted CI stays under
-//! half of the default nextest slow timeout. The two suite tests cover the same
-//! modules the old single test did.
+//! half of its nextest slow timeout. The three suite tests cover the story modules
+//! the old single test named.
 //!
 //! # Rules
 //! - A test session has no folder. Stories must not write the real config, cache or data folders.
 //! - A child sets [`INNER`] so it does not spawn again.
+//! - A filter matches any test path that contains it. End it with `::` when another module
+//!   name starts with the same words: `e2e::settings` alone also replays `settings_freeze`,
+//!   a timing test that runs the full board checks after every setting and has no folder.
 //!
 //! # Do not
 //! - Add a story that writes on disk without listing its module in one of the tests here.
@@ -107,7 +110,7 @@ fn the_ui_suite_leaves_the_real_configuration_folder_untouched_files_settings() 
 {
     stories_leave_the_real_folders_untouched(
         "files-settings",
-        &["e2e::files_home", "e2e::settings"],
+        &["e2e::files_home::", "e2e::settings::"],
         12,
     )
 }
