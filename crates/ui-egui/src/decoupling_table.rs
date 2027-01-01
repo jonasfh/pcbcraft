@@ -12,6 +12,7 @@
 //! # Do not
 //! - Recompute copper paths here; the rules crate owns the numbers.
 use super::*;
+use crate::a11y::Named;
 use crate::ui_kit::{
     button::{Size, secondary_button},
     table::{self, Column},
@@ -247,7 +248,7 @@ impl App {
                                         true,
                                     );
                                     crate::a11y::name_control(&open_cap, &name, None);
-                                    if open_cap.clicked() {
+                                    if open_cap.named(&name).clicked() {
                                         open = Some(row.capacitor_id);
                                     }
                                 });
