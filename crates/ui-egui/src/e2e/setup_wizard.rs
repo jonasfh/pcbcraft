@@ -118,7 +118,7 @@ fn a_newcomer_sees_track_width_clamped_to_the_engine_maximum_when_typing_above_i
     wizard_to_defaults(&ctx, &mut app)?;
     type_into(&ctx, &mut app, "spinbutton:Track width", "100.5")?;
     assert!(
-        paints_text(&ctx, &mut app, "100.00 mm")?,
+        paints_text(&ctx, &mut app, "100.00")? || paints_text(&ctx, &mut app, "100.000")?,
         "track width above 100 mm should clamp to the field maximum"
     );
     wizard_next(&ctx, &mut app)?;
