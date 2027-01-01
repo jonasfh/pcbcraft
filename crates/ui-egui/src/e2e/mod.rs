@@ -154,6 +154,7 @@ mod sourcing;
 mod symbol_body;
 mod test_point_cards;
 mod timing_cards;
+mod tool_context;
 mod toolbar;
 mod tours;
 mod tours_progress;
