@@ -2814,12 +2814,14 @@ impl App {
                     Stroke::new((g.width as f32 * camera.zoom).clamp(1.6, 12.0), ink),
                 ));
             } else if let Some(anchor) = g.points.first() {
-                painter.text(
+                board_art::paint_turned_text(
+                    painter,
                     camera.screen(*anchor, rect),
                     Align2::LEFT_TOP,
                     &g.text,
                     font_mm(g.width as f32, camera.zoom, false),
                     sc.text,
+                    g.rotation,
                 );
             }
         }
@@ -3636,12 +3638,14 @@ impl App {
                 self.ink().gamma_multiply(0.75)
             }
             .linear_multiply(self.silk_view_alpha(t.layer != pcbcraft_doc::Layer::Front));
-            painter.text(
+            board_art::paint_turned_text(
+                painter,
                 at,
                 Align2::LEFT_BOTTOM,
                 &t.text,
                 crate::fonts::scaled(false, (t.size as f32 * camera.zoom).max(1.0)),
                 color,
+                -t.rotation,
             );
         }
         self.draw_user_layers(painter, rect, camera, p);
