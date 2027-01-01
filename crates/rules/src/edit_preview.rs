@@ -648,7 +648,7 @@ fn netclass_assign_pattern_lines(project: &Project, params: &Value) -> Vec<Strin
         }
     }
     if out.len() == 1 {
-        out.push(format!("(no nets move from another class)"));
+        out.push("(no nets move from another class)".to_string());
     }
     out
 }
