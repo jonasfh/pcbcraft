@@ -36,7 +36,6 @@ const README_MD: &str = "README.md";
 const DOCS_README_MD: &str = "docs/README.md";
 const SOURCES_RS: &str = "crates/library/src/sources.rs";
 const BACKEND_RS: &str = "crates/assistant/src/backend.rs";
-const SHEET_TEXT_TOOL_RS: &str = "crates/ui-egui/src/sheet_text_tool.rs";
 const SHOT_CATALOG_RS: &str = "crates/ui-egui/src/shots/site_catalog.rs";
 const E2E_SESSION_RS: &str = "crates/ui-egui/src/e2e_session.rs";
 const ROOT_DOC_LINK_FILES: [&str; 3] = ["CONTRIBUTING.md", "README.md", "AGENTS.md"];
@@ -1088,17 +1087,6 @@ pub fn check_doc_standard_markdown(
     errors
 }
 
-/// The `fn` identifier on a line, if the line declares a function.
-fn declared_function_name(line: &str) -> Option<String> {
-    let rest = line.trim().split_once("fn ")?;
-    let name: String = rest
-        .1
-        .chars()
-        .take_while(|c| c.is_alphanumeric() || *c == '_')
-        .collect();
-    (!name.is_empty()).then_some(name)
-}
-
 /// The shot catalog file header must list `e2e_session.rs` when `app_for` calls `private_config`.
 fn check_shot_catalog_e2e_session_dependency(rel: &str, text: &str) -> Vec<String> {
     if rel != SHOT_CATALOG_RS {
@@ -1246,6 +1234,8 @@ pub fn run(args: &[String]) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const SHEET_TEXT_TOOL_RS: &str = "crates/ui-egui/src/sheet_text_tool.rs";
 
     /// Strips the `|` margin that keeps fixture lines from looking like real doc comments.
     fn fx(text: &str) -> String {
@@ -2254,6 +2244,17 @@ mod tests {
         let bad = check_shot_catalog_e2e_session_dependency(SHOT_CATALOG_RS, &fx(body));
         assert_eq!(bad.len(), 1);
         assert!(bad[0].contains(E2E_SESSION_RS));
+    }
+
+    /// The `fn` identifier on a line, if the line declares a function.
+    fn declared_function_name(line: &str) -> Option<String> {
+        let rest = line.trim().split_once("fn ")?;
+        let name: String = rest
+            .1
+            .chars()
+            .take_while(|c| c.is_alphanumeric() || *c == '_')
+            .collect();
+        (!name.is_empty()).then_some(name)
     }
 
     /// Dependency note text on `fn submit_sheet_text`, if that block exists.
