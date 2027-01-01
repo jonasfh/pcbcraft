@@ -10,6 +10,7 @@
 //!
 //! # Dependencies
 //! - crates/engine/src/part_archive.rs
+//! - crates/library/src/lcsc_drawings.rs
 //! - crates/library/src/part_archive.rs
 //! - crates/library/src/part_services.rs
 //! - crates/ui-egui/src/distributor_place.rs
@@ -17,6 +18,7 @@
 use super::*;
 use crate::distributor_place::{FootPick, SymbolPick};
 use base64::Engine as _;
+use pcbcraft_library::lcsc_drawings::SERVICE_ID as LCSC_ID;
 use pcbcraft_library::part_archive::read_part_archive;
 use pcbcraft_library::part_services::PART_SERVICES;
 use pcbcraft_library::zip_read::MAX_ARCHIVE_BYTES;
@@ -33,17 +35,38 @@ pub(crate) struct PartServicePick {
 /// # Rules
 /// - Nothing is drawn for a search shorter than two characters.
 /// - A click replaces `pick` with that service and this `part_number` for the next import.
+/// - `catalogue_page` is an LCSC product detail address when the row came from that catalogue.
+/// - A click on the product page counts as a click on LCSC.
 pub(crate) fn links(
     ui: &mut egui::Ui,
     part_number: &str,
     muted: egui::Color32,
     pick: &mut Option<PartServicePick>,
+    catalogue_page: Option<&str>,
 ) {
     if part_number.chars().count() < 2 {
         return;
     }
     ui.add_space(4.0);
     ui.add(egui::Label::new(crate::fonts::caption(t!("library.services.how")).color(muted)).wrap());
+    if let Some(url) =
+        catalogue_page.filter(|u| u.starts_with("https://www.lcsc.com/product-detail/"))
+    {
+        ui.horizontal_wrapped(|ui| {
+            let page = ui
+                .add(
+                    egui::Hyperlink::from_label_and_url(t!("library.services.lcsc_page"), url)
+                        .open_in_new_tab(true),
+                )
+                .on_hover_text(t!("library.services.lcsc_page.tip", part = part_number));
+            if page.clicked() {
+                *pick = Some(PartServicePick {
+                    service: LCSC_ID.to_owned(),
+                    part_number: part_number.to_owned(),
+                });
+            }
+        });
+    }
     ui.horizontal_wrapped(|ui| {
         for service in &PART_SERVICES {
             let Some(url) = service.search_url(part_number) else {
