@@ -269,7 +269,8 @@ impl Draft {
     }
 
     /// Offer a part made from the datasheet, picked for both the symbol and the footprint.
-    fn use_drafted(&mut self, made: DraftedPart) {
+    fn use_drafted(&mut self, mut made: DraftedPart) {
+        made.reconcile_record_height();
         self.circuit = Offer::new(made.part.circuit.as_ref());
         self.drafted = Some(made);
         self.symbol = SymbolPick::Drafted;
