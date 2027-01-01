@@ -26,6 +26,16 @@ impl Fetcher for OnePart {
     }
 }
 
+/// A host with no files, as when nothing can be reached.
+struct Gone;
+
+/// Contract: crates/library/src/open_library.rs
+impl Fetcher for Gone {
+    fn get(&self, _url: &str) -> Result<Vec<u8>, FetchError> {
+        Err(FetchError::NotFound)
+    }
+}
+
 /// The repository, holding the part under `number`, with its record changed by `edit`.
 fn repository(number: &str, edit: impl FnOnce(&mut Value)) -> Result<Box<OnePart>, String> {
     repository_state(number, "generated", edit)
@@ -318,6 +328,41 @@ fn a_newcomer_keeps_an_imported_archive_when_a_shared_part_arrives_later() -> Re
 }
 
 #[test]
+fn a_newcomer_without_a_connection_still_finds_parts_read_before() -> Result<(), String> {
+    let dir = std::env::temp_dir().join(format!(
+        "pcbcraft-shared-offline-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    let (ctx, mut app) = found()?;
+    app.use_open_source(repository("INA180A1IDBVR", |_| {})?, Some(dir.clone()));
+    pick(&ctx, &mut app)?;
+    let warmed = waits_until(&ctx, &mut app, |app| {
+        app.distributor_place
+            .draft
+            .as_ref()
+            .is_some_and(|d| d.shared.answer.is_some())
+    });
+    assert!(warmed, "the shared library answers while online");
+    app.use_open_source(Box::new(Gone), Some(dir));
+    app.distributor_place.draft = None;
+    pick(&ctx, &mut app)?;
+    let answered = waits_until(&ctx, &mut app, |app| {
+        app.distributor_place.draft.as_ref().is_some_and(|d| {
+            d.shared
+                .answer
+                .as_ref()
+                .is_some_and(|a| a.part.is_some())
+        })
+    });
+    assert!(
+        answered,
+        "offline, the last index and parts read before still answer"
+    );
+    Ok(())
+}
+
+#[test]
 fn a_newcomer_adds_and_removes_a_shared_library() -> Result<(), String> {
     let (ctx, mut app) = found()?;
     app.shared_library.window = true;
@@ -374,8 +419,15 @@ fn a_newcomer_writes_a_part_of_their_own_for_a_shared_library() -> Result<(), St
     let part = folder.join("parts/texas-instruments/ina180a1idbvr");
     let files = std::fs::read_dir(&part).map_err(|e| e.to_string())?.count();
     let message = app.message.clone();
+    let record = std::fs::read_to_string(part.join("part.json")).map_err(|e| e.to_string())?;
+    let symbol = std::fs::read_to_string(part.join("ina180a1idbvr.kicad_sym"))
+        .map_err(|e| e.to_string())?;
+    let footprint = std::fs::read_to_string(part.join("ina180a1idbvr.kicad_mod"))
+        .map_err(|e| e.to_string())?;
+    let read = pcbcraft_library::shared_parts::SharedPart::read(&record, &symbol, &footprint)?;
     std::fs::remove_dir_all(&folder).map_err(|e| e.to_string())?;
     assert_eq!(files, 3, "record, symbol and footprint");
+    assert_eq!(read.made.part.mpn, "INA180A1IDBVR");
     assert!(message.contains("Nothing was sent"), "{message}");
     Ok(())
 }
