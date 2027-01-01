@@ -104,7 +104,7 @@ fn route(rig: &mut Rig, cap: u64, mm: f64) -> Result<(), Error> {
     Ok(())
 }
 
-fn table(s: &Session) -> Result<Vec<Value>, Error> {
+fn table(s: &mut Session) -> Result<Vec<Value>, Error> {
     let out = s.execute("rules.decoupling_table", json!({}), None)?;
     out["result"]["rows"]
         .as_array()
@@ -115,8 +115,9 @@ fn table(s: &Session) -> Result<Vec<Value>, Error> {
 #[test]
 fn the_decoupling_table_lists_each_capacitor_with_pin_distance_and_return() -> Result<(), Error> {
     let mut rig = rig()?;
-    route(&mut rig, rig.c1, 5.0)?;
-    let rows = table(&rig.s)?;
+    let c1 = rig.c1;
+    route(&mut rig, c1, 5.0)?;
+    let rows = table(&mut rig.s)?;
     assert_eq!(rows.len(), 1);
     let row = &rows[0];
     assert_eq!(row["part_reference"], "U1");
@@ -153,7 +154,8 @@ fn the_table_puts_the_longest_loop_first() -> Result<(), Error> {
     wire(&mut rig.s, rig.vcc, (rig.c1, "1"), (c2, "1"))?;
     wire(&mut rig.s, rig.gnd, (rig.c1, "2"), (c2, "2"))?;
     rig.s.execute("board.sync", json!({}), None)?;
-    route(&mut rig, rig.c1, 2.0)?;
+    let c1 = rig.c1;
+    route(&mut rig, c1, 2.0)?;
     put_pad(&mut rig.s, u2, "1", (10.0, 40.0))?;
     let a = pad(&rig.s, u2, "1")?;
     put_pad(&mut rig.s, c2, "1", (a.0, a.1 - 8.0))?;
@@ -162,7 +164,7 @@ fn the_table_puts_the_longest_loop_first() -> Result<(), Error> {
         json!({"net":rig.vcc,"start":{"x":a.0,"y":a.1},"end":{"x":a.0,"y":a.1 - 8.0},"width":0.2}),
         None,
     )?;
-    let rows = table(&rig.s)?;
+    let rows = table(&mut rig.s)?;
     assert_eq!(rows.len(), 2);
     let first = rows[0]["loop_mm"]
         .as_f64()
@@ -180,7 +182,7 @@ fn a_capacitor_with_no_copper_path_is_marked_and_not_dropped() -> Result<(), Err
     let mut rig = rig()?;
     put_pad(&mut rig.s, rig.u1, "1", (40.0, 40.0))?;
     put_pad(&mut rig.s, rig.c1, "1", (40.0, 15.0))?;
-    let rows = table(&rig.s)?;
+    let rows = table(&mut rig.s)?;
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0]["unrouted"], true);
     assert!(rows[0]["distance_mm"].is_null());
