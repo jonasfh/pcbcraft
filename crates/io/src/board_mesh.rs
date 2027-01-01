@@ -2026,8 +2026,13 @@ pub(crate) fn footprint_silk_on_layer(
     let fp_front = fp.board_side() == Layer::Front;
     let (on_front, mirror_local) = if fp_front {
         (graphic_front, false)
+    } else if graphic_front {
+        // Top-authored `F.` silk on a bottom part prints on the back face with
+        // a local mirror.
+        (false, true)
     } else {
-        (!graphic_front, true)
+        // Board-native `B.` silk on a bottom part already names the back face.
+        (false, false)
     };
     if on_front != (export_layer == Layer::Front) {
         return None;

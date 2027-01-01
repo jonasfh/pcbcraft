@@ -38,7 +38,7 @@ fn imported_bottom_silk_stays_on_the_back_legend_at_the_board_position() -> Resu
         "front legend must not carry the imported bottom silk"
     );
     assert!(
-        back.contains("X17000000Y16000000"),
+        back.contains("X17000000Y14000000"),
         "the board-space start of the line stays on bottom silk: {back}"
     );
     Ok(())
