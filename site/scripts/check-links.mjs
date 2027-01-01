@@ -314,6 +314,7 @@ test('inline_code_literal_href_and_src_are_ignored', () => {
 test('script_body_literal_href_and_src_are_ignored', () => {
   withLinkFixture(
     (distDir) => {
+      mkdirSync(distDir, { recursive: true });
       writeFileSync(join(distDir, 'index.html'), readFileSync(join(linkFixtures, 'script-body.html'), 'utf8'));
     },
     (distDir) => {
@@ -343,6 +344,7 @@ test('broken_href_inside_code_element_is_still_reported', () => {
 test('script_tag_src_attribute_is_still_checked', () => {
   withLinkFixture(
     (distDir) => {
+      mkdirSync(distDir, { recursive: true });
       writeFileSync(join(distDir, 'index.html'), '<script src="absent.js"></script>');
     },
     (distDir) => {
