@@ -1378,6 +1378,18 @@ fn show_passive_generators(ctx: &egui::Context, app: &mut App) -> Result<(), Str
     Ok(())
 }
 
+fn focus_gate_control(ctx: &egui::Context, app: &mut App, id: &str) -> Result<(), String> {
+    frame(ctx, app, vec![], egui::Modifiers::NONE);
+    let widget = audit::controls(ctx, app)
+        .into_iter()
+        .find(|c| c.enabled && c.id.as_deref() == Some(id))
+        .ok_or_else(|| format!("{id} is not on screen, or is switched off"))?
+        .widget;
+    ctx.memory_mut(|m| m.request_focus(widget));
+    frame(ctx, app, vec![], egui::Modifiers::NONE);
+    Ok(())
+}
+
 fn resistor_generator_star_while_hovering(
     ctx: &egui::Context,
     app: &mut App,
@@ -1459,6 +1471,7 @@ fn a_newcomer_toggles_a_generator_row_with_enter_while_the_pointer_hovers_its_st
     );
     let star = resistor_generator_star_while_hovering(&ctx, &mut app)?;
     hover_at(&ctx, &mut app, star.center());
+    focus_gate_control(&ctx, &mut app, "button:Resistor generator")?;
     key(&ctx, &mut app, egui::Key::Enter);
     settle(&ctx, &mut app);
     assert!(
@@ -1483,6 +1496,7 @@ fn a_newcomer_toggles_a_generator_row_with_space_while_the_pointer_hovers_its_st
     settle(&ctx, &mut app);
     let star = resistor_generator_star_while_hovering(&ctx, &mut app)?;
     hover_at(&ctx, &mut app, star.center());
+    focus_gate_control(&ctx, &mut app, "button:Resistor generator")?;
     key(&ctx, &mut app, egui::Key::Space);
     settle(&ctx, &mut app);
     assert!(
