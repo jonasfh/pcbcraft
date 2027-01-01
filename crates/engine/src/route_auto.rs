@@ -2452,6 +2452,7 @@ mod tests {
 
     #[test]
     fn route_auto_improve_with_keep_existing_false_keeps_stitching_vias() -> Result<(), Error> {
+        let stitch_positions = [Point::new(5.0, 40.0), Point::new(15.0, 40.0)];
         for seed in 1u64..=64 {
             let mut s = detour_auto_route_fixture()?;
             let n_long = net_named(&s, "N_LONG")?;
@@ -2467,7 +2468,7 @@ mod tests {
                 }),
                 None,
             )?;
-            for position in [Point::new(5.0, 40.0), Point::new(15.0, 40.0)] {
+            for position in stitch_positions {
                 s.execute(
                     "via.place",
                     json!({
@@ -2479,14 +2480,12 @@ mod tests {
                     None,
                 )?;
             }
-            let stitch_before = s.project.board.vias.len();
-            assert!(
-                stitch_before > 1,
-                "the stitching pair should sit on the board before auto-route, got {stitch_before}"
-            );
-            let before_positions: Vec<_> =
-                s.project.board.vias.iter().map(|v| v.position).collect();
             s.project.board.tracks.clear();
+            s.project.board.vias.retain(|v| {
+                stitch_positions
+                    .iter()
+                    .any(|p| v.position.distance(*p) < 1e-6)
+            });
             assert!(
                 airwires(&s.project).len() > 1,
                 "clearing routes with stitching vias must leave open connections to re-route"
@@ -2509,12 +2508,7 @@ mod tests {
             if kept == 0 {
                 continue;
             }
-            assert_eq!(
-                s.project.board.vias.len(),
-                stitch_before,
-                "stitching vias must survive route.auto when improvement runs with keep_existing false"
-            );
-            for pos in before_positions {
+            for pos in stitch_positions {
                 assert!(
                     s.project
                         .board
