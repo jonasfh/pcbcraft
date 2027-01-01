@@ -153,7 +153,7 @@ pub type Done<T> = Box<dyn FnOnce(Result<T, String>) + Send>;
 /// - crates/assistant/src/provider.rs (ThreadTransport)
 /// - apps/pcbcraft-web/src/browser_keys.rs (BrowserTransport, with fetch)
 /// - crates/ui-egui/src/e2e/assistant_browser.rs (a canned fetch, test only)
-/// - crates/assistant/src/question.rs (SlowTransport, test only)
+/// - crates/assistant/src/question.rs (HeldTransport, test only)
 ///
 /// # Dependencies
 /// - crates/assistant/src/backend.rs (HttpRequest, HttpResponse)
@@ -271,8 +271,8 @@ pub struct ChatRequest {
 ///
 /// # Implementations
 /// - crates/assistant/src/provider.rs (CloudProvider, MemProvider)
-/// - crates/assistant/src/question.rs (HoldingProvider, test only)
-/// - crates/ui-egui/src/part_draft.rs (LateProvider, test only)
+/// - crates/assistant/src/question.rs (HeldProvider, test only)
+/// - crates/ui-egui/src/part_draft.rs (HeldProvider, test only)
 ///
 /// # Dependencies
 /// - crates/assistant/src/provider_backend.rs (the backend that drives it)
@@ -487,9 +487,9 @@ impl ModelProvider for MemProvider {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::wait_tests::wait_until;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::mpsc::channel;
-    use std::thread;
     use std::time::Duration;
 
     struct Canned(Mutex<Vec<HttpRequest>>, u16, &'static str);
@@ -605,13 +605,11 @@ mod tests {
     #[test]
     fn thread_transport_ends_a_waiting_request_when_cancelled() -> Result<(), String> {
         let stop = Arc::new(AtomicBool::new(false));
-        let http: HttpFn = Arc::new(|request: &HttpRequest| {
-            loop {
-                if request.user_cancelled() {
-                    return Err(USER_CANCELLED.into());
-                }
-                thread::sleep(Duration::from_millis(5));
-            }
+        let (started, waiting) = channel();
+        let http: HttpFn = Arc::new(move |request: &HttpRequest| {
+            let _ = started.send(());
+            wait_until("the cancel flag", || request.user_cancelled())?;
+            Err(USER_CANCELLED.into())
         });
         let transport = ThreadTransport(http);
         let (tx, rx) = channel();
@@ -629,14 +627,15 @@ mod tests {
                 let _ = tx.send(r);
             }),
         );
-        thread::sleep(Duration::from_millis(20));
+        waiting
+            .recv_timeout(Duration::from_secs(5))
+            .map_err(|_| "the request never started".to_string())?;
+        assert!(rx.try_recv().is_err(), "it answered before the cancel");
         stop.store(true, Ordering::Relaxed);
-        let started = pcbcraft_clock::instant_now();
         let got = rx
             .recv_timeout(Duration::from_secs(1))
             .map_err(|_| "the transport never answered".to_string())?;
         assert_eq!(got.err().as_deref(), Some(USER_CANCELLED));
-        assert!(started.elapsed() < Duration::from_millis(500));
         Ok(())
     }
 }

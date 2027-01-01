@@ -32,11 +32,6 @@ impl Question {
     pub fn cancel(&self) {
         self.stop.store(true, Ordering::Relaxed);
     }
-
-    #[cfg(test)]
-    fn stopped(&self) -> bool {
-        self.stop.load(Ordering::Relaxed)
-    }
 }
 
 /// Ask `provider` one question; the answer's text goes to `done`, once.
@@ -101,8 +96,6 @@ mod tests {
     use serde_json::json;
     use std::sync::mpsc::channel;
     use std::sync::{Arc, Mutex};
-    use std::thread;
-    use std::time::Duration;
 
     fn answer(body: serde_json::Value) -> Option<Result<String, String>> {
         let provider = MemProvider::new(Protocol::OpenAi, vec![Ok(body)]);
@@ -133,27 +126,16 @@ mod tests {
         assert!(matches!(answer(MemProvider::text_reply(" ")), Some(Err(_))));
     }
 
-    struct SlowTransport(Arc<Mutex<Option<Arc<AtomicBool>>>>);
+    /// Keeps the request and its callback until the test answers it.
+    #[derive(Default)]
+    struct HeldTransport(Mutex<Option<(HttpRequest, Done<HttpResponse>)>>);
 
     /// Contract: crates/assistant/src/provider.rs
-    impl Transport for SlowTransport {
-        fn send(&self, request: HttpRequest, done: crate::provider::Done<HttpResponse>) {
+    impl Transport for HeldTransport {
+        fn send(&self, request: HttpRequest, done: Done<HttpResponse>) {
             if let Ok(mut slot) = self.0.lock() {
-                *slot = request.cancel.clone();
+                *slot = Some((request, done));
             }
-            let watch = request.cancel;
-            thread::spawn(move || {
-                loop {
-                    if watch
-                        .as_ref()
-                        .is_some_and(|flag| flag.load(Ordering::Relaxed))
-                    {
-                        done(Err(USER_CANCELLED.into()));
-                        return;
-                    }
-                    thread::sleep(Duration::from_millis(5));
-                }
-            });
         }
     }
 
@@ -161,15 +143,14 @@ mod tests {
     fn pressing_stop_reaches_the_transport_cancel_flag() -> Result<(), String> {
         let keys = Arc::new(MemKeys::default());
         keys.set("k", "test-key").map_err(|e| e.to_string())?;
-        let watch: Arc<Mutex<Option<Arc<AtomicBool>>>> = Arc::default();
-        let transport = Arc::new(SlowTransport(watch.clone()));
+        let transport = Arc::new(HeldTransport::default());
         let provider = CloudProvider::new(
             Protocol::OpenAi,
             "https://example.test/v1",
             "m",
             Some("k".into()),
             keys,
-            transport,
+            transport.clone(),
         );
         let (tx, rx) = channel();
         let question = ask(
@@ -180,28 +161,24 @@ mod tests {
                 let _ = tx.send(r);
             }),
         );
-        let flag = watch
-            .lock()
-            .map_err(|e| e.to_string())?
-            .clone()
-            .ok_or("no cancel flag on the transport")?;
+        let held = transport.0.lock().map_err(|e| e.to_string())?.take();
+        let (request, done) = held.ok_or("nothing reached the transport")?;
+        assert!(request.cancel.is_some());
+        assert!(!request.user_cancelled());
         question.cancel();
-        assert!(question.stopped());
-        assert!(flag.load(Ordering::Relaxed));
-        for _ in 0..200 {
-            if let Ok(v) = rx.try_recv() {
-                assert_eq!(v.err().as_deref(), Some(USER_CANCELLED));
-                return Ok(());
-            }
-            thread::sleep(Duration::from_millis(5));
-        }
-        Err("the transport never reported cancel".into())
+        assert!(request.user_cancelled());
+        done(Err(USER_CANCELLED.into()));
+        let got = rx.try_recv().map_err(|e| e.to_string())?;
+        assert_eq!(got.err().as_deref(), Some(USER_CANCELLED));
+        Ok(())
     }
 
-    struct HoldingProvider(Mutex<Vec<ChatRequest>>);
+    /// Keeps the callback until the test answers it.
+    #[derive(Default)]
+    struct HeldProvider(Mutex<Option<Done<serde_json::Value>>>);
 
     /// Contract: crates/assistant/src/provider.rs
-    impl ModelProvider for HoldingProvider {
+    impl ModelProvider for HeldProvider {
         fn kind(&self) -> crate::provider::ProviderKind {
             crate::provider::ProviderKind::Cloud
         }
@@ -209,30 +186,18 @@ mod tests {
             Protocol::OpenAi
         }
         fn label(&self) -> String {
-            "holding".into()
+            "held".into()
         }
-        fn send(&self, request: ChatRequest, done: Done<serde_json::Value>) {
-            let watch = request.cancel.clone();
-            if let Ok(mut seen) = self.0.lock() {
-                seen.push(request);
+        fn send(&self, _request: ChatRequest, done: Done<serde_json::Value>) {
+            if let Ok(mut slot) = self.0.lock() {
+                *slot = Some(done);
             }
-            thread::spawn(move || {
-                thread::sleep(Duration::from_millis(80));
-                if watch
-                    .as_ref()
-                    .is_some_and(|flag| flag.load(Ordering::Relaxed))
-                {
-                    done(Err(USER_CANCELLED.into()));
-                    return;
-                }
-                done(Ok(MemProvider::text_reply("late")));
-            });
         }
     }
 
     #[test]
     fn pressing_stop_sends_no_follow_on_answer_after_cancel() -> Result<(), String> {
-        let provider = HoldingProvider(Mutex::new(Vec::new()));
+        let provider = HeldProvider::default();
         let (tx, rx) = channel();
         let question = ask(
             &provider,
@@ -243,14 +208,10 @@ mod tests {
             }),
         );
         question.cancel();
-        for _ in 0..200 {
-            if let Ok(v) = rx.try_recv() {
-                assert_eq!(v.err().as_deref(), Some(USER_CANCELLED));
-                assert_eq!(provider.0.lock().map_or(0, |s| s.len()), 1);
-                return Ok(());
-            }
-            thread::sleep(Duration::from_millis(5));
-        }
-        Err("no cancel answer arrived".into())
+        let held = provider.0.lock().map_err(|e| e.to_string())?.take();
+        let done = held.ok_or("nothing reached the provider")?;
+        done(Ok(MemProvider::text_reply("late")));
+        assert!(rx.try_recv().is_err(), "a late answer was delivered");
+        Ok(())
     }
 }

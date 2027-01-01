@@ -1399,17 +1399,12 @@ impl Open {
 #[cfg(test)]
 mod read_stop_tests {
     use super::*;
-    use pcbcraft_assistant::{
-        ChatRequest, Done, MemProvider, ModelProvider, Protocol, USER_CANCELLED,
-    };
+    use pcbcraft_assistant::{ChatRequest, Done, MemProvider, ModelProvider, Protocol};
     use pcbcraft_library::part_draft::Topic;
     use pcbcraft_library::sources::PartResult;
     use serde_json::Value;
-    use std::sync::Arc;
     use std::sync::Mutex;
-    use std::sync::atomic::{AtomicBool, Ordering};
-    use std::thread;
-    use std::time::Duration;
+    use std::sync::atomic::Ordering;
 
     fn sample_part() -> PartResult {
         PartResult {
@@ -1441,42 +1436,26 @@ mod read_stop_tests {
         Ok(open)
     }
 
-    struct UntilCancel(Mutex<Option<Arc<AtomicBool>>>);
+    /// A pin table of one row, as a model would send it.
+    fn one_pin(name: &str) -> Value {
+        MemProvider::text_reply(&format!(
+            r#"{{"package": "SOT-23-5", "pins": [{{"number": "1", "name": "{name}", "kind": "output", "unit": 1, "page": 1}}]}}"#
+        ))
+    }
 
-    /// Contract: crates/assistant/src/provider.rs
-    impl ModelProvider for UntilCancel {
-        fn kind(&self) -> pcbcraft_assistant::ProviderKind {
-            pcbcraft_assistant::ProviderKind::Cloud
-        }
-        fn wire(&self) -> pcbcraft_assistant::Protocol {
-            Protocol::OpenAi
-        }
-        fn label(&self) -> String {
-            "until-cancel".into()
-        }
-        fn send(&self, request: ChatRequest, done: Done<Value>) {
-            let Some(watch) = request.cancel else {
-                return done(Err("no cancel flag".into()));
-            };
-            if let Ok(mut slot) = self.0.lock() {
-                *slot = Some(watch.clone());
-            }
-            thread::spawn(move || {
-                loop {
-                    if watch.load(Ordering::Relaxed) {
-                        done(Err(USER_CANCELLED.into()));
-                        return;
-                    }
-                    thread::sleep(Duration::from_millis(5));
-                }
-            });
+    /// Keeps the request and its callback until the test answers it.
+    #[derive(Default)]
+    struct HeldProvider(Mutex<Option<(ChatRequest, Done<Value>)>>);
+
+    impl HeldProvider {
+        fn take(&self) -> Result<(ChatRequest, Done<Value>), String> {
+            let held = self.0.lock().map_err(|e| e.to_string())?.take();
+            held.ok_or_else(|| "no question reached the provider".into())
         }
     }
 
-    struct LateProvider;
-
     /// Contract: crates/assistant/src/provider.rs
-    impl ModelProvider for LateProvider {
+    impl ModelProvider for HeldProvider {
         fn kind(&self) -> pcbcraft_assistant::ProviderKind {
             pcbcraft_assistant::ProviderKind::Cloud
         }
@@ -1484,52 +1463,45 @@ mod read_stop_tests {
             Protocol::OpenAi
         }
         fn label(&self) -> String {
-            "late".into()
+            "held".into()
         }
         fn send(&self, request: ChatRequest, done: Done<Value>) {
-            let watch = request.cancel;
-            thread::spawn(move || {
-                thread::sleep(Duration::from_millis(80));
-                if watch
-                    .as_ref()
-                    .is_some_and(|flag| flag.load(Ordering::Relaxed))
-                {
-                    return;
-                }
-                done(Ok(MemProvider::text_reply(r#"{"pins": []}"#)));
-            });
+            if let Ok(mut slot) = self.0.lock() {
+                *slot = Some((request, done));
+            }
         }
     }
 
     #[test]
     fn pressing_stop_leaves_draft_values_unchanged() -> Result<(), String> {
         let mut open = ready_open()?;
-        let before = open.draft.clone();
         let ctx = egui::Context::default();
-        let provider = Arc::new(LateProvider);
-        open.ask_model(&ctx, Topic::Pins, provider.as_ref(), false);
+        let provider = HeldProvider::default();
+        open.ask_model(&ctx, Topic::Pins, &provider, false);
         assert!(open.asked.is_some());
+        let before = open.draft.clone();
         open.press_stop_read();
-        thread::sleep(Duration::from_millis(120));
-        assert_eq!(open.draft, before);
+        let (_, done) = provider.take()?;
+        done(Ok(one_pin("LATE")));
         assert!(open.take_answer().is_none());
+        assert_eq!(open.draft, before);
         Ok(())
     }
 
     #[test]
     fn pressing_stop_sends_no_follow_on_question() -> Result<(), String> {
         let mut open = ready_open()?;
-        let provider = Arc::new(MemProvider::new(
+        let provider = MemProvider::new(
             Protocol::OpenAi,
             vec![
-                Ok(MemProvider::text_reply(r#"{"pins": []}"#)),
+                Ok(one_pin("OUT")),
                 Ok(MemProvider::text_reply("{}")),
                 Ok(MemProvider::text_reply("{}")),
             ],
-        ));
+        );
         let ctx = egui::Context::default();
         open.may_send = true;
-        open.ask_model(&ctx, Topic::Pins, provider.as_ref(), false);
+        open.ask_model(&ctx, Topic::Pins, &provider, false);
         open.press_stop_read();
         assert!(open.take_answer().is_none());
         assert_eq!(provider.requests(), 1);
@@ -1540,26 +1512,18 @@ mod read_stop_tests {
     fn new_read_after_stop_works_and_late_stopped_reply_does_not_apply() -> Result<(), String> {
         let mut open = ready_open()?;
         let ctx = egui::Context::default();
-        let late = Arc::new(LateProvider);
-        open.ask_model(&ctx, Topic::Pins, late.as_ref(), false);
+        let stopped = HeldProvider::default();
+        open.ask_model(&ctx, Topic::Pins, &stopped, false);
         open.press_stop_read();
-        thread::sleep(Duration::from_millis(120));
-        let pins_before_retry = open.draft.pins.len();
-        let ok = r#"{"package": "SOT-23-5", "pins": [{"number": "1", "name": "OUT", "kind": "output", "unit": 1, "page": 1}]}"#;
-        let provider = Arc::new(MemProvider::new(
-            Protocol::OpenAi,
-            vec![Ok(MemProvider::text_reply(ok))],
-        ));
-        open.ask_model(&ctx, Topic::Pins, provider.as_ref(), false);
-        for _ in 0..50 {
-            if open.take_answer().is_some() {
-                break;
-            }
-            thread::sleep(Duration::from_millis(2));
-        }
+        assert!(open.draft.pins.is_empty());
+        let provider = MemProvider::new(Protocol::OpenAi, vec![Ok(one_pin("OUT"))]);
+        open.ask_model(&ctx, Topic::Pins, &provider, false);
+        let (_, done) = stopped.take()?;
+        done(Ok(one_pin("LATE")));
+        assert!(open.take_answer().is_some());
         assert_eq!(provider.requests(), 1);
-        assert_eq!(open.draft.pins.len(), 1);
-        assert_ne!(open.draft.pins.len(), pins_before_retry);
+        let names: Vec<&str> = open.draft.pins.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(names, ["OUT"]);
         Ok(())
     }
 
@@ -1567,24 +1531,16 @@ mod read_stop_tests {
     fn pressing_stop_read_must_cancel_the_in_flight_question() -> Result<(), String> {
         let mut open = ready_open()?;
         let ctx = egui::Context::default();
-        let provider = Arc::new(UntilCancel(Mutex::new(None)));
-        open.ask_model(&ctx, Topic::Pins, provider.as_ref(), false);
-        let flag = loop {
-            if let Ok(guard) = provider.0.lock()
-                && let Some(flag) = guard.clone()
-            {
-                break flag;
-            }
-            thread::sleep(Duration::from_millis(2));
-        };
+        let provider = HeldProvider::default();
+        open.ask_model(&ctx, Topic::Pins, &provider, false);
+        let (request, _done) = provider.take()?;
+        let flag = request.cancel.ok_or("the question has no cancel flag")?;
+        assert!(!flag.load(Ordering::Relaxed));
         open.press_stop_read();
-        let started = pcbcraft_clock::instant_now();
-        while !flag.load(Ordering::Relaxed) {
-            if started.elapsed() > Duration::from_secs(1) {
-                return Err("Stop did not cancel the question".into());
-            }
-            thread::sleep(Duration::from_millis(5));
-        }
+        assert!(
+            flag.load(Ordering::Relaxed),
+            "Stop did not cancel the question"
+        );
         Ok(())
     }
 }
