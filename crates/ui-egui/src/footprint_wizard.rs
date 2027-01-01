@@ -144,7 +144,7 @@ impl App {
         }
         let mut use_it = false;
         let mut close = false;
-        let unit = self.project.unit.as_str();
+        let unit = self.project.unit.clone();
         let built = self.library.editor.wizard.build();
         egui::Frame::group(ui.style())
             .inner_margin(egui::Margin::same(8))
@@ -208,7 +208,7 @@ impl App {
                         "library.footprint_wizard.pitch",
                         "library.footprint_wizard.pitch.tip",
                         &mut w.pitch,
-                        unit,
+                        &unit,
                     );
                 }
                 if matches!(w.family, "bga" | "lga") {
@@ -235,7 +235,7 @@ impl App {
                             "library.footprint_wizard.ball_size",
                             "library.footprint_wizard.ball_size.tip",
                             &mut w.lead_diameter,
-                            unit,
+                            &unit,
                         );
                     }
                 } else if !matches!(w.family, "chip_2terminal" | "radial" | "axial" | "sod") {
@@ -260,14 +260,14 @@ impl App {
                         "library.footprint_wizard.body_length",
                         "library.footprint_wizard.body_length.tip",
                         &mut w.body_length,
-                        unit,
+                        &unit,
                     );
                     field(
                         ui,
                         "library.footprint_wizard.body_width",
                         "library.footprint_wizard.body_width.tip",
                         &mut w.body_width,
-                        unit,
+                        &unit,
                     );
                 }
                 if matches!(w.family, "dip" | "header_double") {
@@ -276,7 +276,7 @@ impl App {
                         "library.footprint_wizard.row_spacing",
                         "library.footprint_wizard.row_spacing.tip",
                         &mut w.row_spacing,
-                        unit,
+                        &unit,
                     );
                 }
                 if matches!(w.family, "soic" | "sot" | "tssop" | "ssop" | "msop" | "qfp") {
@@ -285,7 +285,7 @@ impl App {
                         "library.footprint_wizard.lead_span",
                         "library.footprint_wizard.lead_span.tip",
                         &mut w.row_spacing,
-                        unit,
+                        &unit,
                     );
                 }
                 if matches!(
@@ -297,7 +297,7 @@ impl App {
                         "library.footprint_wizard.lead_size",
                         "library.footprint_wizard.lead_size.tip",
                         &mut w.lead_diameter,
-                        unit,
+                        &unit,
                     );
                 }
                 if matches!(
@@ -318,7 +318,7 @@ impl App {
                         "library.footprint_wizard.terminal_width",
                         "library.footprint_wizard.terminal_width.tip",
                         &mut w.lead_width,
-                        unit,
+                        &unit,
                     );
                 }
                 if w.family == "qfn" {
@@ -327,7 +327,7 @@ impl App {
                         "library.footprint_wizard.thermal_pad",
                         "library.footprint_wizard.thermal_pad.tip",
                         &mut w.thermal_size,
-                        unit,
+                        &unit,
                     );
                 }
                 match &built {
