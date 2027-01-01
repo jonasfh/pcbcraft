@@ -36,7 +36,7 @@ use pcbcraft_library::distributor_place::{
 use pcbcraft_library::open_library::{FOOTPRINT_SKU_PREFIX, OpenLibrarySource};
 use pcbcraft_library::part_draft::DraftedPart;
 use pcbcraft_library::part_match::{
-    Found, Ranked, Ranking, Wanted, bundled, found_in, generated_footprint_confident,
+    Found, Ranking, Wanted, bundled, found_in, generated_footprint_confident,
 };
 use pcbcraft_library::shared_parts::{ReviewState, SharedPart};
 use pcbcraft_library::sources::PartResult;
