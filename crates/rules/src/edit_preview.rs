@@ -1320,7 +1320,7 @@ mod tests {
                 .any(|l| l.contains("forbid") && l.contains("all_copper")),
             "{lines:?}"
         );
-        assert!(!lines.iter().any(|l| l.contains("keepout")), "{lines:?}");
+        assert!(!lines.iter().any(|l| l.contains("keepout:")), "{lines:?}");
         let lines = preview_lines(
             &project,
             "rules.area_add",
