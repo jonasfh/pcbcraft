@@ -326,6 +326,9 @@ pub(crate) fn add(
         LayerConnection::strip_laser_section(&mut profile.laser);
     }
     profile.origin = MachineOrigin::Project;
+    let laser_galvo_rivets_in_output = profile.kind == "laser_galvo"
+        && a.add_to_project
+        && (board_rivets_applied || laser_stores_rivets(&profile.laser));
     let replaced = if a.add_to_project {
         upsert_machine_profile(&mut p.machine_profiles, profile)?
     } else {
@@ -337,10 +340,7 @@ pub(crate) fn add(
         "in_project": a.add_to_project,
         "in_my_machines": a.keep_in_my_machines,
     });
-    if profile.kind == "laser_galvo"
-        && a.add_to_project
-        && (board_rivets_applied || laser_stores_rivets(&profile.laser))
-    {
+    if laser_galvo_rivets_in_output {
         out["board_rivets_applied"] = json!(board_rivets_applied);
     }
     Ok(out)
