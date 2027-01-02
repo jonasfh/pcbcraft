@@ -139,8 +139,9 @@ fn rules_execute_detail(
     params: Value,
 ) -> Result<Vec<String>, String> {
     let args = json!({"command": command, "params": params});
-    let detail = tool_rules_edit_detail("execute", &args, session).ok_or("rules detail")?;
-    Ok(detail.lines().map(str::to_string).collect())
+    Ok(tool_rules_edit_detail("execute", &args, session)
+        .map(|detail| detail.lines().map(str::to_string).collect())
+        .unwrap_or_default())
 }
 
 fn class_with_max_vias(max_vias: Option<u32>) -> Result<(Session, u64), String> {
