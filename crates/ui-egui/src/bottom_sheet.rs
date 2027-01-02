@@ -1086,7 +1086,7 @@ fn console_lines(item: &pcbcraft_assistant::Item, detail: bool) -> Vec<String> {
 fn open_folder_in_file_manager(directory: &str) -> Result<(), String> {
     let path = std::path::Path::new(directory);
     if !path.is_dir() {
-        return Err(t!("sheet.open_folder.no_folder"));
+        return Err(t!("sheet.open_folder.missing", path = directory));
     }
     let _ = path;
     Err(t!("sheet.open_folder.browser"))
@@ -1111,7 +1111,7 @@ fn start_open_folder_in_file_manager(
 ) -> Result<std::sync::mpsc::Receiver<Result<(), FolderOpenWaitError>>, String> {
     let path = std::path::Path::new(directory);
     if !path.is_dir() {
-        return Err(t!("sheet.open_folder.no_folder"));
+        return Err(t!("sheet.open_folder.missing", path = directory));
     }
     launch_folder_open(file_manager_command(path), cfg!(target_os = "windows"))
         .map_err(|_| t!("sheet.open_folder.unavailable"))
@@ -1287,6 +1287,10 @@ mod tests {
 #[cfg(test)]
 mod open_folder_tests {
     use super::launch_folder_open;
+    #[cfg(target_arch = "wasm32")]
+    use super::open_folder_in_file_manager;
+    #[cfg(not(target_arch = "wasm32"))]
+    use super::start_open_folder_in_file_manager;
     use std::process::Command;
 
     const MISSING_PROGRAM: &str = "pcbcraft-folder-open-missing-test-binary";
@@ -1294,6 +1298,42 @@ mod open_folder_tests {
     /// Launches `command` and waits for the outcome the status line would show.
     fn folder_open_launch_succeeded(command: Command, windows: bool) -> bool {
         launch_folder_open(command, windows).is_ok_and(|rx| matches!(rx.recv(), Ok(Ok(()))))
+    }
+
+    #[test]
+    fn a_missing_directory_names_the_path() -> Result<(), String> {
+        let path = std::env::temp_dir().join(format!(
+            "pcbcraft-sheet-open-missing-{}",
+            std::process::id()
+        ));
+        let text = path.to_string_lossy().into_owned();
+        let _ = std::fs::remove_dir_all(&path);
+        let err = {
+            #[cfg(target_arch = "wasm32")]
+            {
+                match open_folder_in_file_manager(&text) {
+                    Err(reason) => reason,
+                    Ok(()) => return Err("a missing directory should not open".into()),
+                }
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                match start_open_folder_in_file_manager(&text) {
+                    Err(reason) => reason,
+                    Ok(_) => return Err("a missing directory should not open".into()),
+                }
+            }
+        };
+        assert!(
+            err.contains(&text),
+            "the message should name the folder, got {err}"
+        );
+        let lower = err.to_lowercase();
+        assert!(
+            lower.contains("missing") || lower.contains("empty"),
+            "the message should say missing or empty, got {err}"
+        );
+        Ok(())
     }
 
     #[test]

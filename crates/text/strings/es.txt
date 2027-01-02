@@ -3080,6 +3080,7 @@ sheet.output_open_folder.tip = Abrir la carpeta de fabricación en el gestor de 
 sheet.open_folder.done = Se abrió la carpeta de fabricación.
 sheet.open_folder.failed = No se pudo abrir la carpeta: {reason}
 sheet.open_folder.no_folder = Elige primero una carpeta de fabricación en Ajustes del proyecto.
+sheet.open_folder.missing = La carpeta de fabricación falta o está vacía: {path}.
 sheet.open_folder.browser = Abrir carpetas no está disponible en la versión para navegador.
 sheet.open_folder.unavailable = Ningún comando del gestor de archivos funcionó en este equipo.
 sheet.console_detail = Detalle para desarrolladores
