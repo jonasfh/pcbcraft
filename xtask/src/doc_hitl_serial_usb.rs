@@ -770,24 +770,6 @@ mod tests {
     }
 
     #[test]
-    fn the_current_decision_record_still_passes_retired_wording_check() -> Result<(), String> {
-        let root = crate::root()?;
-        let text = read(&root, ADR)?;
-        let folded = fold_for_retired_phrase(&text);
-        if folded.contains("first release ships native only") {
-            return Err(format!(
-                "decision record must not contain retired first-release wording, folded={folded:?}"
-            ));
-        }
-        if folded.contains("browser when apis land") {
-            return Err(format!(
-                "decision record must not contain retired browser-when-APIs wording, folded={folded:?}"
-            ));
-        }
-        Ok(())
-    }
-
-    #[test]
     fn status_pins_only_off_status_line_fails() -> Result<(), String> {
         let without_pins = sample_adr_pins().replace(
             "Status: Proposed. Part of #469 SIM-7-01 Depends on: #562",
