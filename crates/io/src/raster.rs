@@ -907,7 +907,7 @@ pub fn raster_job_pngs(p: &Project) -> Result<Vec<(String, Vec<u8>)>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::layers::{FabLayer, ShapePolarity};
+    use crate::layers::FabLayer;
     use pcbcraft_doc::{CopperZone, Footprint, Layer, Net, Pad, Project, Track, Via, zone_fill};
     use pcbcraft_geom::point_in_polygon;
 
