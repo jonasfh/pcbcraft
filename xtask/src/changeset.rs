@@ -899,6 +899,57 @@ mod tests {
         )
     }
 
+    const CUR_ISSUE_1417_SLUG: &str = "cur-issue-1417";
+    const CUR_ISSUE_1417_BODY_BEFORE_NEWLINE: &str = "\
+---
+type: chore
+area: ci
+issues: [1417]
+user_visible: false
+docs: n/a: trailing newline only on an existing change file
+summary: The library layout change file now ends with a newline.
+---";
+
+    #[test]
+    fn cur_issue_1417_md_ends_with_exactly_one_newline() -> Result<(), String> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let path = find_changeset_file(&root, CUR_ISSUE_1417_SLUG)?;
+        let bytes = std::fs::read(&path).map_err(|e| format!("read {}: {e}", path.display()))?;
+        assert_changeset_ends_with_exactly_one_newline(
+            &bytes,
+            &path.display().to_string(),
+            "issue #2475",
+        )
+    }
+
+    #[test]
+    fn cur_issue_1417_md_text_is_otherwise_unchanged() -> Result<(), String> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let path = find_changeset_file(&root, CUR_ISSUE_1417_SLUG)?;
+        let bytes = std::fs::read(&path).map_err(|e| format!("read {}: {e}", path.display()))?;
+        let body = bytes
+            .strip_suffix(b"\n")
+            .ok_or_else(|| format!("{} must end with newline (issue #2475)", path.display()))?;
+        if body != CUR_ISSUE_1417_BODY_BEFORE_NEWLINE.as_bytes() {
+            return Err(format!(
+                "{} body changed besides the trailing newline (issue #2475)",
+                path.display()
+            ));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn cargo_xtask_changeset_require_passes_after_fix() -> Result<(), String> {
+        let pr = files(&[
+            ".changes/cur-issue-1417.md",
+            ".changes/cur-issue-2475.md",
+            "xtask/src/changeset.rs",
+        ]);
+        require(&pr, &[])?;
+        Ok(())
+    }
+
     const LAYER_CHANGE_NOTE_SLUG: &str = "cur-issue-2182";
     const LAYER_CHANGE_NOTE_SUMMARY: &str = "The English layer change title is still Layer change; other languages can show a translated title from the check.layer_change catalog entry.";
 
