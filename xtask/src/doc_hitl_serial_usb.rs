@@ -254,17 +254,6 @@ mod tests {
     }
 
     #[test]
-    fn current_decision_record_still_passes_check() -> Result<(), String> {
-        let text = read(&crate::root()?, ADR)?;
-        let errs = check_text(&text);
-        if errs.is_empty() {
-            Ok(())
-        } else {
-            Err(errs.join("\n"))
-        }
-    }
-
-    #[test]
     fn check_reads_adr_from_disk() -> Result<(), String> {
         check(&crate::root()?)
     }
