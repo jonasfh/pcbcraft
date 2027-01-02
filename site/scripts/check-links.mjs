@@ -139,7 +139,7 @@ function tagTokensOnly(fragment) {
   return parts.join('');
 }
 
-function replaceTagRegions(html, tagName, transform) {
+export function replaceTagRegions(html, tagName, transform) {
   const openRe = new RegExp(`<${tagName}\\b`, 'gi');
   let out = '';
   let cursor = 0;
@@ -149,15 +149,19 @@ function replaceTagRegions(html, tagName, transform) {
     out += html.slice(cursor, start);
     const openEnd = indexOfOpenTagEnd(html, start);
     if (openEnd < 0) {
-      out += html.slice(start);
-      return out;
+      out += html.slice(start, start + m[0].length);
+      cursor = start + m[0].length;
+      openRe.lastIndex = cursor;
+      continue;
     }
     const closeRe = new RegExp(`</${tagName}\\s*>`, 'gi');
     closeRe.lastIndex = openEnd + 1;
     const closeM = closeRe.exec(html);
     if (!closeM) {
-      out += html.slice(start);
-      return out;
+      out += html.slice(start, openEnd + 1);
+      cursor = openEnd + 1;
+      openRe.lastIndex = cursor;
+      continue;
     }
     const end = closeM.index + closeM[0].length;
     out += transform(html.slice(start, end));
@@ -392,6 +396,56 @@ test('script_body_literal_href_and_src_are_ignored', () => {
       const { problems } = collectLinkProblems(distDir, '/');
       assert.deepEqual(problems, []);
     },
+  );
+});
+
+const unterminatedScriptOpener = '<script <!-- "';
+
+test('unterminated_match_is_skipped_and_scanning_continues', () => {
+  const html = `${unterminatedScriptOpener}\n<script>masked</script>\ntail`;
+  const marked = replaceTagRegions(html, 'script', (block) => `[${block}]`);
+  assert.match(marked, /\[<script>masked<\/script>\]/);
+  assert.match(marked, /tail$/);
+});
+
+test('literal_href_inside_following_script_is_not_reported', () => {
+  withLinkFixture(
+    (distDir) => {
+      mkdirSync(distDir, { recursive: true });
+      writeFileSync(
+        join(distDir, 'index.html'),
+        `${unterminatedScriptOpener}\n<script>var x = 'href="not-a-link"';</script>`,
+      );
+    },
+    (distDir) => {
+      const { problems } = collectLinkProblems(distDir, '/');
+      assert.deepEqual(problems, []);
+    },
+  );
+});
+
+test('broken_link_after_unterminated_match_is_still_reported', () => {
+  withLinkFixture(
+    (distDir) => {
+      mkdirSync(distDir, { recursive: true });
+      writeFileSync(
+        join(distDir, 'index.html'),
+        `${unterminatedScriptOpener}\n<script>noop</script>\n<a href="gone-page/">bad</a>`,
+      );
+    },
+    (distDir) => {
+      const { problems } = collectLinkProblems(distDir, '/');
+      assert.equal(problems.length, 1);
+      assert.match(problems[0], /gone-page\//);
+    },
+  );
+});
+
+test('skipping_unterminated_match_does_not_duplicate_or_lose_content', () => {
+  const html = `head${unterminatedScriptOpener}mid<script>body</script>tail`;
+  assert.equal(
+    replaceTagRegions(html, 'script', (block) => block),
+    html,
   );
 });
 
