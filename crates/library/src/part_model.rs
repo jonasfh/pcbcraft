@@ -1034,7 +1034,7 @@ fn pad_places(land: Node<'_, '_>) -> Result<Vec<Point>, String> {
             centres.push((centre, absent));
         }
     }
-    for (gone, absent) in centres.into_iter().filter(|(_, absent)| *absent) {
+    for (gone, _absent) in centres.into_iter().filter(|(_, absent)| *absent) {
         out.retain(|p| p.distance(gone) > 1e-6);
     }
     Ok(out)
