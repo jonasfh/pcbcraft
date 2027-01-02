@@ -71,6 +71,25 @@ test('guided_tours_summary_rejects_every_control_in_turn', () => {
   }, /one spotlight story/);
 });
 
+const guidedTourFeature = (summary) => `- area: access
+  name: Guided tours
+  summary: ${summary}
+  status: available
+  evidence: [test:a_newcomer_opens_help_tours_and_sees_every_tour_listed, test:a_newcomer_follows_a_tour_card_with_a_spotlight_and_leaves_it_with_skip, test:a_newcomer_steps_through_a_tour_by_keyboard_only, test:a_newcomer_skips_a_tour_and_resumes_it_from_help]
+`;
+
+for (const summary of [
+  'Highlights each control in turn while you step.',
+  'Highlights every control in turn while you step.',
+]) {
+  test(`guided_tours_summary_rejects_overclaim: ${summary}`, () => {
+    assert.throws(
+      () => parseFeatures(guidedTourFeature(summary), opts),
+      /each control in turn/,
+    );
+  });
+}
+
 const designClaimWithoutBrowserStory = (summary) => `- area: assistant
   name: Assistant panel
   summary: ${summary}

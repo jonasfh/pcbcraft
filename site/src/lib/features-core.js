@@ -50,6 +50,9 @@ const BANNED = /\b(kicad|altium|eagle|easyeda|orcad|allegro|librepcb|diptrace|pr
 const DESIGN_CHANGE_CLAIM =
   /\b(change\s+(the|your)\s+design|edit\s+(the|your)\s+board)\b/i;
 
+/** Guided tours summary wording that claims every step highlights a control. */
+const GUIDED_TOUR_STEP_OVERCLAIM = /\b(each|every) control in turn\b/i;
+
 /** Rust patterns that show the test edits the design, not only names a change in chat. */
 const DESIGN_CHANGE_PROOF = /"component\.add"|component\.add\b|tool_call\s*\([^)]*"component\./;
 
@@ -170,6 +173,16 @@ export function parseFeatures(text, opts = {}) {
     if (e.key) keyCount[e.area] = (keyCount[e.area] ?? 0) + 1;
     if (BANNED.test(`${e.name} ${e.summary}`)) problems.push(`${where}: names another tool`);
     if (typeof e.summary === 'string' && /[–—]/.test(e.summary)) problems.push(`${where}: dash in summary`);
+    if (
+      e.area === 'access' &&
+      e.name === 'Guided tours' &&
+      typeof e.summary === 'string' &&
+      GUIDED_TOUR_STEP_OVERCLAIM.test(e.summary)
+    ) {
+      problems.push(
+        `${where}: summary claims highlighting each control in turn but spotlight stories do not prove that`,
+      );
+    }
     if (e.status === 'browser' && typeof e.summary === 'string' && DESIGN_CHANGE_CLAIM.test(e.summary)) {
       const browserStory = (e.evidence ?? []).some((ev) => {
         const m = EVIDENCE.exec(String(ev));
