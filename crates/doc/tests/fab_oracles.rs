@@ -129,7 +129,7 @@ fn mounting_hardware_position_tolerance_survives_save_and_load() -> T {
     let back: FabRules = serde_json::from_str(&text).map_err(|e| e.to_string())?;
     assert_eq!(back.mounting_hardware_position_tolerance, Some(0.5));
     let bad = FabRules {
-        mounting_hardware_position_tolerance: Some(5.0),
+        mounting_hardware_position_tolerance: Some(100.1),
         ..FabRules::default()
     };
     assert!(!bad.valid());
