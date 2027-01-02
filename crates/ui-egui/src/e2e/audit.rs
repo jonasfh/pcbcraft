@@ -892,7 +892,6 @@ fn the_quick_tooltip_check_never_passes_a_control_the_full_check_fails() -> Resu
     let listed = listed_walk_controls(&ctx, &mut app, "files")?;
     TALL_SCREEN.with(|tall| tall.set(true));
     let mut quick_hits = 0;
-    let mut one_frame_hits = 0;
     let mut problems = Vec::new();
     for control in listed
         .iter()
@@ -901,12 +900,17 @@ fn the_quick_tooltip_check_never_passes_a_control_the_full_check_fails() -> Resu
     {
         let frames_before = ctx.cumulative_frame_nr();
         let quick = shows_tooltip_straight_away(&ctx, &mut app, control);
-        let frames_used = ctx.cumulative_frame_nr() - frames_before;
+        let frames_between = ctx.cumulative_frame_nr();
         let full = shows_tooltip_from_a_clean_page(&ctx, &mut app, control);
+        let quick_frames = frames_between - frames_before;
+        let full_frames = ctx.cumulative_frame_nr() - frames_between;
         if quick {
             quick_hits += 1;
-            if frames_used == 1 {
-                one_frame_hits += 1;
+            if quick_frames >= full_frames {
+                problems.push(format!(
+                    "the quick tooltip check of {:?} took {quick_frames} frames and the full check {full_frames}, so it saves the page walks no time",
+                    control.id
+                ));
             }
             if !full {
                 problems.push(format!(
@@ -931,10 +935,6 @@ fn the_quick_tooltip_check_never_passes_a_control_the_full_check_fails() -> Resu
     assert!(
         quick_hits > 0,
         "the quick check should find at least one tooltip on the Files page"
-    );
-    assert!(
-        one_frame_hits * 2 > quick_hits,
-        "most tooltips should be found in one frame, or the page walks take too long: {one_frame_hits} of {quick_hits}"
     );
     Ok(())
 }
