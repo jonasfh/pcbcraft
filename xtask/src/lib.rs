@@ -710,6 +710,7 @@ fn e2e_stories(plan: &ci_select::Plan, shard: Option<&String>) -> Result<(), Str
                 "e2e_audit_walk_",
                 "the_ui_suite_leaves_the_real_configuration_folder_untouched_",
                 "the_library_stories_leave_the_real_configuration_folder_untouched",
+                "the_library_editor_stories_leave_the_real_configuration_folder_untouched",
                 "the_library_dock_stories_leave_the_real_configuration_folder_untouched",
             ],
             &envs,
