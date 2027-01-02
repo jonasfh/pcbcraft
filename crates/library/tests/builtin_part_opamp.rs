@@ -62,7 +62,7 @@ const TOL: f64 = 0.001;
 
 const SELF_SRC: &str = include_str!("builtin_part_opamp.rs");
 
-/// Through-hole DIP land checks match the TI P and N package drawings cited on built-in parts; land values are derived.
+/// Through-hole DIP land checks match the TI P package drawing and N package drawing cited on built-in parts; land values are derived.
 fn assert_dip_land_params(land: &LandPattern) -> Result<(), String> {
     assert!((land.pitch_mm - 2.54).abs() < TOL, "DIP pitch");
     assert!((land.span_mm - 7.62).abs() < TOL, "DIP row span");
