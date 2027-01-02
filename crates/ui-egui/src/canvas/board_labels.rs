@@ -310,17 +310,23 @@ impl PlacedLabelSpatialIndex {
     }
 
     fn overlaps(&self, candidate: Rect) -> bool {
-        self.each_rect_in_buckets(candidate, |index| self.rects[index].intersects(candidate))
+        self.overlaps_with_count(candidate, None)
     }
 
     #[cfg(test)]
-    fn label_bucket_probe_count(&self, candidate: Rect) -> usize {
+    fn overlaps_probe_count(&self, candidate: Rect) -> usize {
         let mut probes = 0usize;
-        self.each_rect_in_buckets(candidate, |_| {
-            probes += 1;
-            false
-        });
+        let _ = self.overlaps_with_count(candidate, Some(&mut probes));
         probes
+    }
+
+    fn overlaps_with_count(&self, candidate: Rect, mut probe_count: Option<&mut usize>) -> bool {
+        self.each_rect_in_buckets(candidate, |index| {
+            if let Some(count) = probe_count.as_deref_mut() {
+                *count += 1;
+            }
+            self.rects[index].intersects(candidate)
+        })
     }
 }
 
@@ -1829,7 +1835,7 @@ mod tests {
             placed.push(far);
         }
         const PLACED: usize = 50;
-        let probes = placed.label_bucket_probe_count(candidate);
+        let probes = placed.overlaps_probe_count(candidate);
         assert!(
             probes < PLACED,
             "placed-label overlap must not scan every label on the board: {probes} of {PLACED}"
