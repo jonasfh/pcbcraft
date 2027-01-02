@@ -965,12 +965,12 @@ mod tests {
     fn netlist_errors_must_not_say_not_in_circuit(
         result: Result<SchematicNetlist, String>,
     ) -> Result<(), String> {
-        if let Err(err) = result {
-            if err.contains("not in the circuit") {
-                return Err(format!(
-                    "build_schematic_netlist must not reach the removed advice, got: {err}"
-                ));
-            }
+        if let Err(err) = result
+            && err.contains("not in the circuit")
+        {
+            return Err(format!(
+                "build_schematic_netlist must not reach the removed advice, got: {err}"
+            ));
         }
         Ok(())
     }
