@@ -85,6 +85,30 @@ pub(crate) struct OutputRun {
     done: usize,
     ids: Vec<Id>,
     cancelled: bool,
+    /// Set when a second start is refused; shown on the Output tab until the run ends.
+    refusal: Option<String>,
+}
+
+impl OutputRun {
+    pub(crate) fn total(&self) -> usize {
+        self.total
+    }
+
+    pub(crate) fn done(&self) -> usize {
+        self.done
+    }
+
+    pub(crate) fn ids(&self) -> &[Id] {
+        &self.ids
+    }
+
+    pub(crate) fn directory(&self) -> &str {
+        &self.directory
+    }
+
+    pub(crate) fn refusal(&self) -> Option<&str> {
+        self.refusal.as_deref()
+    }
 }
 
 /// Why a file-manager child exit counts as failure (language-neutral; translate on the UI thread).
@@ -146,8 +170,19 @@ impl App {
     ///
     /// # Rules
     /// - Opens the bottom sheet on Output. `tick_sheet_output_run` does the work.
+    /// - Refuses when a batch is still writing, stores the notice on that run, and opens Output.
     pub(crate) fn begin_sheet_output_run(&mut self, ids: Vec<Id>, directory: String) {
         if ids.is_empty() {
+            return;
+        }
+        if matches!(
+            self.sheet.output_run.as_ref(),
+            Some(run) if !run.cancelled && run.done() < run.total()
+        ) {
+            if let Some(run) = self.sheet.output_run.as_mut() {
+                run.refusal = Some(t!("sheet.output_already_running"));
+            }
+            self.open_sheet(SheetTab::Output);
             return;
         }
         let total = ids.len();
@@ -157,6 +192,7 @@ impl App {
             done: 0,
             ids,
             cancelled: false,
+            refusal: None,
         });
         self.open_sheet(SheetTab::Output);
     }
@@ -189,7 +225,7 @@ impl App {
         }
         if matches!(
             self.sheet.output_run.as_ref(),
-            Some(run) if run.done >= run.total
+            Some(run) if run.done() >= run.total()
         ) {
             self.sheet.output_run = None;
             return;
@@ -197,10 +233,10 @@ impl App {
         let Some(run) = self.sheet.output_run.as_ref() else {
             return;
         };
-        let index = run.done;
-        let id = run.ids[index];
-        let directory = run.directory.clone();
-        let total = run.total;
+        let index = run.done();
+        let id = run.ids()[index];
+        let directory = run.directory().to_owned();
+        let total = run.total();
         let revision = self.revision;
         // The command reports the record id, which `run` takes for a picked object.
         let kept = (self.selected, self.selected_unit);
@@ -221,7 +257,7 @@ impl App {
             ctx.request_repaint();
             return;
         }
-        let directory = run.directory.clone();
+        let directory = run.directory().to_owned();
         self.sheet.output_run = None;
         self.sheet.output_lines.push(SheetOutputLine {
             at_secs: crate::wall_clock::unix_secs_now(),
@@ -918,10 +954,10 @@ impl App {
         use crate::ui_kit::button::{Size, ghost_button, secondary_button};
         let tokens = theme::tokens(ui.ctx());
         if let Some(run) = &self.sheet.output_run {
-            let progress = if run.total == 0 {
+            let progress = if run.total() == 0 {
                 0.0
             } else {
-                (run.done as f32 / run.total as f32).clamp(0.0, 1.0)
+                (run.done() as f32 / run.total() as f32).clamp(0.0, 1.0)
             };
             ui.label(crate::fonts::strong(t!("sheet.output_generating")));
             ui.add(
@@ -931,9 +967,12 @@ impl App {
             );
             ui.label(t!(
                 "sheet.output_progress",
-                done = run.done,
-                total = run.total
+                done = run.done(),
+                total = run.total()
             ));
+            if let Some(notice) = run.refusal() {
+                ui.label(egui::RichText::new(notice).color(self.muted()));
+            }
             let cancel = t!("sheet.output_cancel");
             let cancel_tip = t!("sheet.output_cancel.tip");
             if ghost_button(ui, None, &cancel, &cancel_tip, Size::Normal, true).clicked()
