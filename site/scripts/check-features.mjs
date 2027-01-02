@@ -222,6 +222,9 @@ test('a_default_value_gets_no_badge', () => {
   const none = { state: null, maturity: null, proof: null };
   assert.deepEqual(badgeLabelsForFeature({ state: 'unlinked', maturity: 'alpha', proof: 'no-test' }), none);
   assert.deepEqual(badgeLabelsForFeature(undefined), none);
+  for (const state of ['planned', 'ready', 'in-progress']) {
+    assert.equal(badgeLabelsForFeature({ state }).state, null, `a listed feature shows ${state}`);
+  }
   assert.deepEqual(badgeLabelsForFeature({ state: 'built', maturity: 'beta', proof: 'tested' }), {
     state: 'Built',
     maturity: 'Beta',
