@@ -3688,18 +3688,24 @@ impl Session {
     /// The design as `commands` would leave it, with wiring and copper
     /// settled, without committing anything: no revision bump, no undo entry.
     /// A drag draws this while the pointer is held.
+    ///
+    /// More than 128 commands are applied in the same 128 command chunks
+    /// `batch` uses, so a drag preview matches a committed group move.
     pub fn preview(&self, commands: &[Command]) -> Result<Project, Error> {
         let mut candidate = self.project.clone();
         let mut next = self.next_id;
-        follow::apply(
-            &self.config,
-            &self.project,
-            &mut candidate,
-            &mut next,
-            commands,
-            self.revision,
-            SessionActor::Default,
-        )?;
+        for chunk in commands.chunks(128) {
+            let original = candidate.clone();
+            follow::apply(
+                &self.config,
+                &original,
+                &mut candidate,
+                &mut next,
+                chunk,
+                self.revision,
+                SessionActor::Default,
+            )?;
+        }
         Ok(candidate)
     }
     /// Run one command on a scratch copy and return its result without
@@ -44863,6 +44869,7 @@ mod tests {
         }];
         let tmp = output_job_temp("legacy-pdf-fab")?;
         let path = tmp.path().join("project.json");
+        project.version = 3;
         pcbcraft_io::save(&project, &path).map_err(Error::Invalid)?;
         let loaded = pcbcraft_io::load(&path).map_err(Error::Invalid)?;
         assert_eq!(
@@ -50760,7 +50767,7 @@ mod tests {
         let text = serde_json::to_string(&s.project).map_err(|e| Error::Invalid(e.to_string()))?;
         let mut back: pcbcraft_doc::Project =
             serde_json::from_str(&text).map_err(|e| Error::Invalid(e.to_string()))?;
-        pcbcraft_io::migrate_loaded_project(&mut back).map_err(Error::Invalid)?;
+        pcbcraft_io::migrate_loaded_project(&mut back, None).map_err(Error::Invalid)?;
         assert_eq!(back.rivet_via_size(), Some((1.8, 0.95)));
         assert!(back.machine_profiles[0].laser.via_rivet.is_none());
         Ok(())
