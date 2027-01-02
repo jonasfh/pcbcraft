@@ -841,6 +841,9 @@ fn largest_dimension(n: Node<'_, '_>, name: &str) -> Option<f64> {
 /// Why a footprint from this package has no box body.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum BoxBodyOmission {
+    MissingPackageShape,
+    NonRectangularOutline,
+    UnusableOutlineSize,
     MissingHeight,
     TurnedOutline,
     OffCentreOutline,
@@ -849,6 +852,9 @@ enum BoxBodyOmission {
 /// Plain sentence on the footprint when no box body is taken from the file.
 fn box_body_left_out_note(code: &str, reason: BoxBodyOmission) -> String {
     let detail = match reason {
+        BoxBodyOmission::MissingPackageShape => "the package shape is missing",
+        BoxBodyOmission::NonRectangularOutline => "the package outline is not a rectangle",
+        BoxBodyOmission::UnusableOutlineSize => "the package outline size is missing or zero",
         BoxBodyOmission::MissingHeight => "the package height is missing",
         BoxBodyOmission::TurnedOutline => "the package outline is turned",
         BoxBodyOmission::OffCentreOutline => "the package outline is not centred on the origin",
@@ -862,10 +868,10 @@ fn box_body_omission(package: Node<'_, '_>, mm: f64) -> Option<BoxBodyOmission> 
         return None;
     }
     let Some(shape) = child(package, "PackageShape") else {
-        return Some(BoxBodyOmission::MissingHeight);
+        return Some(BoxBodyOmission::MissingPackageShape);
     };
     let Some(outline) = child(shape, "Rectangle") else {
-        return Some(BoxBodyOmission::MissingHeight);
+        return Some(BoxBodyOmission::NonRectangularOutline);
     };
     if number(outline, "Angle").unwrap_or(0.0) != 0.0 {
         return Some(BoxBodyOmission::TurnedOutline);
@@ -877,8 +883,10 @@ fn box_body_omission(package: Node<'_, '_>, mm: f64) -> Option<BoxBodyOmission> 
     }
     if largest_dimension(outline, "Dimension1").is_none()
         || largest_dimension(outline, "Dimension2").is_none()
-        || largest_dimension(package, "PartHeight").is_none()
     {
+        return Some(BoxBodyOmission::UnusableOutlineSize);
+    }
+    if largest_dimension(package, "PartHeight").is_none() {
         return Some(BoxBodyOmission::MissingHeight);
     }
     None
