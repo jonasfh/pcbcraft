@@ -36,6 +36,7 @@ const SLOW_CONFIG_PROOF: &[&str] = &[
     "e2e::config_proof::the_ui_suite_leaves_the_real_configuration_folder_untouched_files_settings",
     "e2e::config_proof::the_ui_suite_leaves_the_real_configuration_folder_untouched_datasheet_online_tours",
     "e2e::config_proof::the_library_stories_leave_the_real_configuration_folder_untouched",
+    "e2e::config_proof::the_library_dock_stories_leave_the_real_configuration_folder_untouched",
 ];
 
 /// The tests the split replaced, by full test path.
@@ -214,7 +215,7 @@ mod tests {
     use super::*;
 
     /// Every slow test of a full run as nextest reports it, with a time inside its budget.
-    const WITHIN_BUDGET: [(&str, f64); 14] = [
+    const WITHIN_BUDGET: [(&str, f64); 15] = [
         ("e2e::audit::e2e_audit_walk_files", 85.0),
         ("e2e::audit::e2e_audit_walk_schematic", 85.0),
         ("e2e::audit::e2e_audit_walk_schematic_rest", 85.0),
@@ -239,7 +240,11 @@ mod tests {
         ),
         (
             "e2e::config_proof::the_library_stories_leave_the_real_configuration_folder_untouched",
-            145.0,
+            115.0,
+        ),
+        (
+            "e2e::config_proof::the_library_dock_stories_leave_the_real_configuration_folder_untouched",
+            85.0,
         ),
     ];
 
@@ -323,6 +328,19 @@ mod tests {
             .err()
             .unwrap_or_default();
         assert!(problem.starts_with("no JUnit reports"), "{problem}");
+        Ok(())
+    }
+
+    #[test]
+    fn every_slow_config_proof_appears_in_e2e_filter() -> Result<(), String> {
+        let filter = crate::test_partition::e2e_filter(&Plan::full("test"))
+            .ok_or_else(|| "a full plan should have an e2e filter".to_owned())?;
+        for name in SLOW_CONFIG_PROOF {
+            let want = format!("test(={name})");
+            if !filter.contains(&want) {
+                return Err(format!("e2e filter missing {want}"));
+            }
+        }
         Ok(())
     }
 }
