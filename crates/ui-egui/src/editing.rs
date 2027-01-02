@@ -1812,6 +1812,52 @@ mod tests {
         }
         Ok(())
     }
+
+    /// The ids a drag of `id` moves when the pointer is `dx` from where it began.
+    fn ids_dragged_by(app: &mut App, id: Id, dx: f64) -> Result<Vec<Id>, String> {
+        let from = app.drag_origin(id).ok_or("the dragged part has a place")?;
+        let commands = app.drag_moves(id, Point::new(from.x + dx, from.y));
+        Ok(commands.iter().filter_map(move_target_id).collect())
+    }
+
+    #[test]
+    fn a_drag_reuses_the_accepted_selection_members_across_moves() -> Result<(), String> {
+        let (mut app, free, stuck) = app_with_resistors(2, 1)?;
+        app.set_selection(free.iter().chain(&stuck).copied().collect());
+        app.test_reset_selection_move_preview_calls();
+        let first = ids_dragged_by(&mut app, free[0], 3.0)?;
+        let full_pass_calls = app.test_selection_move_preview_calls();
+        app.test_reset_selection_move_preview_calls();
+        let second = ids_dragged_by(&mut app, free[0], 6.0)?;
+        let reuse_calls = app.test_selection_move_preview_calls();
+        assert_eq!(first, free, "only the free parts should move at first");
+        assert_eq!(second, free, "only the free parts should move later too");
+        // The accepted batch, the whole selection, and the refused part again.
+        let budget = 3_u32;
+        assert!(
+            reuse_calls <= budget && full_pass_calls > budget,
+            "the second drag move made {reuse_calls} previews, expected at most {budget} (a full pass makes {full_pass_calls})"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_drag_retries_refused_members_when_the_delta_reverses() -> Result<(), String> {
+        let (mut app, free, stuck) = app_with_resistors(2, 1)?;
+        let all: Vec<Id> = free.iter().chain(&stuck).copied().collect();
+        app.set_selection(all.clone());
+        let right = ids_dragged_by(&mut app, free[0], 3.0)?;
+        assert_eq!(
+            right, free,
+            "dragging right should refuse the part parked at the coordinate limit"
+        );
+        let left = ids_dragged_by(&mut app, free[0], -3.0)?;
+        assert_eq!(
+            left, all,
+            "reversing the drag should bring back the part that was refused to the right"
+        );
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -2035,6 +2081,24 @@ mod selection_preview_tests {
             order,
             [Some(part), Some(power), Some(junction)],
             "the junction should be accepted on the second pass, after the power symbol"
+        );
+        // A drag that remembers only the part retests the other two the same way.
+        let earlier = Some("refused earlier in the drag".to_owned());
+        let selection = app.selection();
+        app.store_selection_move_plan(selection, vec![part], earlier.clone(), 0.0, 0.0);
+        let from = app.drag_origin(part).ok_or("the part has a place")?;
+        let dragged = app.drag_moves(part, Point::new(from.x + dx, from.y));
+        let drag_order: Vec<Option<u64>> =
+            dragged.iter().map(|c| c.params["id"].as_u64()).collect();
+        // Starting over would replace the remembered reason with a new one.
+        assert_eq!(
+            app.edit.move_plan.as_ref().map(|plan| &plan.refused),
+            Some(&earlier),
+            "the drag should reuse the remembered part instead of starting over"
+        );
+        assert_eq!(
+            drag_order, order,
+            "a drag should retry the junction once the power symbol has joined"
         );
         let first_try = [commands[0].clone(), commands[2].clone()];
         assert!(
