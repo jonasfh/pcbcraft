@@ -1702,6 +1702,28 @@ mod tests {
     }
 
     #[test]
+    fn japanese_keyboard_cursor_footer_tip_names_shift_arrows() {
+        let tip = Catalog::english()
+            .with_language("ja", JAPANESE_JA)
+            .get("board.footer.key_cursor_xy_mm.tip");
+        assert!(
+            tip.contains("Shift") && tip.contains("矢印"),
+            "ja.txt board.footer.key_cursor_xy_mm.tip should name Shift+arrows: {tip}"
+        );
+    }
+
+    #[test]
+    fn japanese_keyboard_cursor_footer_tip_says_ten_grid_steps_per_press() {
+        let tip = Catalog::english()
+            .with_language("ja", JAPANESE_JA)
+            .get("board.footer.key_cursor_xy_mm.tip");
+        assert!(
+            tip.contains("10") && tip.contains("グリッド"),
+            "ja.txt board.footer.key_cursor_xy_mm.tip should say each press moves ten grid steps: {tip}"
+        );
+    }
+
+    #[test]
     fn de_es_and_fr_start_layer_tip_matches_english_micro_meaning() {
         const KEY: &str = "board.via_span.start_layer.tip";
         let english = lookup(KEY, &[]);
