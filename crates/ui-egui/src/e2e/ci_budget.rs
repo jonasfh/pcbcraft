@@ -1,8 +1,8 @@
-//! Static checks for split slow E2E tests before the hosted timing gate runs.
+//! Static checks that slow E2E tests stay split.
 //!
 //! # Contract
 //! - `.config/nextest.toml` lists a `[[profile.ci.overrides]]` row per slow test.
-//! - `xtask/src/e2e_budget.rs` reads JUnit reports in the E2E gate against those caps.
+//! - `xtask/src/e2e_budget.rs` names the slow tests and their time budgets.
 use super::audit::{WalkShard, walk_page_specs};
 
 const WALK_TESTS: [&str; 10] = [

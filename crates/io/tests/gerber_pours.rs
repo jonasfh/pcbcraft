@@ -239,12 +239,8 @@ fn six_layer_pour_stays_under_cap_and_in_time() -> Result<(), String> {
     p.validate()?;
     let started = pcbcraft_clock::instant_now();
     let (files, warnings) = gerber_files_report(&p, CREATED)?;
-    let elapsed = started.elapsed();
+    pcbcraft_clock::time_limit("the export", started.elapsed(), Duration::from_secs(120));
     assert!(warnings.is_empty(), "{warnings:?}");
-    assert!(
-        elapsed < Duration::from_secs(120),
-        "export took {elapsed:?}"
-    );
     for name in [
         "pcb-F.Cu.gbr",
         "pcb-In1.Cu.gbr",
