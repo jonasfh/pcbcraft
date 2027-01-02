@@ -158,7 +158,7 @@ How the server measures against the specification, and the test list, are in
 3. `list_commands`: inspect schemas and millimetre/degree units.
 4. `execute` or `batch`: supply `expected_revision` when coordinating concurrent edits. Preview and export commands that only read the design (for example `gerber.files` with no directory, `netlist.export`, `components.table.export`, `laser_job.package`, and `bom.export`) do not change the revision or undo history.
 5. `checks`: inspect scope, findings and object IDs; initial checks are not full ERC/DRC.
-6. `screenshot`: obtain a PNG design preview of `schematic` or `pcb`.
+6. `screenshot`: obtain a PNG of `window`, `schematic` or `pcb`.
 7. `save` / `export`: use server-host paths. WSL paths differ from Windows paths.
 
 Every engine command is also a directly callable MCP tool, such as `component.add`
@@ -180,8 +180,9 @@ Atomic batch example:
 The entire batch is one undo step. Failure leaves document, revision and history
 unchanged. New/open/sample replacements are undoable. IDs are not recycled after undo.
 
-`screenshot` renders a headless design preview; it does not capture desktop chrome.
-To capture the actual UI, use the desktop's `--capture /absolute/path.png` option.
+`screenshot` with `schematic` or `pcb` renders a headless design preview without a window.
+`view: "window"` returns a PNG of the open window as the person sees it; the window must not be minimised.
+The desktop `--capture /absolute/path.png` option is another way to save a UI image from the CLI.
 
 ## Library workflow
 
