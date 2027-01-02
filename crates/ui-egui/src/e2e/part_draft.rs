@@ -198,10 +198,10 @@ fn assert_placed_body_size_mm_matches_datasheet(
 ) -> Result<(), String> {
     let width = draft
         .size(PackageField::BodyX)
-        .ok_or_else(|| "the draft has no body width")?;
+        .ok_or("the draft has no body width")?;
     let length = draft
         .size(PackageField::BodyY)
-        .ok_or_else(|| "the draft has no body length")?;
+        .ok_or("the draft has no body length")?;
     let size = body
         .get("size_mm")
         .ok_or_else(|| "the placed body has no size_mm".to_owned())?;
