@@ -656,6 +656,10 @@ mod tests {
     use pcbcraft_sim::solve_dc;
 
     fn error_lists_r_l_v_and_i(err: &str) {
+        assert!(
+            err.contains("sim.model"),
+            "expected sim.model in refusal message: {err}"
+        );
         for letter in ["R", "L", "V", "I"] {
             assert!(
                 err.contains(letter),
