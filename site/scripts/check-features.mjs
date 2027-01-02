@@ -15,6 +15,12 @@ test('every_feature_has_evidence', () => {
   assert.ok(parseFeatures(yaml, opts).length > 0);
 });
 
+test('every_feature_lists_issues', () => {
+  const list = parseFeatures(yaml, opts);
+  const bare = list.filter((e) => !Array.isArray(e.issues) || e.issues.length === 0).map((e) => e.name);
+  assert.deepEqual(bare, [], `features missing issues: ${bare.join(', ')}`);
+});
+
 test('a_feature_without_evidence_fails_the_build', () => {
   const bad = `- {area: schematic, name: X, summary: Y, status: browser, evidence: []}\n`;
   assert.throws(() => parseFeatures(bad, opts), /no evidence/);
@@ -71,6 +77,25 @@ test('design_change_claim_regex_covers_browser_summary_wordings', () => {
   }
   assert.doesNotMatch('Opens the board read-only in the browser.', DESIGN_CHANGE_CLAIM);
 });
+
+const guidedTourFeature = (summary) => `- area: access
+  name: Guided tours
+  summary: ${summary}
+  status: available
+  evidence: [test:a_newcomer_opens_help_tours_and_sees_every_tour_listed, test:a_newcomer_follows_a_tour_card_with_a_spotlight_and_leaves_it_with_skip, test:a_newcomer_steps_through_a_tour_by_keyboard_only, test:a_newcomer_skips_a_tour_and_resumes_it_from_help]
+`;
+
+for (const summary of [
+  'Highlights each control in turn while you step.',
+  'Highlights every control in turn while you step.',
+]) {
+  test(`guided_tours_summary_rejects_overclaim: ${summary}`, () => {
+    assert.throws(
+      () => parseFeatures(guidedTourFeature(summary), opts),
+      /each control in turn/,
+    );
+  });
+}
 
 const designClaimWithoutBrowserStory = (summary) => `- area: assistant
   name: Assistant panel

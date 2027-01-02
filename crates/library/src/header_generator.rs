@@ -24,6 +24,8 @@ use crate::pin_pad_map::{
     PinPadMap, auto_fill, footprint_pad_labels, validate_pin_pad_map_for_labels,
 };
 use crate::{FootprintDefinition, SymbolDefinition};
+use std::collections::HashMap;
+use std::sync::OnceLock;
 
 /// Through-hole strip the board holds (pins) or mates with a header (socket).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -68,32 +70,25 @@ impl HeaderPinout {
         }
     }
 
-    /// Short label for the library form.
-    pub fn label(self) -> &'static str {
+    /// Catalog key for the short label in the library form.
+    pub fn label_key(self) -> &'static str {
         match self {
-            HeaderPinout::Linear => "Linear 1 to N",
-            HeaderPinout::LinearReverse => "Linear N to 1",
-            HeaderPinout::DualInterleaved => "Dual interleaved",
-            HeaderPinout::DualRowMajor => "Dual by row",
+            HeaderPinout::Linear => "library.dock.header.pinout.linear",
+            HeaderPinout::LinearReverse => "library.dock.header.pinout.linear_reverse",
+            HeaderPinout::DualInterleaved => "library.dock.header.pinout.dual_interleaved",
+            HeaderPinout::DualRowMajor => "library.dock.header.pinout.dual_row_major",
         }
     }
 
-    /// Plain sentence describing where pin 1 sits and how numbering runs.
-    pub fn numbering_sentence(self, rows: u32, positions: u32) -> String {
-        let n = positions * rows;
+    /// Catalog key for the sentence describing where pin 1 sits and how numbering runs.
+    pub fn numbering_key(self) -> &'static str {
         match self {
-            HeaderPinout::Linear => {
-                format!("Pin 1 is the left pad; pins count up to {n} along the row.")
-            }
-            HeaderPinout::LinearReverse => {
-                format!("Pin 1 is the right pad; pins count up to {n} toward the left.")
-            }
+            HeaderPinout::Linear => "library.dock.header.pinout.numbering.linear",
+            HeaderPinout::LinearReverse => "library.dock.header.pinout.numbering.linear_reverse",
             HeaderPinout::DualInterleaved => {
-                format!("Pin 1 is the first pad on the top row; pins zigzag by column up to {n}.")
+                "library.dock.header.pinout.numbering.dual_interleaved"
             }
-            HeaderPinout::DualRowMajor => format!(
-                "Pin 1 is the first pad on the top row; the top row is 1 to {positions}, then the bottom row."
-            ),
+            HeaderPinout::DualRowMajor => "library.dock.header.pinout.numbering.dual_row_major",
         }
     }
 }
@@ -105,6 +100,14 @@ pub const POSITIONS_PER_ROW_MAX: u32 = 40;
 
 /// Pitches in millimetres offered in the library form.
 pub const PITCHES_MM: [f64; 3] = [1.27, 2.0, 2.54];
+
+/// Name and keyword token when the person supplied a pin to pad map.
+pub const HEADER_CUSTOM_MAP_PINOUT_ID: &str = "custom";
+
+/// True when the input carries an edited pin to pad map instead of the preset fill alone.
+pub fn header_input_uses_custom_map(input: &HeaderGeneratorInput) -> bool {
+    input.pin_pad_map.is_some()
+}
 
 /// A generated generic header or socket with matching symbol and footprint.
 #[derive(Clone, Debug)]
@@ -344,11 +347,23 @@ fn map_name_suffix(default: &PinPadMap, actual: &PinPadMap) -> Option<String> {
     Some(format!("-m{tag:016x}"))
 }
 
+fn physical_pad_number_suffix(footprint: &FootprintDefinition) -> String {
+    use std::collections::hash_map::DefaultHasher;
+    use std::hash::{Hash, Hasher};
+    let mut hasher = DefaultHasher::new();
+    for pad in &footprint.pads {
+        pad.number.trim().hash(&mut hasher);
+    }
+    let tag = hasher.finish();
+    format!("-m{tag:016x}")
+}
+
 fn part_name(
     input: &HeaderGeneratorInput,
     voltage: &Option<String>,
     current: &Option<String>,
     map_suffix: Option<String>,
+    custom_map: bool,
 ) -> String {
     let (kind, pitch, pinout) = (input.kind, input.pitch_mm, input.pinout);
     let (rows, positions) = (input.rows, input.positions_per_row);
@@ -357,7 +372,12 @@ fn part_name(
         HeaderConnectorKind::Socket => "GEN-SKT",
     };
     let pitch_key = (pitch * 100.0).round() as u32;
-    let mut name = format!("{prefix}-{pitch_key}-{rows}x{positions}-{}", pinout.id());
+    let pinout_id = if custom_map {
+        HEADER_CUSTOM_MAP_PINOUT_ID
+    } else {
+        pinout.id()
+    };
+    let mut name = format!("{prefix}-{pitch_key}-{rows}x{positions}-{pinout_id}");
     if let Some(v) = voltage {
         let token = rating_name_token(v);
         if !token.is_empty() {
@@ -428,6 +448,33 @@ fn pin1_silk_placement_ok(fp: &FootprintDefinition) -> bool {
     true
 }
 
+const HEADER_PINOUT_EN_JSON: &str = include_str!("../../text/strings/en.json");
+
+fn header_pinout_english_strings() -> Result<&'static HashMap<String, String>, String> {
+    static CACHE: OnceLock<Result<HashMap<String, String>, String>> = OnceLock::new();
+    match CACHE.get_or_init(|| {
+        let doc: serde_json::Value =
+            serde_json::from_str(HEADER_PINOUT_EN_JSON).map_err(|e| e.to_string())?;
+        let entries = doc
+            .as_object()
+            .ok_or_else(|| "en.json root must be an object".to_string())?;
+        Ok(entries
+            .iter()
+            .filter_map(|(key, value)| value.as_str().map(|text| (key.clone(), text.to_string())))
+            .collect())
+    }) {
+        Ok(map) => Ok(map),
+        Err(message) => Err(message.clone()),
+    }
+}
+
+fn fill_pinout_numbering(template: &str, rows: u32, positions: u32) -> String {
+    let pin_total = positions * rows;
+    template
+        .replace("{n}", &pin_total.to_string())
+        .replace("{positions}", &positions.to_string())
+}
+
 fn build_description(
     kind: HeaderConnectorKind,
     pinout: HeaderPinout,
@@ -435,16 +482,30 @@ fn build_description(
     positions: u32,
     voltage: &Option<String>,
     current: &Option<String>,
-) -> String {
+    custom_map: bool,
+) -> Result<String, String> {
     let kind_word = match kind {
         HeaderConnectorKind::PinHeader => "Pin header strip",
         HeaderConnectorKind::Socket => "Socket strip",
     };
-    let mut out = format!(
-        "{kind_word}, generic generated part, no manufacturer part number. Pinout: {}. {}",
-        pinout.label(),
-        pinout.numbering_sentence(rows, positions)
-    );
+    let mut out = format!("{kind_word}, generic generated part, no manufacturer part number.");
+    if custom_map {
+        out.push_str(" Pad numbers follow the edited pin to pad map.");
+    } else {
+        let strings = header_pinout_english_strings()?;
+        let label_key = pinout.label_key();
+        let label = strings
+            .get(label_key)
+            .ok_or_else(|| format!("en.json is missing key {label_key}"))?;
+        let numbering_key = pinout.numbering_key();
+        let numbering_template = strings
+            .get(numbering_key)
+            .ok_or_else(|| format!("en.json is missing key {numbering_key}"))?;
+        out.push_str(&format!(
+            " Pinout: {label}. {}",
+            fill_pinout_numbering(numbering_template, rows, positions)
+        ));
+    }
     if let Some(v) = voltage {
         out.push_str(" Voltage rating: ");
         out.push_str(v);
@@ -455,7 +516,7 @@ fn build_description(
         out.push_str(a);
         out.push('.');
     }
-    out
+    Ok(out)
 }
 
 /// Build footprint, symbol and pin map for a valid configuration.
@@ -463,11 +524,12 @@ pub fn generate_header(input: &HeaderGeneratorInput) -> Result<GeneratedHeader, 
     validate_pitch(input.pitch_mm)?;
     validate_counts(input.rows, input.positions_per_row)?;
     validate_pinout(input.rows, input.pinout)?;
+    let custom_map = header_input_uses_custom_map(input);
     let voltage_rating = input.voltage_rating.as_ref().and_then(|s| trim_rating(s));
     let current_rating = input.current_rating.as_ref().and_then(|s| trim_rating(s));
     let pin_count = input.positions_per_row * input.rows;
     let (lead_width, lead_diameter) = header_land_pad_and_drill(input.pitch_mm);
-    let provisional_name = part_name(input, &voltage_rating, &current_rating, None);
+    let provisional_name = part_name(input, &voltage_rating, &current_rating, None, custom_map);
     let family = if input.rows <= 1 {
         "header_single"
     } else {
@@ -480,7 +542,11 @@ pub fn generate_header(input: &HeaderGeneratorInput) -> Result<GeneratedHeader, 
         keywords: format!(
             "generic header socket connector {} {}",
             input.kind.kind_keyword(),
-            input.pinout.id()
+            if custom_map {
+                HEADER_CUSTOM_MAP_PINOUT_ID
+            } else {
+                input.pinout.id()
+            }
         ),
         pitch: input.pitch_mm,
         pin_count,
@@ -493,14 +559,6 @@ pub fn generate_header(input: &HeaderGeneratorInput) -> Result<GeneratedHeader, 
     };
     let mut footprint = generate_footprint(family, LandPatternDensity::Nominal, &params)?;
     apply_pinout_numbers(&mut footprint, input.pinout, input.positions_per_row);
-    footprint.description = build_description(
-        input.kind,
-        input.pinout,
-        input.rows,
-        input.positions_per_row,
-        &voltage_rating,
-        &current_rating,
-    );
     footprint.validate().map_err(|e| e.to_string())?;
     let mut symbol = generic_symbol_for(&footprint).map_err(|e| e.to_string())?;
     let physical_labels =
@@ -510,14 +568,17 @@ pub fn generate_header(input: &HeaderGeneratorInput) -> Result<GeneratedHeader, 
         .pin_pad_map
         .clone()
         .unwrap_or_else(|| default_map.clone());
-    let custom_map = input.pin_pad_map.is_some();
     if custom_map {
         align_footprint_to_map(&mut footprint, &user_map, &physical_labels)?;
         footprint.validate().map_err(|e| e.to_string())?;
         symbol = generic_symbol_for(&footprint).map_err(|e| e.to_string())?;
     }
     align_pin1_silk_mark(&mut footprint);
-    let name_suffix = map_name_suffix(&default_map, &user_map);
+    let name_suffix = if custom_map {
+        Some(physical_pad_number_suffix(&footprint))
+    } else {
+        map_name_suffix(&default_map, &user_map)
+    };
     let pin_pad_map = if custom_map {
         let mut stored = user_map;
         stored.pad_roles = default_map.pad_roles;
@@ -538,11 +599,27 @@ pub fn generate_header(input: &HeaderGeneratorInput) -> Result<GeneratedHeader, 
             .map(|f| f.message.clone())
             .unwrap_or_else(|| "pin to pad map is not valid".into()));
     }
-    let name = part_name(input, &voltage_rating, &current_rating, name_suffix);
+    let name = part_name(
+        input,
+        &voltage_rating,
+        &current_rating,
+        name_suffix,
+        custom_map,
+    );
+    footprint.description = build_description(
+        input.kind,
+        input.pinout,
+        input.rows,
+        input.positions_per_row,
+        &voltage_rating,
+        &current_rating,
+        custom_map,
+    )?;
     footprint.name.clone_from(&name);
     symbol.name.clone_from(&name);
     symbol.value.clone_from(&name);
     symbol.footprint.clone_from(&name);
+    symbol.description.clone_from(&footprint.description);
     Ok(GeneratedHeader {
         name,
         footprint,
@@ -567,16 +644,25 @@ impl HeaderConnectorKind {
     }
 }
 
-fn cmp_pin_number(a: &str, b: &str) -> std::cmp::Ordering {
-    match (a.parse::<u32>(), b.parse::<u32>()) {
-        (Ok(a), Ok(b)) => a.cmp(&b),
-        _ => a.cmp(b),
+/// Sort key for pin preview rows: all-digit labels by numeric value, then others by text.
+fn pin_number_sort_key(s: &str) -> (u8, u32, &str) {
+    if !s.is_empty()
+        && s.bytes().all(|b| b.is_ascii_digit())
+        && let Ok(n) = s.parse::<u32>()
+    {
+        return (0, n, "");
     }
+    (1, 0, s)
+}
+
+fn cmp_pin_number(a: &str, b: &str) -> std::cmp::Ordering {
+    pin_number_sort_key(a).cmp(&pin_number_sort_key(b))
 }
 
 /// Rows for the pin to pad preview: symbol pin number and footprint pad label.
 ///
-/// Rows are sorted by pin number so custom maps do not reorder the table.
+/// Rows are sorted by pin number (numeric value for all-digit labels, then text)
+/// so custom maps do not reorder the table.
 pub fn pin_pad_preview_rows(symbol: &SymbolDefinition, map: &PinPadMap) -> Vec<(String, String)> {
     let mut seen = std::collections::BTreeSet::new();
     let mut out = Vec::new();
@@ -599,6 +685,42 @@ mod tests {
     use super::*;
     use crate::footprint_check::check_footprint;
     use crate::validate_pin_pad_map;
+    use crate::{SymbolPin, pin_pad_map::PinPadMap};
+    use pcbcraft_geom::Point;
+
+    fn symbol_with_pin_numbers(numbers: &[&str]) -> SymbolDefinition {
+        let pins = numbers
+            .iter()
+            .map(|number| SymbolPin {
+                number: (*number).into(),
+                name: String::new(),
+                position: Point::new(0.0, 0.0),
+                angle: 0.0,
+                length: 2.54,
+                electrical_type: "passive".into(),
+                unit: 1,
+                body_style: 1,
+                graphical_style: "line".into(),
+                visible: true,
+            })
+            .collect();
+        SymbolDefinition {
+            name: "TEST".into(),
+            reference: "J".into(),
+            value: String::new(),
+            description: String::new(),
+            keywords: String::new(),
+            footprint: String::new(),
+            set: String::new(),
+            pins,
+            graphics: vec![],
+            extends: None,
+            raw_source: String::new(),
+            unsupported: Vec::new(),
+            retained: vec![],
+        }
+    }
+
     fn base_input(
         kind: HeaderConnectorKind,
         rows: u32,
@@ -770,6 +892,52 @@ mod tests {
     }
 
     #[test]
+    fn numeric_pin_numbers_sort_by_value_not_lexicographic() {
+        let mut pins = ["10", "2", "1"].map(String::from);
+        pins.sort_by(|a, b| cmp_pin_number(a, b));
+        assert_eq!(pins, ["1", "2", "10"]);
+    }
+
+    #[test]
+    fn mixed_pin_numbers_use_a_total_order() {
+        const EXPECTED: &[&str] = &["2", "10", "1a"];
+        for order in [["1a", "10", "2"], ["10", "2", "1a"], ["2", "1a", "10"]] {
+            let mut pins: Vec<_> = order.iter().map(|s| (*s).to_string()).collect();
+            pins.sort_by(|a, b| cmp_pin_number(a, b));
+            assert_eq!(
+                pins.iter().map(|s| s.as_str()).collect::<Vec<_>>(),
+                EXPECTED,
+                "order {:?} should sort to 2, 10, 1a",
+                order
+            );
+        }
+    }
+
+    #[test]
+    fn pin_pad_preview_rows_same_order_for_2_10_1a_regardless_of_input_order() {
+        const EXPECTED: &[&str] = &["2", "10", "1a"];
+        let permutations = [
+            ["2", "10", "1a"],
+            ["2", "1a", "10"],
+            ["10", "2", "1a"],
+            ["10", "1a", "2"],
+            ["1a", "2", "10"],
+            ["1a", "10", "2"],
+        ];
+        let map = PinPadMap::default();
+        for order in permutations {
+            let symbol = symbol_with_pin_numbers(&order);
+            let preview = pin_pad_preview_rows(&symbol, &map);
+            let labels: Vec<_> = preview.iter().map(|(pin, _)| pin.as_str()).collect();
+            assert_eq!(
+                labels, EXPECTED,
+                "symbol pin order {:?} should not change preview sort",
+                order
+            );
+        }
+    }
+
+    #[test]
     fn pin_pad_preview_stays_in_pin_number_order_after_a_two_row_map_edit() -> Result<(), String> {
         let input = base_input(
             HeaderConnectorKind::PinHeader,
@@ -816,6 +984,51 @@ mod tests {
         assert_eq!(part.voltage_rating.as_deref(), Some("30 V"));
         assert!(part.current_rating.is_none());
         assert!(part.footprint.description.contains("30 V"));
+        assert_eq!(part.symbol.description, part.footprint.description);
+        assert!(part.symbol.description.contains("generic generated part"));
+        Ok(())
+    }
+
+    #[test]
+    fn the_same_pin_swap_on_two_presets_gets_two_part_names() -> Result<(), String> {
+        let mut linear = base_input(HeaderConnectorKind::PinHeader, 1, HeaderPinout::Linear);
+        linear.positions_per_row = 5;
+        let mut reverse = base_input(
+            HeaderConnectorKind::PinHeader,
+            1,
+            HeaderPinout::LinearReverse,
+        );
+        reverse.positions_per_row = 5;
+        let linear_base = generate_header(&linear)?;
+        let reverse_base = generate_header(&reverse)?;
+        let phys_linear =
+            header_physical_pad_labels(linear.pinout, linear.positions_per_row, linear.rows);
+        let phys_reverse =
+            header_physical_pad_labels(reverse.pinout, reverse.positions_per_row, reverse.rows);
+        let mut map_linear = linear_base.pin_pad_map.clone();
+        swap_pin_pad_on_strip(&mut map_linear, "1", phys_linear.get(4).ok_or("pad 5")?);
+        let mut map_reverse = reverse_base.pin_pad_map.clone();
+        swap_pin_pad_on_strip(&mut map_reverse, "1", phys_reverse.first().ok_or("pad 5")?);
+        let mut edited_linear = linear;
+        edited_linear.pin_pad_map = Some(map_linear);
+        let mut edited_reverse = reverse;
+        edited_reverse.pin_pad_map = Some(map_reverse);
+        let from_linear = generate_header(&edited_linear)?;
+        let from_reverse = generate_header(&edited_reverse)?;
+        assert_ne!(
+            from_linear.name, from_reverse.name,
+            "physical pad numbering differs so the custom names must differ"
+        );
+        assert!(
+            from_linear.name.contains("-custom-m"),
+            "custom linear map should carry a physical suffix: {}",
+            from_linear.name
+        );
+        assert!(
+            from_reverse.name.contains("-custom-m"),
+            "custom reverse map should carry a physical suffix: {}",
+            from_reverse.name
+        );
         Ok(())
     }
 
@@ -1000,6 +1213,28 @@ mod tests {
     }
 
     #[test]
+    fn form_pinout_catalog_keys_are_defined_in_english() -> Result<(), String> {
+        let english = include_str!("../../text/strings/en.json");
+        let doc: serde_json::Value = serde_json::from_str(english).map_err(|e| e.to_string())?;
+        let keys = doc
+            .as_object()
+            .ok_or_else(|| "en.json root must be an object".to_string())?;
+        for rows in [1u32, 2] {
+            for &pinout in HeaderPinout::for_rows(rows) {
+                let label_key = pinout.label_key();
+                if !keys.contains_key(label_key) {
+                    return Err(format!("en.json is missing key {label_key}"));
+                }
+                let numbering_key = pinout.numbering_key();
+                if !keys.contains_key(numbering_key) {
+                    return Err(format!("en.json is missing key {numbering_key}"));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
     fn each_header_choice_gets_its_own_part_name() -> Result<(), String> {
         let linear = generate_header(&base_input(
             HeaderConnectorKind::PinHeader,
@@ -1031,8 +1266,58 @@ mod tests {
         let custom = generate_header(&swapped)?;
         assert_ne!(with_rating.name, custom.name);
         assert!(
+            custom.name.contains("-custom"),
+            "a custom map should name the part custom, not a preset pinout"
+        );
+        assert!(
             custom.name.contains("-m"),
             "a custom map should add a distinct suffix"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_custom_pin_pad_map_does_not_store_preset_pinout_wording() -> Result<(), String> {
+        let input = base_input(HeaderConnectorKind::PinHeader, 1, HeaderPinout::Linear);
+        let base = generate_header(&input)?;
+        let physical =
+            header_physical_pad_labels(input.pinout, input.positions_per_row, input.rows);
+        let mut map = base.pin_pad_map.clone();
+        swap_pin_pad_on_strip(&mut map, "1", &physical[4]);
+        let mut edited = input;
+        edited.pin_pad_map = Some(map);
+        let part = generate_header(&edited)?;
+        assert!(
+            part.name.contains("-custom"),
+            "name should not carry a preset pinout id: {}",
+            part.name
+        );
+        assert!(
+            !part.name.contains("-linear"),
+            "name should not carry a preset pinout id: {}",
+            part.name
+        );
+        let desc = &part.footprint.description;
+        assert_eq!(part.symbol.description, *desc);
+        assert!(
+            !desc.contains("Linear 1 to N"),
+            "description should not name a preset pinout: {desc}"
+        );
+        assert!(
+            !desc.contains("Pin 1 is"),
+            "description should not state a preset pin 1 position: {desc}"
+        );
+        assert!(
+            !part.footprint.keywords.contains("linear"),
+            "keywords should not name a preset pinout: {}",
+            part.footprint.keywords
+        );
+        assert!(
+            part.footprint
+                .keywords
+                .contains(HEADER_CUSTOM_MAP_PINOUT_ID),
+            "keywords should mark a custom map: {}",
+            part.footprint.keywords
         );
         Ok(())
     }
