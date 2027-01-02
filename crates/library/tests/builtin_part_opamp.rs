@@ -71,7 +71,7 @@ fn assert_dip_land_params(land: &LandPattern) -> Result<(), String> {
     Ok(())
 }
 
-fn assert_dip_land_params_doc_comment() -> Result<&'static str, String> {
+fn assert_dip_land_params_doc_comment() -> Result<String, String> {
     const FN: &str = "fn assert_dip_land_params";
     let start = SELF_SRC
         .find(FN)
