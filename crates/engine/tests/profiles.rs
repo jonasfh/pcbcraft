@@ -1144,7 +1144,7 @@ fn profile_apply_doc_says_suffix_matching_without_net_list() {
         .into_iter()
         .find(|c| c.id == "rules.profile_apply");
     assert!(spec.is_some(), "rules.profile_apply should be listed");
-    let desc = spec.map(|c| c.description.as_str()).unwrap_or("");
+    let desc = spec.map(|c| c.description).unwrap_or("");
     assert!(
         desc.contains("Without a net list")
             && desc.contains("ends with _ plus")
