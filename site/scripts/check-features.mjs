@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import {
+  DESIGN_CHANGE_CLAIM,
   browserStoryProvesDesignChange,
   featureId,
   parseFeatures,
@@ -69,6 +70,18 @@ test('guided_tours_summary_rejects_every_control_in_turn', () => {
       'one spotlight story does not prove every step highlights a control',
     );
   }, /one spotlight story/);
+});
+
+test('design_change_claim_regex_covers_browser_summary_wordings', () => {
+  for (const phrase of [
+    'change the design',
+    'change your design',
+    'edit the board',
+    'edit your board',
+  ]) {
+    assert.match(`Ask it to ${phrase}.`, DESIGN_CHANGE_CLAIM);
+  }
+  assert.doesNotMatch('Opens the board read-only in the browser.', DESIGN_CHANGE_CLAIM);
 });
 
 const guidedTourFeature = (summary) => `- area: access
