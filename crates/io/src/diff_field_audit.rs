@@ -8,8 +8,8 @@ use pcbcraft_doc::{
     Hole, Label, LaserOperation, LaserSection, LayerShape, LibraryLink, MachineOrigin,
     MachineOutput, MachineProfile, ManufacturerRecord, Net, NetClass, NetPairRule, NetTie,
     NoConnectFlag, ObjectGroup, OutputJob, PackageContent, PackageDef, PackageRun, Padstack,
-    Parameter, PinRef, PlacedPartLink, Port, Probe, Project, ReferenceImage, RuleArea, RuleRegion,
-    Sheet, SheetInstance, Variant, Wire, WorkArea,
+    Parameter, PinRef, PlacedPartLink, Port, Probe, ProgrammingRecoveryNote, Project,
+    ReferenceImage, RuleArea, RuleRegion, Sheet, SheetInstance, Variant, Wire, WorkArea,
 };
 use pcbcraft_geom::Point;
 
@@ -319,6 +319,12 @@ pub(crate) fn tweak_compared_project_field(
                 verified_value: None,
             });
         }
+        "programming_recovery" => {
+            project.programming_recovery.push(ProgrammingRecoveryNote {
+                component: 10,
+                note: "hold boot during recovery".into(),
+            });
+        }
         "probes" => {
             project.probes.push(Probe {
                 id: 70,
@@ -461,6 +467,7 @@ pub(crate) fn tweak_compared_project_field(
                 points: vec![Point::default(), Point::new(1.0, 0.0)],
                 width: 0.1,
                 text: String::new(),
+                rotation: 0.0,
                 sublayer: String::new(),
                 color: String::new(),
             });

@@ -3,6 +3,6 @@ type: fix
 area: schematic
 issues: [2075]
 user_visible: true
-docs: n/a: drag preview cache is an internal ui-egui performance fix only
-summary: Multi-select drags reuse which objects preview accepts and retest only refused members at each new delta, instead of running the full preview loop on every pointer move.
+docs: n/a: internal drag handling in ui-egui with no new control or documented rule
+summary: Letting go of a dragged selection works out afresh which objects can move instead of relying on what the drag preview remembered.
 ---
