@@ -137,7 +137,8 @@ fn loopback_http_options_can_select_tool_set_all() -> Result<(), String> {
     options.tools = ToolSet::All;
     let address = start_with_options(options)?;
     let listed = list_tools_over_http(address)?;
-    let full = tool_list()["tools"]
+    let catalog = tool_list();
+    let full = catalog["tools"]
         .as_array()
         .ok_or("tool_list has no tools")?;
     assert_eq!(listed.len(), full.len());
