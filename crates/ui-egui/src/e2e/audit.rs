@@ -281,6 +281,10 @@ fn tooltip_is_open(ctx: &egui::Context, widget: egui::Id) -> bool {
 
 /// Hover `control` without taking the pointer off the page first. `true` is proof of its
 /// tooltip; `false` only means the control must be hovered again from a clean page.
+///
+/// # Rules
+/// - Stops at the first frame that shows the tooltip. The second frame is for a control whose
+///   tooltip waits until the one of the control before has closed.
 fn shows_tooltip_straight_away(ctx: &egui::Context, app: &mut App, control: &Control) -> bool {
     let Some(before) = same_control(ctx, app, control) else {
         return false;
@@ -293,9 +297,13 @@ fn shows_tooltip_straight_away(ctx: &egui::Context, app: &mut App, control: &Con
             vec![egui::Event::PointerMoved(pos)],
             egui::Modifiers::NONE,
         );
+        if tooltip_is_open(ctx, control.widget)
+            && same_control(ctx, app, control).is_some_and(|after| after.rect.contains(pos))
+        {
+            return true;
+        }
     }
-    tooltip_is_open(ctx, control.widget)
-        && same_control(ctx, app, control).is_some_and(|after| after.rect.contains(pos))
+    false
 }
 
 fn shows_tooltip_from_a_clean_page(ctx: &egui::Context, app: &mut App, control: &Control) -> bool {
@@ -884,16 +892,22 @@ fn the_quick_tooltip_check_never_passes_a_control_the_full_check_fails() -> Resu
     let listed = listed_walk_controls(&ctx, &mut app, "files")?;
     TALL_SCREEN.with(|tall| tall.set(true));
     let mut quick_hits = 0;
+    let mut one_frame_hits = 0;
     let mut problems = Vec::new();
     for control in listed
         .iter()
         .filter(|c| c.enabled && c.id.is_some())
         .take(8)
     {
+        let frames_before = ctx.cumulative_frame_nr();
         let quick = shows_tooltip_straight_away(&ctx, &mut app, control);
+        let frames_used = ctx.cumulative_frame_nr() - frames_before;
         let full = shows_tooltip_from_a_clean_page(&ctx, &mut app, control);
         if quick {
             quick_hits += 1;
+            if frames_used == 1 {
+                one_frame_hits += 1;
+            }
             if !full {
                 problems.push(format!(
                     "{:?} passed only the quick tooltip check",
@@ -917,6 +931,10 @@ fn the_quick_tooltip_check_never_passes_a_control_the_full_check_fails() -> Resu
     assert!(
         quick_hits > 0,
         "the quick check should find at least one tooltip on the Files page"
+    );
+    assert!(
+        one_frame_hits * 2 > quick_hits,
+        "most tooltips should be found in one frame, or the page walks take too long: {one_frame_hits} of {quick_hits}"
     );
     Ok(())
 }
