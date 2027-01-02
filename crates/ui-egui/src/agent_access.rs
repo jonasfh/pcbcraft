@@ -97,7 +97,7 @@ impl App {
                 ui.add(egui::Label::new(fonts::caption(words).color(colour)).wrap());
                 #[cfg(not(target_arch = "wasm32"))]
                 if failed {
-                    ui.add_space(t.spacing_sm);
+                    ui.add_space(theme::SPACE[1]);
                     if secondary_button(
                         ui,
                         None,
