@@ -8,9 +8,15 @@ use pcbcraft_library::online_import::generic_symbol_for;
 
 const MODULE: &str =
     include_str!("../../library/tests/fixtures/footprint_keepout/Antenna_Module.kicad_mod");
-const CURVED_MODULE: &str =
-    include_str!("../../library/tests/fixtures/footprint_keepout/Curved_Antenna_Module.kicad_mod");
 const AREA_LAYERS: &str = r#""F.Cu" "B.Cu" "In1.Cu" "In2.Cu""#;
+
+fn curved_module() -> Result<String, Error> {
+    std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../library/tests/fixtures/footprint_keepout/Curved_Antenna_Module.kicad_mod"),
+    )
+    .map_err(|e| gone_with(&e))
+}
 
 fn gone() -> Error {
     Error::Invalid("expected object is missing".into())
@@ -326,7 +332,8 @@ fn library_edits_and_the_footprint_file_keep_the_area() -> Result<(), Error> {
 fn fixture_with_curved_keepout_and_copper_zone_places_and_round_trips_board_file()
 -> Result<(), Error> {
     for flipped in [false, true] {
-        let (mut s, id, net) = placed(CURVED_MODULE)?;
+        let curved_source = curved_module()?;
+        let (mut s, id, net) = placed(&curved_source)?;
         // Inside the curved bulge at y = 62.5 (past the straight chord at y = 61)
         // is forbidden; outside the arc at y = 65 is allowed.
         assert!(forbidden(&s, net, "F.Cu", 50.0, 62.5)?);
@@ -443,7 +450,8 @@ fn fixture_with_curved_keepout_and_copper_zone_places_and_round_trips_board_file
 
 #[test]
 fn library_edits_and_footprint_file_preserve_curved_keepout_and_copper_zone() -> Result<(), Error> {
-    let definition = pcbcraft_library::read_footprint(CURVED_MODULE).map_err(|e| gone_with(&e))?;
+    let curved_source = curved_module()?;
+    let definition = pcbcraft_library::read_footprint(&curved_source).map_err(|e| gone_with(&e))?;
     let name = definition.name.clone();
     let mut s = Session::default();
     s.project.library.footprints.push(definition);

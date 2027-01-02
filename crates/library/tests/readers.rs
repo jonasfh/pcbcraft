@@ -726,8 +726,6 @@ fn an_oversized_session_is_refused() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 const ANTENNA_MODULE: &str = include_str!("fixtures/footprint_keepout/Antenna_Module.kicad_mod");
-const CURVED_ANTENNA_MODULE: &str =
-    include_str!("fixtures/footprint_keepout/Curved_Antenna_Module.kicad_mod");
 
 #[test]
 fn a_footprint_keepout_area_is_read_in_full() -> Result<(), Box<dyn std::error::Error>> {
@@ -746,7 +744,11 @@ fn a_footprint_keepout_area_is_read_in_full() -> Result<(), Box<dyn std::error::
 #[test]
 fn a_curved_keepout_and_copper_zone_footprint_are_read_in_full()
 -> Result<(), Box<dyn std::error::Error>> {
-    let fp = read_footprint(CURVED_ANTENNA_MODULE)?;
+    let source = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/footprint_keepout/Curved_Antenna_Module.kicad_mod"),
+    )?;
+    let fp = read_footprint(&source)?;
     assert!(fp.unsupported.is_empty(), "{:?}", fp.unsupported);
     let rules = fp.rules.ok_or("rules")?;
     assert_eq!(rules.keepouts.len(), 1);
