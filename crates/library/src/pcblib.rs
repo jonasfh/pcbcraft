@@ -16,7 +16,9 @@
 //!
 //! # Do not
 //! - Guess what an unnamed mechanical layer means; it goes to the drawings layer.
-use crate::binary_library::{Cursor, Fields, RAW_MM, WithNotes, bad, block_text, inflate, tidy};
+use crate::binary_library::{
+    Cursor, Fields, RAW_MM, WithNotes, bad, block_text, inflate, raw_mm, tidy,
+};
 use crate::compound::{CompoundFile, u16_at, u32_at};
 use crate::model_transform::normalize_degrees;
 use crate::validation::custom_polygon_error;
@@ -88,7 +90,7 @@ fn f64_at(b: &[u8], at: usize) -> Option<f64> {
 }
 fn mm_at(b: &[u8], at: usize) -> Result<f64, Error> {
     i32_at(b, at)
-        .map(|v| tidy(f64::from(v) * RAW_MM))
+        .map(raw_mm)
         .ok_or_else(|| bad("a footprint item is cut short"))
 }
 /// A stored y-up point as a y-down point.
@@ -433,11 +435,11 @@ impl<'a> Reader<'a> {
         // The long block follows two size tables and one shape table.
         let at = PAD_MID_LAYERS * 9 + 1;
         let hole_shape = byte_at(extra, at);
-        let slot = i32_at(extra, at + 1).map_or(0.0, |v| f64::from(v) * RAW_MM);
+        let slot = i32_at(extra, at + 1).map_or(0.0, raw_mm);
         let slot_turn = f64_at(extra, at + 5).unwrap_or(0.0);
         let offset = Point::new(
-            tidy(i32_at(extra, at + 13).map_or(0.0, |v| f64::from(v) * RAW_MM)),
-            tidy(-i32_at(extra, at + 13 + PAD_LAYERS * 4).map_or(0.0, |v| f64::from(v) * RAW_MM)),
+            i32_at(extra, at + 13).map_or(0.0, raw_mm),
+            -i32_at(extra, at + 13 + PAD_LAYERS * 4).map_or(0.0, raw_mm),
         );
         let rounded = at + 13 + PAD_LAYERS * 8;
         let mut corner = 0.0;
