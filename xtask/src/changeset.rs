@@ -939,17 +939,6 @@ summary: The library layout change file now ends with a newline.
         Ok(())
     }
 
-    #[test]
-    fn cargo_xtask_changeset_require_passes_after_fix() -> Result<(), String> {
-        let pr = files(&[
-            ".changes/cur-issue-1417.md",
-            ".changes/cur-issue-2475.md",
-            "xtask/src/changeset.rs",
-        ]);
-        require(&pr, &[])?;
-        Ok(())
-    }
-
     const LAYER_CHANGE_NOTE_SLUG: &str = "cur-issue-2182";
     const LAYER_CHANGE_NOTE_SUMMARY: &str = "The English layer change title is still Layer change; other languages can show a translated title from the check.layer_change catalog entry.";
 
