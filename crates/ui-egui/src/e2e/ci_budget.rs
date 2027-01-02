@@ -18,11 +18,12 @@ const WALK_TESTS: [&str; 10] = [
     "e2e::audit::e2e_audit_walk_preferences",
 ];
 
-const CONFIG_PROOF_TESTS: [&str; 4] = [
+const CONFIG_PROOF_TESTS: [&str; 5] = [
     "e2e::config_proof::the_ui_suite_leaves_the_real_configuration_folder_untouched_board3d",
     "e2e::config_proof::the_ui_suite_leaves_the_real_configuration_folder_untouched_files_settings",
     "e2e::config_proof::the_ui_suite_leaves_the_real_configuration_folder_untouched_datasheet_online_tours",
     "e2e::config_proof::the_library_stories_leave_the_real_configuration_folder_untouched",
+    "e2e::config_proof::the_library_dock_stories_leave_the_real_configuration_folder_untouched",
 ];
 
 const RETIRED_SLOW_TESTS: [&str; 3] = [
