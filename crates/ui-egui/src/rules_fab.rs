@@ -195,8 +195,6 @@ fn name_field(response: &egui::Response, name: &str) {
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::DragValue, enabled, name));
 }
 
-/// A millimetre field that commits once, when the drag ends or the typed
-/// number is accepted, so one edit is one undo step. An unset value reads
 /// Parse a length or ratio typed into a fabrication or net-class rule field.
 ///
 /// Accepts either `.` or `,` as the decimal marker (via [`crate::number_entry::parse_box`])
@@ -207,6 +205,8 @@ fn parse_length_input(text: &str) -> Option<f64> {
     crate::number_entry::parse_box(without_unit).ok()
 }
 
+/// A millimetre field that commits once, when the drag ends or the typed
+/// number is accepted, so one edit is one undo step. An unset value reads
 /// "not set". Returns the new number when it should be written.
 fn commit_field(
     ui: &mut egui::Ui,
