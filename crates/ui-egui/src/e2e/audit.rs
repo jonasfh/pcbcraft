@@ -690,7 +690,7 @@ fn no_button_label_is_longer_than_three_words() -> Result<(), String> {
     let mut problems = Vec::new();
     let mut painted_pages = BTreeSet::new();
     for (name, arg, tab) in walk_page_specs() {
-        if !painted_pages.insert(*name) {
+        if !painted_pages.insert(name) {
             continue;
         }
         let mut app = sample_app(arg);
