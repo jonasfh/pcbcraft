@@ -20,7 +20,7 @@ fn section_after(heading: &str) -> Result<&str, String> {
     Ok(&rest[..end])
 }
 
-fn step_six_line() -> Result<&str, String> {
+fn step_six_line() -> Result<&'static str, String> {
     let flow = section_after("Recommended agent flow")?;
     flow.lines()
         .find(|line| line.starts_with("6. `screenshot`"))
@@ -48,7 +48,7 @@ fn batch_screenshot_paragraph() -> Result<String, String> {
     Ok(paragraph)
 }
 
-fn open_window_screenshot_bullet() -> Result<&str, String> {
+fn open_window_screenshot_bullet() -> Result<&'static str, String> {
     let open = section_after("The open window")?;
     open.lines()
         .find(|line| line.contains("`screenshot`") && line.contains("view: \"window\""))
