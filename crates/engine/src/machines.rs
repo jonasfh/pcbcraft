@@ -304,13 +304,15 @@ pub(crate) fn add(
         return Err(Error::Invalid("machine.add needs a source".into()));
     };
     let mut board_rivets_applied = false;
-    if profile.kind == "laser_galvo" && a.add_to_project && laser_stores_rivets(&profile.laser) {
-        if p.board.layer_connection.is_empty() {
-            p.board
-                .layer_connection
-                .absorb_laser_section(&profile.laser);
-            board_rivets_applied = true;
-        }
+    if profile.kind == "laser_galvo"
+        && a.add_to_project
+        && laser_stores_rivets(&profile.laser)
+        && p.board.layer_connection.is_empty()
+    {
+        p.board
+            .layer_connection
+            .absorb_laser_section(&profile.laser);
+        board_rivets_applied = true;
     }
     profile.validate().map_err(Error::Invalid)?;
     let id = profile.id.clone();
