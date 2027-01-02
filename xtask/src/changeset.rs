@@ -1405,4 +1405,82 @@ summary: The library layout change file now ends with a newline.
             .map_err(|e| format!("on-disk {CUR_ISSUE_1385_CHANGESET} should pass check: {e}"))?;
         Ok(())
     }
+
+    const CUR_ISSUE_1381_SLUG: &str = "cur-issue-1381";
+    const CUR_ISSUE_1381_CHANGESET: &str = ".changes/cur-issue-1381.md";
+    const CUR_ISSUE_1381_SUMMARY: &str = "Library card tooltips no longer show while the pointer is over the star, open, add, or place buttons.";
+    const CUR_ISSUE_1381_NA_DOCS: &str =
+        "behaviour already shipped; this pull request only corrects the release note";
+
+    #[test]
+    fn change_note_is_marked_user_visible() -> Result<(), String> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let path = find_changeset_file(&root, CUR_ISSUE_1381_SLUG)?;
+        let text =
+            std::fs::read_to_string(&path).map_err(|e| format!("read {}: {e}", path.display()))?;
+        let c = parse(CUR_ISSUE_1381_SLUG, &text)
+            .map_err(|e| format!("parse issue 1381 changeset: {e}"))?;
+        if !c.user_visible {
+            return Err("issue 1381 changeset must be user_visible (issue #2603)".into());
+        }
+        if c.issues != [1381] {
+            return Err(format!(
+                "issue 1381 changeset must list issue 1381, not {:?} (issue #2603)",
+                c.issues
+            ));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn summary_says_tooltip_hidden_over_card_icon_buttons() -> Result<(), String> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let path = find_changeset_file(&root, CUR_ISSUE_1381_SLUG)?;
+        let text =
+            std::fs::read_to_string(&path).map_err(|e| format!("read {}: {e}", path.display()))?;
+        let c = parse(CUR_ISSUE_1381_SLUG, &text)
+            .map_err(|e| format!("parse issue 1381 changeset: {e}"))?;
+        if c.summary != CUR_ISSUE_1381_SUMMARY {
+            return Err(format!(
+                "expected summary {CUR_ISSUE_1381_SUMMARY:?}, got {:?} (issue #2603)",
+                c.summary
+            ));
+        }
+        let lower = c.summary.to_ascii_lowercase();
+        for needle in ["tooltip", "star", "open", "add", "place"] {
+            if !lower.contains(needle) {
+                return Err(format!(
+                    "issue 1381 summary must mention card icon tooltip behaviour ({needle:?}, issue #2603)"
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn change_note_checks_pass() -> Result<(), String> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let path = find_changeset_file(&root, CUR_ISSUE_1381_SLUG)?;
+        let text =
+            std::fs::read_to_string(&path).map_err(|e| format!("read {}: {e}", path.display()))?;
+        let c = parse(CUR_ISSUE_1381_SLUG, &text)
+            .map_err(|e| format!("parse issue 1381 changeset: {e}"))?;
+        if c.docs_reason.as_deref() != Some(CUR_ISSUE_1381_NA_DOCS) {
+            return Err(format!(
+                "issue 1381 docs must be n/a with {CUR_ISSUE_1381_NA_DOCS:?}, got {:?} (issue #2603)",
+                c.docs_reason
+            ));
+        }
+        let pr = files(&[CUR_ISSUE_1381_CHANGESET, "xtask/src/changeset.rs"]);
+        let read = |p: &str| {
+            if p == CUR_ISSUE_1381_CHANGESET {
+                Some(text.clone())
+            } else {
+                None
+            }
+        };
+        check(&pr, &[], &read)
+            .map_err(|e| format!("issue 1381 changeset should pass check: {e}"))?;
+        Ok(())
+    }
 }
