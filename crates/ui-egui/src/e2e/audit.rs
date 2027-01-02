@@ -432,10 +432,9 @@ impl WalkShard {
     }
 }
 
-/// Enabled named control ids in listed order, first occurrence kept when ids repeat.
+/// Enabled named control ids, sorted and de-duplicated.
 fn distinct_enabled_named_control_ids(controls: &[Control]) -> Vec<String> {
-    let mut seen = BTreeSet::new();
-    let mut ids = Vec::new();
+    let mut ids = BTreeSet::new();
     for control in controls {
         if !control.enabled {
             continue;
@@ -443,14 +442,12 @@ fn distinct_enabled_named_control_ids(controls: &[Control]) -> Vec<String> {
         let Some(id) = control.id.as_ref() else {
             continue;
         };
-        if seen.insert(id.clone()) {
-            ids.push(id.clone());
-        }
+        ids.insert(id.clone());
     }
-    ids
+    ids.into_iter().collect()
 }
 
-/// Ids this shard hovers: `index % count == part` after de-duplication.
+/// Ids this shard hovers: `index % count == part` after de-duplication and sorting.
 fn control_ids_to_hover(ids: &[String], part: u32, count: u32) -> BTreeSet<String> {
     ids.iter()
         .enumerate()
@@ -926,16 +923,37 @@ fn the_quick_tooltip_check_never_passes_a_control_the_full_check_fails() -> Resu
 
 #[test]
 fn walk_hover_halves_partition_distinct_control_ids_without_overlap() -> Result<(), String> {
-    let controls = [
+    let controls_paint_order = [
         sample_walk_control("button:One", true),
         sample_walk_control("button:Two", true),
         sample_walk_control("button:One", true),
         sample_walk_control("button:Three", false),
         sample_walk_control("button:Four", true),
     ];
-    let ids = distinct_enabled_named_control_ids(&controls);
-    let first = control_ids_to_hover(&ids, 0, 2);
-    let second = control_ids_to_hover(&ids, 1, 2);
+    let controls_reversed = [
+        sample_walk_control("button:Four", true),
+        sample_walk_control("button:Two", true),
+        sample_walk_control("button:One", true),
+        sample_walk_control("button:Three", false),
+        sample_walk_control("button:One", true),
+    ];
+    let ids_paint = distinct_enabled_named_control_ids(&controls_paint_order);
+    let ids_reversed = distinct_enabled_named_control_ids(&controls_reversed);
+    if ids_paint != ids_reversed {
+        return Err("distinct ids should not depend on paint order".into());
+    }
+    let first = control_ids_to_hover(&ids_paint, 0, 2);
+    let second = control_ids_to_hover(&ids_paint, 1, 2);
+    for (part, label) in [(0, "first"), (1, "second")] {
+        let from_reversed = control_ids_to_hover(&ids_reversed, part, 2);
+        let from_paint = control_ids_to_hover(&ids_paint, part, 2);
+        if from_paint != from_reversed {
+            return Err(format!(
+                "{label} hover half changed with control list order"
+            ));
+        }
+    }
+    let ids = ids_paint;
     for id in &first {
         if second.contains(id) {
             return Err(format!("hover half overlap on {id}"));
