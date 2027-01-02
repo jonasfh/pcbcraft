@@ -1005,6 +1005,42 @@ pub fn read_pcblib(bytes: &[u8], options: &PcbLibOptions) -> Result<Vec<PcbLibFo
 mod tests {
     use super::*;
 
+    const MARGINS_LIB: &[u8] =
+        include_bytes!("../tests/fixtures/binary_library/PAD_RULES_MARGINS.PcbLib");
+    const NO_RULES_LIB: &[u8] =
+        include_bytes!("../tests/fixtures/binary_library/PAD_RULES_NONE.PcbLib");
+
+    fn one_footprint(bytes: &[u8]) -> Result<FootprintDefinition, String> {
+        let options = PcbLibOptions::default();
+        let mut all = read_pcblib(bytes, &options).map_err(|e| e.to_string())?;
+        if all.len() != 1 {
+            return Err(format!("expected one footprint, got {}", all.len()));
+        }
+        Ok(all.remove(0).read.definition)
+    }
+
+    #[test]
+    fn read_pcblib_sets_mask_and_paste_margins_in_rules_when_pads_agree() -> Result<(), String> {
+        let definition = one_footprint(MARGINS_LIB)?;
+        let rules = definition
+            .rules
+            .ok_or("agreeing pad margins should become rules")?;
+        assert_eq!(rules.mask_margin, Some(0.08));
+        assert_eq!(rules.paste_margin, Some(-0.03));
+        Ok(())
+    }
+
+    #[test]
+    fn read_pcblib_leaves_rules_unset_when_pads_have_no_manual_margins() -> Result<(), String> {
+        let definition = one_footprint(NO_RULES_LIB)?;
+        assert!(
+            definition.rules.is_none(),
+            "expected no rules, got {:?}",
+            definition.rules
+        );
+        Ok(())
+    }
+
     #[test]
     fn copper_over_one_pad_number_joins_it_and_other_copper_stays() -> Result<(), String> {
         let none = BTreeMap::new();
