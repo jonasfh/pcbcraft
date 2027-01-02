@@ -726,7 +726,7 @@ mod tests {
     #[test]
     fn guide_screenshot_doc_passes_on_current_docs_ci_md() -> Result<(), String> {
         let root = fixture_root();
-        guide_screenshot_doc(&read(&root, CI_DOC)?).map(|()| ())
+        guide_screenshot_doc(&read(&root, CI_DOC)?)
     }
 
     #[test]
