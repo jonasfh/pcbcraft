@@ -79,7 +79,7 @@ pub struct FabRules {
     pub hole_to_copper_npth: Option<f64>,
     /// Extra radius when checking copper and parts under mounting hardware, in
     /// millimetres, to cover hole position tolerance on the enclosure.
-    /// `None` means no extra margin. Valid range is 0.001 to 100 (`fab_bound`).
+    /// `None` means no extra margin. Valid range is 0.0 to 2.0 when set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mounting_hardware_position_tolerance: Option<f64>,
     /// Minimum copper clearance to a routed board edge, in millimetres.
@@ -157,7 +157,9 @@ impl FabRules {
             && ok(self.hole_to_copper_via)
             && ok(self.hole_to_copper_pth)
             && ok(self.hole_to_copper_npth)
-            && ok(self.mounting_hardware_position_tolerance)
+            && self
+                .mounting_hardware_position_tolerance
+                .is_none_or(|t| t.is_finite() && (0.0..=2.0).contains(&t))
             && ok(self.edge_routed)
             && ok(self.edge_vscore)
             && ok(self.silk_line)
